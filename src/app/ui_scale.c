@@ -77,7 +77,9 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, int comfortable, HemSc
         }
     }
     if (comfortable) {
-        s = ceil(s * 16.0 - 1e-9) / 16.0; /* sixteenths, rounded up so the floors still hold */
+        /* sixteenths, rounded up so the floors still hold (token-lint: ok: arithmetic on the scale)
+         */
+        s = ceil(s * 16.0 - 1e-9) / 16.0;
     }
     /* the layout needs HEM_UI_LEAST_W x _H logical px: on a monitor too small for the size
      * asked (200 % on a 13 in laptop at 2x), the largest scale that leaves it that much */

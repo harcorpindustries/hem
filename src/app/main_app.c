@@ -16,6 +16,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "app/welcome_bg.h"
 #include "app/windows.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
@@ -80,6 +81,8 @@ typedef struct AppArgs {
     int reduce_transparency;   /* --reduce-transparency: glass drawn solid this run */
     int increase_contrast;     /* --increase-contrast: the same, as Increase Contrast */
     int reduce_motion;         /* --reduce-motion: no springs, no bend this run */
+    double welcome_time;       /* --welcome-time S: the welcome background at S s (< 0: 0) */
+    int welcome_motion;        /* --welcome-motion: it moves without the focus too (CI) */
     int drag_slice;            /* --drag-slice: a scripted Slice drag during a run, timed */
     int no_drag_budget;        /* --no-drag-budget: without the drag's frame budget (to compare) */
     int ui_size;               /* --ui-size PCT: the interface size for this run */
@@ -107,6 +110,10 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --glass-check         with --screenshot: fail unless the glass drawn over each\n"
+        "                        container's region matches the whole-frame blur\n"
+        "  --glass-whole         blur the whole frame for every glass container, as HEM 1.9\n"
+        "                        did (to time the two)\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --timeline-marks      with --smoke-test: a loop and three markers on the timeline\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
@@ -122,6 +129,8 @@ static void usage(void) {
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
+        "  --welcome-time S      the start screen's background as it is S s in\n"
+        "  --welcome-motion      its background moves without the window's focus (CI)\n"
         "  --open-mode M         a project given: open (default), resume or replay\n"
         "  --offer-recovery      with --smoke-test: still offer to recover work left by a\n"
         "                        session that did not close (the dialog only; CI)\n"
@@ -192,6 +201,10 @@ static int want_native_menu(const AppArgs *a) {
 #endif
 }
 
+/* --glass-check (glass_check() below); --glass-whole: every glass pass over the whole frame,
+ * as before the regions (to time the two on one machine) */
+static int g_glass_check, g_glass_whole;
+
 static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
     a->width = 1600;
@@ -238,6 +251,10 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->timeline_shot = argv[++i];
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
+        } else if (strcmp(s, "--glass-check") == 0) {
+            g_glass_check = 1;
+        } else if (strcmp(s, "--glass-whole") == 0) {
+            g_glass_whole = 1;
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
             int wh[2];
             if (hem_parse_ints(argv[++i], 'x', 1, 32768, wh, 2) != 0) {
@@ -339,6 +356,13 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->increase_contrast = 1;
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
+        } else if (strcmp(s, "--welcome-motion") == 0) {
+            a->welcome_motion = 1;
+        } else if (strcmp(s, "--welcome-time") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 86400.0, &a->welcome_time) != 0) {
+                fprintf(stderr, "bad --welcome-time (seconds)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--timeline-views-test") == 0) {
             a->timeline_views_test = 1;
         } else if (strcmp(s, "--size-slider-test") == 0) {
@@ -1118,25 +1142,8 @@ static void run_pending(App *app) {
 
 /* ------------------------------------------------------------------ layout */
 
-/* Layout limits (logical px). Columns: default, smallest and largest width; the log's
- * height; the stacked panels' smallest height; a collapsed column or log. */
-#define LEFT_DEF        300.0f
-#define LEFT_MIN        220.0f
-#define LEFT_MAX        640.0f
-#define RIGHT_DEF       360.0f
-#define RIGHT_MIN       260.0f
-#define RIGHT_MAX       720.0f
-#define LOG_DEF         132.0f
-#define LOG_MIN         64.0f
-#define VIEW_MIN        480.0f
-#define BODY_MIN        240.0f
-#define STACK_MIN       96.0f
-#define STRIP_W         36.0f
-#define STRIP_LOG       36.0f
-#define RIGHT_WIDE_DEF  (2.0f * RIGHT_DEF + HEM_UI_GAP) /* wide: Simulation beside Probes */
-#define RIGHT_WIDE_MAX  1000.0f
-#define SPLIT_LEFT_DEF  0.48f
-#define SPLIT_RIGHT_DEF 0.60f
+/* Layout limits: the HEM_UI_LEFT_*, _RIGHT_*, _LOG_*, _VIEW_MIN, _BODY_MIN, _STACK_MIN and
+ * _STRIP_* tokens of theme_roles.h (columns, the log, the stacked panels, a collapsed column). */
 
 static float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -1166,8 +1173,8 @@ static void compute_layout(App *app) {
                 }
                 /* the right column (Simulation, the probe plot) stays when the view keeps its
                  * least width beside it at its least width */
-                const float need =
-                    (2.0f * HEM_UI_GAP + STRIP_W + RIGHT_MIN + 2.0f * HEM_UI_GAP + VIEW_MIN);
+                const float need = (2.0f * HEM_UI_GAP + HEM_UI_STRIP_W + HEM_UI_RIGHT_MIN +
+                                    2.0f * HEM_UI_GAP + HEM_UI_VIEW_MIN);
                 if (L->right == HEM_PANEL_OPEN && W / s < need) {
                     L->right = HEM_PANEL_COLLAPSED;
                     app->w->compact_closed |= 2;
@@ -1199,16 +1206,19 @@ static void compute_layout(App *app) {
      * down to their smallest width; the saved widths are kept for when it grows again. */
     float left = L->left == HEM_PANEL_HIDDEN ? 0.0f
                  : L->left == HEM_PANEL_COLLAPSED
-                     ? STRIP_W * s
-                     : clampf(L->left_w > 0 ? L->left_w : LEFT_DEF, LEFT_MIN, LEFT_MAX) * s;
+                     ? HEM_UI_STRIP_W * s
+                     : clampf(L->left_w > 0 ? L->left_w : HEM_UI_LEFT_DEF, HEM_UI_LEFT_MIN,
+                              HEM_UI_LEFT_MAX) *
+                           s;
     float right = L->right == HEM_PANEL_HIDDEN ? 0.0f
                   : L->right == HEM_PANEL_COLLAPSED
-                      ? STRIP_W * s
-                      : clampf(L->right_w > 0 ? L->right_w : (wide ? RIGHT_WIDE_DEF : RIGHT_DEF),
-                               RIGHT_MIN, wide ? RIGHT_WIDE_MAX : RIGHT_MAX) *
+                      ? HEM_UI_STRIP_W * s
+                      : clampf(L->right_w > 0 ? L->right_w
+                                              : (wide ? HEM_UI_RIGHT_WIDE_DEF : HEM_UI_RIGHT_DEF),
+                               HEM_UI_RIGHT_MIN, wide ? HEM_UI_RIGHT_WIDE_MAX : HEM_UI_RIGHT_MAX) *
                             s;
     const float lgap = left > 0.0f ? gap : 0.0f, rgap = right > 0.0f ? gap : 0.0f;
-    const float min_view = VIEW_MIN * s;
+    const float min_view = HEM_UI_VIEW_MIN * s;
     const float room = W - 2 * gap - lgap - rgap - min_view;
     const int lopen = L->left == HEM_PANEL_OPEN, ropen = L->right == HEM_PANEL_OPEN;
     if (left + right > room && (lopen || ropen)) {
@@ -1216,20 +1226,21 @@ static void compute_layout(App *app) {
         const float k =
             fmaxf(0.0f, room - fixed) / ((lopen ? left : 0.0f) + (ropen ? right : 0.0f));
         if (lopen) {
-            left = fmaxf(left * k, LEFT_MIN * s);
+            left = fmaxf(left * k, HEM_UI_LEFT_MIN * s);
         }
         if (ropen) {
-            right = fmaxf(right * k, RIGHT_MIN * s);
+            right = fmaxf(right * k, HEM_UI_RIGHT_MIN * s);
         }
     }
     /* the log: saved height (default 132), at most what leaves the body 240 px */
-    float log_h = L->log == HEM_PANEL_HIDDEN ? 0.0f
-                  : L->log == HEM_PANEL_COLLAPSED
-                      ? STRIP_LOG * s
-                      : clampf(L->log_h > 0 ? L->log_h : LOG_DEF, LOG_MIN, 4000.0f) * s;
-    const float max_log = H - (gap + top + gap) - gap - BODY_MIN * s - gap;
+    float log_h =
+        L->log == HEM_PANEL_HIDDEN ? 0.0f
+        : L->log == HEM_PANEL_COLLAPSED
+            ? HEM_UI_STRIP_LOG * s
+            : clampf(L->log_h > 0 ? L->log_h : HEM_UI_LOG_DEF, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX) * s;
+    const float max_log = H - (gap + top + gap) - gap - HEM_UI_BODY_MIN * s - gap;
     if (L->log == HEM_PANEL_OPEN && log_h > max_log) {
-        log_h = fmaxf(max_log, LOG_MIN * s);
+        log_h = fmaxf(max_log, HEM_UI_LOG_MIN * s);
     }
     const float body_y = top > 0.0f ? gap + top + gap : gap;
     const float body_h = H - body_y - gap - log_h - (log_h > 0.0f ? gap : 0.0f);
@@ -1245,19 +1256,19 @@ static void compute_layout(App *app) {
     /* stacked panels: Scene tree over Properties, Simulation over Probes, split at the saved
      * share, each at least 96 px */
     {
-        const float sl = L->split_left > 0.0f ? L->split_left : SPLIT_LEFT_DEF;
+        const float sl = L->split_left > 0.0f ? L->split_left : HEM_UI_SPLIT_LEFT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sl, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        const float th = clampf(avail * sl, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
         app->w->r_scene = (HemRect){app->w->r_left.x, body_y, left, th};
         app->w->r_props = (HemRect){app->w->r_left.x, body_y + th + gap, left, avail - th};
     }
     {
-        const float sr = L->split_right > 0.0f ? L->split_right : SPLIT_RIGHT_DEF;
+        const float sr = L->split_right > 0.0f ? L->split_right : HEM_UI_SPLIT_RIGHT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
-        if (wide && right >= (2.0f * RIGHT_MIN + HEM_UI_GAP) * s) {
+        const float th = clampf(avail * sr, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
+        if (wide && right >= (2.0f * HEM_UI_RIGHT_MIN + HEM_UI_GAP) * s) {
             /* wide: side by side, each the column's full height */
             const float half = (right - gap) * 0.5f;
             app->w->r_sim = (HemRect){app->w->r_right.x, body_y, half, body_h};
@@ -1271,8 +1282,9 @@ static void compute_layout(App *app) {
     /* narrow viewports: the field header goes under the view tabs, the timeline above the
      * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
     const float vw = app->w->r_view.w;
-    app->w->narrow_head = vw < 760.0f * s;
-    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (180.0f + 2 * HEM_UI_GAP) * s < 320.0f * s;
+    app->w->narrow_head = vw < HEM_UI_VIEW_NARROW_W * s;
+    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP) * s <
+                            HEM_UI_TIMELINE_MIN_W * s;
 
     app->w->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -1285,21 +1297,23 @@ static void compute_layout(App *app) {
     const double d[3] = {g->dx, g->dy, g->dz};
     const int ua = app->w->view.axis == 0 ? 1 : 0, va = app->w->view.axis == 2 ? 1 : 2;
     const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
-    const float margin = 48.0f * s; /* left and right: ticks and their labels */
+    const float margin = HEM_UI_SLICE_MARGIN * s; /* left and right: ticks and their labels */
     const HemRect v = app->w->r_view;
-    const float fh = app->w->nk->style.font ? app->w->nk->style.font->height : 16.0f * s;
+    const float fh =
+        app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
     /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
      * the tabs then the header under them; bottom band: the colour bar with the timeline
      * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
      * covers it at zoom 1. */
-    const float tabs_band = (HEM_UI_INSET_Y + 28.0f) * s;
-    const float above = app->w->narrow_head
-                            ? tabs_band + HEM_UI_GAP * s + 2 * fh + 6.0f * s + 12.0f * s
-                            : tabs_band + fh + 12.0f * s;
-    const float colour_bar = (8.0f + 4.0f) * s + fh;
-    const float below = app->w->narrow_bottom
-                            ? (HEM_UI_INSET_Y + HEM_UI_GAP + 40.0f + 12.0f) * s + colour_bar
-                            : (HEM_UI_INSET_Y + 40.0f + 12.0f) * s;
+    const float tabs_band = (HEM_UI_INSET_Y + HEM_UI_VIEW_TABS_H) * s;
+    const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
+                                                  HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
+                                            : tabs_band + fh + HEM_UI_S3 * s;
+    const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float below =
+        app->w->narrow_bottom
+            ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
+            : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s;
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -1420,13 +1434,13 @@ static void splitter_drag(App *app) {
     const float avail = app->w->r_left.h - HEM_UI_GAP * s;
     switch (app->w->split_drag) {
     case HEM_SPLIT_LEFT:
-        L->left_w = clampf(a->left_w + dx, LEFT_MIN, LEFT_MAX);
+        L->left_w = clampf(a->left_w + dx, HEM_UI_LEFT_MIN, HEM_UI_LEFT_MAX);
         break;
     case HEM_SPLIT_RIGHT:
-        L->right_w = clampf(a->right_w - dx, RIGHT_MIN, RIGHT_MAX);
+        L->right_w = clampf(a->right_w - dx, HEM_UI_RIGHT_MIN, HEM_UI_RIGHT_MAX);
         break;
     case HEM_SPLIT_LOG:
-        L->log_h = clampf(a->log_h - dy, LOG_MIN, 4000.0f);
+        L->log_h = clampf(a->log_h - dy, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX);
         break;
     case HEM_SPLIT_LEFT_INNER:
         if (avail > 0.0f) {
@@ -1835,7 +1849,7 @@ static void button_input(App *app, int button, int action, int mods) {
             app->w->orbit_travel = 0.0;
         } else if (action == GLFW_RELEASE && app->w->orbiting) {
             app->w->orbiting = 0;
-            if (app->w->orbit_travel < 4.0 * app->w->scale && app->sim.has_scene) {
+            if (app->w->orbit_travel < HEM_UI_DRAG_SLOP * app->w->scale && app->sim.has_scene) {
                 /* a click, not a drag: select what is under the pointer */
                 const HemPick pk = hem_view3d_pick(&app->w->v3d, &app->sim.scene, app->w->mouse_x,
                                                    app->w->mouse_y);
@@ -2422,6 +2436,21 @@ static void wait_or_poll(App *app) {
         glfwPollEvents();
         return;
     }
+    if (app->welcome_moving) {
+        /* only the welcome screen's background moves: its next frame, at HEM_WELCOME_FPS;
+         * any input still wakes the app at once */
+        const double next = app->welcome_last + 1.0 / HEM_WELCOME_FPS - now;
+        if (next > 0.0) {
+            glfwWaitEventsTimeout(next);
+        } else {
+            glfwPollEvents();
+        }
+        const double after = glfwGetTime();
+        if (next > 0.0 && after - now < 0.9 * next) {
+            app->t_active = after; /* woken by input */
+        }
+        return;
+    }
     glfwWaitEventsTimeout(IDLE_WAIT_S);
     const double after = glfwGetTime();
     if (after - now < 0.9 * IDLE_WAIT_S) {
@@ -2460,7 +2489,7 @@ static void input_finish(App *app) {
         const double dx = app->w->mouse_x - app->w->pan_last_x,
                      dy = app->w->mouse_y - app->w->pan_last_y;
         app->w->orbit_travel += fabs(dx) + fabs(dy);
-        if (app->w->orbit_travel >= 4.0 * app->w->scale) {
+        if (app->w->orbit_travel >= HEM_UI_DRAG_SLOP * app->w->scale) {
             hem_view3d_orbit(&app->w->v3d, dx / app->w->scale, dy / app->w->scale);
         }
         app->w->pan_last_x = app->w->mouse_x;
@@ -2578,11 +2607,35 @@ static void clamp_rect(const App *app, HemRect r, uint32_t out[4]) {
     out[3] = (uint32_t)(y1 - y0);
 }
 
+/* The welcome screen's background (app/welcome_bg.h): drawn on the main window while the
+ * welcome screen is open and glass is drawn; its clock runs only while it moves. */
+static void welcome_tick(App *app) {
+    HemBackdrop *b = &app->w->backdrop;
+    const int main_w = app->win_index == 0;
+    b->welcome = hem_start_bg_shown(app);
+    b->welcome_scale = app->w->scale;
+    if (!main_w) {
+        return;
+    }
+    const double now = glfwGetTime();
+    const int focused = glfwGetWindowAttrib(app->w->window, GLFW_FOCUSED) != 0;
+    app->welcome_moving =
+        hem_welcome_moving(app->start_open, 1, focused || app->force_welcome_motion,
+                           hem_ui_glass_solid(), hem_ui_reduce_motion(), app->prefs.welcome_motion);
+    if (app->welcome_moving && app->welcome_last > 0.0 && now > app->welcome_last) {
+        /* a long gap (the window was away) resumes where it stopped, not with a jump */
+        const double dt = now - app->welcome_last;
+        b->welcome_t += dt < 0.25 ? dt : 1.0 / HEM_WELCOME_FPS;
+    }
+    app->welcome_last = now;
+}
+
 /* Upload per-frame uniforms; must happen before encoding the pass. */
 static void prepare_frame(App *app, float t) {
     /* the view is drawn over the whole canvas; the camera frames the safe area (r_view) */
     const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
     const HemRect safe = app->w->r_view;
+    welcome_tick(app);
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
     const HemRect r = app->w->r_slice;
@@ -2611,7 +2664,8 @@ static void prepare_frame(App *app, float t) {
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */
-    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3;
+    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3 ||
+                          (app->w->backdrop.welcome && app->welcome_moving);
     const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
     /* the time since this window's last frame eases the adaptive tint (glass_tint.h) */
     const double now = glfwGetTime();
@@ -2621,6 +2675,7 @@ static void prepare_frame(App *app, float t) {
                                            (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live,
                                            app->w->scale, hem_ui_glass_solid(),
                                            hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
+    app->w->glass.whole = g_glass_whole;
 }
 
 /* --drag-slice: the frames of a scripted Slice drag during a run, against a baseline of the
@@ -3127,7 +3182,7 @@ static int timeline_shot(App *app, const char *path) {
     if (!px) {
         return -1;
     }
-    const float m = 8.0f * app->w->scale;
+    const float m = HEM_UI_S2 * app->w->scale;
     int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
@@ -3158,10 +3213,11 @@ static int controls_shot(App *app, const char *prefix) {
     }
     const float s = app->w->scale;
     const HemRect sim = app->w->r_sim;
-    const HemRect parts[4] = {{sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)},
-                              app->w->r_toolbar,
-                              app->w->r_timeline,
-                              app->w->r_probes};
+    const HemRect parts[4] = {
+        {sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)}, /* token-lint: ok: a test's crop */
+        app->w->r_toolbar,
+        app->w->r_timeline,
+        app->w->r_probes};
     static const char *const names[4] = {"buttons", "switches", "scrubber", "probes"};
     int rc = 0;
     /* each coloured value on glass in the Probes panel lies inside its solid box, and the box
@@ -3214,12 +3270,62 @@ static int controls_shot(App *app, const char *prefix) {
     return rc;
 }
 
+/* --glass-check: the frame drawn again with every glass pass over the whole of its level, as
+ * before the passes were cut to each container's region (src/app/glass_region.h), must be the
+ * same to the bit (DESIGN.md, "How HEM draws glass") */
+
+static int glass_check(App *app, const uint8_t *px, uint32_t row) {
+    HemGlass *g = &app->w->glass;
+    int layers = 0;
+    for (int i = 0; i < g->n; ++i) {
+        layers += g->blur[i];
+    }
+    const int was = g->whole;
+    g->whole = 1;
+    uint32_t row2 = 0;
+    uint8_t *ref = capture_frame(app, &row2);
+    g->whole = was;
+    if (!ref || row2 != row) {
+        free(ref);
+        HEM_FAIL("glass check: cannot draw the frame again");
+        return -1;
+    }
+    const uint32_t w = (uint32_t)app->w->fb_w, h = (uint32_t)app->w->fb_h;
+    size_t differ = 0;
+    int worst = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint8_t *a = px + (size_t)y * row, *b = ref + (size_t)y * row;
+        for (uint32_t x = 0; x < w; ++x) {
+            int d = 0;
+            for (int c = 0; c < 4; ++c) {
+                const int e = abs((int)a[4 * x + c] - (int)b[4 * x + c]);
+                d = e > d ? e : d;
+            }
+            differ += d > 0;
+            worst = d > worst ? d : worst;
+        }
+    }
+    free(ref);
+    if (differ) {
+        HEM_FAIL("glass check: %zu of %u pixels differ from the whole-frame blur (at most %d)",
+                 differ, w * h, worst);
+        return -1;
+    }
+    HEM_INFO("glass check: %d blurred layer(s), every one of %u pixels the same as the "
+             "whole-frame blur",
+             layers, w * h);
+    return 0;
+}
+
 /* Render the current frame offscreen and save it as PNG (smoke test). */
 static int screenshot(App *app, const char *path) {
     uint32_t row = 0;
     uint8_t *px = capture_frame(app, &row);
     int rc = px ? hem_write_png_rgba8(path, (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, px, row)
                 : -1;
+    if (rc == 0 && g_glass_check && glass_check(app, px, row) != 0) {
+        rc = -1;
+    }
     free(px);
     if (rc == 0) {
         HEM_INFO("screenshot: wrote %s (%dx%d)", path, app->w->fb_w, app->w->fb_h);
@@ -3472,6 +3578,13 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "reduce_motion", hem_pref_mode_name(app->prefs.reduce_motion));
     cJSON_AddNumberToObject(v, "glass_transparency", app->prefs.glass_transparency);
     cJSON_AddBoolToObject(v, "refraction_bend", app->prefs.refraction_bend);
+    /* the welcome screen's background: the setting, and what it does now (moving, still, or
+     * not shown: the screen is closed or glass is solid) */
+    cJSON_AddBoolToObject(v, "welcome_motion", app->prefs.welcome_motion);
+    cJSON_AddStringToObject(v, "welcome_background",
+                            !app->main_w.backdrop.welcome ? "hidden"
+                            : app->welcome_moving         ? "moving"
+                                                          : "still");
     {
         cJSON *sys = cJSON_AddObjectToObject(v, "system_display");
         const HemOsPrefs *op = &app->os_prefs;
@@ -4352,6 +4465,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 app->prefs.refraction_bend = cJSON_IsTrue(rb);
                 changed = 1;
             }
+            const cJSON *wm = cJSON_GetObjectItemCaseSensitive(req, "welcome_motion");
+            if (cJSON_IsBool(wm)) { /* the welcome screen's Pause background */
+                app->prefs.welcome_motion = cJSON_IsTrue(wm);
+                changed = 1;
+            }
             if (changed) {
                 hem_prefs_save(&app->prefs);
                 hem_app_update_display(app);
@@ -4778,7 +4896,7 @@ static void fit_window_to_display(App *app) {
 static void style_for_scale(App *app) {
     nk_style_set_font(app->w->nk, &app->w->ui.font->handle);
     hem_theme_apply(app->w->nk, app->w->scale);
-    app->w->backdrop.radius = 8.0f * app->w->scale;
+    app->w->backdrop.radius = HEM_UI_R_BACKDROP * app->w->scale;
     hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                         &app->w->ui.font_small->handle);
 }
@@ -7198,6 +7316,8 @@ int main(int argc, char **argv) {
     app.force_reduce_transparency = args.reduce_transparency;
     app.force_increase_contrast = args.increase_contrast;
     app.force_reduce_motion = args.reduce_motion;
+    app.force_welcome_motion = args.welcome_motion;
+    app.w->backdrop.welcome_t = args.welcome_time;
     {
         /* screen readers: the tree is built while the switch is on (Settings > General, on
          * unless switched off), or while the accessibility check reads it */
@@ -7849,9 +7969,12 @@ int main(int argc, char **argv) {
             } else if (t_count >= 0.0 && t >= t_count + args.idle_test) {
                 const double span = t - t_count;
                 const long frames = app.frame - f_count;
-                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second)", frames, span,
-                         (double)frames / span);
-                if ((double)frames / span > 4.0) {
+                /* the welcome screen's background moving: frames at its rate, no more */
+                const double most = app.welcome_moving ? 1.2 * HEM_WELCOME_FPS : 4.0;
+                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second, at most %.0f%s)", frames,
+                         span, (double)frames / span, most,
+                         app.welcome_moving ? ", the welcome background moving" : "");
+                if ((double)frames / span > most) {
                     HEM_FAIL("idle: the app kept drawing with nothing to show");
                     rc = 1;
                 }

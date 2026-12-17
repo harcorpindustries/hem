@@ -1,5 +1,6 @@
 #include "app/glass.h"
 
+#include "app/glass_region.h"
 #include "app/glass_tint.h"
 #include "app/theme.h"
 #include "app/ui_drawdata.h"
@@ -429,6 +430,8 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         g->level_of[i] = level;
         const float sigma = blur_px / (float)(2 << level);
         const float taps = ceilf(3.0f * sigma);
+        g->taps[i] = (int)taps;
+        set4(g->rect[i], l->x, l->y, l->w, l->h);
 
         GlassU u;
         memset(&u, 0, sizeof u);
@@ -439,6 +442,7 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         const int shadow = (l->flags & HEM_GLASS_SHADOW) != 0;
         set4(u.e, sh1[1] * scale, sh1[2] * scale, sh1[3] * scale, sh1[4]);
         set4(u.f, sh2[1] * scale, sh2[2] * scale, sh2[3] * scale, sh2[4]);
+        /* the shadow's reach: its offset and 1.5 blur radii (token-lint: ok: a factor) */
         const float margin = shadow ? (sh1[1] + 1.5f * sh1[2]) * scale : 1.0f;
         set4(u.g, shadow ? 1.0f : 0.0f, margin, ease, solidness);
         set4(u.h, (float)g->lw[level], (float)g->lh[level], (float)(2 << level), (float)i);
@@ -460,19 +464,28 @@ WGPUTextureView hem_glass_frame_view(const HemGlass *g) {
     return g->frame_view;
 }
 
+/* one pass over `target`: the whole of it (cleared first), or only the texels of `r` (the
+ * rest is left as it is, and nothing reads it) */
 static void full_pass(HemGlass *g, WGPUCommandEncoder enc, WGPUTextureView target,
-                      WGPURenderPipeline pipe, WGPUBindGroup bind, uint32_t slot) {
+                      WGPURenderPipeline pipe, WGPUBindGroup bind, uint32_t slot,
+                      const HemGlassRect *r) {
     (void)g; /* every pass of one glass, for the reader */
+    if (r && (r->w == 0 || r->h == 0)) {
+        return;
+    }
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target;
     ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-    ca.loadOp = WGPULoadOp_Clear;
+    ca.loadOp = r ? WGPULoadOp_Load : WGPULoadOp_Clear;
     ca.storeOp = WGPUStoreOp_Store;
     WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rp.colorAttachmentCount = 1;
     rp.colorAttachments = &ca;
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
     const uint32_t off = slot * SLOT;
+    if (r) {
+        wgpuRenderPassEncoderSetScissorRect(pass, r->x, r->y, r->w, r->h);
+    }
     wgpuRenderPassEncoderSetPipeline(pass, pipe);
     wgpuRenderPassEncoderSetBindGroup(pass, 0, bind, 1, &off);
     wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
@@ -485,14 +498,25 @@ void hem_glass_blur(HemGlass *g, WGPUCommandEncoder enc, int i) {
         return;
     }
     const int level = g->level_of[i];
+    /* only the texels the layer reaches, at every pass: on a software rasterizer a pass costs
+     * its texels, and the whole frame at every level for every layer was most of a frame */
+    HemGlassRegions reg;
+    hem_glass_regions(g->rect[i], g->w, g->h, g->lw, g->lh, level, g->taps[i], &reg);
+    if (reg.final.w == 0) {
+        return; /* off the frame */
+    }
     /* the frame halved, and halved again, down to the layer's level */
-    full_pass(g, enc, g->level_view[0], g->down, g->frame_bind, 0);
+    const int part = !g->whole;
+    full_pass(g, enc, g->level_view[0], g->down, g->frame_bind, 0, part ? &reg.down[0] : NULL);
     for (int k = 1; k <= level; ++k) {
-        full_pass(g, enc, g->level_view[k], g->down, g->level_bind[k - 1], 0);
+        full_pass(g, enc, g->level_view[k], g->down, g->level_bind[k - 1], 0,
+                  part ? &reg.down[k] : NULL);
     }
     /* the Gaussian, across then down */
-    full_pass(g, enc, g->temp_view[level], g->blur_pass, g->level_bind[level], SLOT_H(i));
-    full_pass(g, enc, g->level_view[level], g->blur_pass, g->temp_bind[level], SLOT_V(i));
+    full_pass(g, enc, g->temp_view[level], g->blur_pass, g->level_bind[level], SLOT_H(i),
+              part ? &reg.across : NULL);
+    full_pass(g, enc, g->level_view[level], g->blur_pass, g->temp_bind[level], SLOT_V(i),
+              part ? &reg.final : NULL);
     /* the brightest backdrop under the container, and its tint, into its texel */
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = g->tint_view[g->tint_cur];
@@ -527,5 +551,5 @@ void hem_glass_draw(HemGlass *g, WGPURenderPassEncoder pass, int i) {
 }
 
 void hem_glass_blit(HemGlass *g, WGPUCommandEncoder enc, WGPUTextureView target) {
-    full_pass(g, enc, target, g->blit, g->frame_bind, 0);
+    full_pass(g, enc, target, g->blit, g->frame_bind, 0, NULL);
 }

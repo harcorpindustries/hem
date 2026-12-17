@@ -178,9 +178,12 @@ typedef struct App {
     int force_reduce_transparency; /* --reduce-transparency and the others: on for */
     int force_increase_contrast;   /* this run, whatever the settings say */
     int force_reduce_motion;
-    int start_open;                          /* start screen covers the middle columns */
-    int start_view;                          /* view to show after the pending load, + 1 */
-    char examples_dir[1024];                 /* bundled examples, empty if not found */
+    int force_welcome_motion; /* --welcome-motion: the welcome background moves unfocused too */
+    int start_open;           /* start screen covers the middle columns */
+    int welcome_moving;       /* its background moves this frame (app/welcome_bg.h) */
+    double welcome_last;      /* glfwGetTime of the main window's last frame, for its clock */
+    int start_view;           /* view to show after the pending load, + 1 */
+    char examples_dir[1024];  /* bundled examples, empty if not found */
     unsigned char recent_ok[HEM_RECENT_MAX]; /* recent file still exists */
     /* the welcome screen's recent projects: what each says about itself (read from its
      * manifest when the screen opens), and whether it is one */
@@ -658,6 +661,12 @@ void hem_app_load(App *app, const char *path);
 /** Start screen (src/app/start.c): open it, and build it for this frame. */
 void hem_start_show(App *app);
 void hem_start_screen(App *app);
+/** The welcome screen's background (app/welcome_bg.h) is drawn on this window this frame:
+ *  the welcome screen is open on the main window and glass is not drawn solid (panels.c). */
+int hem_start_bg_shown(const App *app);
+/** Its Pause background button and the button's width (0: not shown), panels.c. */
+float hem_start_bg_button_width(App *app);
+void hem_start_bg_button(App *app);
 
 /** The confirmation dialog (src/app/panels.c): "Save changes?" or "Discard this run?"
  *  (app->confirm_kind); sets app->confirm_choice. */
