@@ -2937,7 +2937,7 @@ static int timeline_views_test(App *app, int frames) {
         const int moved = app->w->view.axis != axis0 || app->w->view.index != index0;
         if (k != 4 && moved) {
             HEM_FAIL("timeline views test: the slice plane is %c %d, not the recorded %c %d",
-                     "xyz"[app->w->view.axis], app->w->view.index, "xyz"[axis0], index0);
+                     "xyz"[app->w->view.axis], app -> w -> view.index, "xyz"[axis0], index0);
             ++fails;
         }
         if (k == 4 && !hem_app_off_recorded_plane(app)) {
@@ -5742,7 +5742,7 @@ static int project_write(App *app, const char *p, int run, int recording, int le
     pr.settings = hem_app_settings_capture(app);
     int wins[HEM_PREFS_WINS][6];
     const int nw = windows_now(app, wins, HEM_PREFS_WINS);
-    pr.layout = hem_app_layout_capture(app, (const int (*)[6])wins, nw);
+    pr.layout = hem_app_layout_capture(app, (const int(*)[6])wins, nw);
     pr.reference_meshes = app->prefs.reference_meshes;
     project_info_now(app, &pr.info);
     if (autosave) {
