@@ -21,6 +21,12 @@ A HEM scene is a single JSON ([RFC 8259](standards.md#json)) object. This docume
   `[0.001, 0.001, 0.001]`).
 - Loading stops at the first error and returns one message.
 - A scene file may be at most 64 MiB.
+- A project file (`.hem`, [docs/hem-format.md](hem-format.md)) holds a scene as its
+  `scene.json` chunk, in exactly this format and with the same limit. Relative mesh paths in a
+  project's scene resolve against the project's folder, as they do against a scene file's.
+  The option schema also describes what a project keeps beside its scene (the sets
+  `project.settings`, `project.layout` and the parameters `op.project.save` and
+  `op.project.open`); those are not part of the scene.
 - Names (materials, objects, sources, probes, monitors, ports, species, particle sources) are
   cut to 47 bytes. The scene
   name is cut to 95 bytes.

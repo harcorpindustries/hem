@@ -29,7 +29,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), optimised by use (12e), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
@@ -252,11 +252,15 @@ Standards followed: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) for code
 
 ### 4.2 Incompressible Navier–Stokes (finite volume on a MAC grid)
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-FLD-001, REQ-FLD-002, REQ-FLD-003, REQ-FLD-004.
+
 - Projection method with the GPU multigrid pressure solve. Better than LBM for low-Mach, low-speed, very viscous or long-time problems; second solver for cross-checking LBM.
 
 ### 4.3 Compressible flow
 
-- Finite-volume Euler/Navier–Stokes with HLLC fluxes, MUSCL/WENO reconstruction, SSP Runge–Kutta: shocks, blasts, high-speed air, supersonic flow, nozzles. Uses the thermodynamics EOS (Phase 2.5).
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-FLD-005, REQ-FLD-006.
+
+- Finite-volume Euler/Navier–Stokes with HLLC fluxes ([Toro 2009](docs/standards.md#compressible-flow)), MUSCL/WENO reconstruction, SSP Runge–Kutta: shocks, blasts, high-speed air, supersonic flow, nozzles. Uses the thermodynamics EOS (Phase 2.5).
 
 ### 4.4 Species and scalars
 
@@ -504,6 +508,8 @@ reported per run so the saving is visible. Requirement IDs are added to
 
 ## Phase 11b—HEM project files (.hem): save, resume and replay
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PRJ-001, REQ-PRJ-002, REQ-PRJ-003, REQ-PRJ-004, REQ-PRJ-005, REQ-PRJ-006, REQ-PRJ-007, REQ-PRJ-008, REQ-PRJ-009, REQ-PRJ-010, REQ-PRJ-011, REQ-PRJ-012, REQ-PRJ-013, REQ-PRJ-014, REQ-PRJ-015.
+
 1. **One project file.** A `.hem` file holds the scene, materials, settings and workspace
    layout, and optionally the run's state and its recording, so a project reopens exactly as it
    was left. Save, Save As, autosave and crash recovery. Scene `.json` files still import and
@@ -717,6 +723,58 @@ the engine running as its own process is the same work.
 10. **Tested under bad conditions.** CI injects a lost GPU mid-run, low memory, a full disk, a
     killed engine process, slow storage, and sleep and wake, and checks that HEM recovers
     without losing work.
+
+## Phase 12e—Optimised by use, not only by feature
+
+Phases 0, 9b and 12d make each feature fast on its own test cases. This phase makes HEM fast
+and clear for the way people actually work: whole sessions on real scenes, measured end to end
+and improved where time is really spent. It serves performance efficiency and usability in
+[ISO/IEC 25010:2023](docs/standards.md#iso-25010), and runs between feature releases, never
+after all of them.
+
+**Measure real work**
+
+1. **Reference workloads.** A versioned set of realistic scenes and sessions, kept in
+   `tests/bench/workloads/` next to today's GPU benchmark: a many-source coil (the 2 638-source
+   Rodin coil that found the v1.8.1 index overflow), an antenna that heats up, a room's
+   acoustics, a heated fluid cavity, a large `.hem` project resumed and replayed, and a new
+   user's path from the welcome screen to a first result. Each one is scripted through MCP, so it
+   runs the same way every time.
+2. **End-to-end measures for each workload:** time to open, time to the first result on screen,
+   total run time, peak and idle memory (CPU and GPU), frame time while running and while idle,
+   input-to-response time in the interface, and file sizes. Recorded per platform and per GPU
+   class, from software rasterizers to discrete GPUs.
+3. **Regression gate.** CI runs the workloads on every change that touches them; a measure that
+   gets worse by more than its noise band fails the build, and the history is published with the
+   benchmark report.
+4. **Budgets per workload**, extending Phase 12d item 4: for example the interface never drops
+   below 30 fps while a solver runs, and a typical scene finishes within a stated time on a
+   mid-range laptop. Budgets only tighten.
+
+**Learn from use, with consent**
+
+5. **Usage statistics, opt-in and local first.** Off by default. When on, HEM records on the
+   machine which tools and options are used, run sizes and durations, waits over one second, and
+   errors, never scene contents, file names or personal data. The person can read the file,
+   delete it, and choose to share it; nothing leaves the machine without that choice
+   (Phase 12c item 7). The same records are readable through MCP.
+6. **Crash and slowness reports.** After a crash or a long stall, HEM offers to save a report
+   (versions, GPU, the last actions, timings, no scene data) that the person can inspect and
+   send. Nothing is sent automatically.
+7. **Profiling built in.** A per-frame and per-solver timing overlay and a trace export in a
+   standard trace format, so a slow session on any machine can be examined without a special
+   build.
+
+**Act on it**
+
+8. **Performance releases.** After each feature release, a patch release profiles the reference
+   workloads and the shared reports, and fixes the largest costs first. New workloads are added
+   whenever a user scene exposes a problem the set did not cover.
+9. **Defaults from evidence.** Grid sizes, recording settings, quality levels and layouts start
+   from what real sessions show works, documented with the measurements that chose them.
+10. **Usability from evidence.** Steps that people repeat, undo or abandon are reviewed and
+    simplified; each change is checked against the workloads so speed and clarity improve
+    together.
 
 ## Phase 13—Automation, scripting, optimisation
 

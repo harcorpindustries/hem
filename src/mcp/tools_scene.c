@@ -4,6 +4,7 @@
  * the loader's error messages; the stored scene is the normalised JSON the writer produces.
  */
 #include "mcp/internal.h"
+#include "project/project.h"
 
 #include "doc/doc.h"
 
@@ -30,6 +31,21 @@ static McpScene *find_scene(McpServer *srv, const char *id) {
 
 static int is_host(McpServer *srv, const char *id) {
     return srv->has_host && ((!id || !id[0]) || strcmp(id, srv->host.id) == 0);
+}
+
+int mcp_scene_is_host(McpServer *srv, const char *id) {
+    return is_host(srv, id);
+}
+
+void mcp_scene_free(McpScene *sc) {
+    free(sc->json);
+    sc->json = NULL;
+    free(sc->project_settings);
+    sc->project_settings = NULL;
+    free(sc->project_layout);
+    sc->project_layout = NULL;
+    hem_doc_history_free(sc->hist);
+    sc->hist = NULL;
 }
 
 char *mcp_scene_json(McpServer *srv, const char *id, char resolved[64], McpResult *r) {
@@ -279,6 +295,71 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
     return out;
 }
 
+cJSON *mcp_scene_add(McpServer *srv, const char *id, cJSON *doc, const char *path,
+                     char resolved[64], McpResult *r) {
+    return store(srv, id, doc, path, 1, resolved, r);
+}
+
+void mcp_scene_set_project(McpServer *srv, const char *id, const char *settings, const char *layout,
+                           const char *created) {
+    hem_mutex_lock(&srv->lock);
+    McpScene *sc = find_scene(srv, id);
+    if (sc) {
+        char **dst[2] = {&sc->project_settings, &sc->project_layout};
+        const char *src[2] = {settings, layout};
+        for (int k = 0; k < 2; ++k) {
+            free(*dst[k]);
+            *dst[k] = NULL;
+            if (src[k]) {
+                const size_t n = strlen(src[k]) + 1;
+                *dst[k] = (char *)malloc(n);
+                if (*dst[k]) {
+                    memcpy(*dst[k], src[k], n);
+                }
+            }
+        }
+        if (created) {
+            snprintf(sc->project_created, sizeof sc->project_created, "%s", created);
+        }
+    }
+    hem_mutex_unlock(&srv->lock);
+}
+
+int mcp_scene_get_project(McpServer *srv, const char *id, char **settings, char **layout,
+                          char created[32], char path[MCP_PATH_MAX]) {
+    *settings = *layout = NULL;
+    created[0] = path[0] = '\0';
+    hem_mutex_lock(&srv->lock);
+    McpScene *sc = find_scene(srv, id);
+    if (sc) {
+        char **dst[2] = {settings, layout};
+        const char *src[2] = {sc->project_settings, sc->project_layout};
+        for (int k = 0; k < 2; ++k) {
+            if (src[k]) {
+                const size_t n = strlen(src[k]) + 1;
+                *dst[k] = (char *)malloc(n);
+                if (*dst[k]) {
+                    memcpy(*dst[k], src[k], n);
+                }
+            }
+        }
+        snprintf(created, 32, "%s", sc->project_created);
+        snprintf(path, MCP_PATH_MAX, "%s", sc->path);
+    }
+    hem_mutex_unlock(&srv->lock);
+    return sc ? 0 : -1;
+}
+
+void mcp_scene_saved(McpServer *srv, const char *id, const char *path) {
+    hem_mutex_lock(&srv->lock);
+    McpScene *sc = find_scene(srv, id);
+    if (sc) {
+        snprintf(sc->path, sizeof sc->path, "%s", path);
+        sc->dirty = 0;
+    }
+    hem_mutex_unlock(&srv->lock);
+}
+
 /* Short summary of a scene for tool results. */
 static void summarise(cJSON *res, const char *id, const cJSON *doc) {
     cJSON_AddStringToObject(res, "scene", id);
@@ -453,6 +534,10 @@ static int t_scene_open(McpCall *c, const cJSON *args, McpResult *r) {
     } else if (path) {
         if (mcp_path(srv, path, abs, sizeof abs, r) != 0) {
             return -1;
+        }
+        if (hem_project_is_file(abs)) {
+            /* a project: its scene, with its settings and layout kept (project_open) */
+            return mcp_project_open_into(c, abs, mcp_arg_str(args, "id"), args, r);
         }
     }
     if (abs[0]) {
@@ -1131,8 +1216,7 @@ static int t_scene_close(McpCall *c, const cJSON *args, McpResult *r) {
     hem_mutex_lock(&srv->lock);
     McpScene *sc = find_scene(srv, id);
     if (sc) {
-        free(sc->json);
-        hem_doc_history_free(sc->hist);
+        mcp_scene_free(sc);
         const int i = (int)(sc - srv->scenes);
         memmove(sc, sc + 1, (size_t)(srv->n_scenes - i - 1) * sizeof *sc);
         srv->n_scenes--;

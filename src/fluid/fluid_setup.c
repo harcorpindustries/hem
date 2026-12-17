@@ -346,6 +346,7 @@ static int parse_sources(const FlSetup *s, const cJSON *c, FlConfig *cfg, char *
             return -1;
         }
         d->temperature = hem_option_number(is, it, "temperature");
+        d->pressure = hem_option_number(is, it, "pressure");
         d->has_velocity = cJSON_GetObjectItemCaseSensitive(it, "velocity") != NULL;
         get_vec3(it, "velocity", d->velocity);
         double val[FL_MAX_FIELDS] = {0.0};
@@ -573,7 +574,27 @@ int fl_config_parse(const FlSetup *s, FlConfig *cfg, char *err, size_t n) {
         return -1;
     }
     cfg->device = (FlDevice)enum_index(hem_option_string(set, c, "device"), "auto|cpu|gpu");
-    cfg->solver = (FlSolver)enum_index(hem_option_string(set, c, "solver"), "lbm|projection");
+    cfg->solver =
+        (FlSolver)enum_index(hem_option_string(set, c, "solver"), "lbm|projection|compressible");
+    cfg->equations = enum_index(hem_option_string(set, c, "equations"), "navier_stokes|euler") == 1
+                         ? FL_EQ_EULER
+                         : FL_EQ_NAVIER_STOKES;
+    {
+        const int r =
+            enum_index(hem_option_string(set, c, "reconstruction"), "muscl|weno5|first_order");
+        const int l = enum_index(hem_option_string(set, c, "limiter"), "van_leer|minmod|mc");
+        const int rs = enum_index(hem_option_string(set, c, "riemann"), "hllc|hll|rusanov");
+        cfg->reconstruction = r < 0 ? FL_RECON_MUSCL : (FlReconstruction)r;
+        cfg->limiter = l < 0 ? FL_LIMITER_VAN_LEER : (FlLimiter)l;
+        cfg->riemann = rs < 0 ? FL_RIEMANN_HLLC : (FlRiemann)rs;
+        cfg->time_scheme =
+            enum_index(hem_option_string(set, c, "time_integration"), "ssp_rk3|ssp_rk2") == 1
+                ? FL_RK_SSP2
+                : FL_RK_SSP3;
+    }
+    cfg->advection = enum_index(hem_option_string(set, c, "advection"), "van_leer|central") == 1
+                         ? FL_ADVECTION_CENTRAL
+                         : FL_ADVECTION_VAN_LEER;
     cfg->cfl = hem_option_number(set, c, "cfl");
     cfg->p_tolerance = hem_option_number(set, c, "pressure_tolerance");
     cfg->p_iterations = (int)hem_option_number(set, c, "pressure_iterations");
@@ -638,6 +659,16 @@ int fl_config_parse(const FlSetup *s, FlConfig *cfg, char *err, size_t n) {
     if (cfg->thermal == FL_THERMAL_NONE) {
         memset(cfg->t_gradient, 0, sizeof cfg->t_gradient);
         cfg->t_noise = 0.0;
+    }
+    if (cfg->solver == FL_SOLVER_COMPRESSIBLE) {
+        if (cfg->thermal == FL_THERMAL_BOUSSINESQ) {
+            cJSON_Delete(c);
+            return ferr(err, n,
+                        "fluid: the compressible solver has the full buoyancy of its density, not "
+                        "Boussinesq's: leave thermal out and give gravity as body_force");
+        }
+        /* the energy equation is part of compressible flow: its temperature is always carried */
+        cfg->thermal = FL_THERMAL_PASSIVE;
     }
     int rc = parse_scalars(c, cfg, err, n);
     if (rc == 0) {
@@ -759,6 +790,8 @@ static int ambient_material(FlSetup *s, double T, double p, char *err, size_t n)
     m.k = gm.k;
     m.cp = gm.cp;
     m.gas = 1;
+    m.gamma = gm.gamma;
+    m.molar_mass = gm.molar_mass;
     const int i = add_material(s, &m);
     if (i < 0) {
         ferr(err, n, "fluid: too many fluid materials (at most %d)", FL_MAX_MATS);
@@ -811,6 +844,14 @@ static int material_code(FlSetup *s, const HemScene *sc, const char *name, doubl
     m.cp = hem_property_eval(&ph->heat_capacity, T);
     m.gas = ph->eos == HEM_EOS_IDEAL_GAS;
     m.beta = ph->expansion;
+    if (m.gas) {
+        m.gamma = ph->gamma;
+        m.molar_mass = ph->molar_mass;
+        if (!(m.cp > 0.0) && m.gamma > 1.0 && m.molar_mass > 0.0) {
+            /* a calorically perfect gas: cp = gamma R / ((gamma - 1) M) */
+            m.cp = m.gamma * HEM_R_UNIVERSAL / ((m.gamma - 1.0) * m.molar_mass);
+        }
+    }
     const int i = add_material(s, &m);
     if (i < 0) {
         ferr(err, n, "fluid: too many fluid materials (at most %d)", FL_MAX_MATS);
@@ -1101,6 +1142,29 @@ static double speed_scale(const FlSetup *s, const FlConfig *cfg) {
     return u;
 }
 
+/* What heat needs of the fluids present (used[i]: material i has a cell; ref: the reference
+ * fluid): their conductivity and heat capacity, and for buoyancy the reference's expansion. */
+static int thermal_needs(const FlSetup *s, const FlConfig *cfg, const char *used, int ref,
+                         char *err, size_t n) {
+    for (int i = 0; i < s->nmat && cfg->thermal != FL_THERMAL_NONE; ++i) {
+        const FlMaterial *mt = &s->mat[i];
+        if (used[i] && (!(mt->k > 0.0) || !(mt->cp > 0.0))) {
+            return ferr(err, n,
+                        "fluid: heat needs the conductivity and heat capacity of '%s' (its "
+                        "thermal group)",
+                        mt->name);
+        }
+    }
+    if (cfg->thermal == FL_THERMAL_BOUSSINESQ && !(cfg->expansion > 0.0) && !s->mat[ref].gas &&
+        !(s->mat[ref].beta > 0.0)) {
+        return ferr(err, n,
+                    "fluid: buoyancy needs the thermal expansion of '%s': give its fluid group an "
+                    "expansion, or the module an expansion",
+                    s->mat[ref].name);
+    }
+    return 0;
+}
+
 int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err, size_t n) {
     memset(u, 0, sizeof *u);
     const HemGridSpec *g = &s->grid;
@@ -1152,12 +1216,28 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
     u->l_scale = cfg->length_scale > 0.0 ? cfg->length_scale : (isfinite(ext) ? ext : dx);
     const double cs = sqrt(FL_CS2);
     double dt;
-    if (cfg->solver == FL_SOLVER_PROJECTION) {
-        if (cfg->thermal != FL_THERMAL_NONE || cfg->nscalar > 0) {
+    if (cfg->solver == FL_SOLVER_COMPRESSIBLE) {
+        if (cfg->turbulence != FL_LES_NONE) {
             return ferr(err, n,
-                        "fluid: the projection solver carries no heat or scalars yet; use "
-                        "solver lbm for them");
+                        "fluid: the compressible solver has no turbulence model yet; use "
+                        "turbulence none (a direct simulation) or solver lbm");
         }
+        double rho0 = 0.0, c0 = 0.0, gamma = 0.0;
+        if (fl_comp_reference(s, cfg, &rho0, &c0, &gamma, err, n) != 0) {
+            return -1;
+        }
+        /* the step is chosen every step from the waves; this is the reference the module's
+         * lattice units are taken in: the Courant number of the reference state's fastest wave */
+        dt = cfg->time_step > 0.0 ? cfg->time_step : cfg->cfl * dx / (U + c0);
+        u->dt = dt;
+        u->rho0 = rho0;
+        u->u_lat = U * dt / dx;
+        u->tau0 = 0.5 + 3.0 * s->mat[ref].nu * dt / (dx * dx);
+        u->t0 = cfg->temperature;
+        u->rhocp0 = s->mat[ref].rho * s->mat[ref].cp;
+        return 0;
+    }
+    if (cfg->solver == FL_SOLVER_PROJECTION) {
         if (cfg->turbulence != FL_LES_NONE) {
             return ferr(err, n,
                         "fluid: the projection solver has no turbulence model yet; use solver "
@@ -1168,7 +1248,18 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
             dims += g->n[a] > 1;
         }
         dims = dims ? dims : 1;
-        const double dt_visc = dx * dx / (4.0 * (double)dims * nu_max);
+        /* the explicit diffusion limit of the fastest diffuser: momentum, heat or a scalar */
+        double d_max = nu_max;
+        for (int i = 0; i < s->nmat && cfg->thermal != FL_THERMAL_NONE; ++i) {
+            const FlMaterial *mt = &s->mat[i];
+            if (used[i] && mt->k > 0.0 && mt->cp > 0.0) {
+                d_max = fmax(d_max, mt->k / (mt->rho * mt->cp));
+            }
+        }
+        for (int k = 0; k < cfg->nscalar; ++k) {
+            d_max = fmax(d_max, cfg->scalar[k].diffusivity);
+        }
+        const double dt_visc = dx * dx / (4.0 * (double)dims * d_max);
         if (cfg->time_step > 0.0) {
             dt = cfg->time_step;
         } else {
@@ -1181,8 +1272,9 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
         }
         if (dt > dt_visc * (1.0 + 1e-9)) {
             return ferr(err, n,
-                        "fluid: the time step %.4g s is above the projection solver's viscous "
-                        "limit dx^2 / (4 d nu) = %.4g s (explicit Adams-Bashforth); leave "
+                        "fluid: the time step %.4g s is above the projection solver's diffusion "
+                        "limit dx^2 / (4 d D) = %.4g s (D the largest of the viscosity and the "
+                        "heat and scalar diffusivities; explicit Adams-Bashforth); leave "
                         "time_step 0",
                         dt, dt_visc);
         }
@@ -1191,7 +1283,7 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
         u->tau0 = 0.5 + 3.0 * s->mat[ref].nu * dt / (dx * dx);
         u->t0 = cfg->temperature;
         u->rhocp0 = s->mat[ref].rho * s->mat[ref].cp;
-        return 0;
+        return thermal_needs(s, cfg, used, ref, err, n);
     }
     if (cfg->time_step > 0.0) {
         dt = cfg->time_step;
@@ -1253,10 +1345,7 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
         }
         const FlMaterial *mt = &s->mat[i];
         if (!(mt->k > 0.0) || !(mt->cp > 0.0)) {
-            return ferr(err, n,
-                        "fluid: heat needs the conductivity and heat capacity of '%s' (its "
-                        "thermal group)",
-                        mt->name);
+            break; /* thermal_needs says what is missing */
         }
         const double alpha = mt->k / (mt->rho * mt->cp);
         const double tg = 0.5 + 4.0 * alpha * dt / (dx * dx);
@@ -1278,14 +1367,7 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
                         cfg->scalar[k].name, U * dx / cfg->scalar[k].diffusivity, tg, tlimit);
         }
     }
-    if (cfg->thermal == FL_THERMAL_BOUSSINESQ && !(cfg->expansion > 0.0) && !s->mat[ref].gas &&
-        !(s->mat[ref].beta > 0.0)) {
-        return ferr(err, n,
-                    "fluid: buoyancy needs the thermal expansion of '%s': give its fluid group an "
-                    "expansion, or the module an expansion",
-                    s->mat[ref].name);
-    }
-    return 0;
+    return thermal_needs(s, cfg, used, ref, err, n);
 }
 
 /* ------------------------------------------------------------------ the model */

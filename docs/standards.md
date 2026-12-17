@@ -853,6 +853,19 @@ Rules:
 - **Terms:** —
 - **Cite as:** Ghia 1982; Schäfer–Turek 1996; NASA TMR
 
+<a id="compressible-flow"></a>
+
+### Compressible-flow numerics and the shock tube
+
+- **Standard:** no formal standard. G. A. Sod, "A survey of several finite difference methods for systems of nonlinear hyperbolic conservation laws", J. Comput. Phys. 27, 1–31 (1978) (the shock tube); E. F. Toro, M. Spruce and W. Speares, "Restoration of the contact surface in the HLL-Riemann solver", Shock Waves 4, 25–34 (1994) (HLLC); E. F. Toro, *Riemann Solvers and Numerical Methods for Fluid Dynamics*, 3rd ed., Springer (2009) (the exact Riemann solver, ch. 4); B. Einfeldt, SIAM J. Numer. Anal. 25, 294–318 (1988) (wave speeds); B. van Leer, J. Comput. Phys. 32, 101–136 (1979) (MUSCL); G.-S. Jiang and C.-W. Shu, J. Comput. Phys. 126, 202–228 (1996) (WENO5); C.-W. Shu and S. Osher, J. Comput. Phys. 77, 439–471 (1988) (SSP Runge–Kutta).
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** —
+- **Definition:** The finite-volume methods of HEM's compressible solver and the exact solution of the Riemann problem its shock tube is validated against.
+- **Terms:** HLLC, MUSCL, WENO, Sod shock tube, Sod's shock tube
+- **Cite as:** Toro 2009
+
 <a id="nafems"></a>
 
 ### NAFEMS benchmarks

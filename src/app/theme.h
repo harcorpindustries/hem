@@ -19,6 +19,9 @@ typedef struct HemRgba {
  * Harc design-token map (docs/design/harc-tokens.json, tools/design_tokens.py) */
 #include "app/theme_tokens.h"
 
+/* the components' sizes, opacities and data colours, by role */
+#include "app/theme_roles.h"
+
 /* typography (ISO 9241-112:2025 and 9241-125:2017: a few sizes, one face per role). The base
  * size in logical px, then each role as a multiple of it; all are multiplied by the display
  * scale. DESIGN.md, "Typography" */
@@ -32,6 +35,13 @@ typedef struct HemRgba {
 /* hairline and stroke widths (logical px) */
 #define HEM_UI_HAIRLINE 1.0f
 
+/* the timeline's scrubber (logical px; DESIGN.md, "Timeline") */
+#define HEM_UI_SCRUB_TRACK  4.0f  /* the track */
+#define HEM_UI_SCRUB_THUMB  12.0f /* the round thumb, across */
+#define HEM_UI_SCRUB_LOOP   8.0f  /* the track inside the loop: twice as thick */
+#define HEM_UI_SCRUB_TICK   2.0f  /* the loop's in and out ticks, wide (the thumb's height) */
+#define HEM_UI_SCRUB_MARKER 8.0f  /* a marker's diamond, across, above the track */
+
 /* categorical colours: probe and S-parameter traces, in order, and particle species. Every
  * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as
  * normal vision (unit.colormap_cvd). The species set is the Okabe-Ito palette (Okabe and Ito
@@ -41,6 +51,29 @@ typedef struct HemRgba {
     { 0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF }
 #define HEM_SPECIES_COLORS                                                                         \
     { 0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00 }
+
+/* the welcome screen's background (DESIGN.md, "Start screen"; src/app/welcome_bg.c): soft
+ * light drifting under the page's glass, never seen except through it. Decoration, not data
+ * and not chrome: no meaning rides on these colours, and the adaptive glass tint keeps the
+ * page's text at 4.5:1 over any of them (unit.welcome_bg). Each light is its colour at its
+ * centre and, from 60 % of its radius, its edge colour, fading out at its rim. */
+#define HEM_COL_WELCOME_TOP       0x10131C /* the sky: lightest at the top centre */
+#define HEM_COL_WELCOME_BASE      0x050506 /* ... fading to this */
+#define HEM_COL_WELCOME_WARM      0xFFB040 /* the warm light, upper left */
+#define HEM_COL_WELCOME_WARM_EDGE 0xFF9F0A
+#define HEM_COL_WELCOME_COOL      0x5AD2EB /* the cool light, right */
+#define HEM_COL_WELCOME_COOL_EDGE 0x40C8E0
+#define HEM_COL_WELCOME_DEEP      0x788CFF /* the deep light, bottom */
+#define HEM_COL_WELCOME_RING      0xFFFFFF /* the slow ripples */
+#define HEM_A_WELCOME_WARM        0.80f    /* opacity at the centre ... */
+#define HEM_A_WELCOME_WARM_EDGE   0.25f    /* ... and at 60 % of the radius */
+#define HEM_A_WELCOME_COOL        0.75f
+#define HEM_A_WELCOME_COOL_EDGE   0.22f
+#define HEM_A_WELCOME_DEEP        0.45f
+#define HEM_A_WELCOME_RING        0.10f  /* the first ripple; the second is 0.8 of it */
+#define HEM_UI_WELCOME_RING_R     320.0f /* a ripple's radius (logical px) ... */
+#define HEM_UI_WELCOME_RING_GAP   30.0f  /* ... its rings' spacing ... */
+#define HEM_UI_WELCOME_RING_W     1.5f   /* ... and their width */
 
 /* layout grid (logical px; multiplied by the display scale). Everything sits on a 4 px base
  * unit: see "Spacing and layout" in DESIGN.md */
