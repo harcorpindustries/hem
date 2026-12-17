@@ -5,6 +5,7 @@
  * errors are seen.
  */
 #include "app/app.h"
+#include "project/project.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -13,6 +14,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define S(x) ((x) * app->w->scale)
@@ -97,9 +99,48 @@ void hem_start_show(App *app) {
     if (!app->examples_dir[0]) {
         (void)hem_path_examples_dir(app->examples_dir, sizeof app->examples_dir);
     }
+    if (!app->recent_info) {
+        app->recent_info = (HemProjectInfo *)calloc(HEM_RECENT_MAX, sizeof(HemProjectInfo));
+    }
     for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
         app->recent_ok[i] = (unsigned char)hem_path_is_file(app->prefs.recent[i]);
+        /* a project says what it is from its manifest alone: no chunk is read */
+        char err[256];
+        app->recent_project[i] =
+            app->recent_ok[i] && app->recent_info && hem_project_is_file(app->prefs.recent[i]) &&
+            hem_project_peek(app->prefs.recent[i], &app->recent_info[i], err, sizeof err) == 0;
     }
+}
+
+/* "Paused at step 400 of 1000", "Done", "Failed: ...", "New" (`info` of a project); the
+ * colour that goes with the word (status colours always come with words). */
+static const char *recent_state(const HemProjectInfo *info, char *buf, size_t n, unsigned *color) {
+    *color = HEM_COL_TEXT_DIM;
+    switch (info->state) {
+    case HEM_PROJECT_DONE:
+        *color = HEM_COL_TEXT;
+        snprintf(buf, n, "Done");
+        break;
+    case HEM_PROJECT_FAILED:
+        *color = HEM_COL_ALERT;
+        snprintf(buf, n, "Failed%s%.80s", info->error[0] ? ": " : "", info->error);
+        break;
+    case HEM_PROJECT_PAUSED:
+    case HEM_PROJECT_RUNNING:
+        *color = HEM_COL_WARN;
+        if (info->steps > 0) {
+            snprintf(buf, n, "Paused at step %ld of %ld", info->step, info->steps);
+        } else if (info->end_time > 0.0) {
+            snprintf(buf, n, "Paused at %.0f %%", 100.0 * info->time / info->end_time);
+        } else {
+            snprintf(buf, n, "Paused");
+        }
+        break;
+    default:
+        snprintf(buf, n, "Not run");
+        break;
+    }
+    return buf;
 }
 
 static int example_available(const App *app, const StartExample *e) {
@@ -171,31 +212,36 @@ static void start_header(App *app, float colw) {
     struct nk_context *ctx = app->w->nk;
     const struct nk_user_font *display = &app->w->ui.font_display->handle;
     const struct nk_user_font *f = ctx->style.font;
-    const float h = S(48), bh = S(32), by = (h - bh) * 0.5f;
-    const float w_open = S(152), w_cont = S(168), gap = S(HEM_UI_GAP);
-    nk_layout_space_begin(ctx, NK_STATIC, h, 3);
+    const float h = S(HEM_UI_START_HEADER_H), bh = S(HEM_UI_BUTTON_LG_H), by = (h - bh) * 0.5f;
+    const float w_open = S(HEM_UI_START_OPEN_W), w_cont = S(HEM_UI_START_CONT_W),
+                gap = S(HEM_UI_GAP);
+    /* the background's Pause button, while the background is shown (WCAG 2.2 2.2.2) */
+    const float w_bg = hem_start_bg_button_width(app);
+    const float w_bgg = w_bg > 0.0f ? w_bg + gap : 0.0f;
+    nk_layout_space_begin(ctx, NK_STATIC, h, 4);
     /* the mark, the name and the version on one baseline */
-    nk_layout_space_push(ctx, nk_rect(0, 0, colw - w_open - w_cont - 2 * gap, h));
+    nk_layout_space_push(ctx, nk_rect(0, 0, colw - w_open - w_cont - 2 * gap - w_bgg, h));
     struct nk_rect b;
     if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-        const float mark = S(32);
+        const float mark = S(HEM_UI_START_MARK);
         hem_ui_draw_mark(cv, b.x, b.y + (b.h - mark) * 0.5f, mark, app->w->scale);
-        const float x = b.x + mark + S(12);
+        const float x = b.x + mark + S(HEM_UI_S3);
         const float bottom = b.y + (b.h + display->height) * 0.5f;
         const float nw = hem_ui_text_bottom(cv, display, x, bottom, "HEM", HEM_COL_TITLE);
         char ver[64];
         snprintf(ver, sizeof ver, "%s", hem_version_string());
         const float vy = bottom - (display->height - f->height) * 0.2f;
-        const float vw = hem_ui_text_bottom(cv, f, x + nw + S(12), vy, ver, HEM_COL_TEXT_DIM);
+        const float vw =
+            hem_ui_text_bottom(cv, f, x + nw + S(HEM_UI_S3), vy, ver, HEM_COL_TEXT_DIM);
         hem_brand_near(&app->brand, HEM_BRAND_HEADER,
                        nk_rect(x, bottom - display->height, nw, display->height));
         hem_brand_near(&app->brand, HEM_BRAND_HEADER,
-                       nk_rect(x + nw + S(12), vy - f->height, vw, f->height));
+                       nk_rect(x + nw + S(HEM_UI_S3), vy - f->height, vw, f->height));
         /* by the company: a hairline, then the HARCORP wordmark at full white, centred on the
          * band. It grows with the window; when room is short the gaps shrink first, then the
          * wordmark down to its least height, and below that it is left out (brand_fit.h) */
-        const float x0 = x + nw + S(12) + vw; /* the end of the version */
+        const float x0 = x + nw + S(HEM_UI_S3) + vw; /* the end of the version */
         const HemBrandFit fit = hem_brand_fit(
             hem_brand_header_h((float)app->w->fb_w / app->w->scale), HEM_UI_BRAND_MIN_H,
             app->brand.wordmark_aspect, b.x + b.w - x0, HEM_UI_BRAND_GAP + HEM_UI_BRAND_PAD + 1.0f,
@@ -203,12 +249,18 @@ static void start_header(App *app, float colw) {
         if (fit.show) {
             const float bx = x0 + S(fit.tight ? HEM_UI_BRAND_GAP_TIGHT : HEM_UI_BRAND_GAP);
             const float cy = b.y + b.h * 0.5f;
-            nk_stroke_line(cv, bx, cy - S(10), bx, cy + S(10), 1.0f, hem_nk(HEM_COL_PRESSED, 255));
+            nk_stroke_line(cv, bx, cy - S(HEM_UI_START_RULE_H), bx, cy + S(HEM_UI_START_RULE_H),
+                           HEM_UI_HAIRLINE_PX, hem_nk(HEM_COL_PRESSED, 255));
             hem_brand_draw_wordmark(
                 ctx, &app->brand, &app->w->ui, HEM_BRAND_HEADER,
-                bx + S(1) + S(fit.tight ? HEM_UI_BRAND_PAD_TIGHT : HEM_UI_BRAND_PAD),
+                bx + S(HEM_UI_NUDGE_SM) + S(fit.tight ? HEM_UI_BRAND_PAD_TIGHT : HEM_UI_BRAND_PAD),
                 cy - fit.h * 0.5f, fit.h, nk_rect(x0, b.y, b.x + b.w - x0, b.h));
         }
+    }
+    if (w_bg > 0.0f) {
+        nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap - w_bgg, by, w_bg, bh));
+        hem_brand_near(&app->brand, HEM_BRAND_HEADER, nk_widget_bounds(ctx));
+        hem_start_bg_button(app);
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
     hem_brand_near(&app->brand, HEM_BRAND_HEADER, nk_widget_bounds(ctx));
@@ -233,16 +285,16 @@ static void start_footer(App *app) {
     snprintf(info, sizeof info, "HEM %s (%s)  \xc2\xb7  %.96s  \xc2\xb7  %s", hem_version_string(),
              hem_git_sha(), app->gpu.adapter_name, hem_gpu_backend_name(app->gpu.backend_type));
     static const char copy[] = "\xc2\xa9 2026 Harcorp Industries";
-    const float w_toggle = S(148),
+    const float w_toggle = S(HEM_UI_START_TOGGLE_W),
                 w_keys = f->width(f->userdata, f->height, "Keyboard shortcuts", 18),
                 w_docs = f->width(f->userdata, f->height, "Documentation", 13),
                 w_copy = f->width(f->userdata, f->height, copy, (int)strlen(copy));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, w_toggle);
-    nk_layout_row_template_push_static(ctx, w_keys + S(2));
-    nk_layout_row_template_push_static(ctx, w_docs + S(2));
-    nk_layout_row_template_push_static(ctx, w_copy + S(2));
+    nk_layout_row_template_push_static(ctx, w_keys + S(HEM_UI_NUDGE));
+    nk_layout_row_template_push_static(ctx, w_docs + S(HEM_UI_NUDGE));
+    nk_layout_row_template_push_static(ctx, w_copy + S(HEM_UI_NUDGE));
     nk_layout_row_template_end(ctx);
     hem_ui_label_fit(ctx, info, HEM_COL_TEXT_DIM, app->w->scale);
     if (hem_ui_toggle(ctx, "Show at startup", &app->prefs.show_start, app->w->scale)) {
@@ -268,9 +320,9 @@ void hem_start_screen(App *app) {
     const struct nk_rect R =
         nk_rect(app->w->r_left.x, app->w->r_left.y,
                 app->w->r_right.x + app->w->r_right.w - app->w->r_left.x, app->w->r_left.h);
-    const float colw = fminf(R.w - S(64), S(1180));
-    const float padx = fmaxf(S(32), (R.w - colw) * 0.5f);
-    const float pady = S(24);
+    const float colw = fminf(R.w - 2 * S(HEM_UI_START_MARGIN), S(HEM_UI_START_MAX_W));
+    const float padx = fmaxf(S(HEM_UI_START_MARGIN), (R.w - colw) * 0.5f);
+    const float pady = S(HEM_UI_S6);
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(padx, pady));
     if (!nk_begin(ctx, "start", R, NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
         nk_end(ctx);
@@ -279,13 +331,14 @@ void hem_start_screen(App *app) {
     }
     const struct nk_user_font *lead = &app->w->ui.font_lead->handle;
     const float gap = ctx->style.window.spacing.y;
-    const float header_h = S(48), footer_h = S(HEM_UI_ROW);
+    const float header_h = S(HEM_UI_START_HEADER_H), footer_h = S(HEM_UI_ROW);
 
     /* header: mark, name and version; Open and Continue on the right */
     start_header(app, colw);
 
     /* body between the header and the footer; it scrolls when the window is short */
-    const float inner_h = fmaxf(S(40), R.h - 2 * pady - header_h - footer_h - 2 * gap);
+    const float inner_h =
+        fmaxf(S(HEM_UI_START_BODY_MIN_H), R.h - 2 * pady - header_h - footer_h - 2 * gap);
     nk_layout_row_dynamic(ctx, inner_h, 1);
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
     if (!nk_group_begin(ctx, "start_body", 0)) {
@@ -295,26 +348,34 @@ void hem_start_screen(App *app) {
         nk_style_pop_vec2(ctx);
         return;
     }
-    spacer(ctx, S(4));
+    spacer(ctx, S(HEM_UI_S1));
     nk_style_push_font(ctx, lead);
-    nk_layout_row_dynamic(ctx, lead->height + S(4), 1);
+    nk_layout_row_dynamic(ctx, lead->height + S(HEM_UI_S1), 1);
     hem_ui_label(ctx, "Simulate antennas, scattering and circuits on your GPU.", HEM_COL_TEXT,
                  NK_TEXT_LEFT);
     nk_style_pop_font(ctx);
-    spacer(ctx, S(8));
+    spacer(ctx, S(HEM_UI_S2));
 
     /* examples on the left, recent files and tips on the right */
-    const float side_w = S(320);
+    const float side_w = S(HEM_UI_START_SIDE_W);
     const float body_w = nk_window_get_content_region(ctx).w;
     const float ex_w = body_w - side_w - ctx->style.window.spacing.x;
-    const int cols = ex_w >= S(3 * 232) ? 3 : 2;
+    const int cols = ex_w >= S(3 * HEM_UI_START_CARD_MIN_W) ? 3 : 2;
     const int n_ex = (int)(sizeof k_examples / sizeof k_examples[0]);
-    const float card_h = S(124), row_h = S(HEM_UI_ROW_TITLE);
-    const float ex_h = row_h + gap + ceilf((float)n_ex / (float)cols) * (card_h + gap) + S(8);
+    const float card_h = S(HEM_UI_START_CARD_H), row_h = S(HEM_UI_ROW_TITLE);
+    const float ex_h =
+        row_h + gap + ceilf((float)n_ex / (float)cols) * (card_h + gap) + S(HEM_UI_S2);
     const int n_tips = (int)(sizeof k_tips / sizeof k_tips[0]);
     const int n_recent = app->prefs.n_recent > 0 ? app->prefs.n_recent : 1;
-    const float side_h = 2 * (row_h + gap) + (float)n_recent * (S(60) + gap) + S(16) +
-                         (float)n_tips * (S(HEM_UI_ROW) + gap) + S(8);
+    /* a project with a run or a recording to go back to has a row of actions under its card */
+    int n_actions = 0;
+    for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX && app->recent_info; ++i) {
+        n_actions += app->recent_project[i] &&
+                     (app->recent_info[i].has_run || app->recent_info[i].has_recording);
+    }
+    const float side_h = 2 * (row_h + gap) + (float)n_recent * (S(HEM_UI_START_RECENT_H) + gap) +
+                         (float)n_actions * (S(HEM_UI_ROW) + gap) + S(HEM_UI_S4) +
+                         (float)n_tips * (S(HEM_UI_ROW) + gap) + S(HEM_UI_S2);
     nk_layout_row_template_begin(ctx, fmaxf(ex_h, side_h));
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, side_w);
@@ -351,17 +412,63 @@ void hem_start_screen(App *app) {
             const char *name = base_name(path);
             char folder[1024];
             snprintf(folder, sizeof folder, "%.*s", (int)(name - path), path);
-            nk_layout_row_dynamic(ctx, S(60), 1);
-            if (hem_ui_card(ctx, NULL, 0, name, folder, app->w->scale)) {
+            const HemProjectInfo *info =
+                app->recent_project[i] && app->recent_info ? &app->recent_info[i] : NULL;
+            char state[160] = "", body[1200] = "";
+            unsigned state_color = HEM_COL_TEXT_DIM;
+            if (info) {
+                /* the project: its title, what its run did, and its file */
+                recent_state(info, state, sizeof state, &state_color);
+                snprintf(body, sizeof body, "%s \xc2\xb7 %s", name, folder);
+            }
+            nk_layout_row_dynamic(ctx, S(HEM_UI_START_RECENT_H), 1);
+            if (hem_ui_card(ctx, info ? state : NULL, state_color,
+                            info && info->title[0] ? info->title : name, info ? body : folder,
+                            app->w->scale)) {
+                app->load_mode = 0;
                 request_load(app, path);
+            }
+            if (info && (info->has_run || info->has_recording)) {
+                /* one click back into it: Resume (the run goes on), Replay (the recording
+                 * plays), Open (as saved); each named for its project for screen readers */
+                nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 3);
+                char label[200];
+                const char *who = info->title[0] ? info->title : name;
+                const int can_resume = info->has_run && info->state != HEM_PROJECT_DONE &&
+                                       info->state != HEM_PROJECT_FAILED;
+                if (can_resume) {
+                    snprintf(label, sizeof label, "Resume %s", who);
+                    if (hem_ui_button_named(ctx, "Resume", label, HEM_BTN_PRIMARY, app->w->scale)) {
+                        app->load_mode = 1;
+                        request_load(app, path);
+                    }
+                } else {
+                    nk_spacing(ctx, 1);
+                }
+                if (info->has_recording) {
+                    snprintf(label, sizeof label, "Replay %s", who);
+                    if (hem_ui_button_named(ctx, "Replay", label, HEM_BTN_SECONDARY,
+                                            app->w->scale)) {
+                        app->load_mode = 2;
+                        request_load(app, path);
+                    }
+                } else {
+                    nk_spacing(ctx, 1);
+                }
+                snprintf(label, sizeof label, "Open %s", who);
+                if (hem_ui_button_named(ctx, "Open", label, HEM_BTN_SECONDARY, app->w->scale)) {
+                    app->load_mode = 0;
+                    request_load(app, path);
+                }
             }
             ++shown;
         }
         if (!shown) {
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
-            hem_ui_label(ctx, "Scenes you open will appear here.", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            hem_ui_label(ctx, "Projects and scenes you open will appear here.", HEM_COL_TEXT_DIM,
+                         NK_TEXT_LEFT);
         }
-        spacer(ctx, S(8));
+        spacer(ctx, S(HEM_UI_S2));
         hem_ui_section(ctx, "Tips", app->w->scale);
         for (int i = 0; i < n_tips; ++i) {
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);

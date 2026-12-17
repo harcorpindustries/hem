@@ -7,10 +7,16 @@ group flows and any other is a solid wall, and the environment gives the ambient
 composition, pressure and temperature), so the air of Mars or a nitrogen glovebox needs no
 settings of its own.
 
-The solver is the **lattice Boltzmann method** (LBM): explicit, local and memory-bound, the best
-fit for GPUs, on the same kind of voxel grid as the electromagnetic and acoustic solvers. A
-second, incompressible finite-volume solver for cross-checks, free-surface flow and compressible
-flow follow in later releases (`solver` will name them).
+The default solver is the **lattice Boltzmann method** (LBM): explicit, local and memory-bound,
+the best fit for GPUs, on the same kind of voxel grid as the electromagnetic and acoustic
+solvers. `solver: projection` is a second, incompressible finite-volume solver on a staggered
+grid with the same boundaries, heat, buoyancy and scalars, for low-speed, very viscous and long
+runs and to cross-check the lattice Boltzmann results ("The projection solver" below). Each
+fluid module runs on its own region, so one scene can hold several regions, each with its own
+solver (`examples/world/fluid_convection_two_solvers.json`). `solver: compressible` solves the
+Euler or Navier-Stokes equations of an ideal gas by finite volumes with shock-capturing fluxes:
+shocks, blasts, high-speed and supersonic air ("The compressible solver" below). Free-surface
+flow follows in a later release.
 
 ## Equations
 
@@ -214,7 +220,10 @@ source of the flow; it is zero in uniform flow (tested).
 `solver: projection` solves the incompressible Navier-Stokes equations on a staggered (MAC)
 grid (Harlow and Welch 1965) on the same cells, with the same boundaries, probes, planes,
 forces, fields and budgets, as a cross-check of the lattice Boltzmann results and for flows
-where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c`).
+where compressibility errors matter. It runs on the CPU in double precision
+(`src/fluid/fluid_proj.c`, the reference) and on the GPU in single precision
+(`src/fluid/fluid_proj_gpu.c`, `shaders/fluid_proj.wgsl`, kernel for kernel the CPU's), chosen by
+`device` as for the lattice Boltzmann solver (`auto`: the GPU from 32768 cells).
 
 - Unknowns: the normal velocity on each cell face, the pressure at cell centres.
 - A step: the advection (conservative, central) and viscous terms by second-order
@@ -223,7 +232,9 @@ where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c
   pressure and outflow faces hold their pressure half a cell away: Dirichlet); then
   `u = u* - grad p`. The divergence left is the pressure solve's residual (`pressure_tolerance`,
   1e-9 by default).
-- The pressure solve is conjugate gradients preconditioned by one multigrid V-cycle (MGPCG).
+- The pressure solve is conjugate gradients preconditioned by one multigrid V-cycle (MGPCG),
+  the shared numerics' `hem_stencil7_mgpcg` on the CPU and `hem_gpu_stencil_mgpcg` on the GPU
+  (docs/numerics.md).
   Coarse levels are Galerkin products `P^T A P` of 2 x 2 x 2 aggregates, so every level is
   symmetric and masked exactly like the fine one whatever the bodies' shapes, and the smoother
   (damped Jacobi, the same before and after) keeps the V-cycle a symmetric preconditioner. The
@@ -234,7 +245,36 @@ where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c
   stops the run with a message.
 - Walls lie on cell faces (bodies are staircases of cells); tangential velocity sees them
   through the ghost value `2 u_wall - u`. One cell across an axis makes the run 2D along it.
-- Not yet: heat and scalars, turbulence models and the GPU (refused with a message).
+- On the GPU the pressure is found as a correction of the step before's: the right side
+  `b - A p` is solved from zero and added, so the solve's residual is relative to the step's
+  change. Single precision measures a relative residual to about 1e-6, so the GPU solves to
+  `max(pressure_tolerance, 1e-5)` of it; the report's divergence shows what remains.
+- Not yet: turbulence models, interpolated (curved) walls and wall functions (turbulence is
+  refused with a message; curved surfaces are staircases).
+
+### Heat, buoyancy and scalars
+
+`thermal` and `scalars` mean the same as for the lattice Boltzmann solver (the options, the
+walls' and faces' conditions, sources, initial conditions, coupled walls and the budget are
+shared), solved by finite volumes on the cells:
+
+- **Fluxes on faces**: on each face between two fluid cells the flux of a field `phi` is
+  `u_f phi_f - D_f (phi_hi - phi_lo)`, with `u_f` the face's normal velocity after the
+  projection (divergence-free) and `D_f` the harmonic mean of the two cells' diffusivities, so
+  what leaves one cell enters the other and the amount is conserved to round-off (tested to
+  1e-12). The face value `phi_f` is van Leer's limited upwind-biased value
+  (`advection: van_leer`, the default: second order where the field is smooth, no new highs or
+  lows, so smoke stays between its inflow and zero) or the mean of the two cells
+  (`advection: central`: second order everywhere, with ripples at sharp fronts).
+- **Walls**: a held temperature or scalar value sits half a cell away (`2 D (value - phi)`), a
+  heat flux enters as given, insulated walls pass nothing; coupled walls take the solid cell's
+  temperature, and the heat each face carries is added to that cell's `name.wall_heat`, exactly
+  what crossed. Inlets carry their `inlet_temperature` and scalars in, open faces carry the
+  cell's value out (zero gradient).
+- **Buoyancy**: `-beta (T - T0) g` on each face from its two cells (the environment's gravity at
+  each cell, or the fixed vector), in the momentum's right side.
+- **Time**: the same second-order Adams-Bashforth step as the momentum, with the explicit
+  diffusion limit `dx^2 / (4 d D)` of the largest diffusivity in the time step.
 
 ### Verification and validation
 
@@ -264,12 +304,94 @@ of the lattice Boltzmann centre line on the same grid); checkpoints bit for bit 
 its force. The cases will also be registered with the validation report framework (PR #128)
 once it is in.
 
+## The compressible solver
+
+`solver: compressible` solves the compressible Euler equations (`equations: euler`) or
+Navier-Stokes equations (`navier_stokes`, the default: viscous stresses with Stokes's
+hypothesis and Fourier conduction) of a calorically perfect ideal gas by finite volumes on the
+region's cells: on the CPU in double precision (`src/fluid/fluid_comp.c`, the reference) and on
+the GPU in single precision (`src/fluid/fluid_comp_gpu.c`, `shaders/fluid_comp.wgsl`, kernel for
+kernel the CPU's, in the same dimensionless units so every value stays near one), chosen by
+`device` (`auto`: the GPU from 32768 cells). The GPU reads back one number per 256 cells each
+step, the fastest wave, to choose the step as the CPU does.
+
+- **Unknowns**: each cell's density, momentum and total energy `E = p / (gamma - 1) + rho
+  |u|^2 / 2`, and `rho phi` of each passive scalar. Each face's flux leaves one cell and enters
+  the next, walls pass no mass or energy, so mass, energy and (but for the walls' pressure)
+  momentum are conserved to round-off (tested to 1e-12).
+- **The gas** comes from the thermodynamics library (docs/physics/thermo.md): the environment's
+  gas mixture (its heat capacity ratio, molar mass, viscosity and conductivity by Sutherland's
+  law and Wilke's rule) or a material whose `fluid` group has `eos: ideal_gas` with `gamma` and
+  `molar_mass`. The module's `temperature` and `pressure` are the reference state: its density
+  and sound speed `c0 = sqrt(gamma R T0 / M)` set the units the solver works in (cells, `rho0`,
+  `c0`), so single-precision storage keeps its digits. One gas per region; liquids are refused.
+- **Reconstruction** (`reconstruction`) of the primitive values to each side of a face:
+  MUSCL ([Toro 2009](../standards.md#compressible-flow)) with a slope limiter (`limiter`:
+  `van_leer`, `minmod`, `mc`), fifth-order WENO (Jiang and Shu 1996; smooth flow to fifth order,
+  shocks without oscillations) or `first_order`. A face whose reconstructed density or pressure
+  is not positive falls back to first order.
+- **Fluxes** (`riemann`): HLLC (Toro, Spruce and Speares 1994) with Einfeldt's wave speeds
+  (contacts and shear layers stay sharp), HLL, or Rusanov.
+- **Time**: strong-stability-preserving Runge-Kutta (`time_integration`: `ssp_rk3`, Shu and
+  Osher 1988, or `ssp_rk2`). Every step is chosen from the state: `dt = cfl dx / max(sum over
+  the axes of |u| + c)` and the explicit diffusion limit; a step that would pass a window's end
+  waits for the next, so results do not depend on the windows. A fixed `time_step` is checked
+  every step and the run stops if it is above the Courant limit.
+- **Boundaries**: walls and symmetry faces mirror the cells (the normal velocity reversed) and
+  pass only their pressure; with viscosity, walls are no-slip (moving walls and spinning bodies
+  as for the other solvers) and `thermal` holds a temperature, a heat flux, the coupled solid's
+  temperature (`name.wall_heat` reports the heat into each solid cell) or nothing. Velocity
+  inlets bring their velocity and `inlet_temperature` with the pressure of the cell inside
+  while the inflow is subsonic, the reference pressure when it is supersonic; pressure outlets
+  hold their pressure while the outflow is subsonic; outflow faces copy the cell inside.
+- **Initial state**: the reference pressure and temperature and `initial_velocity`, then the
+  `initial` entries with their `temperature`, `pressure` (absolute) and velocity: a shock tube or
+  a blast is two entries.
+- **Fields and reports**: `u`, `p` (gauge, relative to the reference pressure), `rho`, `T`,
+  `vorticity`, `lighthill`, `mach` and the scalars; forces on bodies (pressure and shear), probes,
+  planes; `fluid_report`'s `compressible` block has the Mach number, the density range, the total
+  energy and momentum, `gamma` and the sound speed. Gravity acts through `body_force` (the full
+  buoyancy of the density); `thermal: boussinesq` and turbulence models are refused with a
+  message.
+- Not yet: real-gas and liquid equations of state, temperature-dependent viscosity and
+  turbulence models.
+
+### Validation
+
+`unit.fluid_comp`, with tolerances fixed before the runs:
+
+| Case | Reference | Tolerance |
+| --- | --- | --- |
+| Sod's shock tube ([Toro 2009](../standards.md#compressible-flow)), 200 cells, at Sod's time 0.2 | the exact solution of the Riemann problem (Toro, ch. 4) | L1 density error below 0.006 kg/m^2 (MUSCL and WENO5 with HLLC), 0.009 (minmod with HLL; MC with Rusanov and SSP-RK2), 0.015 (first order, and at least 1.3 times MUSCL's); star pressure and velocity within 1 %; the shock within 2 cells |
+| a smooth density wave carried at Mach 0.2 for one crossing, 32, 64, 128 cells | the exact translation | observed L1 order at least 1.6 (MUSCL) and 2.7 (WENO5 with SSP-RK3) |
+| a 1 % sound pulse in the environment's air at 293.15 K | the thermodynamics library's ideal-gas sound speed | 1 % (the report's sound speed to 1e-12) |
+| Couette flow at Mach 0.1 (Navier-Stokes), 16 cells | the exact line | 1 % of the wall speed |
+| a blast in a periodic box, and in a closed box with a body | conservation | mass and energy 1e-12; momentum 1e-12 (periodic) |
+| checkpoints and repeated runs (an inlet, an outlet, a hot wall, a body, a scalar, sources) | the uninterrupted run | bit for bit |
+| GPU against CPU (`gpu.fluid_comp`), the same fixed step: an inlet, an outlet, a hot and a moving wall, a body, WENO5, Navier-Stokes, a scalar and sources | the CPU reference | density 1e-4; velocity 1e-3 of its peak; temperature 1e-2 K; scalar 1e-3 of its peak; force 1e-3 |
+| Sod's shock tube on the GPU, 200 cells | the exact solution | L1 density error below 0.006 kg/m^2 |
+| a blast in a closed box on the GPU | conservation | mass and energy 1e-5 (single precision) |
+| checkpoints and repeated runs on the GPU | the uninterrupted run | bit for bit |
+
+Results (December 2026): Sod L1 density error 0.0028 (MUSCL, HLLC), 0.0024 (WENO5), 0.0043
+(minmod, HLL), 0.0035 (MC, Rusanov, SSP-RK2) and 0.0133 (first order) kg/m², the star pressure and
+velocity within 0.1 %, the shock within 1 cell; observed orders 1.98 (MUSCL) and 4.61 (WENO5);
+sound at 343.25 m/s against 343.23 m/s; Couette 1.3e-5 of the wall speed; mass, energy and
+momentum kept to 2.4e-14 or better. GPU (Apple M3 Pro, Metal): within 2.1e-6 of the CPU's
+density, 3.1e-6 of its peak speed, 8.5e-4 K, 1.1e-6 of the scalar, 1.6e-6 of the force; Sod
+0.0028; mass and energy to 5e-8; checkpoints bit for bit.
+
+Examples: `examples/world/fluid_shock_tube.json` (Sod's tube in air, 200 cells) and
+`examples/world/fluid_blast.json` (a 10 bar blast in a street with a concrete pillar, WENO5, the
+force on the pillar and a pressure gauge).
+
 ## In the app: the Flow view
 
 The **Flow** tab of the working area (also View ▸ Flow, `--view flow`, `app_control` view
 mode `flow`, `window_open` mode `flow`) runs the scene's world and shows its first fluid module
 on a plane of cells: speed, a velocity component, pressure, vorticity, density, temperature,
-Lighthill's source, the heat into walls or any passive scalar, with the bodies in grey, arrows
+Lighthill's source, the heat into walls, the Mach number (compressible) or any passive scalar,
+with the bodies in grey, arrows
 of the in-plane velocity and a colour bar ([viridis](../standards.md#colormaps) for magnitudes, a diverging map centred on
 zero for signed quantities). The plane defaults to the middle of the thinnest axis, the plane of
 a 2D run. The side bar has the Reynolds number, the fastest cell's Mach number and speed, the
@@ -312,6 +434,41 @@ Tolerances are fixed before the runs and are not loosened.
 | checkpoints with heat and scalars | the uninterrupted run | bit for bit (CPU and GPU) |
 | gas transport | Incropera et al., table A.4; CRC | air viscosity 1 %, conductivity 3 %; CO2 3 % and 6 %; argon 3 % |
 
+Validated in CI by `unit.fluid_proj_heat`, `unit.fluid_proj_convection` and
+`unit.fluid_proj_cylinder` with the lattice Boltzmann cases' tolerances:
+
+| Case | Reference | Tolerance |
+| --- | --- | --- |
+| plane Couette, 16 cells | the exact line | 1e-4 of the wall speed |
+| conduction between two temperatures, and from a heat flux | the exact lines | 1e-4 of the span |
+| a puff of a scalar in uniform flow (central) | its moments | amount 1e-12; speed 1e-6; spread 0.5 % of the diffusivity |
+| a puff of a scalar in uniform flow (van Leer) | conservation, no new extrema | amount 1e-12; values within [0, 1] to 1e-12; speed 1 % |
+| heat and scalar sources | the amounts put in | 1e-9 |
+| natural convection, 48 x 48 | de Vahl Davis (1983) | Nu within 3 % at Ra 1e3 (Earth) and 1e4 (Mars, from the environment) |
+| natural convection, Ra 1e4, 48 x 48 | the lattice Boltzmann solver on the same grid | Nu within 2 %; centre-line velocity within 3 % of its peak |
+| a copper plate in a heat module heats the cavity | de Vahl Davis, Ra 1e4 | Nu within 3 %; heat through the coupling within 5 % |
+| flow past a cylinder, Re 100, D = 10 cells (staircase) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean Cl within 0.1 of zero |
+| checkpoints and repeated runs with heat and a scalar | the uninterrupted run | bit for bit |
+| GPU against CPU (`gpu.fluid_proj`): an inlet, an outlet, a moving wall, symmetry, two bodies, Boussinesq heat, a scalar, sources, a force and a probe | the CPU reference | velocity 1e-3 of its peak; temperature 1e-3 K; scalar 1e-4 of its peak; force and probe series 1e-3 |
+| the lid-driven cavity at Re 100, 64 x 64, on the GPU (nightly, `gpu.fluid_proj_full`) | Ghia, Ghia and Shin (1982) | 0.02 of the lid speed |
+| natural convection at Ra 1e5, 64 x 64, on the GPU (nightly) | de Vahl Davis (1983) | Nu within 3 % of 4.519 |
+| checkpoints and repeated runs on the GPU | the uninterrupted run | bit for bit |
+
+GPU results (Apple M3 Pro, Metal, December 2026): the busy scene within 1.5e-7 of the CPU's peak
+velocity, 3e-5 K, 1.7e-6 of the scalar's peak, 1.2e-6 of the force; the cavity 0.0036 of the
+lid speed from Ghia in 8 pressure iterations a step; natural convection at Ra 1e5 Nu 4.559
+(0.88 % from 4.519); checkpoints and repeated runs bit for bit. The shared multigrid takes
+14, 17 and 20 iterations to 1e-10 on 16, 32 and 64 cells of a masked anisotropic box on the CPU,
+and 12 to 16 iterations to 1e-5 on the GPU.
+
+Results in CI (December 2026): Couette 5.7e-7 of the wall speed; conduction exact to the
+float fields; the puff's amount kept to 2e-15 (central), its values within [0, 0.70] (van
+Leer); natural convection Nu 1.1186 at Ra 1e3 (0.06 % from 1.118) and 2.2529 at Ra 1e4 on Mars
+(0.44 % from 2.243); the lattice Boltzmann solver's Nu 0.23 % below and its centre-line velocity
+within 1.24 % of its peak; the copper plate Nu 2.2528 and 8.816e-4 W through the coupling (0.56 %
+from Nu); the cylinder St 0.1746, mean Cd 1.215 (10 % below 1.35: the staircase cylinder with
+D = 10 cells) and mean Cl -0.0005.
+
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
@@ -323,6 +480,9 @@ Tolerances are fixed before the runs and are not loosened.
   about 24 to 30 D / U, with or without the outlet's layer, and TRT at the velocity inlet after
   about 48 D / U (measured in CI). Near tau 1/2 with open faces, use BGK or finer cells.
 - `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
+- `examples/world/fluid_convection_two_solvers.json`: natural convection of air in two square
+  cavities side by side (Ra about 7.6e3), one by the lattice Boltzmann method and one by
+  projection, for comparing the two on the same physics in one run.
 - `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
   turbulence and a log-law wall function on the ground.
 - `examples/world/fluid_heated_plate.json`: a heat module's aluminium plate with a 20 W heater

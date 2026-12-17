@@ -291,6 +291,25 @@ jobs:
             build/hidpi-display/*.json
           if-no-files-found: warn
 
+      # what the glass blur costs on the software rasterizers (lavapipe, WARP), with one solver
+      # step a frame: each container's region (now), the whole frame per container (HEM 1.9) and
+      # glass drawn solid (DESIGN.md, "How HEM draws glass"); informational
+      - name: Glass cost on the software rasterizer (informational)
+        if: env.RUN == 'true' && (matrix.gui || runner.os == 'Windows')
+        continue-on-error: true
+        shell: bash
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+          HEM_SCREEN: "3840x2160:0x0:1"
+          HEM_CONFIG_DIR: build/glass-cost-config
+        run: |
+          hem=build/hem; run=""
+          if [ "$RUNNER_OS" = "Windows" ]; then hem=build/Release/hem.exe; else run="xvfb-run -a -s '-screen 0 1920x1080x24'"; fi
+          for mode in "" --glass-whole --reduce-transparency; do
+            echo "glass cost: ${mode:-regions}"
+            eval $run "$hem" --smoke-test 20 --smoke-steps 1 --size 1600x900 --menu file $mode 2>&1 | grep -E "perf:|gpu:" || true
+          done
+
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
         run: |
@@ -596,7 +615,7 @@ jobs:
             cat format.patch
             exit 1
           fi
-      - name: Design tokens (the map's checks, the generated headers, no rims)
+      - name: Design tokens (the map's checks, the generated headers, no rims, tokens by role)
         env:
           HEM_CLANG_FORMAT: clang-format-18
         run: |
@@ -604,6 +623,8 @@ jobs:
           python3 tools/design_tokens.py check-header
           python3 tests/lint/no_rims.py .
           python3 tests/lint/radius_cap.py .
+          python3 tests/lint/ui_tokens.py --self-test
+          python3 tests/lint/ui_tokens.py .
       - name: Upload format patch
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

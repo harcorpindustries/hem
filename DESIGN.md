@@ -326,6 +326,12 @@ right for all three.
 | `HEM_UI_R_LG` | 8 px | Sheets and dialogs |
 | `HEM_UI_RADIUS_MAX` | 8 px | Hard cap; never exceeded (a user exception to Harc's 12 px) |
 
+The component roles in `theme_roles.h` name the radii that have a job of their own:
+`HEM_UI_R_CHIP` (`HEM_UI_R_ICON`, 6 px: cards and chips over the view and plots, tooltips),
+`HEM_UI_R_TRACK` (3 px: slider and scroll tracks and thumbs), `HEM_UI_R_INSET` (3 px: the
+small chip in a plot's corner), `HEM_UI_R_SCROLL` (1.5 px: a menu's scroll indicator),
+`HEM_UI_R_SWATCH` (1 device px: plot legend swatches) and `HEM_UI_R_BACKDROP` (`HEM_UI_R_MD`).
+
 ### Corner radii
 
 No component's corner radius is above 8 px at 1x; it scales with the interface size (16 px at
@@ -428,18 +434,57 @@ of ISO 9241-125:2017 (visual presentation of information). In HEM that means:
 - Related items are grouped by space and alignment, not by lines.
 - Colour, size and position are consistent, so the same thing always looks the same.
 
-`src/app/theme.h` holds every value as a token: the palette and derived tones, the type
-sizes (`HEM_TYPE_*`), the radii and the 4 px grid (`HEM_UI_*`). CI checks that the app's
-drawing code uses them (`unit.ui_tokens`, `tests/lint/ui_tokens.py`):
+Every colour, radius, size, stroke width, opacity and type size the app draws is a **token
+named for its role** (PLAN.md Phase 12c item 3), never a number in the drawing code. The
+tokens live in three headers under `src/app/`:
 
-- **Type sizes are gated.** No font size is written as a number in `src/app/*.c`.
-- **Colours are gated as a ratchet.** A six-digit hex colour belongs in `theme.h`. Files that
-  still hold some (the 3D view's object palette, the particles' energy ramp, the plot
-  defines of the results and sound views) are listed in `tests/lint/ui_tokens_baseline.json`
-  with their count. The count may go down but not up. A new file gets a warning.
-- **Literal sizes in `S(...)` are reported.** A file with more than its baseline gets a
-  warning. Strokes, icon geometry and 1–3 px offsets are fine as numbers, so this check is
-  not gated. New layout code uses the `HEM_UI_*` tokens.
+| Header | Holds |
+| --- | --- |
+| `theme_tokens.h` | generated from the Harc map: the palette and text levels, the radii (`HEM_UI_R_*`), the 4 px spacing scale (`HEM_UI_S1` to `HEM_UI_S10`), glass, shadow, motion and the focus ring |
+| `theme.h` | the type sizes (`HEM_TYPE_*`), the layout grid (`HEM_UI_ROW`, `HEM_UI_GAP` and the rest below), the brand sizes and the trace and species colours |
+| `theme_roles.h` | the component roles: each sheet's, card's, plot's and bar's sizes, stroke widths (`HEM_UI_STROKE_*`), opacities over data and glass (`HEM_A_*`), the column and log limits, and the data colours of the plots and the 3D view |
+
+A role whose value is a step of a Harc scale is written as that step
+(`#define HEM_UI_SHEET_PAD HEM_UI_S6`), so the scale stays the one source and a later density
+or touch mode changes the scale, not the code. Gaps, padding and offsets on the 4 px grid use
+the spacing scale directly (`S(HEM_UI_S3)`); a size with its own job (a column width, a card
+height, a sheet's size, a breakpoint) has a role token. Two small roles cover the fine
+geometry the grid can't: `HEM_UI_NUDGE` (2 px) and `HEM_UI_NUDGE_SM` (1 px), the optical
+nudges of text and marks and the slack beside measured text, and `HEM_UI_HAIRLINE_PX`, one
+device pixel at any scale for grid lines and guides. Icon shapes are drawn in their own unit
+box (`draw_icon()`: a point at `0.45f * s` where `s` is the icon's size) and HEM's mark in the
+100-unit square of its SVG; those proportions are the shapes themselves, not sizes.
+
+The data colours (the result plots' wells and grids, the flow view's bodies and arrows, the
+3D view's objects and axes, viridis, the particles' energy ramp) are tokens too, with the
+values they had, so moving them changed no pixel. The result, sound and flow plots still
+draw their wells and grids in the HEM 1.7 greens (`HEM_COL_PLOT_WELL`, `HEM_COL_PLOT_GRID`,
+`HEM_COL_PLOT_GRID_2`), a shade off the chrome's `HEM_COL_WELL` and `HEM_COL_GRID`; bringing
+them together is a visible change, left for its own review.
+
+**The check** (`tests/lint/ui_tokens.py`, `unit.ui_tokens`, and the format job) is a gate with
+no baseline. In `src/app/*.c` and the app's headers other than the three token headers, with
+comments and strings left out, it fails:
+
+1. a colour as a number: a hex colour, a Nuklear colour made from numbers (`nk_rgb()`,
+   `nk_rgba()`, `nk_rgb_f()` and the rest, `(struct nk_color){...}`), `HEM_RGB()` of a number,
+   or an opacity as a number in `hem_nk(colour, alpha)` other than 255 (the token as it is) or
+   0 (nothing drawn);
+2. a size as a number: a number in `S(...)`, or a number times the window's scale
+   (`8.0f * s`, `scale * 2`, `(HEM_UI_INSET_Y + 28.0f) * s`), where the scale is
+   `app->w->scale`, `g_fs->scale`, a parameter named `scale` or a local set to one of them in
+   the same function; a count of a token (`3 * HEM_UI_TOOL_ICON`) is not a size;
+3. a radius as a number other than 0 in `nk_fill_rect`, `nk_stroke_rect` and `hem_ui_glass`;
+4. a stroke width as a number in a Nuklear or `hem_vec_*` stroke;
+5. a type size as a number (the base is `HEM_TYPE_BASE`, each role a `HEM_TYPE_*` multiple);
+6. a `#define` in a source file whose value is a float (`300.0f`): a size or a layout fraction
+   belongs in `theme_roles.h`.
+
+A line that must keep a number for a reason that is not a design value says why with
+`token-lint: ok: <reason>` on it or on the line above (the reason is required): the
+comfortable scale's sixteenths, the reach of the glass's shadow and a test's crop are the
+only three. `unit.ui_tokens_self_test` feeds the check snippets that must fail and pass, so a
+change that blinds it fails too.
 
 ### The grid
 
@@ -845,6 +890,25 @@ With glass on screen the frame is drawn into a copy and copied to the window at 
 bend moves the backdrop sample inward within 12 px of the edge, more near the edge; it draws
 no line.
 
+Each container's passes are drawn only over the texels it reaches (`src/app/glass_region.c`):
+the Gaussian's second pass over the texels its rectangle samples (and one more on each side
+for the antialiased edge and the sampler), the first pass over those grown by the taps, and
+each halving over what the level below it reads. A pass costs its texels on a software
+rasterizer (lavapipe on Linux and WARP on Windows, which CI's GUI tests use), and blurring
+the whole frame at every level for every container was most of a frame there: a menu or a
+sheet over static chrome is blurred at half size with 37 taps a pass. Inside the container
+the texels are the same numbers the whole-frame passes gave. `unit.glass_region` blurs random
+frames both ways in a model of the shader, with every texel outside the regions not a number,
+and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
+screenshot's frame again with every pass over the whole frame and fails if one pixel differs
+(`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
+CI). `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
+drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
+the running slice, glass against solid on lavapipe: the glass's share of a frame went from
+60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
+68.0 ms to 21.8 ms.
+
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
 changes?" dialog, combo lists, and the view tabs over the viewport. Tooltips and notices stay
@@ -1043,7 +1107,7 @@ glass doesn't bend.
 | --- | --- | --- | --- | --- |
 | Reduce Transparency | Reduce transparency | Transparency effects off | none (HEM's own setting only) | All glass solid |
 | Increase Contrast | Increase contrast | A contrast theme on | High Contrast | All glass solid |
-| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant |
+| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant; the welcome background holds still |
 
 HEM reads them (`src/platform/os_prefs.c`) every two seconds on macOS (`NSWorkspace`) and
 Windows (the `EnableTransparency` registry value and `SystemParametersInfo`), and once at start
@@ -1068,6 +1132,7 @@ accessibility tree and each readable and settable over MCP (`app_control` view a
 | Increase contrast | Follow the system, On, Off | `increase_contrast` |
 | Reduce motion | Follow the system, On, Off | `reduce_motion` |
 | Refraction bend | On (default), Off; only ever over a still backdrop | `refraction_bend` |
+| Moving welcome background | On (default), Off; the welcome screen's Pause background does the same | `welcome_motion` |
 
 Glass transparency only biases the adaptive tint between the lightest contrast-safe tint
 (Most transparent) and 82 % (More solid): it can't take the glass under 4.5:1 for label-2. A
@@ -1387,6 +1452,10 @@ their arcs cut at the device's size within 0.2 px. None is a picture. The rounde
 same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
 whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
 
+A software rasterizer runs every branch of the fragment shader for every pixel, so each
+kind's code is kept short: text and images return before the distance is taken, and the
+triangle's three edges are worked out without an array or a loop.
+
 Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
 clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
 the last frame of a run is 6 604 vertices (1 651 quads) in 18 draw calls, where `nk_convert`
@@ -1419,7 +1488,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open…, Open recent ▸, Examples ▸, Reload from disk · Save, Save as…, Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
@@ -1583,6 +1652,7 @@ outside, or the click that opened the sheet, never closes one.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open (the cursor
   and the focus ring both start there), and **Open** / **Save** (primary) and **Cancel**.
+  A typed path that ends with `.json` saves the scene file; any other saves a project.
   Enter confirms. Tab takes the cursor out of the field and on to the buttons, as in a
   system dialog; Tab back to the field and Space or Enter puts the cursor in it again.
 
@@ -1793,6 +1863,52 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   ellipsis when long) and its tree. If no file has been chosen yet, Save behaves like Save
   as. Save always writes the scene's own file (the one it was loaded from or last saved
   to); Reload reads it again. Exports are named after the scene's file too.
+- **Projects (`.hem`, docs/hem-format.md):** Save as writes a project: the scene with its
+  materials, the view settings (view, slice, camera, volume, run speed, particles, the Flow
+  and Sound views, the selection, hidden objects) and the workspace layout (column sizes,
+  collapsed panels, focus, view and panel windows). Open takes a project or a scene file
+  (`.json`, imported as before); a project reopens as it was left, its windows included.
+  A scene opened from a `.json` file is saved back to that file by Save, so a scene file is
+  never turned into something else unasked; Save as offers the same name with `.hem`, and
+  File > Export > Scene (.json)… writes the scene alone without changing the open file. Mesh
+  files go into the project (Settings > Projects > Mesh files: Embed in the project, or Refer
+  to their files), so it opens on any machine. A
+  project's settings or layout that do not pass their option sets (`project.settings`,
+  `project.layout`) are left out with a warning in the log; the scene still opens. Saving
+  goes through a `.part` file that is checked before it replaces the old project, so a full
+  disk or a crash never damages it; a failed save says why in a notice.
+- **The run in a project:** Save keeps the run's state (the solver and the world), so Open
+  brings the run back paused where it stopped and Run (Space) goes on, bit for bit as if it
+  had never stopped. It is not kept while the scene has edits that are not applied (the log
+  says so), during an S-parameter sweep, or after the run went unstable. A project whose
+  scene was changed after its run was saved opens without the run, with a warning in the
+  log. MCP's `project_open` with mode `resume` (and `app_control`'s `project_open` action)
+  opens and runs on at once.
+- **Autosave and crash recovery:** Settings > Projects > Autosave (Off, every 1, 2, 5, 10 or
+  15 minutes; 5 by default) keeps a copy of the work, its run included, in the recovery
+  folder of the settings folder, apart from the user's files: only when the scene or the run
+  changed since the last save or autosave, and never during a sweep. Each running HEM writes
+  its own copy beside a lock file with its process id and removes both when it closes
+  normally. At the next start, a copy whose session is no longer running opens the
+  "Recover unsaved work?" card (the confirmation card: **Recover** primary, **Discard**
+  danger, **Not now** secondary). Recover opens it as unsaved work that belongs to its own
+  file, so Save writes there; Discard deletes the copy; Not now keeps it for the next start.
+  Scripted runs (smoke tests, the tour) neither autosave nor offer recovery.
+- **The recording in a project:** Save also keeps the timeline's frames and every probe, so a
+  finished run replays and scrubs without running again; Open loads them into the timeline
+  on the recorded plane (mode `replay` plays them from the first frame). Settings >
+  Projects holds what Save keeps: Keep the run, Keep the recording, and Recording: Exact
+  (lossless) or Within an error bound, with the electric and magnetic bounds as quantity
+  fields. A recording kept within a bound says so above the colour bar while it is replayed
+  ("Recorded within ±1 mV/m"), so the bound is shown wherever its frames are. The parameters of
+  Save and Open are the option sets `op.project.save` and `op.project.open`, which MCP's
+  `project_save` and `project_open` take too.
+- **The recording budget before a run:** under Run, above the pre-run checks, one dim note
+  says what the timeline will record of the plane on view before the run starts ("Recording:
+  600 frames of 101 × 101, 147 MB on the GPU, about 70 MB saved"), with "(not saved)" when
+  Settings > Projects does not keep the recording, and the saved size within a bound when one
+  is set, so the memory and the file's size are known before they are spent. The note goes
+  once the run starts (step 0 only), so it takes no room from the panel while it runs.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, the path prompt sheet asks for the path instead.
@@ -1816,16 +1932,17 @@ startup** toggle turns that off) and from File or Help > Welcome screen. It repl
 Scene, viewport and Simulation columns with one panel, and the log stays, so load errors
 remain visible. There is no separate header bar: the brand line (the mark, HEM, the version,
 the divider and the HARCORP wordmark) sits on the page at the top left, with its controls on
-the right as plain controls, no bar background, glass or solid, behind them. Where the menus
+the right as plain controls, no bar background behind them: they share the page's one glass
+layer (Background, below). Where the menus
 are the system's (macOS) the top bar is not drawn and the page starts at the top; where HEM
 draws its own menus (Windows, Linux) they stay above the page as plain controls, with no bar.
 
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
   - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
-    and the version in dim text on the same baseline; on the right **Open scene…**
-    (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
-    centred in the band.
+    and the version in dim text on the same baseline; on the right **Pause background**
+    (secondary, while the background is shown), **Open scene…** (primary, 152 px) and
+    **Continue to editor** (secondary, 168 px), 32 px high and centred in the band.
   - **Body:** scrolls when the window is short. One lead line in text colour (Inter
     ×1.22), then examples on the left and a 320 px side column on the right.
   - **Footer (24 px):** dim "HEM version (commit) · GPU · backend" (cut with an ellipsis
@@ -1837,11 +1954,62 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
   Each has a dim kicker naming the category (accent for the built-in demo), a title and a
   wrapped dim description. A card loads its example and opens the view that suits it
   (S-parameters for port examples, 3D for the STL mesh).
-- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards with the file
-  name as title and the folder as body; files that no longer exist are hidden. Tips are
+- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards; files that no
+  longer exist are hidden. A scene file's card has its name as title and its folder as body.
+  A project's card says what it is from its manifest alone (no chunk is read): its title, a
+  kicker with the run's state in words ("Not run", "Paused at step 400 of 1000", "Done",
+  "Failed: …"; paused in the warning colour, failed in the alert colour, the others dim) and
+  its file and folder as body. Under a project that kept its run or its recording, one row
+  of up to three buttons goes straight back into it: **Resume** (primary: opens it and the
+  run goes on; only for a run that is not done or failed), **Replay** (the recording plays
+  from the first frame) and **Open** (as saved; so does a click on the card). Each button's
+  name for screen readers includes the project's title ("Resume Patch antenna"). Tips are
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
-  secondary button. No border, no shadow.
+  secondary button. No border, no shadow. The fill is solid, so a card's text keeps its
+  contrast whatever the background does.
+- **Background** (`src/app/welcome_bg.c`, `shaders/backdrop.wgsl`; PLAN.md Phase 12b item 6):
+  the whole page, the brand line and HEM's own menus included, sits on one glass layer over a
+  bright, slow background, as in the approved mock-ups: a dark sky (`HEM_COL_WELCOME_TOP` to
+  `HEM_COL_WELCOME_BASE`), three soft lights (warm upper left, cool right, deep at the bottom;
+  `HEM_COL_WELCOME_*` and their `HEM_A_WELCOME_*` opacities in `theme.h`) drifting and
+  breathing on 32, 40 and 36 s cycles, and two faint ripples (rings `HEM_UI_WELCOME_RING_GAP`
+  apart, at most 5 % white) growing and fading on a 20 s cycle (the mock-ups' 16 s, lengthened
+  to the plan's 20 s or more). It is decoration: no meaning rides on its colours, and no data
+  is drawn on it.
+  - **Contrast** ([WCAG 2.2](docs/standards.md#wcag) 1.4.3). The page's glass takes its
+    adaptive tint from the brightest channel of the background under it, so label and
+    label-2 keep 4.5:1 over every frame; label-3 steps up to label-2 on the page
+    (`hem_ui_glass_text`), coloured text keeps its solid patch (rule (a)), and cards and
+    buttons are solid fills. `unit.welcome_bg` computes the background on the CPU with the
+    shader's sums over a 48 × 27 grid every 0.5 s for 400 s, at 1x and 2x, and checks label
+    and label-2 on the glass at every point (lowest 11.21:1 and 5.41:1).
+  - **No flashing** (2.3.1). Every cycle is 20 s or longer, and no point's relative luminance
+    changes by 0.1 within a third of a second even before the glass blurs it (the largest
+    change is 0.027; `unit.welcome_bg`).
+  - **Pause** (2.2.2). **Pause background** in the header (a secondary button with the pause
+    icon, before **Open scene…**; **Play background** when paused) stops it where it is; it
+    is in the Tab order, a named button for screen readers, and the same setting as
+    Settings > Appearance > Moving welcome background and MCP `app_control` view
+    `welcome_motion` (saved in the prefs).
+  - **When it moves.** Only while the welcome screen is open on the main window, the window
+    has the focus, glass is drawn and motion is not reduced (the system's setting or HEM's
+    own), and it isn't paused. Otherwise it holds still where it was (and with glass drawn
+    solid the page is solid `HEM_COL_PANEL` as before, the background not drawn at all).
+    The state's `view.welcome_background` is `moving`, `still` or `hidden`.
+  - **Cost.** While the background is the only thing that moves, the app draws
+    `HEM_WELCOME_FPS` (15) frames a second and waits for input between them, instead of
+    drawing at the display's rate; still, it goes idle as before. A light's edge moves about
+    1 px a frame and the page's glass blurs it by 28 px, so 15 frames look smooth. The
+    background is one full-window triangle of a few dozen arithmetic operations a pixel, and
+    the page glass is one blur (the live setting, 28 px, with no bend: rule (e)). Over a
+    moving background the glass is the live kind; held still, it is static and may bend.
+    `gui.idle_welcome` counts the frames drawn in 3 s with it moving (at most 18 a second)
+    and `gui.idle_welcome_reduced` with Reduce Motion (at most 4). Measured on an M3 Pro at
+    2x, 1600 × 900 logical px, over 10 s: moving, 13.9 frames a second and 0.19 s of CPU a
+    second for the whole app; held still (Reduce Motion), 1 frame a second and 0.12 s.
+  - **Screenshots.** `gui.smoke_start_glass` (`--welcome-time 16`: the lights halfway) and
+    `gui.smoke_start_reduced` (Reduce Motion: the same page, still).
 - **Keys:** Esc closes the screen; the menus and the file shortcuts (New, Open, Quit, F1)
   work, other shortcuts are ignored while it is open.
 - **Settings:** recent files and the startup toggle are saved in `prefs.txt` in the user
@@ -1898,7 +2066,8 @@ with the recording when the view returns to its plane.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
   one another (`--draw-check-here`). It shows once two frames exist. Left to right:
   previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
-  the scrubber, which takes the remaining width; 16 px; **Go to** and a typed step field (the
+  the scrubber, which takes the remaining width; 8 px; **Loop and markers** (a "more" button,
+  below); 16 px; **Go to** and a typed step field (the
   recorded frame at or before that solver step is shown); the time in JetBrains Mono,
   right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
   menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
@@ -1913,22 +2082,47 @@ with the recording when the view returns to its plane.
   palette, and MCP `timeline_seek` `recorded_plane`). Switching between 3D and the slice never
   moves the plane. `gui.timeline_views` runs the demo to its end, then goes 3D, slice, 3D,
   slice, to another plane and back, and fails if the bar goes away.
-- **The full playback bar (to come):** the layout canvas's bar also has a loop region between
-  in and out handles (Loop in-out, I and O), markers (+ Marker, orange diamonds on the track),
-  an 18 px knob, the bar across the view's whole bottom edge with the side panels ending above
-  it, and the colour bar on its own chip above the bar. These are a follow-up.
+- **Loop and markers** (`src/app/timeline_marks.c`): a loop between an in and an out point,
+  and up to 32 markers, each kept as the solver step of a recorded frame, so they stay put
+  while a run goes on recording; a new recording drops them. Setting the in point after the
+  out point clears the out point, and the other way round; with only one point set, the loop
+  runs from it to the recording's end or from its start. While a loop is set, Play starts at
+  its first frame (unless the frame on screen is inside it) and playback goes round it until
+  paused. On the track the loop is the track twice as thick (8 px) between two white ticks the
+  height of the thumb, played and unplayed as along the rest, and a marker is an 8 px white
+  diamond just above the track: shapes and thickness tell them apart, not colour
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). They are white rather than the layout canvas's
+  orange because the bar is glass over the live view, where a coloured mark would need a solid
+  patch (rule (a)); white on glass over a white backdrop is 9.89:1 (3:1 needed, 1.4.11). The
+  commands are in one place, the timeline's context menu, which the bar's **Loop and markers**
+  button (Tab to it, Space) opens: Set loop in (I), Set loop out (O), Clear loop in
+  (Shift+I), Clear loop out (Shift+O), Clear loop; Add marker (M), Remove marker (Shift+M),
+  Previous marker (Up), Next marker (Down), Go to marker (a list of every marker by step and
+  time) and Clear markers. The same commands are under Simulation > Loop and markers and Go to
+  marker, so the command palette and the macOS menu bar find them. I with an object selected
+  stays Isolate; Shift+I and the menu still reach the loop then. MCP `timeline_seek` takes
+  `loop_in`, `loop_out` (a solver step, or −1 to clear), `clear_loop`, `add_marker`,
+  `remove_marker`, `clear_markers` and `marker` (`next`, `previous`), and the state reports
+  `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers`.
+  `unit.timeline_marks` tests the points, the markers and playback round a loop;
+  `gui.smoke_timeline_row_marks` takes a close-up of the row with a loop and three markers.
+- **The full playback bar (to come):** the layout canvas's bar also has an 18 px knob, the bar
+  across the view's whole bottom edge with the side panels ending above it, and the colour bar
+  on its own chip above the bar. These are a follow-up.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
   the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
-  slider for screen readers. `gui.smoke_timeline_row`, `_review` and `_narrow` take close-up
+  slider for screen readers. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
   screenshots of the row (`--timeline-shot`).
 - **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
   marker at the replayed step next to the warn line at the live step. Play runs at the chosen
   speed (30 recorded frames a second at 1x) and stops on the last frame; Play on the last
   frame starts again from the first.
 - **Keys:** Left / Right step one recorded frame while the bar is on screen, Shift with them
-  ten; J one frame back, K pause, L play; Space runs or pauses the solver; Esc returns to
-  live. The MCP `timeline_seek` tool takes `step` (Go to), `speed` and `play`, and the state
-  reports `timeline.step` and `timeline.speed`.
+  ten; J one frame back, K pause, L play; I and O set the loop's in and out point, Shift+I and
+  Shift+O clear them; M adds a marker, Shift+M removes it, Up and Down go to the previous and
+  next marker; Space runs or pauses the solver; Esc returns to live. The MCP `timeline_seek`
+  tool takes `step` (Go to), `speed`, `play` and the loop and marker fields above, and the
+  state reports `timeline.step`, `timeline.speed`, `timeline.loop` and `timeline.markers`.
 
 ### Agent link
 
@@ -2101,6 +2295,11 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   **Structures** (`src/app/results.c`). It is 680 px wide, narrower in a narrow viewport;
   below 640 px the labels shorten to Slice / 3D / Far / S-par. / Phot. / Sound / Flow /
   Struct. The other views replace the field slice and keep the same rounded card behind them.
+- **Flow view** (`src/app/flow_view.c`): its quantity list holds only what the module publishes,
+  so a compressible run adds **Mach number** (viridis, like every magnitude) and its side bar
+  swaps the lattice Boltzmann solver's relaxation time for the density range (kg/m³), the sound
+  speed and the gas's heat capacity ratio, each row with its unit. Agents pick the same quantity
+  with `app_control` view `flow_quantity: mach`.
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
 - **Far field:**
@@ -2293,11 +2492,13 @@ the value is when the target changes. Hover and press fade exponentially toward 
 Because both use frame time, they behave the same at any frame rate. First appearance never
 animates: switches and segmented controls start at their current value. Under Reduce Motion
 (the system's or HEM's own setting, "OS preferences" above) every value jumps to its target,
-the running status stops pulsing and glass doesn't bend.
+the running status stops pulsing, glass doesn't bend and the welcome screen's background
+holds still.
 
 **Idle:** when nothing moves (no run, sweep, timeline playback, photon build-up, fading
 notice, drag or read in flight), frames continue for 1 s after the last input so easing and
 reads settle, then the app waits for the next event and draws once a second for the clock.
+The welcome screen's moving background alone draws 15 frames a second ("Start screen").
 Any input or agent request wakes it at once. While a run moves, the solver's steps run on
 the GPU while the app builds the frame, and the app waits for them only before drawing.
 
@@ -2351,6 +2552,9 @@ the same without the budget, for comparison.
 | F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames (Shift: ten at a time) |
 | J / K / L | One recorded frame back, pause, play the recording |
+| I / O, Shift+I / Shift+O | Set the timeline's loop in / out point at the frame on screen; clear it (I with an object selected isolates it) |
+| M, Shift+M | Add a marker on the timeline at the frame on screen, remove it |
+| Up / Down | Previous / next marker on the timeline |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard

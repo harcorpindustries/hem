@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.9.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.10.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -43,6 +43,8 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/acoustics.wgsl
   shaders/lbm.wgsl
   shaders/struct.wgsl
+  shaders/fluid_proj.wgsl
+  shaders/fluid_comp.wgsl
   data/materials/library.json
 )
 # the material library's names as a constant table
@@ -92,6 +94,9 @@ set(HEM_CORE_SOURCES
   src/io/out_csv.c
   src/io/out_vti.c
   src/io/si_units.c
+  src/io/sha256.c
+  src/io/hemfile.c
+  src/io/run_state.c
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
@@ -107,6 +112,7 @@ set(HEM_CORE_SOURCES
   src/numerics/stencil.c
   src/numerics/krylov.c
   src/numerics/signal.c
+  src/numerics/stencil_mg.c
   src/heat/heat_options.c
   src/heat/heat_setup.c
   src/heat/heat_cpu.c
@@ -123,6 +129,9 @@ set(HEM_CORE_SOURCES
   src/fluid/fluid_setup.c
   src/fluid/fluid_cpu.c
   src/fluid/fluid_proj.c
+  src/fluid/fluid_proj_gpu.c
+  src/fluid/fluid_comp.c
+  src/fluid/fluid_comp_gpu.c
   src/fluid/fluid_gpu.c
   src/fluid/fluid_module.c
   src/fluid/fluid_ops.c
@@ -150,6 +159,12 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
+  src/project/project.c
+  src/project/project_options.c
+  src/project/run.c
+  src/project/recorder.c
+  src/project/recording.c
+  src/project/meshes.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -163,7 +178,7 @@ target_include_directories(hem_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hem_core SYSTEM PRIVATE ${HEM_STB_DIR})
 target_compile_definitions(hem_core PUBLIC HEM_STATIC)
-target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson)
+target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson hem_zstd)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
@@ -198,6 +213,7 @@ add_library(hem_validation STATIC
   tests/validation/cases/vv_thermo.c
   tests/validation/cases/vv_acoustics.c
   tests/validation/cases/vv_heat.c
+  tests/validation/cases/vv_fluid.c
   tests/validation/cases/vv_em.c
   tests/validation/cases/vv_em_scatter.c
 )
@@ -210,7 +226,7 @@ hem_set_warnings(hem_validation)
 add_executable(hem-cli src/cli/main_cli.c src/cli/cli_validate.c)
 hem_version_resource(hem-cli hem-cli "HEM command-line runner")
 target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hem-cli PRIVATE hem_core hem_validation)
+target_link_libraries(hem-cli PRIVATE hem_core hem_validation hem_cjson)
 hem_set_warnings(hem-cli)
 
 # ---------------------------------------------------------------- MCP server
@@ -227,6 +243,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
+  src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
   src/mcp/limits.c
@@ -285,6 +302,7 @@ if(HEM_BUILD_APP)
     src/app/commands.c
     src/app/edit.c
     src/app/glass.c
+    src/app/glass_region.c
     src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
@@ -302,13 +320,17 @@ if(HEM_BUILD_APP)
     src/app/struct_model.c
     src/app/struct_view.c
     src/app/world_run.c
+    src/app/project_state.c
+    src/app/recovery.c
     src/app/prefs.c
     src/app/sim.c
     src/app/slice.c
     src/app/start.c
     src/app/timeline.c
+    src/app/timeline_marks.c
     src/app/view3d.c
     src/app/volume.c
+    src/app/welcome_bg.c
     src/app/tour.c
     src/app/ui_drawdata.c
     src/app/ui_render.c

@@ -22,6 +22,7 @@
 
 #include "gpu/gpu_context.h"
 #include "numerics/poisson.h"
+#include "numerics/stencil.h"
 
 #include <stdint.h>
 
@@ -58,6 +59,9 @@ int hem_gpu_num_download(HemGpuNum *num, WGPUBuffer buf, uint64_t offset, void *
                          uint64_t bytes);
 /* Submit what has been recorded. */
 int hem_gpu_num_flush(HemGpuNum *num);
+/* Read count floats of the scalar buffer S from S[first] (a module's kernels may write partial
+ * results there from S[16] on); submits first. */
+int hem_gpu_num_read_scalars(HemGpuNum *num, uint32_t first, float *out, uint32_t count);
 
 /* Reductions over the first n floats. */
 int hem_gpu_num_sum(HemGpuNum *num, WGPUBuffer a, uint32_t n, double *out);
@@ -119,6 +123,16 @@ int hem_gpu_stencil_solve(HemGpuStencil *st, double offdiag, int zero_x, double 
                           int max_iter, HemSolveStats *stats);
 /* out = A x (recorded). */
 int hem_gpu_stencil_apply(HemGpuStencil *st, double offdiag, WGPUBuffer x, WGPUBuffer out);
+/* Multigrid preconditioning: the levels of mg (built on the CPU from the same operator) to the
+ * GPU; call again when the coefficients change. Then conjugate gradients preconditioned by one
+ * V-cycle of the CPU reference's (hem_stencil7_mgpcg), every vector and scalar on the GPU, one
+ * number read back every four iterations; the operator is the levels' fine one. Converged when
+ * the recurrence's relative residual is at most rel_tol (single precision cannot measure the
+ * true one below about 1e-7 diag |x| / |b|). 0 converged, 1 not, -1 error. */
+int hem_gpu_stencil_multigrid(HemGpuStencil *st, const HemStencilMg *mg, char *err,
+                              size_t err_size);
+int hem_gpu_stencil_mgpcg(HemGpuStencil *st, int zero_x, double rel_tol, int max_iter,
+                          HemSolveStats *stats);
 
 /* ------------------------------------------------------------------ matrix-free PCG
  * Conjugate gradients for any symmetric positive definite operator a module records itself

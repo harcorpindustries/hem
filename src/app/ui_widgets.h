@@ -136,6 +136,10 @@ void hem_ui_state(struct nk_context *ctx, struct nk_rect area, HemUiStateKind ki
 /** Button with optional icon. `accent` is the palette colour (0xRRGGBB) of the style. */
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
                   unsigned accent, float scale);
+/** A text button whose name for screen readers differs from its label (several "Resume"
+ *  buttons, each "Resume <project>"). */
+int hem_ui_button_named(struct nk_context *ctx, const char *label, const char *name,
+                        HemButtonKind kind, float scale);
 
 /** Square icon-only button with a tooltip on hover. */
 int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind, unsigned accent,
@@ -151,10 +155,21 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
  *  becomes its tooltip. */
 int hem_ui_toggle_compact(struct nk_context *ctx, const char *label, int *value, float scale);
 
+/** What a scrubber's track shows besides the position: a loop between frames `loop_first` and
+ *  `loop_last` (none when `loop_first` < 0) and markers at frames `marker[0..n_marker)`. */
+typedef struct HemUiTrackMarks {
+    int loop_first, loop_last;
+    const int *marker;
+    int n_marker;
+} HemUiTrackMarks;
+
 /** A scrubber: one track thickness (4 px), the part played filled white, a round white thumb;
  *  click or drag on it, or step it with the keys of a slider. `*v` in 0..max; 1 if it moved.
- *  `name` names it for screen readers. */
-int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale);
+ *  `name` names it for screen readers. `marks` (or NULL) adds the loop, drawn as the track
+ *  twice as thick between two white ticks, and the markers, white diamonds above the track:
+ *  shapes, not colours, tell them apart (WCAG 2.2 1.4.1). */
+int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale,
+                    const HemUiTrackMarks *marks);
 
 /** Clickable card: optional kicker line in `kicker_color`, a title, and a dim body that
  *  wraps onto as many lines as fit. Returns 1 when clicked. */

@@ -185,7 +185,11 @@ settings, `view.system_display` (what the system asks, `null` where the platform
 setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`). It also
 takes `glass_transparency` (0 the most solid glass, 1 the lightest tint that keeps text at
 4.5:1, never past it) and `refraction_bend` (true or false), Settings > Appearance's other two
-settings, reported under the same names.
+settings, reported under the same names. `welcome_motion` (true or false) is the welcome
+screen's **Pause background** and Settings > Appearance > Moving welcome background: false
+holds the welcome screen's background still. The state reports it and
+`view.welcome_background`: `moving`, `still` (paused, Reduce Motion, or the window in the
+background) or `hidden` (the welcome screen is closed or glass is drawn solid).
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
@@ -195,7 +199,7 @@ the menu item runs:
 | `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
 | `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
 | `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
-| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane) | Simulation > Replay from the start, Back to live, the timeline's Go to and Speed |
+| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane); the loop and markers: `loop_in` and `loop_out` (a solver step, snapped to the recorded frame at or before it; −1 clears that point), `clear_loop`, `add_marker`, `remove_marker` (solver steps), `clear_markers`, `marker` (`next` or `previous` from the frame on screen); the state's `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers` (steps, ascending) | Simulation > Replay from the start, Back to live, Loop and markers, Go to marker, the timeline's Go to, Speed and Loop and markers |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
 | `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d`, `photons`, `sound`, `flow` or `structures`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
@@ -321,6 +325,8 @@ A step-by-step guide is in
 
 ```text
 examples / scene_open / scene_new        get a scene
+project_open, project_save, project_info .hem projects: the scene with its settings and layout
+project_recording                        replay a project's recording: frames, pictures, probes
 scene_get, scene_set, scene_patch,       read and edit it
 item_add / _update / _remove / _duplicate
 scene_check, scene_fix                   advice before a run
@@ -405,6 +411,60 @@ as it was.
   compatibility, and the reply carries `warnings`: one message per ignored key, with the same
   reason (`outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is
   ignored`).
+
+### Projects
+
+A project (`.hem`, [docs/hem-format.md](hem-format.md)) holds a scene with its materials, the
+app's view settings and workspace layout, and (as later parts of Phase 11b add them) the
+run's state and its recording. The parameters of `project_save` and `project_open` are the
+option sets `op.project.save` and `op.project.open`, the ones the app's File menu uses, so
+their input schemas come from `options_schema` too.
+
+- `project_save` writes a scene as a project: `path` (default: the project's own file, else
+  `<scene id>.hem` in the output folder; a `.json` path is refused, `scene_save` writes
+  scenes) and `level` (Zstandard ([RFC 8878](standards.md#zstd)) compression, 1 to 19,
+  default 3). The file is written next to its target and checked before it replaces it,
+  so a failed save never damages the old project. The answer has the project's information.
+- `project_save` embeds the mesh files the scene names unless `meshes` is `reference`, so the
+  project opens on any machine.
+- `project_open` opens a project as a new scene (`id` names it). Its settings and layout are
+  kept with the scene and written back by the next `project_save`, so a project made in the
+  app keeps them when an agent edits its scene. `scene_open` with a project's `path` does the
+  same.
+- `project_info` reads what a project file says about itself without opening it: title, run
+  state (`new`, `running`, `paused`, `done`, `failed`), steps or simulated time done, the HEM
+  that wrote it, and every chunk with its size. `settings` true adds its settings and layout;
+  `verify` true reads every chunk and checks its SHA-256 digest ([FIPS 180-4](standards.md#sha2)).
+- Runs: `project_save` with `job` (a run job that is paused, done or cancelled) and / or
+  `world` (an open world) keeps their state, so the project can resume; the scene saved is
+  the one they ran. `project_open` with `mode` `resume` brings the run back: a paused job
+  (`job_continue` runs it on) and / or an open world (`world_run`), bit for bit as a run that
+  never stopped. It is refused when the project holds no run, when the scene changed after
+  the run was saved, or when the job's backend is not the one that saved it.
+- `run` takes `record` (`axis` x, y or z, `position` in m, `frames`, default 200, and the
+  bounds `error_e` V/m and `error_h` A/m, default 0: exact) to record that field plane while
+  the job runs, each frame compressed on a worker thread; `project_save` with that `job`
+  keeps the recording (unless `recording` is false), as the app and `hem-cli run --record` do.
+- Recordings: `project_save` keeps the app's recording unless `recording` is false;
+  `recording_error_e` (V/m) and `recording_error_h` (A/m) keep it within those bounds instead
+  of exactly (never the run or the probes). `project_recording` replays a project's recording
+  without running it: the plane, the step of every frame and the bounds; with `frame` or
+  `step`, that frame's component as a picture and its range (`values` true adds the numbers,
+  each within the bound); `probes` true adds every probe's series. In the app,
+  `project_open` with mode `replay` loads the recording and plays it.
+- Autosave and crash recovery (app link only): `project_autosave` sets the minutes between
+  autosaves (0 off) or autosaves `now`; `project_recovery` lists (`op` `list`) what a session
+  that did not close left, and recovers or discards the copy the app offered at start (or
+  the one at `path`). `app_control` takes the same as the actions `autosave` and
+  `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- `project_recent` (app link) lists the app's recent projects and scenes as its welcome
+  screen shows them: for a project its title, state, progress, whether its run and recording
+  are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`
+  with that `mode` and `scene` `app`. `app_control` has it as the action `recent`.
+- On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
+  the app's File > Save as and File > Open, with the same results; `project_open` is refused
+  while the app has unsaved changes unless `discard_unsaved` is true. `app_control`
+  takes them as the actions `project_save` and `project_open` with the same arguments.
 
 ### Jobs
 
@@ -550,9 +610,12 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   `prop_set` (`physics/flow/boundaries/0/velocity`). After `world_open` and `world_run`:
   `fluid_report` (lattice, fluid, Reynolds and Mach numbers, pressures, temperatures, heat into
   bodies, the mass and energy budgets, forces with their mean, Cd, Cl and Strouhal number, flow
-  rates through planes, probes, scalars), `fluid_series` (a probe's velocity and pressure or a
+  rates through planes, probes, scalars; the projection solver's pressure iterations and
+  divergence; the compressible solver's schemes, Mach number, density range, total energy,
+  momentum, `gamma` and sound speed), `fluid_series` (a probe's velocity and pressure or a
   force, sample by sample, a page at a time) and `fluid_slice` (speed, a velocity component,
-  pressure, density, vorticity, Lighthill's source, temperature, wall heat or a scalar on a
+  pressure, density, vorticity, Lighthill's source, temperature, wall heat, the Mach number of a
+  compressible run or a scalar on a
   plane of cells, a page at a time).
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),

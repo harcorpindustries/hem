@@ -204,6 +204,7 @@ static void test_with_app(const char *out) {
     host.id = "app";
     host.get_json = fake_json;
     host.ui = fake_ui;
+    host.control = fake_ui; /* app_control and the tools on it: the request is kept */
     host.user = &f;
     Cap c;
     cap_init(&c);
@@ -260,6 +261,40 @@ static void test_with_app(const char *out) {
         char *s = cJSON_PrintUnformatted(res);
         CHECK(s && strstr(s, "stale") != NULL);
         free(s);
+    }
+    cJSON_Delete(r);
+
+    /* timeline_seek's loop and markers (DESIGN.md, "Timeline"): in the schema, and passed to
+     * the app's timeline action unchanged */
+    r = request(srv, &c, "tools/list", "{}");
+    {
+        const cJSON *seek = tool_in(r, "timeline_seek");
+        const cJSON *props = get(get(seek, "inputSchema"), "properties");
+        CHECK(seek && props);
+        static const char *const keys[] = {"loop_in",    "loop_out",      "clear_loop",
+                                           "add_marker", "remove_marker", "clear_markers",
+                                           "marker"};
+        for (size_t k = 0; props && k < sizeof keys / sizeof keys[0]; ++k) {
+            CHECK(get(props, keys[k]) != NULL);
+        }
+        CHECK(props && cJSON_GetArraySize(get(get(props, "marker"), "enum")) == 2);
+        CHECK(props && get(get(props, "loop_in"), "minimum")->valuedouble == -1.0);
+        CHECK(strstr(str(seek, "description"), "timeline.markers") != NULL);
+    }
+    cJSON_Delete(r);
+    r = request(srv, &c, "tools/call",
+                "{\"name\":\"timeline_seek\",\"arguments\":{\"loop_in\":40,\"loop_out\":-1,"
+                "\"add_marker\":80,\"marker\":\"next\",\"clear_markers\":false}}");
+    CHECK(!cJSON_IsTrue(get(get(r, "result"), "isError")));
+    {
+        cJSON *sent = cJSON_Parse(f.last);
+        CHECK(strcmp(str(sent, "action"), "timeline") == 0);
+        CHECK(get(sent, "loop_in") && get(sent, "loop_in")->valuedouble == 40.0);
+        CHECK(get(sent, "loop_out") && get(sent, "loop_out")->valuedouble == -1.0);
+        CHECK(get(sent, "add_marker") && get(sent, "add_marker")->valuedouble == 80.0);
+        CHECK(strcmp(str(sent, "marker"), "next") == 0);
+        CHECK(cJSON_IsFalse(get(sent, "clear_markers")));
+        cJSON_Delete(sent);
     }
     cJSON_Delete(r);
 

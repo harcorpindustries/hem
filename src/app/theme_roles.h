@@ -1,0 +1,334 @@
+/*
+ * Design tokens by role: the sizes, opacities and data colours of HEM's components (PLAN.md
+ * Phase 12c item 3, DESIGN.md "Design tokens by role"). Each is named for what it is for, never
+ * for its value, and is in logical px (multiplied by the window's scale) unless it says
+ * otherwise. Where a role's value is a step of the Harc scales (theme_tokens.h) it is written as
+ * that step, so the scale stays the single source. unit.ui_tokens fails a colour, radius, size,
+ * stroke or type size written as a number anywhere else in src/app.
+ */
+#ifndef HEM_APP_THEME_ROLES_H
+#define HEM_APP_THEME_ROLES_H
+
+/* ---- fine geometry ------------------------------------------------------------------------ */
+#define HEM_UI_NUDGE_SM 1.0f /* a 1 px optical nudge: a mark or a tip moved onto the pixel grid */
+#define HEM_UI_NUDGE    2.0f /* a 2 px optical nudge: text and marks; slack beside measured text */
+
+/* one device pixel at any scale (not scaled): grid lines and guides */
+#define HEM_UI_HAIRLINE_PX 1.0f
+
+/* stroke widths */
+#define HEM_UI_STROKE_GLYPH     1.1f  /* flow arrows */
+#define HEM_UI_STROKE_FINE      1.2f  /* the sound view's impulse response; the view's reticles */
+#define HEM_UI_STROKE_TRACE     1.5f  /* plot traces, outlines of markers, the replay cursor */
+#define HEM_UI_STROKE_EMPH      1.6f  /* polar traces, icons, check marks */
+#define HEM_UI_STROKE_MARK_MIN  0.75f /* HEM's mark: the least width that softens its petals */
+#define HEM_UI_MARK_NUCLEUS_MIN 1.5f  /* HEM's mark: the least radius of its nucleus */
+
+/* ---- radii (all within HEM_UI_RADIUS_MAX) ------------------------------------------------- */
+#define HEM_UI_R_CHIP     HEM_UI_R_ICON /* chips and cards over the view and plots, tooltips */
+#define HEM_UI_R_TRACK    3.0f          /* slider and scroll tracks and thumbs */
+#define HEM_UI_R_INSET    3.0f          /* the small dark chip in a plot's corner */
+#define HEM_UI_R_SCROLL   1.5f          /* a menu's scroll indicator */
+#define HEM_UI_R_SWATCH   1.0f          /* legend swatches of the plots */
+#define HEM_UI_R_BACKDROP HEM_UI_R_MD   /* the blurred backdrop's corners */
+
+/* ---- opacities (0 to 255) of colours drawn over data or glass ------------------------------ */
+#define HEM_A_TRACE        230 /* probe traces, the impulse response */
+#define HEM_A_MARK         235 /* polar traces, particles, photon dots, a card's idle title */
+#define HEM_A_TRACE_EMPH   240 /* a highlighted trace: the selected polar plot, predictions */
+#define HEM_A_GLYPH        200 /* flow arrows; the dark chip in a plot's corner */
+#define HEM_A_CARD         200 /* the cards over the flow and sound views */
+#define HEM_A_POPOVER      245 /* tooltips and notices on the solid fill */
+#define HEM_A_GUIDE        140 /* guides over the field: the slice's outline, the sweep cursor */
+#define HEM_A_TICK         160 /* the slice's axis ticks */
+#define HEM_A_SOURCE_BOX   200 /* the dashed TF/SF box */
+#define HEM_A_CROSSHAIR    110 /* the crosshair at the pointer */
+#define HEM_A_READOUT      225 /* the readout's background at the pointer */
+#define HEM_A_READOUT_EDGE 200 /* ... and its outline */
+#define HEM_A_CURSOR       220 /* the replayed step's cursor on the probe plot */
+#define HEM_A_TRAIL        70  /* particle and marker trails */
+#define HEM_A_BAR          170 /* histogram bars */
+#define HEM_A_PULSE        70  /* the running dot's pulse: its halo at the start ... */
+#define HEM_A_PULSE_MIN    10  /* ... and at the end */
+
+/* ---- the 4 px grid's sizes that have a role ------------------------------------------------ */
+#define HEM_UI_DRAG_SLOP     HEM_UI_S1 /* the pointer may move this far and still be a click */
+#define HEM_UI_FONT_FALLBACK HEM_UI_S4 /* a font height when the font is not loaded yet */
+
+/* ---- Nuklear's styles (ui_theme.c) -------------------------------------------------------- */
+#define HEM_UI_GROUP_PAD_Y    HEM_UI_NUDGE /* group padding, top and bottom */
+#define HEM_UI_POPUP_PAD      6.0f         /* popups and combo lists */
+#define HEM_UI_SCROLLBAR_W    6.0f         /* scroll bars */
+#define HEM_UI_ROW_PAD        6.0f         /* Nuklear's least row height padding */
+#define HEM_UI_BUTTON_PAD_X   HEM_UI_S2    /* buttons, fields, combo contents */
+#define HEM_UI_BUTTON_PAD_Y   HEM_UI_S1
+#define HEM_UI_SELECT_PAD_Y   HEM_UI_NUDGE /* selectable rows */
+#define HEM_UI_SLIDER_TRACK_H HEM_UI_S1    /* a slider's track */
+#define HEM_UI_SLIDER_KNOB    14.0f        /* a slider's knob */
+#define HEM_UI_TREE_INDENT    6.0f         /* each level of a tree */
+#define HEM_UI_TITLE_BASELINE HEM_UI_S1    /* a section title's text above its row's bottom */
+
+/* ---- widgets (ui_widgets.c) --------------------------------------------------------------- */
+#define HEM_UI_ICON_SM         10.0f /* icons in buttons and combos, the chevrons */
+#define HEM_UI_ICON_LABEL_GAP  7.0f  /* an icon to its label in a button */
+#define HEM_UI_STATUS_PATCH    3.0f  /* the solid patch round a status mark on glass */
+#define HEM_UI_SEG_INSET       3.0f  /* the segmented control's track to its selected segment */
+#define HEM_UI_SWITCH_INSET    HEM_UI_NUDGE /* a switch's track to its knob */
+#define HEM_UI_FOCUS_R_SWITCH  HEM_UI_NUDGE /* the focus ring's radius round a switch row */
+#define HEM_UI_LINK_LINE       1.0f /* a link's underline (times the scale, at least 1 px) */
+#define HEM_UI_LINK_LINE_HOVER 2.0f /* ... hovered */
+#define HEM_UI_TREE_CHEVRON_X  5.0f /* a tree group's chevron from the row's left edge */
+
+/* ---- menus (menu.c) ----------------------------------------------------------------------- */
+#define HEM_UI_MENU_SEP_H    9.0f   /* a separator */
+#define HEM_UI_MENU_MIN_W    208.0f /* a menu's least width */
+#define HEM_UI_MENU_MAX_W    420.0f /* ... and its greatest */
+#define HEM_UI_MENU_SCROLL_W 3.0f   /* a menu's scroll indicator */
+#define HEM_UI_MENU_SCROLL_X 5.0f   /* ... from the menu's right edge */
+#define HEM_UI_MENU_DOT      6.0f   /* the dot of a chosen option */
+#define HEM_UI_CHECK_ELBOW   3.5f   /* a check mark: its short stroke */
+#define HEM_UI_CHECK_W       10.0f  /* ... and its width */
+
+/* ---- sheets and dialogs (sheets.c, validation_sheet.c) ------------------------------------ */
+#define HEM_UI_SHEET_PAD           HEM_UI_S6 /* a sheet's padding */
+#define HEM_UI_SHEET_ROW           28.0f /* rows of a sheet's lists and fields; combo list rows */
+#define HEM_UI_BUTTON_LG_H         HEM_UI_S8 /* the buttons of sheets and the welcome screen */
+#define HEM_UI_SHEET_BUTTON_W      104.0f    /* a sheet's buttons */
+#define HEM_UI_KEY_CHIP_Y          10.0f     /* a key chip above its row's centre */
+#define HEM_UI_SHORTCUTS_W         840.0f    /* the Keyboard shortcuts sheet */
+#define HEM_UI_SHORTCUTS_KEY_W     136.0f    /* ... its key column */
+#define HEM_UI_ABOUT_W             480.0f    /* the About sheet */
+#define HEM_UI_ABOUT_H             388.0f
+#define HEM_UI_ABOUT_NAME_W        200.0f /* ... the name beside the mark */
+#define HEM_UI_ABOUT_LINK_W        160.0f /* ... a link */
+#define HEM_UI_PATH_W              560.0f /* the Open and Save path sheet */
+#define HEM_UI_PATH_H              216.0f
+#define HEM_UI_PALETTE_W           640.0f /* the command palette */
+#define HEM_UI_PALETTE_TEXT_X      28.0f  /* ... its rows' text, after the check mark */
+#define HEM_UI_FIELD_TEXT_X        10.0f  /* text inside a field from its left edge */
+#define HEM_UI_SETTINGS_W          760.0f /* the Settings sheet */
+#define HEM_UI_SETTINGS_H          460.0f
+#define HEM_UI_SETTINGS_TABS_W     168.0f /* ... its tab list */
+#define HEM_UI_SETTINGS_LABEL_W    160.0f /* ... its label column */
+#define HEM_UI_SETTINGS_VALUE_W    72.0f  /* ... a value beside a slider */
+#define HEM_UI_SETTINGS_KEY_W      80.0f  /* ... a shortcut field */
+#define HEM_UI_SETTINGS_ACTION_W   112.0f /* ... a button beside a field */
+#define HEM_UI_PREVIEW_H           88.0f  /* ... the glass preview */
+#define HEM_UI_PREVIEW_TEXT_Y      14.0f  /* ... its text */
+#define HEM_UI_VALIDATION_W        900.0f /* the Validation report sheet */
+#define HEM_UI_VALIDATION_H        600.0f
+#define HEM_UI_VALIDATION_ROW      26.0f  /* ... its rows */
+#define HEM_UI_VALIDATION_STATUS_W 96.0f  /* ... its status column */
+#define HEM_UI_VALIDATION_BUTTON_W 150.0f /* ... its wide button */
+#define HEM_UI_VALIDATION_NOTE_W   220.0f /* ... its note beside the buttons */
+
+/* ---- the welcome screen (start.c) --------------------------------------------------------- */
+#define HEM_UI_START_HEADER_H   48.0f     /* the header band */
+#define HEM_UI_START_OPEN_W     152.0f    /* Open scene... */
+#define HEM_UI_START_CONT_W     168.0f    /* Continue to editor */
+#define HEM_UI_START_MARK       HEM_UI_S8 /* HEM's mark */
+#define HEM_UI_START_RULE_H     10.0f     /* the brand line's divider, above and below its centre */
+#define HEM_UI_START_TOGGLE_W   148.0f    /* Show at startup */
+#define HEM_UI_START_MAX_W      1180.0f   /* the column's greatest width */
+#define HEM_UI_START_MARGIN     HEM_UI_S8 /* the column to the window's sides, at least */
+#define HEM_UI_START_SIDE_W     320.0f    /* the side column */
+#define HEM_UI_START_CARD_MIN_W 232.0f    /* an example card's least width for three columns */
+#define HEM_UI_START_CARD_H     124.0f    /* an example card */
+#define HEM_UI_START_RECENT_H   60.0f     /* a recent file card */
+#define HEM_UI_START_BODY_MIN_H HEM_UI_S10 /* the body's least height */
+
+/* ---- the panels and the view (panels.c, main_app.c) --------------------------------------- */
+#define HEM_UI_LEFT_DEF           300.0f /* the left column: default, least, greatest width */
+#define HEM_UI_LEFT_MIN           220.0f
+#define HEM_UI_LEFT_MAX           640.0f
+#define HEM_UI_RIGHT_DEF          360.0f /* the right column */
+#define HEM_UI_RIGHT_MIN          260.0f
+#define HEM_UI_RIGHT_MAX          720.0f
+#define HEM_UI_RIGHT_WIDE_DEF     (2.0f * HEM_UI_RIGHT_DEF + HEM_UI_GAP) /* ... wide: beside Probes */
+#define HEM_UI_RIGHT_WIDE_MAX     1000.0f /* ... in the wide layout */
+#define HEM_UI_LOG_DEF            132.0f  /* the log: default and least height */
+#define HEM_UI_LOG_MIN            64.0f
+#define HEM_UI_LOG_MAX            4000.0f /* ... the greatest it is saved as */
+#define HEM_UI_VIEW_MIN           480.0f  /* the view beside the columns, at least */
+#define HEM_UI_BODY_MIN           240.0f  /* the body above the log, at least */
+#define HEM_UI_STACK_MIN          96.0f   /* a panel in a column of two, at least */
+#define HEM_UI_STRIP_W            36.0f   /* a collapsed column's strip */
+#define HEM_UI_STRIP_LOG          36.0f   /* the collapsed log's bar */
+#define HEM_UI_SPLIT_LEFT_DEF     0.48f   /* the left column's split (fraction of its height) */
+#define HEM_UI_SPLIT_RIGHT_DEF    0.60f   /* the right column's split */
+#define HEM_UI_VIEW_NARROW_W      760.0f /* a view narrower than this puts its header under the tabs */
+#define HEM_UI_TIMELINE_MIN_W     320.0f /* the timeline beside the colour bar, at least */
+#define HEM_UI_COLOUR_BAR_W       180.0f /* the colour bar */
+#define HEM_UI_COLOUR_BAR_H       HEM_UI_S2
+#define HEM_UI_COLOUR_BAR_GAP     HEM_UI_S1 /* the colour bar to its tick labels */
+#define HEM_UI_SLICE_MARGIN       48.0f /* the slice to the view's sides: ticks and their labels */
+#define HEM_UI_VIEW_TABS_H        28.0f /* the view tabs */
+#define HEM_UI_HEADER_GAP         6.0f  /* the two header lines of the view */
+#define HEM_UI_TIMELINE_H         HEM_UI_S10   /* the timeline row */
+#define HEM_UI_TIMELINE_BTN       28.0f        /* its buttons */
+#define HEM_UI_TIMELINE_LIVE_W    64.0f        /* Live */
+#define HEM_UI_TIMELINE_SPEED_W   96.0f        /* the Speed menu */
+#define HEM_UI_TIMELINE_SCRUB_MIN 120.0f       /* the scrubber, at least */
+#define HEM_UI_TIMELINE_ROW_MIN_W 220.0f       /* the row, at least, or it is not drawn */
+#define HEM_UI_TIMELINE_ROW_H     28.0f        /* the controls inside the row */
+#define HEM_UI_TREE_TEXT_X        16.0f        /* a tree row's text from its left edge */
+#define HEM_UI_SUBSECTION_H       28.0f        /* a caption over a group of editors */
+#define HEM_UI_INSERT_ROW         HEM_UI_S8    /* rows of the Insert list */
+#define HEM_UI_LIST_ROW           28.0f        /* rows of combo lists and popover menus */
+#define HEM_UI_KEY_FIELD_W        80.0f        /* the inspector's new-key button */
+#define HEM_UI_CHECK_LABEL_W      72.0f        /* a pre-run check's label column */
+#define HEM_UI_CHECK_FIX_W        150.0f       /* ... its fix button */
+#define HEM_UI_TOGGLE_ROW_W       36.0f        /* a switch and its gap in a label + switch row */
+#define HEM_UI_RUN_BTN_W          48.0f        /* the Simulation panel's Run button */
+#define HEM_UI_COMPONENT_W        96.0f        /* the component and unit combos of Display */
+#define HEM_UI_RANGE_W            128.0f       /* the range and scale switches of Display */
+#define HEM_UI_PART_PLOT_H        72.0f        /* the particles' plot */
+#define HEM_UI_PART_VALUE_W       104.0f       /* the particles' values */
+#define HEM_UI_PROBE_PLOT_MIN_H   64.0f        /* the probes' plot, at least */
+#define HEM_UI_PART_TITLE_H       HEM_UI_S10   /* the particles' section title */
+#define HEM_UI_PART_ROW           28.0f        /* a row under the particles' plot */
+#define HEM_UI_LOG_LINE           15.0f        /* a line of the log */
+#define HEM_UI_LOG_TIME_W         110.0f       /* the log's time column */
+#define HEM_UI_LOG_LEVEL_W        44.0f        /* the log's level column */
+#define HEM_UI_LOG_STRIP_PAD_Y    6.0f         /* the collapsed log's padding */
+#define HEM_UI_LOG_STRIP_TITLE_W  48.0f        /* ... its title */
+#define HEM_UI_RETICLE_IN         HEM_UI_NUDGE /* a marker's reticle: the tick inside */
+#define HEM_UI_RETICLE_OUT        HEM_UI_S1    /* ... and outside */
+#define HEM_UI_MARKER_R           6.0f         /* half a marker glyph's width on the view */
+#define HEM_UI_MARKER_NAME_GAP    3.0f         /* a glyph to its name */
+#define HEM_UI_MARKER_DOT         2.0f         /* a marker far off the plane */
+#define HEM_UI_MARKER_DOT_BIN     3.0f         /* at most one dot per bin this wide */
+#define HEM_UI_MARKER_HOVER_R     10.0f        /* the readout names a glyph this near the pointer */
+#define HEM_UI_TICK_LEN           5.0f         /* the slice's axis ticks */
+#define HEM_UI_DASH               6.0f         /* a dash of a dashed outline */
+#define HEM_UI_READOUT_W          180.0f       /* the readout of a hovered glyph */
+#define HEM_UI_POINTER_GAP        14.0f        /* a readout or tooltip to the pointer */
+#define HEM_UI_READOUT_PAD_X      6.0f         /* text inside the readout */
+#define HEM_UI_TOOL_W             88.0f        /* the 3D view's bar: a wide button */
+#define HEM_UI_TOOL_W2            84.0f        /* ... a second wide button */
+#define HEM_UI_TOOL_W_SEG         112.0f       /* ... the segmented control */
+#define HEM_UI_TOOL_W_SM          64.0f        /* ... a small button */
+#define HEM_UI_TOOL_ICON          36.0f        /* ... an icon button */
+#define HEM_UI_TOOL_W_NARROW      44.0f        /* ... a wide button in a narrow view */
+#define HEM_UI_MORE_W             148.0f       /* ... its overflow menu */
+#define HEM_UI_CAPTION_GAP        6.0f         /* a tour caption: the text inside its padding */
+#define HEM_UI_CAPTION_EXTRA_H    44.0f        /* ... its height past the two lines */
+#define HEM_UI_CAPTION_BOTTOM     36.0f        /* ... its bottom to the view's */
+#define HEM_UI_CAPTION_SUB_Y      26.0f        /* ... the subtitle under the title */
+#define HEM_UI_DIALOG_W           460.0f       /* the confirm dialog */
+#define HEM_UI_DIALOG_H           164.0f
+#define HEM_UI_DIALOG_BODY_Y      58.0f /* ... its body line */
+#define HEM_UI_DIALOG_BTN_H       30.0f /* ... its buttons */
+#define HEM_UI_DIALOG_BTN_W       96.0f
+#define HEM_UI_DIALOG_BTN_W_WIDE  108.0f
+#define HEM_UI_AGENT_W            392.0f /* the agent card */
+#define HEM_UI_AGENT_PAD          14.0f  /* ... its padding */
+#define HEM_UI_AGENT_ROW          22.0f  /* ... a row of its details */
+#define HEM_UI_AGENT_BTN_H        30.0f  /* ... its buttons */
+#define HEM_UI_AGENT_BTN_W        96.0f
+#define HEM_UI_AGENT_BTN_W_SM     72.0f
+#define HEM_UI_AGENT_LABEL_W      74.0f /* ... its label column */
+#define HEM_UI_AGENT_MIN_H        80.0f /* ... the least height it is cut to */
+#define HEM_UI_TOAST_MARGIN       28.0f /* a notice to the view's sides, together */
+
+/* ---- result plots (results.c, sound_view.c, flow_view.c, photons_view.c, particles_view.c) */
+#define HEM_UI_RESULTS_TABS_W     680.0f /* the result tabs (eight) */
+#define HEM_UI_RESULTS_TABS_SHORT 640.0f /* ... short names under this width */
+#define HEM_UI_RESULTS_TABS_MIN   240.0f /* ... beside the view tabs only with this much room */
+#define HEM_UI_PLOT_TOOL_H        26.0f  /* a plot's tool row */
+#define HEM_UI_PLOT_TOOL_W        120.0f /* ... a combo in it */
+#define HEM_UI_PLOT_TOOL_W_SM     110.0f
+#define HEM_UI_PLOT_TOOL_W_LG     130.0f
+#define HEM_UI_PLOT_TOOL_W_XS     100.0f
+#define HEM_UI_PLOT_TOOL_W_FREQ   80.0f  /* ... a frequency in it */
+#define HEM_UI_PLOT_SIDE_W        210.0f /* a plot's side column */
+#define HEM_UI_PLOT_AXIS_W        44.0f  /* a plot's left axis */
+#define HEM_UI_PLOT_AXIS_W_LG     56.0f  /* ... with longer labels */
+#define HEM_UI_PLOT_TOP           22.0f  /* a plot's top and bottom margin */
+#define HEM_UI_PLOT_TITLE_Y       9.0f   /* a plot's title */
+#define HEM_UI_PLOT_TICK_GAP      6.0f   /* a tick label to the axis */
+#define HEM_UI_PLOT_TICK_Y        10.0f  /* x tick labels under the axis */
+#define HEM_UI_PLOT_MIN_H         30.0f  /* a plot, at least */
+#define HEM_UI_PLOT_INSET         10.0f  /* a plot inside its well */
+#define HEM_UI_PLOT_GAP           6.0f   /* between two plots */
+#define HEM_UI_POLAR_MARGIN       26.0f  /* a polar plot to its box */
+#define HEM_UI_POLAR_MARGIN_SM    14.0f  /* ... the small one */
+#define HEM_UI_POLAR_LABEL        14.0f  /* ... its angle labels outside it */
+#define HEM_UI_POLAR_PEAK         6.0f   /* ... the peak's mark */
+#define HEM_UI_LEGEND_ROW         22.0f  /* a legend row */
+#define HEM_UI_LEGEND_TEXT_X      22.0f  /* a legend's text from its swatch */
+#define HEM_UI_LEGEND_TEXT_X_SM   18.0f
+#define HEM_UI_LEGEND_SWATCH_W    14.0f /* a legend swatch */
+#define HEM_UI_LEGEND_SWATCH_H    3.0f
+#define HEM_UI_LEGEND_SWATCH_W_SM 12.0f  /* ... in the S-parameter legend */
+#define HEM_UI_LEGEND_GAP         10.0f  /* after a legend */
+#define HEM_UI_SECTION_STEP       26.0f  /* the next block of a side column */
+#define HEM_UI_TIP_W              210.0f /* a plot's tooltip */
+#define HEM_UI_TIP_ROW            18.0f  /* ... a row of it */
+#define HEM_UI_TIP_TEXT_Y         13.0f  /* ... its first line */
+#define HEM_UI_TIP_FLIP           28.0f  /* ... moved this far past the pointer near an edge */
+#define HEM_UI_GAUGE_UNIT_X       22.0f  /* a gauge's unit beside its value */
+#define HEM_UI_GAUGE_UNIT_Y       6.0f
+#define HEM_UI_CARD_INSET         10.0f  /* text in a card over a plot */
+#define HEM_UI_CARD_TITLE_Y       14.0f  /* ... its title */
+#define HEM_UI_CARD_BODY_Y        38.0f  /* ... its first line */
+#define HEM_UI_CARD_HEAD          22.0f  /* ... its title to its first line */
+#define HEM_UI_CARD_ROW           18.0f  /* ... a row */
+#define HEM_UI_CARD_GAP           6.0f   /* ... between groups */
+#define HEM_UI_FLOW_BAR_H         38.0f  /* the flow view's colour bar band */
+#define HEM_UI_FLOW_BAR_MIN_W     160.0f /* ... the bar, at least */
+#define HEM_UI_FLOW_BAR_Y         18.0f  /* ... the bar above the bottom */
+#define HEM_UI_FLOW_LABEL_X       9.0f   /* the plane's axes label in its chip */
+#define HEM_UI_FLOW_CHIP_PAD_X    10.0f  /* ... the chip's padding */
+#define HEM_UI_FLOW_CHIP_PAD_Y    6.0f
+#define HEM_UI_FLOW_TOP           18.0f  /* the flow view's plot under its tool row */
+#define HEM_UI_SIDE_BREAK         720.0f /* the flow view shows its side column from this width */
+#define HEM_UI_SIDE_W             280.0f /* ... its side column */
+#define HEM_UI_SOUND_BREAK        760.0f /* the sound view shows its side column from this width */
+#define HEM_UI_SOUND_SIDE_W       300.0f
+#define HEM_UI_PHOTON_BREAK       700.0f /* the photon view shows its side column from this width */
+#define HEM_UI_PHOTON_SIDE_W      230.0f
+#define HEM_UI_PHOTON_DOT         1.6f   /* half a photon dot */
+#define HEM_UI_PHOTON_LEGEND_W    250.0f /* the histogram's legend */
+#define HEM_UI_PHOTON_LEGEND_STEP 96.0f  /* ... its second entry */
+#define HEM_UI_PHOTON_LEGEND_Y    11.0f  /* ... its text */
+#define HEM_UI_PHOTON_SWATCH_Y    7.0f   /* ... the bar swatch */
+#define HEM_UI_PHOTON_SWATCH_W    10.0f
+#define HEM_UI_PHOTON_LINE_Y      10.0f /* ... the line swatch */
+#define HEM_UI_PHOTON_LINE_H      2.0f
+#define HEM_UI_PHOTON_PLANE_W     200.0f /* the plane combo */
+#define HEM_UI_PHOTON_DET_W       110.0f /* a detector's tab */
+#define HEM_UI_PHOTON_MODE_W      96.0f  /* the mode switch */
+#define HEM_UI_PHOTON_ACTION_W    112.0f
+#define HEM_UI_PHOTON_ROW         28.0f  /* a row of the side column */
+#define HEM_UI_PARTICLE_DOT       1.5f   /* half a particle's dot */
+#define HEM_UI_PARTICLE_LEGEND_W  180.0f /* the particles' energy legend */
+
+/* ---- data colours (hem-kept (c): Harc has no data palette; DESIGN.md "Plot traces") -------- */
+#define HEM_COL_NONE        0x000000 /* nothing: the background of text drawn alone (alpha 0) */
+#define HEM_COL_PLOT_WELL   0x0C0F0E /* the wells of the result, sound and flow plots */
+#define HEM_COL_PLOT_GRID   0x1C2420 /* their grid lines */
+#define HEM_COL_PLOT_GRID_2 0x27312C /* their axis and zero lines */
+#define HEM_COL_FLOW_BODY   0x3A4440 /* solid bodies in the flow view */
+#define HEM_COL_FLOW_ARROW  0xE7EEEA /* the flow view's arrows */
+#define HEM_COL_PROBE_3D    0x3DD6C6 /* probes in the 3D view */
+#define HEM_COL_3D_PEC      0xA9B4C0 /* perfect conductors in the 3D view */
+#define HEM_COL_3D_SHEET    0xD49A5A /* conducting sheets in the 3D view */
+#define HEM_COL_3D_FFBOX    0x4FA3FF /* the far-field box */
+#define HEM_COL_AXIS_X      0xFF5C5C /* the 3D view's axes */
+#define HEM_COL_AXIS_Y      0x5BFF8F
+#define HEM_COL_AXIS_Z      0x4FA3FF
+/* the 3D view's object colours, in order */
+#define HEM_OBJECT_COLORS                                                                          \
+    { 0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A }
+/* viridis (van der Walt and Smith 2015) at nine stops: the flow view's speed */
+#define HEM_VIRIDIS_STOPS                                                                          \
+    { 0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C, 0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725 }
+#define HEM_COL_VIRIDIS_LO  0x440154 /* its ends and middle: the Appearance preview's gradient */
+#define HEM_COL_VIRIDIS_MID 0x21918C
+#define HEM_COL_VIRIDIS_HI  0xFDE725
+/* the particles' energy ramp, low to high */
+#define HEM_ENERGY_RAMP                                                                            \
+    { 0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0 }
+
+#endif
