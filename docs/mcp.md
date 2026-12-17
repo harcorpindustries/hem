@@ -361,6 +361,7 @@ acoustics_map, acoustics_room            DFT and Leq maps, paged; RT60, EDT, C80
 acoustics_auralise                       a listener's WAV (optionally a dry recording convolved)
 fluid_setup                              flow on an object or region (conjugate_with a heat module)
 fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
+rigid_report, rigid_series               bodies, joints, contacts, energy budget; a body's motion, paged
 fluid_slice                              any flow quantity on a plane of cells, paged
 struct_setup                             structures on an object or region (temperature_from heat.T)
 struct_report, struct_series             displacement, stress, energy, solver, modes; probe series, paged
@@ -636,6 +637,14 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
   (the modes; `show` puts a mode's shape in the fields at once and sets the scene's
   `mode_shown`, one undo step, so worlds built later show it too).
+- Rigid bodies (docs/physics/rigid.md): a physics entry of kind `rigid` (`world_schema` ids
+  `module.rigid`, `rigid.body`, `rigid.joint`) added with `item_add` and edited with `prop_set`
+  (`physics/rb/bodies/0/restitution`, `physics/rb/joints/0/axis`) like any other property.
+  After `world_open` and `world_run`: `rigid_report` (time step, steps, contacts, the largest
+  joint error, the energy budget with the scheme's residual, total momentum and angular
+  momentum, and each body's mass, principal moments, position, orientation, velocities,
+  energies and coupled force and torque, and each joint) and `rigid_series` (a body's time,
+  centre of mass, orientation, velocities and energies sample by sample, a page at a time).
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
   IAPWS-IF97 ([IAPWS R7-97(2012)](standards.md#iapws-if97)), ISO 3382, IEC 61260-1; V&V terms as in

@@ -773,6 +773,71 @@ Rules:
 - **Terms:** Eurocode
 - **Cite as:** EN 1993-1-1:2005
 
+<a id="rattle"></a>
+
+### Velocity Verlet and RATTLE
+
+- **Standard:** no formal standard. W. C. Swope, H. C. Andersen, P. H. Berens and K. R. Wilson, "A computer simulation method for the calculation of equilibrium constants for the formation of physical clusters of molecules", J. Chem. Phys. 76(1), 637–649 (1982); H. C. Andersen, "Rattle: a velocity version of the Shake algorithm for molecular dynamics calculations", J. Comput. Phys. 52(1), 24–34 (1983).
+- **Edition:** 1982 and 1983 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-17
+- **Clause:** —
+- **Definition:** A second-order, time-reversible and symplectic step (half kick, drift, half kick) and its form with holonomic constraints, whose constraint forces make the positions satisfy the constraints after the drift and the velocities satisfy them after the second half kick.
+- **Terms:** velocity Verlet, RATTLE
+- **Cite as:** Andersen 1983
+
+<a id="rigid-splitting"></a>
+
+### Splitting of the free rigid body
+
+- **Standard:** no formal standard. A. Dullweber, B. Leimkuhler and R. McLachlan, "Symplectic splitting methods for rigid body molecular dynamics", J. Chem. Phys. 107(15), 5840–5851 (1997); J. Touma and J. Wisdom, "Lie–Poisson integrators for rigid body dynamics in the solar system", Astron. J. 107(3), 1189–1202 (1994).
+- **Edition:** 1997 and 1994 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-17
+- **Clause:** —
+- **Definition:** The free rotation of a rigid body split into exact rotations about its principal axes (each the exact flow of one term of the kinetic energy), composed symmetrically; the scheme is second order, symplectic and time-reversible and keeps the angular momentum vector exactly.
+- **Terms:** DLM splitting
+- **Cite as:** Dullweber et al. 1997
+
+<a id="rigid-contact"></a>
+
+### Impulse-based contact, friction and joints
+
+- **Standard:** no formal standard. D. E. Stewart, "Rigid-body dynamics with friction and impact", SIAM Review 42(1), 3–39 (2000); E. Catto, "Iterative dynamics with temporal coherence", Game Developers Conference (2005); J. Bender and A. Schmitt, "Fast dynamic simulation of multi-body systems using impulses", Virtual Reality Interactions and Physical Simulations (VRIPHYS), 81–90 (2006).
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-17
+- **Clause:** —
+- **Definition:** Contacts between rigid bodies as velocity-level impulses: Newton's coefficient of restitution on the normal velocity, Coulomb friction bounded by the friction cone, solved by projected Gauss–Seidel sweeps over the contacts (sequential impulses); joints held by impulses computed from the positions the bodies would reach.
+- **Terms:** coefficient of restitution, Coulomb friction, projected Gauss–Seidel
+- **Cite as:** Stewart 2000
+
+<a id="elliptic-integrals"></a>
+
+### Complete elliptic integrals
+
+- **Standard:** NIST, *Digital Library of Mathematical Functions* (DLMF), chapter 19, Elliptic Integrals (B. C. Carlson)
+- **Edition:** DLMF release 1.2.4 (2025)
+- **Status:** current
+- **Last checked:** 2026-12-17
+- **Clause:** 19.2 (definitions), 19.8 (the arithmetic-geometric mean)
+- **Definition:** K(k), the complete elliptic integral of the first kind, which gives the exact period 4 sqrt(I / (m g d)) K(sin(theta0 / 2)) of a rigid pendulum swinging through theta0; computed by the arithmetic-geometric mean.
+- **Terms:** complete elliptic integral
+- **Cite as:** DLMF 19
+
+<a id="tennis-racket"></a>
+
+### Rotation about the intermediate axis
+
+- **Standard:** no formal standard. M. S. Ashbaugh, C. C. Chicone and R. H. Cushman, "The twisting tennis racket", J. Dyn. Differ. Equ. 3(1), 67–85 (1991); L. D. Landau and E. M. Lifshitz, *Mechanics*, 3rd ed., section 37 (1976).
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-17
+- **Clause:** —
+- **Definition:** A free rigid body spinning about its axis of intermediate moment of inertia is unstable: the spin turns over and back periodically (the Dzhanibekov or tennis-racket effect), while spins about the largest and smallest axes are stable.
+- **Terms:** Dzhanibekov
+- **Cite as:** Ashbaugh et al. 1991
+
 ## Other physics references (future phases)
 
 <a id="fluid-benchmarks"></a>

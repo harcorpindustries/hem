@@ -139,6 +139,13 @@ hem_test_exe(test_struct_view unit/test_struct_view.c ${CMAKE_SOURCE_DIR}/src/ap
 target_link_libraries(test_struct_view PRIVATE hem_cjson)
 add_test(NAME unit.struct_view COMMAND test_struct_view ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.struct_view PROPERTIES LABELS "unit" TIMEOUT 600)
+# rigid bodies: mass properties, a projectile, hinged and ball-jointed pendulums against the
+# elliptic integral, a double pendulum, free tops (Dzhanibekov), bounces, friction, a resting
+# stack, colliding spheres, a coupled force density, checkpoints, refusals
+hem_test_exe(test_rigid unit/test_rigid.c)
+target_link_libraries(test_rigid PRIVATE hem_cjson)
+add_test(NAME unit.rigid COMMAND test_rigid ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.rigid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -279,6 +286,10 @@ hem_test_exe(test_mcp_acoustics unit/test_mcp_acoustics.c)
 target_link_libraries(test_mcp_acoustics PRIVATE hem_mcp)
 add_test(NAME unit.mcp_acoustics COMMAND test_mcp_acoustics ${CMAKE_BINARY_DIR}/mcp-acoustics-out)
 set_tests_properties(unit.mcp_acoustics PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_rigid unit/test_mcp_rigid.c)
+target_link_libraries(test_mcp_rigid PRIVATE hem_mcp)
+add_test(NAME unit.mcp_rigid COMMAND test_mcp_rigid ${CMAKE_BINARY_DIR}/mcp-rigid-out)
+set_tests_properties(unit.mcp_rigid PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_fluid unit/test_mcp_fluid.c)
 target_link_libraries(test_mcp_fluid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_fluid COMMAND test_mcp_fluid ${CMAKE_BINARY_DIR}/mcp-fluid-out)
@@ -429,6 +440,17 @@ add_test(NAME unit.cli_acoustics_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --acoustics courant=2)
 set_tests_properties(unit.cli_acoustics PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_acoustics_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with rigid bodies: options from the command line, a field probe and a
+# checkpoint; a refused option
+add_test(NAME unit.cli_rigid COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/rigid_playground.json --until 0.5
+         --set physics/bodies/bodies/3/restitution=0.9 --probe bodies.body_id@1.2,0.6,1.2
+         -o ${CMAKE_BINARY_DIR}/cli_rigid.csv --save-checkpoint ${CMAKE_BINARY_DIR}/cli_rigid.ckpt)
+add_test(NAME unit.cli_rigid_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/rigid_playground.json
+         --set physics/bodies/time_step=0)
+set_tests_properties(unit.cli_rigid PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_rigid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world

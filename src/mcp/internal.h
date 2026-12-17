@@ -97,6 +97,8 @@ extern const McpTool mcp_tools_fluid[];
 extern const int mcp_tools_fluid_count;
 extern const McpTool mcp_tools_struct[];
 extern const int mcp_tools_struct_count;
+extern const McpTool mcp_tools_rigid[];
+extern const int mcp_tools_rigid_count;
 extern const McpTool mcp_tools_validation[];
 extern const int mcp_tools_validation_count;
 extern const McpTool mcp_tools_doc[];
