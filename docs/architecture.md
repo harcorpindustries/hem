@@ -99,7 +99,8 @@ yet.
 - Every edit is an operator in the registry (`hem_operator_count` / `hem_operator_at`). The
   registry joins domain tables: the generic operators (`scene.patch`, `item.*`,
   `property.*`, `material.physics`) and the entity operators (`entity.*`). A new domain adds its
-  own table instead of growing a single file.
+  own table instead of growing a single file: `heat.setup`, `acoustics.setup`, `fluid.setup`
+  and `struct.setup` each live with their module.
 - Every operator's parameters are an option set (`op.*`), so `op_list` gives agents a JSON
   Schema for each one, and the app can build its dialog from the same description.
 - There is one history per document. The app, MCP and scripts all record steps in it, and
@@ -239,6 +240,8 @@ flowchart TB
     em["electromagnetics, PIC<br/>src/fdtd"]
     heat["heat<br/>src/heat"]
     ac["acoustics<br/>src/acoustics"]
+    st["structures<br/>src/struct"]
+    rb["rigid bodies<br/>src/rigid"]
     fl["fluid flow<br/>src/fluid"]
     thermo["thermodynamic properties<br/>src/thermo"]
     num["GPU numerics<br/>src/numerics"]
@@ -259,12 +262,15 @@ flowchart TB
   world --> em
   world --> heat
   world --> ac
+  world --> st
+  world --> rb
   world --> fl
   heat --> thermo
   fl --> thermo
   em --> num
   heat --> num
   ac --> num
+  st --> num
   fl --> num
   num --> gpu
   em --> gpu
