@@ -22,7 +22,7 @@
 #include <string.h>
 
 #define S(x)       ((x) * app->w->scale)
-#define NO_BG      nk_rgba(0, 0, 0, 0)
+#define NO_BG      hem_nk(HEM_COL_NONE, 0)
 #define MAX_QUADS  2500 /* deformed blocks: the UI's 16-bit indices hold a few thousand */
 #define GHOST      56   /* alpha of the undeformed plane under the deformed one */
 #define DEF_MARGIN 0.12 /* of the plane on each side, kept free for the deformed shape */
@@ -228,7 +228,7 @@ static void plane_image(App *app, struct nk_rect r, const HemStructPlane *pl, do
     if (img.handle.id > 0) {
         stv->img_owner[slot] = ui;
         stv->img_id[slot] = img.handle.id;
-        nk_draw_image(nk_window_get_canvas(app->w->nk), r, &img, nk_rgba(255, 255, 255, alpha));
+        nk_draw_image(nk_window_get_canvas(app->w->nk), r, &img, hem_nk(HEM_COL_WHITE, alpha));
     }
 }
 
@@ -276,15 +276,17 @@ static int plane_plot(App *app, struct nk_rect b, const HemStructPlane *pl, cons
     const HemGridSpec *g = pl->g;
     const long n1 = (long)g->n[pl->a1], n2 = (long)g->n[pl->a2];
     const double w1 = n1 * g->cell[pl->a1], w2 = n2 * g->cell[pl->a2];
-    const float bar = S(38);
+    const float bar = S(HEM_UI_FLOW_BAR_H);
     const float aw = b.w, ah = b.h - bar;
     const double grow = stv->deformed ? 1.0 + 2.0 * DEF_MARGIN : 1.0;
     const float sc = (float)fmin(aw / (w1 * grow), ah / (w2 * grow));
     const float pw = (float)(w1 * sc), ph = (float)(w2 * sc);
     const float x0 = b.x + (aw - pw) * 0.5f, y0 = b.y + (ah - ph) * 0.5f;
-    const float wx = stv->deformed ? b.x : x0 - S(2), wy = stv->deformed ? b.y : y0 - S(2);
-    const float ww = stv->deformed ? aw : pw + S(4), wh = stv->deformed ? ah : ph + S(4);
-    nk_fill_rect(cv, nk_rect(wx, wy, ww, wh), S(3), hem_nk(HEM_COL_WELL, 255));
+    const float wx = stv->deformed ? b.x : x0 - S(HEM_UI_NUDGE),
+                wy = stv->deformed ? b.y : y0 - S(HEM_UI_NUDGE);
+    const float ww = stv->deformed ? aw : pw + 2 * S(HEM_UI_NUDGE),
+                wh = stv->deformed ? ah : ph + 2 * S(HEM_UI_NUDGE);
+    nk_fill_rect(cv, nk_rect(wx, wy, ww, wh), S(HEM_UI_R_INSET), hem_nk(HEM_COL_WELL, 255));
     double lo, hi;
     range_of(stv, pl, &lo, &hi);
     const double mag = magnification_of(stv, pl);
@@ -331,25 +333,28 @@ static int plane_plot(App *app, struct nk_rect b, const HemStructPlane *pl, cons
     const char *ax = "xyz";
     snprintf(buf, sizeof buf, "%c \xe2\x86\x92  %c \xe2\x86\x91", ax[pl->a1], ax[pl->a2]);
     {
-        const float tw = text_w(sf, buf) + S(10), th = sf->height + S(6);
+        const float tw = text_w(sf, buf) + S(HEM_UI_FLOW_CHIP_PAD_X),
+                    th = sf->height + S(HEM_UI_FLOW_CHIP_PAD_Y);
         const float cx = stv->deformed ? b.x : x0, cy = stv->deformed ? b.y + ah : y0 + ph;
-        nk_fill_rect(cv, nk_rect(cx + S(4), cy - th - S(4), tw, th), S(3),
-                     hem_nk(HEM_COL_WELL, 200));
-        text_at(cv, sf, cx + S(9), cy - S(4) - th * 0.5f, buf, HEM_COL_TEXT, 0);
+        nk_fill_rect(cv, nk_rect(cx + S(HEM_UI_S1), cy - th - S(HEM_UI_S1), tw, th),
+                     S(HEM_UI_R_INSET), hem_nk(HEM_COL_WELL, HEM_A_GLYPH));
+        text_at(cv, sf, cx + S(HEM_UI_FLOW_LABEL_X), cy - S(HEM_UI_S1) - th * 0.5f, buf,
+                HEM_COL_TEXT, 0);
     }
     /* the colour bar */
-    const float bx = x0, bw = pw < S(160) ? S(160) : pw, by = b.y + b.h - S(18);
+    const float bx = x0, bw = pw < S(HEM_UI_FLOW_BAR_MIN_W) ? S(HEM_UI_FLOW_BAR_MIN_W) : pw,
+                by = b.y + b.h - S(HEM_UI_FLOW_BAR_Y);
     const int nb = 64;
     for (int k = 0; k < nb; ++k) {
         const double t = (k + 0.5) / nb;
-        nk_fill_rect(cv, nk_rect(bx + bw * (float)k / nb, by, bw / nb + 0.5f, S(8)), 0,
+        nk_fill_rect(cv, nk_rect(bx + bw * (float)k / nb, by, bw / nb + 0.5f, S(HEM_UI_S2)), 0,
                      hem_nk(hem_flow_colormap(pl->q->sgn, t), 255));
     }
     hem_format_si(lo, pl->unit, 3, 0, la, sizeof la);
     hem_format_si(hi, pl->unit, 3, 0, lb, sizeof lb);
-    text_at(cv, sf, bx, by - S(8), la, HEM_COL_TEXT_DIM, 0);
-    text_at(cv, sf, bx + bw, by - S(8), lb, HEM_COL_TEXT_DIM, 2);
-    text_at(cv, sf, bx + bw * 0.5f, by - S(8), pl->q->label, HEM_COL_TEXT, 1);
+    text_at(cv, sf, bx, by - S(HEM_UI_S2), la, HEM_COL_TEXT_DIM, 0);
+    text_at(cv, sf, bx + bw, by - S(HEM_UI_S2), lb, HEM_COL_TEXT_DIM, 2);
+    text_at(cv, sf, bx + bw * 0.5f, by - S(HEM_UI_S2), pl->q->label, HEM_COL_TEXT, 1);
     const struct nk_input *in = &ctx->input;
     if (in->mouse.pos.x >= x0 && in->mouse.pos.x < x0 + pw && in->mouse.pos.y >= y0 &&
         in->mouse.pos.y < y0 + ph) {
@@ -381,16 +386,16 @@ static const char *analysis_name(int a) {
 static void side_bar(App *app, struct nk_rect b, void *st, const char *mname) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_user_font *sf = small_font(app->w->nk);
-    nk_fill_rect(cv, b, S(6), hem_nk(HEM_COL_HEADER, 200));
+    nk_fill_rect(cv, b, S(HEM_UI_R_CHIP), hem_nk(HEM_COL_HEADER, HEM_A_CARD));
     SmReport r;
     if (sm_module_report(st, &r) != 0) {
         return;
     }
     g_say = app->w->nk;
     char v[160], t[96];
-    float y = b.y + S(14);
-    text_at(cv, app->w->nk->style.font, b.x + S(10), y, mname, HEM_COL_TITLE, 0);
-    y += S(22);
+    float y = b.y + S(HEM_UI_CARD_TITLE_Y);
+    text_at(cv, app->w->nk->style.font, b.x + S(HEM_UI_CARD_INSET), y, mname, HEM_COL_TITLE, 0);
+    y += S(HEM_UI_CARD_HEAD);
     row(cv, sf, b, &y, "Analysis", analysis_name(r.analysis), HEM_COL_TEXT);
     if (r.active > 0) {
         snprintf(v, sizeof v, "%d cells, %s", r.active, r.on_gpu ? "GPU" : "CPU");
@@ -425,9 +430,9 @@ static void side_bar(App *app, struct nk_rect b, void *st, const char *mname) {
     const double *f = sm_module_frequencies(st, &count);
     if (f && count > 0) {
         const int shown = sm_module_config(st)->mode_shown;
-        y += S(6);
-        text_at(cv, sf, b.x + S(10), y, "Natural frequencies", HEM_COL_TITLE, 0);
-        y += sf->height + S(6);
+        y += S(HEM_UI_CARD_GAP);
+        text_at(cv, sf, b.x + S(HEM_UI_CARD_INSET), y, "Natural frequencies", HEM_COL_TITLE, 0);
+        y += sf->height + S(HEM_UI_CARD_GAP);
         for (int k = 0; k < count; ++k) {
             snprintf(t, sizeof t, "Mode %d%s", k + 1, k + 1 == shown ? " (shown)" : "");
             hem_format_si(f[k], "Hz", 5, 0, v, sizeof v);
@@ -467,8 +472,9 @@ static void group_draw(App *app, int g, void *st, const HemStructPlane *pl, cons
         }
         hem_ui_label(ctx, "Show", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         const int qi = hem_struct_qty_find(stv->quantity);
-        const int nqi = hem_ui_combo(ctx, labels, nq, qi < 0 ? 0 : qi, (int)row_h,
-                                     nk_vec2(S(170), S(HEM_UI_ROW + 4) * (float)nq + S(12)));
+        const int nqi = hem_ui_combo(
+            ctx, labels, nq, qi < 0 ? 0 : qi, (int)row_h,
+            nk_vec2(S(HEM_UI_STV_QTY_LIST_W), S(HEM_UI_LIST_ROW) * (float)nq + S(HEM_UI_S3)));
         if (nqi != qi && nqi >= 0 && nqi < nq) {
             snprintf(stv->quantity, sizeof stv->quantity, "%s", hem_struct_qty(nqi)->key);
         }
@@ -520,7 +526,9 @@ static void group_draw(App *app, int g, void *st, const HemStructPlane *pl, cons
         const int cur = sm_module_config(st)->mode_shown - 1;
         const int pick =
             hem_ui_combo(ctx, ptr, count, cur >= 0 && cur < count ? cur : 0, (int)row_h,
-                         nk_vec2(S(160), fminf(S(HEM_UI_ROW + 4) * (float)count + S(12), S(320))));
+                         nk_vec2(S(HEM_UI_STV_MODE_LIST_W),
+                                 fminf(S(HEM_UI_LIST_ROW) * (float)count + S(HEM_UI_S3),
+                                       S(HEM_UI_STV_MODE_LIST_H))));
         if (pick != cur && pick >= 0 && pick < count) {
             char err[256] = "";
             if (hem_struct_pick_mode(app, pick + 1, err, sizeof err) != 0) {
@@ -566,10 +574,10 @@ void hem_struct_draw(App *app, struct nk_rect area) {
     HemWorldRun *wr = &app->world;
     char buf[768];
     /* the run bar, as in the Sound and Flow views */
-    nk_layout_row_template_begin(ctx, S(26));
-    nk_layout_row_template_push_static(ctx, S(120));
+    nk_layout_row_template_begin(ctx, S(HEM_UI_PLOT_TOOL_H));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W));
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(120));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W));
     nk_layout_row_template_end(ctx);
     const int can_run =
         wr->state == HEM_WR_READY || wr->state == HEM_WR_PAUSED || wr->state == HEM_WR_RUNNING;
@@ -608,7 +616,7 @@ void hem_struct_draw(App *app, struct nk_rect area) {
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
     const float used = nk_widget_bounds(ctx).y - c.y;
-    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    nk_layout_row_dynamic(ctx, c.h - used - S(HEM_UI_S1), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
@@ -623,9 +631,10 @@ void hem_struct_draw(App *app, struct nk_rect area) {
     stv->shown_axis = pl.axis;
     stv->shown_position = pl.g->origin[pl.axis] + ((double)pl.layer + 0.5) * pl.g->cell[pl.axis];
     snprintf(stv->shown_unit, sizeof stv->shown_unit, "%s", pl.unit);
-    const float side = b.w > S(720) ? S(280) : 0.0f;
+    const float side = b.w > S(HEM_UI_SIDE_BREAK) ? S(HEM_UI_SIDE_W) : 0.0f;
     const struct nk_rect plot =
-        nk_rect(b.x, b.y + S(18), b.w - side - (side > 0 ? S(12) : 0), b.h - S(18));
+        nk_rect(b.x, b.y + S(HEM_UI_FLOW_TOP), b.w - side - (side > 0 ? S(HEM_UI_S3) : 0),
+                b.h - S(HEM_UI_FLOW_TOP));
     long hi = -1, hj = -1;
     const int hover = plane_plot(app, plot, &pl, mname, &hi, &hj);
     if (side > 0) {
@@ -658,7 +667,7 @@ void hem_struct_draw(App *app, struct nk_rect area) {
                  "xyz"[pl.axis], pos, stv -> deformed ? "  \xc2\xb7  deformed \xc3\x97" : "",
                  stv->deformed ? mg : "");
     }
-    text_at(cv, mf, plot.x + plot.w - S(4), b.y + S(8), buf, HEM_COL_TEXT, 2);
+    text_at(cv, mf, plot.x + plot.w - S(HEM_UI_S1), b.y + S(HEM_UI_S2), buf, HEM_COL_TEXT, 2);
 }
 
 /* ------------------------------------------------------------------ export and state */

@@ -275,15 +275,18 @@
 #define HEM_UI_CARD_HEAD          22.0f  /* ... its title to its first line */
 #define HEM_UI_CARD_ROW           18.0f  /* ... a row */
 #define HEM_UI_CARD_GAP           6.0f   /* ... between groups */
-#define HEM_UI_FLOW_BAR_H         38.0f  /* the flow view's colour bar band */
+#define HEM_UI_FLOW_BAR_H         38.0f  /* the flow and structures views' colour bar */
 #define HEM_UI_FLOW_BAR_MIN_W     160.0f /* ... the bar, at least */
 #define HEM_UI_FLOW_BAR_Y         18.0f  /* ... the bar above the bottom */
 #define HEM_UI_FLOW_LABEL_X       9.0f   /* the plane's axes label in its chip */
 #define HEM_UI_FLOW_CHIP_PAD_X    10.0f  /* ... the chip's padding */
 #define HEM_UI_FLOW_CHIP_PAD_Y    6.0f
-#define HEM_UI_FLOW_TOP           18.0f  /* the flow view's plot under its tool row */
-#define HEM_UI_SIDE_BREAK         720.0f /* the flow view shows its side column from this width */
+#define HEM_UI_FLOW_TOP           18.0f  /* their plot under the tool row */
+#define HEM_UI_SIDE_BREAK         720.0f /* they show a side column from this width */
 #define HEM_UI_SIDE_W             280.0f /* ... its side column */
+#define HEM_UI_STV_QTY_LIST_W     170.0f /* the structures view's quantity list */
+#define HEM_UI_STV_MODE_LIST_W    160.0f /* ... its list of modes */
+#define HEM_UI_STV_MODE_LIST_H    320.0f /* ... at most this tall */
 #define HEM_UI_SOUND_BREAK        760.0f /* the sound view shows its side column from this width */
 #define HEM_UI_SOUND_SIDE_W       300.0f
 #define HEM_UI_PHOTON_BREAK       700.0f /* the photon view shows its side column from this width */
