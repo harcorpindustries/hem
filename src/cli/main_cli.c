@@ -15,6 +15,7 @@
 #include "io/text_safe.h"
 #include "api/solver_state.h"
 #include "io/run_state.h"
+#include "platform/activity.h"
 #include "project/project.h"
 #include "project/recorder.h"
 #include "scene/scene_json.h"
@@ -1973,18 +1974,27 @@ static int cmd_project(int argc, char **argv) {
     return 2;
 }
 
+/* A command that runs solvers, holding the run activity (no App Nap, no idle sleep) while it
+ * goes. */
+static int run_command(int (*cmd)(int, char **), int argc, char **argv) {
+    hem_activity_begin();
+    const int rc = cmd(argc, argv);
+    hem_activity_end();
+    return rc;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "world") == 0) {
-        return cmd_world(argc - 2, argv + 2);
+        return run_command(cmd_world, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
-        return cmd_run(argc - 2, argv + 2);
+        return run_command(cmd_run, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "sparams") == 0) {
-        return cmd_sparams(argc - 2, argv + 2);
+        return run_command(cmd_sparams, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "validate") == 0) {
-        return cli_validate(argc - 2, argv + 2);
+        return run_command(cli_validate, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "project") == 0) {
         return cmd_project(argc - 2, argv + 2);

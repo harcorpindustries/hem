@@ -41,6 +41,8 @@ static int start(HemThread *t, HemThreadFn fn, void *arg, int detach) {
     return 0;
 }
 
+void hem_thread_qos_worker(void) {}
+
 void hem_thread_join(HemThread t) {
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
@@ -98,10 +100,23 @@ void hem_once(HemOnce *once, void (*fn)(void)) {
 
 #include <errno.h>
 #include <time.h>
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
+
+void hem_thread_qos_worker(void) {
+#if defined(__APPLE__)
+    /* new pthreads start at QOS_CLASS_DEFAULT; the app's main thread is user-interactive */
+    if ((int)qos_class_self() < (int)QOS_CLASS_USER_INITIATED) {
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+    }
+#endif
+}
 
 static void *trampoline(void *p) {
     ThreadStart st = *(ThreadStart *)p;
     free(p);
+    hem_thread_qos_worker();
     st.fn(st.arg);
     return NULL;
 }

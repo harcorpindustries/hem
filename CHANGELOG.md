@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Speed on Apple silicon (PLAN.md Phase 12f items 7, 8 and 9). While a run goes (in the app, a
+  `hem-cli` `run`, `world`, `sparams` or `validate`, an MCP ([MCP 2026-07-28](docs/standards.md#mcp)) job, `world_run` or
+  `world_step`, or `hem_solver_run`), HEM holds a user-initiated `NSProcessInfo` activity on
+  macOS, so the process is not put into App Nap and the Mac does not sleep while idle, and a
+  power request on Windows; it ends when the run stops. Worker threads (the CPU solvers' pool,
+  MCP jobs, the quick checks) ask for `QOS_CLASS_USER_INITIATED` on macOS, so they run on the
+  performance cores. The GPU device also gets the adapter's uniform-buffer and workgroup-size
+  limits, as it already got its buffer limits. Results do not change. Tests `unit.activity`,
+  `gpu.limits` and `gui.run_activity`.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added

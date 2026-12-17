@@ -281,6 +281,23 @@ display settings (`os_prefs.c`: Reduce Transparency, Increase Contrast and Reduc
 from `NSWorkspace`, the registry and `SystemParametersInfo`, or `gsettings`), which decide
 whether the app's glass is drawn solid and whether it moves (DESIGN.md, "OS preferences").
 
+Two parts of it are in `hem_core`, since every front end runs solvers:
+
+- **The run activity** (`activity.c`). While a run goes, HEM tells the operating system that
+  the user is waiting for the work. On macOS this is an `NSProcessInfo` activity
+  (`NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled`): the process is not put into
+  App Nap, its timers are not coalesced and the system does not fall asleep while idle (the
+  display still may). On Windows it is a power request (`PowerRequestSystemRequired`); elsewhere
+  nothing. The activity is counted, so overlapping runs share it, and it ends when the last run
+  stops. It is held by the app while a run, a sweep, a world or the quick checks go; by `hem-cli`
+  `run`, `world`, `sparams` and `validate`; by MCP jobs and `world_run` / `world_step`; and by
+  `hem_solver_run`.
+- **Worker threads on performance cores** (`thread.c`). Every thread HEM starts (the CPU
+  solvers' pool, MCP jobs, the quick checks, the recorder) asks for
+  `QOS_CLASS_USER_INITIATED` on macOS (`pthread_set_qos_class_self_np`; new threads otherwise
+  start at the default class), so Apple silicon schedules them on its performance cores. A
+  thread that already runs at a higher class keeps it.
+
 ### Runtime and coupling view
 
 One world step, with modules on different time steps (sub-cycling). Every exchange goes

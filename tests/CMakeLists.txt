@@ -227,6 +227,11 @@ hem_test_exe(test_pic unit/test_pic.c)
 add_test(NAME unit.pic COMMAND test_pic)
 # the CPU solver on several threads: same fields as one thread; the particle checks again with
 # the push and deposit split over threads
+# the run activity (no App Nap or idle sleep while a run goes) and the worker threads'
+# scheduling class (performance cores on Apple silicon)
+hem_test_exe(test_activity unit/test_activity.c)
+add_test(NAME unit.activity COMMAND test_activity)
+set_tests_properties(unit.activity PROPERTIES LABELS "unit" TIMEOUT 120)
 hem_test_exe(test_cpu_threads unit/test_cpu_threads.c)
 add_test(NAME unit.cpu_threads COMMAND test_cpu_threads)
 add_test(NAME unit.pic_threads COMMAND test_pic)
@@ -569,6 +574,10 @@ hem_test_exe(test_gpu_fluid_comp gpu/test_gpu_fluid_comp.c)
 target_link_libraries(test_gpu_fluid_comp PRIVATE hem_cjson)
 add_test(NAME gpu.fluid_comp COMMAND test_gpu_fluid_comp)
 set_tests_properties(gpu.fluid_comp PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+# the device gets the adapter's own buffer and workgroup limits
+hem_test_exe(test_gpu_limits gpu/test_gpu_limits.c)
+add_test(NAME gpu.limits COMMAND test_gpu_limits)
+set_tests_properties(gpu.limits PROPERTIES LABELS "gpu" TIMEOUT 300)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -1204,6 +1213,13 @@ if(HEM_BUILD_APP)
     add_test(NAME gui.modal_run
              COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --modal-run-test)
     set_tests_properties(gui.modal_run PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the run activity (no App Nap or idle sleep) is held while the run goes, released when it
+    # is paused and held again when it goes on: hem --activity-test (DESIGN.md, "Runs in the
+    # background")
+    add_test(NAME gui.run_activity
+             COMMAND hem --smoke-test 32 --smoke-steps 2 --size 1280x800 --activity-test)
+    set_tests_properties(gui.run_activity PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the window resized as a drag on its edge does: frames drawn only by the resize
     # callbacks, each at the framebuffer's size, none inside another, the last one laid out
