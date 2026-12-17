@@ -339,6 +339,28 @@ D3D's FXC, so they never write a vector component at a run-time index. Every GPU
 a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter where the
 runner has no GPU.
 
+**Readbacks on unified memory.** Where CPU and GPU share one memory (Apple Silicon, other
+integrated GPUs, software adapters) and wgpu-native offers mappable storage buffers
+(`WGPUNativeFeature_MappablePrimaryBuffers`), the device asks for that feature
+(`HemGpu.direct_read`, `src/gpu/gpu_context.c`) and the buffers the CPU reads (the FDTD
+fields, probes, ports, DFT sums and packed slices, and the shared numerics' buffers that
+heat, acoustics and the fluid solvers read) are created mappable. A synchronous read then
+maps the buffer itself once the GPU is done with it, instead of copying into a staging
+buffer first: field and slice reads, checkpoints and `.hem` saves. Reads the app makes while
+the solver keeps running (probes, view statistics) still go through a staging buffer, since
+a mapped buffer cannot be used by the next steps. Elsewhere (a discrete GPU, where mapping
+would read over the bus) nothing changes. `HEM_GPU_DIRECT_READ=0` keeps the staging copy
+everywhere, to compare. The data is the same bits either way (`gpu.readback`).
+
+Measured on an Apple M3 Pro (Metal; Release build; `bench_gpu readback` on the 3.3-million-node
+box after 20 steps, medians of repeated reads, three runs each way, alternating): reading all
+of E and H (79 MB) took 15.1, 24.5 and 17.1 ms through the staging copy and 7.0, 19.8 and 8.5 ms
+in place; a z or y slice 1.3 to 1.8 ms and 0.007 to 0.020 ms; an x slice (packed by a kernel
+first) about 1.5 ms either way. The run state for a `.hem` save (`hem-cli run --save-project` with the state read timed,
+the box) was read in 67, 70 and 74 ms and in 48, 56 and 63 ms; the whole save is dominated by
+compression and did not change measurably. The field kernels kept their speed on the mappable
+buffers (`bench_gpu box`: 211 steps/s both ways), and every digest was the same.
+
 ### Interface view
 
 | Interface | Audience | Stability | Defined in | Parity check |

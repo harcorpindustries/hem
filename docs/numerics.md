@@ -6,6 +6,11 @@ sums, scans, random numbers and linear solvers. Each piece has a CPU reference i
 and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 `tests/gpu/test_gpu_numerics.c`). These are internal interfaces, not part of the public SDK.
 
+`hem_gpu_num_download` reads a buffer in place when the device has unified memory
+(`HemGpu.direct_read`, [architecture](architecture.md#gpu-and-deployment-view)): the buffers
+are made mappable and the readback maps the buffer itself instead of copying into a staging
+buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the staging copy.
+
 | Piece | CPU | GPU (`shaders/numerics/linalg.wgsl`) |
 | --- | --- | --- |
 | Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers) |

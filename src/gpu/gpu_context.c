@@ -36,6 +36,8 @@ void hem_gpu_options_from_env(HemGpuOptions *opt) {
     opt->force_fallback = env_flag("HEM_FORCE_FALLBACK_ADAPTER");
     opt->validation = env_flag("HEM_GPU_VALIDATION");
     opt->tiling = env_flag("HEM_GPU_TILING");
+    const char *d = getenv("HEM_GPU_DIRECT_READ");
+    opt->no_direct_read = d && strcmp(d, "0") == 0;
     const char *b = getenv("HEM_GPU_BACKEND");
     if (b) {
         if (strcmp(b, "vulkan") == 0) {
@@ -257,6 +259,7 @@ const char *hem_gpu_error_since(const HemGpu *gpu, unsigned long mark) {
 int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface) {
     gpu->adapter = NULL;
     gpu->tiling = opt->tiling;
+    gpu->want_direct = !opt->no_direct_read;
     if (opt->force_fallback) {
         gpu->adapter = request_adapter(gpu, compatible_surface, 1);
         if (!gpu->adapter) {
@@ -291,6 +294,7 @@ int hem_gpu_create_device_at(HemGpu *gpu, const HemGpuOptions *opt, int index) {
         return hem_gpu_create_device(gpu, opt, NULL);
     }
     gpu->tiling = opt->tiling;
+    gpu->want_direct = !opt->no_direct_read;
     WGPUAdapter list[HEM_GPU_MAX_ADAPTERS];
     const int n = enumerate(gpu, list);
     if (n < 0) {
@@ -369,9 +373,22 @@ static int open_device(HemGpu *gpu) {
         return -1;
     }
 
+    /* Unified memory: storage buffers that are also mappable let the CPU read results in place
+     * instead of through a staging copy. Only where CPU and GPU share memory (an integrated GPU
+     * such as Apple Silicon's, or a software adapter); a discrete GPU would read its own memory
+     * over the bus (wgpu.h warns against it there). */
+    const WGPUFeatureName direct = (WGPUFeatureName)WGPUNativeFeature_MappablePrimaryBuffers;
+    const int uma = gpu->adapter_type == WGPUAdapterType_IntegratedGPU ||
+                    gpu->adapter_type == WGPUAdapterType_CPU;
+    gpu->direct_read = gpu->want_direct && uma && wgpuAdapterHasFeature(gpu->adapter, direct);
+
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.label = hem_sv("hem-device");
     dd.requiredLimits = &req;
+    if (gpu->direct_read) {
+        dd.requiredFeatureCount = 1;
+        dd.requiredFeatures = &direct;
+    }
     dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowProcessEvents;
     dd.deviceLostCallbackInfo.callback = on_device_lost;
     dd.deviceLostCallbackInfo.userdata1 = gpu->status;
@@ -405,6 +422,8 @@ static int open_device(HemGpu *gpu) {
     HEM_INFO("gpu: maxStorageBufferBindingSize=%llu MiB maxBufferSize=%llu MiB",
              (unsigned long long)(gpu->limits.maxStorageBufferBindingSize >> 20),
              (unsigned long long)(gpu->limits.maxBufferSize >> 20));
+    HEM_INFO("gpu: readbacks %s",
+             gpu->direct_read ? "in place (unified memory)" : "through a staging copy");
     return 0;
 }
 
@@ -466,14 +485,14 @@ static void on_map(WGPUMapAsyncStatus status, WGPUStringView message, void *user
     w->done = 1;
 }
 
-int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst) {
+const void *hem_gpu_map_begin(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size) {
     if (gpu->status && gpu->status->lost) {
         HEM_FAIL("gpu: %s", gpu->status->message);
-        return -1;
+        return NULL;
     }
     MapWait *w = (MapWait *)calloc(1, sizeof *w);
     if (!w) {
-        return -1;
+        return NULL;
     }
     WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
     cb.mode = WGPUCallbackMode_AllowProcessEvents;
@@ -490,7 +509,7 @@ int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size,
     if (!w->done) {
         HEM_FAIL("gpu: buffer map failed: timeout");
         w->abandoned = 1; /* the callback frees it if it ever fires */
-        return -1;
+        return NULL;
     }
     const int ok = w->status == WGPUMapAsyncStatus_Success;
     if (!ok) {
@@ -498,15 +517,37 @@ int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size,
     }
     free(w);
     if (!ok) {
-        return -1;
+        return NULL;
     }
     const void *src = wgpuBufferGetConstMappedRange(buffer, offset, size);
     if (!src) {
         wgpuBufferUnmap(buffer);
         HEM_FAIL("gpu: mapped range is NULL");
+        return NULL;
+    }
+    return src;
+}
+
+void hem_gpu_map_end(WGPUBuffer buffer) {
+    wgpuBufferUnmap(buffer);
+}
+
+int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst) {
+    const void *src = hem_gpu_map_begin(gpu, buffer, offset, size);
+    if (!src) {
         return -1;
     }
     memcpy(dst, src, size);
     wgpuBufferUnmap(buffer);
     return 0;
+}
+
+WGPUBufferUsage hem_gpu_readable_usage(const HemGpu *gpu) {
+    return gpu->direct_read ? WGPUBufferUsage_MapRead : WGPUBufferUsage_None;
+}
+
+int hem_gpu_can_read_direct(const HemGpu *gpu, WGPUBuffer buffer, uint64_t offset, uint64_t bytes) {
+    return gpu->direct_read && buffer && bytes > 0 && (offset & 7u) == 0 && (bytes & 3u) == 0 &&
+           (wgpuBufferGetUsage(buffer) & WGPUBufferUsage_MapRead) != 0 &&
+           offset + bytes <= wgpuBufferGetSize(buffer);
 }

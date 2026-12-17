@@ -531,6 +531,10 @@ set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
 set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
+# readbacks in place on unified memory against readbacks through a staging copy: same bits
+hem_test_exe(test_gpu_readback gpu/test_gpu_readback.c)
+add_test(NAME gpu.readback COMMAND test_gpu_readback)
+set_tests_properties(gpu.readback PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
