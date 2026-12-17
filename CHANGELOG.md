@@ -83,6 +83,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- A run goes on at full speed while HEM's window is covered, on another Space or minimised:
+  the loop no longer waits 16 ms each turn while the solver runs at auto speed. On an M3 Pro
+  with the window minimised the demo scene ran 3.7 times as many steps a second
+  ([DESIGN.md](DESIGN.md#motion), "A hidden window").
 - The source signals (pulses, tones, sweeps, noise, WAV ([RIFF WAVE 1991](docs/standards.md#wav))) move from the acoustics module to the
   shared numerics (`src/numerics/signal.c`), so every wave module uses the same ones.
 

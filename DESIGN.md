@@ -2502,6 +2502,14 @@ The welcome screen's moving background alone draws 15 frames a second ("Start sc
 Any input or agent request wakes it at once. While a run moves, the solver's steps run on
 the GPU while the app builds the frame, and the app waits for them only before drawing.
 
+**A hidden window.** When the system says the main window cannot be seen (covered by other
+windows, on another Space, minimised), its frames are not drawn. The loop then waits up to
+16 ms for events so it does not spin, except while the solver runs at auto speed: its steps
+(about 12 ms of solver time a turn) set the pace, and the wait had cost a covered window's
+run most of its speed (one step a turn of 16 ms or more). Measured on an Apple M3 Pro with the
+window minimised (the demo scene, `hem --perf-run 6`, three runs alternating, other GPU load
+on the machine): 28.8, 28.6 and 28.1 steps a second before, 103.6, 105.4 and 106.9 after.
+
 **Dragging during a run.** While a control is dragged (the Slice slider, a splitter, the
 view), the solver's steps per frame are held to 4 ms of solver time at the measured rate
 (`HEM_SIM_DRAG_BUDGET`), so the frame stays near 16 ms; auto speed doesn't learn from those
