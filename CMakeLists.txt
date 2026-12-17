@@ -25,6 +25,7 @@ set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (pac
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(HemWarnings)
+include(HemOptimize)
 include(HemVersion)
 include(HemEmbed)
 include(WgpuNative)

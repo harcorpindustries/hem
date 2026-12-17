@@ -189,6 +189,21 @@ ctest --test-dir build -C Release
 
 Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 
+Release builds are optimised for the machine class they target (`cmake/HemOptimize.cmake`):
+link-time optimisation where the compiler supports it (`HEM_LTO`, on by default), and on arm64
+macOS code tuned for Apple silicon with the Apple M1 as the baseline, so every Apple silicon Mac
+runs it (`HEM_CPU_TUNE`, on by default; not on Intel Macs or universal builds). Neither changes
+results. Profile-guided optimisation is opt-in, with Clang or GCC, trained on the reference
+workloads:
+
+```sh
+cmake -B build-gen -DCMAKE_BUILD_TYPE=Release -DHEM_PGO=GENERATE
+cmake --build build-gen --target hem-cli
+python3 tools/pgo_train.py build-gen      # runs the reference workloads, writes the profile
+cmake -B build-pgo -DCMAKE_BUILD_TYPE=Release -DHEM_PGO=USE \
+      -DHEM_PGO_PROFILE=$PWD/build-gen/pgo/hem.profdata     # GCC: $PWD/build-gen/pgo
+```
+
 ## Development
 
 - Documentation index, by what you are doing (tutorials, how-to guides, reference,

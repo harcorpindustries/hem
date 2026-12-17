@@ -30,6 +30,7 @@ function(hem_set_warnings target)
     endif()
   endif()
   hem_set_hardening(${target})
+  hem_set_optimization(${target})
 endfunction()
 
 # Hardening flags from the OpenSSF Compiler Options Hardening Guide for C and C++: stack
