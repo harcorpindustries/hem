@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-17
+
 ### Added
 
 - Validation report: fluid cases (`hem-cli validate --case fluid.`, the app's Validation report
@@ -2017,7 +2019,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/harcorpindustries/hem/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/harcorpindustries/hem/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/harcorpindustries/hem/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/harcorpindustries/hem/compare/v1.8.2...v1.8.3
