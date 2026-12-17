@@ -1488,7 +1488,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open…, Open recent ▸, Examples ▸, Reload from disk · Save, Save as…, Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
@@ -1652,6 +1652,7 @@ outside, or the click that opened the sheet, never closes one.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open (the cursor
   and the focus ring both start there), and **Open** / **Save** (primary) and **Cancel**.
+  A typed path that ends with `.json` saves the scene file; any other saves a project.
   Enter confirms. Tab takes the cursor out of the field and on to the buttons, as in a
   system dialog; Tab back to the field and Space or Enter puts the cursor in it again.
 
@@ -1862,6 +1863,52 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   ellipsis when long) and its tree. If no file has been chosen yet, Save behaves like Save
   as. Save always writes the scene's own file (the one it was loaded from or last saved
   to); Reload reads it again. Exports are named after the scene's file too.
+- **Projects (`.hem`, docs/hem-format.md):** Save as writes a project: the scene with its
+  materials, the view settings (view, slice, camera, volume, run speed, particles, the Flow
+  and Sound views, the selection, hidden objects) and the workspace layout (column sizes,
+  collapsed panels, focus, view and panel windows). Open takes a project or a scene file
+  (`.json`, imported as before); a project reopens as it was left, its windows included.
+  A scene opened from a `.json` file is saved back to that file by Save, so a scene file is
+  never turned into something else unasked; Save as offers the same name with `.hem`, and
+  File > Export > Scene (.json)… writes the scene alone without changing the open file. Mesh
+  files go into the project (Settings > Projects > Mesh files: Embed in the project, or Refer
+  to their files), so it opens on any machine. A
+  project's settings or layout that do not pass their option sets (`project.settings`,
+  `project.layout`) are left out with a warning in the log; the scene still opens. Saving
+  goes through a `.part` file that is checked before it replaces the old project, so a full
+  disk or a crash never damages it; a failed save says why in a notice.
+- **The run in a project:** Save keeps the run's state (the solver and the world), so Open
+  brings the run back paused where it stopped and Run (Space) goes on, bit for bit as if it
+  had never stopped. It is not kept while the scene has edits that are not applied (the log
+  says so), during an S-parameter sweep, or after the run went unstable. A project whose
+  scene was changed after its run was saved opens without the run, with a warning in the
+  log. MCP's `project_open` with mode `resume` (and `app_control`'s `project_open` action)
+  opens and runs on at once.
+- **Autosave and crash recovery:** Settings > Projects > Autosave (Off, every 1, 2, 5, 10 or
+  15 minutes; 5 by default) keeps a copy of the work, its run included, in the recovery
+  folder of the settings folder, apart from the user's files: only when the scene or the run
+  changed since the last save or autosave, and never during a sweep. Each running HEM writes
+  its own copy beside a lock file with its process id and removes both when it closes
+  normally. At the next start, a copy whose session is no longer running opens the
+  "Recover unsaved work?" card (the confirmation card: **Recover** primary, **Discard**
+  danger, **Not now** secondary). Recover opens it as unsaved work that belongs to its own
+  file, so Save writes there; Discard deletes the copy; Not now keeps it for the next start.
+  Scripted runs (smoke tests, the tour) neither autosave nor offer recovery.
+- **The recording in a project:** Save also keeps the timeline's frames and every probe, so a
+  finished run replays and scrubs without running again; Open loads them into the timeline
+  on the recorded plane (mode `replay` plays them from the first frame). Settings >
+  Projects holds what Save keeps: Keep the run, Keep the recording, and Recording: Exact
+  (lossless) or Within an error bound, with the electric and magnetic bounds as quantity
+  fields. A recording kept within a bound says so above the colour bar while it is replayed
+  ("Recorded within ±1 mV/m"), so the bound is shown wherever its frames are. The parameters of
+  Save and Open are the option sets `op.project.save` and `op.project.open`, which MCP's
+  `project_save` and `project_open` take too.
+- **The recording budget before a run:** under Run, above the pre-run checks, one dim note
+  says what the timeline will record of the plane on view before the run starts ("Recording:
+  600 frames of 101 × 101, 147 MB on the GPU, about 70 MB saved"), with "(not saved)" when
+  Settings > Projects does not keep the recording, and the saved size within a bound when one
+  is set, so the memory and the file's size are known before they are spent. The note goes
+  once the run starts (step 0 only), so it takes no room from the panel while it runs.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, the path prompt sheet asks for the path instead.
@@ -1907,8 +1954,16 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
   Each has a dim kicker naming the category (accent for the built-in demo), a title and a
   wrapped dim description. A card loads its example and opens the view that suits it
   (S-parameters for port examples, 3D for the STL mesh).
-- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards with the file
-  name as title and the folder as body; files that no longer exist are hidden. Tips are
+- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards; files that no
+  longer exist are hidden. A scene file's card has its name as title and its folder as body.
+  A project's card says what it is from its manifest alone (no chunk is read): its title, a
+  kicker with the run's state in words ("Not run", "Paused at step 400 of 1000", "Done",
+  "Failed: …"; paused in the warning colour, failed in the alert colour, the others dim) and
+  its file and folder as body. Under a project that kept its run or its recording, one row
+  of up to three buttons goes straight back into it: **Resume** (primary: opens it and the
+  run goes on; only for a run that is not done or failed), **Replay** (the recording plays
+  from the first frame) and **Open** (as saved; so does a click on the card). Each button's
+  name for screen readers includes the project's title ("Resume Patch antenna"). Tips are
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
   secondary button. No border, no shadow. The fill is solid, so a card's text keeps its

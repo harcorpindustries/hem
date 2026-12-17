@@ -106,3 +106,25 @@ set_target_properties(hem_cjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
   target_compile_definitions(hem_cjson PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
+
+# Zstandard (project files, docs/hem-format.md). BSD-3-Clause (zstd is dual-licensed BSD or
+# GPLv2; HEM uses it under the BSD licence). Only the library's C sources for compression and
+# decompression are compiled: no assembly, no legacy formats, no dictionary builder, and its
+# own CMake project is not used.
+set(HEM_ZSTD_VERSION "1.6.0")
+FetchContent_Declare(zstd
+  URL https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
+  URL_HASH SHA256=2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR _hem_no_cmake)
+FetchContent_MakeAvailable(zstd)
+file(GLOB _hem_zstd_sources
+  "${zstd_SOURCE_DIR}/lib/common/*.c"
+  "${zstd_SOURCE_DIR}/lib/compress/*.c"
+  "${zstd_SOURCE_DIR}/lib/decompress/*.c")
+list(SORT _hem_zstd_sources)
+add_library(hem_zstd STATIC ${_hem_zstd_sources})
+target_include_directories(hem_zstd SYSTEM PUBLIC "${zstd_SOURCE_DIR}/lib")
+target_compile_definitions(hem_zstd PRIVATE
+  ZSTD_DISABLE_ASM=1 ZSTD_LEGACY_SUPPORT=0 ZSTD_NO_TRACE=1 XXH_NAMESPACE=HEM_ZSTD_)
+set_target_properties(hem_zstd PROPERTIES POSITION_INDEPENDENT_CODE ON)

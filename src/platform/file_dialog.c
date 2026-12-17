@@ -7,18 +7,39 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Append ".json" when the chosen name has no extension. */
-static void ensure_json_ext(char *path, size_t size) {
+/* Append "." `ext` when the chosen name has no extension. */
+static void ensure_ext(char *path, size_t size, const char *ext) {
     const char *slash = strrchr(path, '/');
     const char *bslash = strrchr(path, '\\');
     const char *base = slash > bslash ? slash : bslash;
     base = base ? base + 1 : path;
     if (!strchr(base, '.')) {
-        const size_t n = strlen(path);
-        if (n + 6 <= size) {
-            memcpy(path + n, ".json", 6);
+        const size_t n = strlen(path), e = strlen(ext);
+        if (n + e + 2 <= size) {
+            path[n] = '.';
+            memcpy(path + n + 1, ext, e + 1);
         }
     }
+}
+
+/* The extensions of a list "hem;json": the i-th into out (0 when there is none). */
+static int ext_at(const char *exts, int i, char *out, size_t n) {
+    const char *p = exts;
+    for (int k = 0; k < i && p; ++k) {
+        p = strchr(p, ';');
+        p = p ? p + 1 : NULL;
+    }
+    if (!p || !*p) {
+        return 0;
+    }
+    const char *e = strchr(p, ';');
+    const size_t len = e ? (size_t)(e - p) : strlen(p);
+    if (len == 0 || len + 1 > n) {
+        return 0;
+    }
+    memcpy(out, p, len);
+    out[len] = '\0';
+    return 1;
 }
 
 /* ===================================================================== macOS */
@@ -47,12 +68,15 @@ static id nsstring(const char *utf8) {
                                     utf8);
 }
 
-static HemDialogResult run_panel(id panel, const char *title, const char *ext, char *out,
+static HemDialogResult run_panel(id panel, const char *title, const char *exts, char *out,
                                  size_t out_size) {
     ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setTitle:"), nsstring(title));
     ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setMessage:"), nsstring(title));
-    id types = ((MsgIdObj)objc_msgSend)(cls("NSArray"), sel_registerName("arrayWithObject:"),
-                                        nsstring(ext));
+    id types = ((MsgId)objc_msgSend)(cls("NSMutableArray"), sel_registerName("array"));
+    char one[32];
+    for (int i = 0; ext_at(exts, i, one, sizeof one); ++i) {
+        ((MsgVoidObj)objc_msgSend)(types, sel_registerName("addObject:"), nsstring(one));
+    }
     ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setAllowedFileTypes:"), types);
     /* bring the app forward so the panel is not hidden behind other windows */
     id app = ((MsgId)objc_msgSend)(cls("NSApplication"), sel_registerName("sharedApplication"));
@@ -91,8 +115,14 @@ HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_si
     return hem_dialog_open_file(title, "json", "Scene files", out, out_size);
 }
 
-HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
-                                     size_t out_size) {
+HemDialogResult hem_dialog_open_types(const char *title, const char *exts, const char *desc,
+                                      char *out, size_t out_size) {
+    return hem_dialog_open_file(title, exts, desc, out, out_size);
+}
+
+HemDialogResult hem_dialog_save_file(const char *title, const char *default_name, const char *ext,
+                                     const char *desc, char *out, size_t out_size) {
+    (void)desc;
     void *pool = objc_autoreleasePoolPush();
     id panel = ((MsgId)objc_msgSend)(cls("NSSavePanel"), sel_registerName("savePanel"));
     HemDialogResult r = HEM_DIALOG_UNAVAILABLE;
@@ -100,13 +130,18 @@ HemDialogResult hem_dialog_save_json(const char *title, const char *default_name
         ((MsgVoidBool)objc_msgSend)(panel, sel_registerName("setCanCreateDirectories:"), 1);
         ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setNameFieldStringValue:"),
                                    nsstring(default_name));
-        r = run_panel(panel, title, "json", out, out_size);
+        r = run_panel(panel, title, ext, out, out_size);
     }
     objc_autoreleasePoolPop(pool);
     if (r == HEM_DIALOG_OK) {
-        ensure_json_ext(out, out_size);
+        ensure_ext(out, out_size, ext);
     }
     return r;
+}
+
+HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
+                                     size_t out_size) {
+    return hem_dialog_save_file(title, default_name, "json", "Scene files", out, out_size);
 }
 
 /* =================================================================== Windows */
@@ -116,8 +151,6 @@ HemDialogResult hem_dialog_save_json(const char *title, const char *default_name
 #include <windows.h>
 
 #include <commdlg.h>
-
-static const wchar_t k_filter[] = L"Scene files (*.json)\0*.json\0All files (*.*)\0*.*\0";
 
 static int to_wide(const char *s, wchar_t *w, int wn) {
     return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, wn) > 0;
@@ -133,21 +166,31 @@ static HemDialogResult finish(BOOL ok, const wchar_t *wpath, char *out, size_t o
     return HEM_DIALOG_OK;
 }
 
+/* "<desc> (*.a;*.b)|*.a;*.b|All files (*.*)|*.*||" with '|' turned into NULs */
+static void make_filter(const char *exts, const char *desc, wchar_t *wfilter, int wn) {
+    char pat[160] = "";
+    char one[32];
+    for (int i = 0; ext_at(exts, i, one, sizeof one); ++i) {
+        const size_t at = strlen(pat);
+        snprintf(pat + at, sizeof pat - at, "%s*.%s", i ? ";" : "", one);
+    }
+    char filter[256];
+    snprintf(filter, sizeof filter, "%s (%s)|%s|All files (*.*)|*.*||", desc, pat, pat);
+    to_wide(filter, wfilter, wn);
+    for (int i = 0; i < wn && wfilter[i]; ++i) {
+        if (wfilter[i] == L'|') {
+            wfilter[i] = L'\0';
+        }
+    }
+}
+
 HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
                                      char *out, size_t out_size) {
     wchar_t wpath[MAX_PATH * 4] = L"";
     wchar_t wtitle[256] = L"";
     to_wide(title, wtitle, 256);
-    /* "<desc> (*.ext)|*.ext|All files (*.*)|*.*||" with '|' turned into NULs */
-    char filter[256];
-    snprintf(filter, sizeof filter, "%s (*.%s)|*.%s|All files (*.*)|*.*||", desc, ext, ext);
     wchar_t wfilter[256];
-    to_wide(filter, wfilter, 256);
-    for (int i = 0; i < 256 && wfilter[i]; ++i) {
-        if (wfilter[i] == L'|') {
-            wfilter[i] = L'\0';
-        }
-    }
+    make_filter(ext, desc, wfilter, 256);
     OPENFILENAMEW ofn;
     memset(&ofn, 0, sizeof ofn);
     ofn.lStructSize = sizeof ofn;
@@ -164,27 +207,41 @@ HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_si
     return hem_dialog_open_file(title, "json", "Scene files", out, out_size);
 }
 
-HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
-                                     size_t out_size) {
+HemDialogResult hem_dialog_open_types(const char *title, const char *exts, const char *desc,
+                                      char *out, size_t out_size) {
+    return hem_dialog_open_file(title, exts, desc, out, out_size);
+}
+
+HemDialogResult hem_dialog_save_file(const char *title, const char *default_name, const char *ext,
+                                     const char *desc, char *out, size_t out_size) {
     wchar_t wpath[MAX_PATH * 4] = L"";
     wchar_t wtitle[256] = L"";
+    wchar_t wext[32] = L"";
     to_wide(title, wtitle, 256);
     to_wide(default_name, wpath, MAX_PATH);
+    to_wide(ext, wext, 32);
+    wchar_t wfilter[256];
+    make_filter(ext, desc, wfilter, 256);
     OPENFILENAMEW ofn;
     memset(&ofn, 0, sizeof ofn);
     ofn.lStructSize = sizeof ofn;
     ofn.hwndOwner = GetActiveWindow();
-    ofn.lpstrFilter = k_filter;
+    ofn.lpstrFilter = wfilter;
     ofn.lpstrFile = wpath;
     ofn.nMaxFile = (DWORD)(sizeof wpath / sizeof wpath[0]);
     ofn.lpstrTitle = wtitle;
-    ofn.lpstrDefExt = L"json";
+    ofn.lpstrDefExt = wext;
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
     const HemDialogResult r = finish(GetSaveFileNameW(&ofn), wpath, out, out_size);
     if (r == HEM_DIALOG_OK) {
-        ensure_json_ext(out, out_size);
+        ensure_ext(out, out_size, ext);
     }
     return r;
+}
+
+HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
+                                     size_t out_size) {
+    return hem_dialog_save_file(title, default_name, "json", "Scene files", out, out_size);
 }
 
 /* ===================================================================== Linux */
@@ -240,10 +297,14 @@ static void shell_quote(const char *s, char *out, size_t n) {
 static HemDialogResult linux_dialog(int save, const char *title, const char *default_name,
                                     const char *ext, const char *desc, char *out, size_t out_size) {
     char qt[300], qn[600], qf[200], qk[200], cmd[1600];
-    char tmp[160];
-    snprintf(tmp, sizeof tmp, "%.60s | *.%.20s", desc, ext);
+    char tmp[160], pat[100] = "", one[24];
+    for (int i = 0; ext_at(ext, i, one, sizeof one); ++i) {
+        const size_t at = strlen(pat);
+        snprintf(pat + at, sizeof pat - at, "%s*.%.20s", i ? " " : "", one);
+    }
+    snprintf(tmp, sizeof tmp, "%.60s | %s", desc, pat);
     shell_quote(tmp, qf, sizeof qf);
-    snprintf(tmp, sizeof tmp, "%.60s (*.%.20s)", desc, ext);
+    snprintf(tmp, sizeof tmp, "%.60s (%s)", desc, pat);
     shell_quote(tmp, qk, sizeof qk);
     shell_quote(title, qt, sizeof qt);
     /* a name starting with '-' would be read as an option by kdialog: make it a path */
@@ -271,7 +332,7 @@ static HemDialogResult linux_dialog(int save, const char *title, const char *def
         return HEM_DIALOG_CANCELLED;
     }
     if (save) {
-        ensure_json_ext(out, out_size);
+        ensure_ext(out, out_size, ext);
     }
     return HEM_DIALOG_OK;
 }
@@ -283,6 +344,16 @@ HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const c
 
 HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size) {
     return hem_dialog_open_file(title, "json", "Scene files", out, out_size);
+}
+
+HemDialogResult hem_dialog_open_types(const char *title, const char *exts, const char *desc,
+                                      char *out, size_t out_size) {
+    return linux_dialog(0, title, NULL, exts, desc, out, out_size);
+}
+
+HemDialogResult hem_dialog_save_file(const char *title, const char *default_name, const char *ext,
+                                     const char *desc, char *out, size_t out_size) {
+    return linux_dialog(1, title, default_name, ext, desc, out, out_size);
 }
 
 HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
