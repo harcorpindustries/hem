@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- `hem --perf-run S --frame-profile` logs where a drawn frame's time goes (input, the solver's
+  submission, the UI build, the wait for the solver, `prepare_frame`, encoding, submit,
+  present, occluded frames); `--frame-profile-sync` also times each frame's own GPU work. A
+  measuring flag, not a setting ([DESIGN.md](DESIGN.md#motion), "Where a frame's time goes").
+
 ### Changed
 
 - The app draws at most 30 frames a second while a run goes on and nothing else changes on

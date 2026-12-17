@@ -290,6 +290,7 @@ if(HEM_BUILD_APP)
     src/app/brand_fit.c
     src/app/commands.c
     src/app/edit.c
+    src/app/frame_prof.c
     src/app/glass.c
     src/app/glass_region.c
     src/app/glass_tint.c
