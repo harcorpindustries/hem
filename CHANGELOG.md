@@ -83,6 +83,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Glass containers whose blurs read nothing drawn by the ones before them are blurred together
+  from one copy of the frame, in one pass per step instead of one per container: the same
+  picture to the bit, with fewer passes. On an M3 Pro at Retina resolution the demo scene's
+  frame took about a third less GPU time ([DESIGN.md](DESIGN.md#how-hem-draws-glass)).
 - The source signals (pulses, tones, sweeps, noise, WAV ([RIFF WAVE 1991](docs/standards.md#wav))) move from the acoustics module to the
   shared numerics (`src/numerics/signal.c`), so every wave module uses the same ones.
 

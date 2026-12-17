@@ -133,7 +133,18 @@ static void test_same_samples(void) {
         HemGlassRegions g;
         hem_glass_regions(rect, (uint32_t)fw, (uint32_t)fh, lw, lh, level, taps, &g);
         Img full = chain(&frame, level, sigma, taps, NULL);
-        Img part = chain(&frame, level, sigma, taps, &g);
+        /* the restricted chain sees the frame only inside g.frame: what HEM may draw over
+         * outside it before the blur does not change the blur (src/app/glass.c groups) */
+        Img seen = img_new(fw, fh, NAN);
+        for (int y = 0; y < fh; ++y) {
+            for (int x = 0; x < fw; ++x) {
+                if (inside(&g.frame, x, y)) {
+                    seen.p[y * fw + x] = frame.p[y * fw + x];
+                }
+            }
+        }
+        Img part = chain(&seen, level, sigma, taps, &g);
+        free(seen.p);
         /* every pixel the container covers, and one beyond each edge, at fs_glass's sample */
         for (int py = (int)rect[1] - 1; py <= (int)(rect[1] + rect[3]); ++py) {
             for (int px = (int)rect[0] - 1; px <= (int)(rect[0] + rect[2]); ++px) {

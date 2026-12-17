@@ -57,7 +57,7 @@ void hem_glass_regions(const float rect[4], uint32_t fb_w, uint32_t fb_h, const 
     for (int k = 0; k < 8; ++k) {
         out->down[k] = none;
     }
-    out->across = out->final = none;
+    out->across = out->final = out->frame = none;
     if (fb_w == 0 || fb_h == 0 || level < 0 || level > 7 || rect[2] <= 0.0f || rect[3] <= 0.0f) {
         return;
     }
@@ -81,4 +81,7 @@ void hem_glass_regions(const float rect[4], uint32_t fb_w, uint32_t fb_h, const 
         dy = clamp_span(source_of(dy, lh[k - 1], lh[k]), lh[k - 1]);
         out->down[k - 1] = rect_of(dx, dy);
     }
+    /* and the frame px the first downsample reads */
+    out->frame = rect_of(clamp_span(source_of(dx, fb_w, lw[0]), fb_w),
+                         clamp_span(source_of(dy, fb_h, lh[0]), fb_h));
 }

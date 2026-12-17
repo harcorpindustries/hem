@@ -902,12 +902,30 @@ frames both ways in a model of the shader, with every texel outside the regions 
 and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
 screenshot's frame again with every pass over the whole frame and fails if one pixel differs
 (`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
-CI). `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+CI). The check draws the reference one container at a time, so it also covers the shared
+passes below. `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
 frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
 drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
 the running slice, glass against solid on lavapipe: the glass's share of a frame went from
 60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
 68.0 ms to 21.8 ms.
+
+Containers whose blurs can share one copy of the frame are blurred together. Container j
+joins the one before it when nothing drawn since that one's blur (the containers and what is
+drawn on them) falls on the frame pixels j's first halving reads (`HemGlassRegions.frame`,
+checked by `unit.glass_region` with every other pixel not a number), and where two
+containers' passes write the same texel they write the same number (the same level, sigma and
+taps, or different levels). Then the frame is copied once for the group, and each halving,
+each Gaussian pass and the tint measurement is one pass with a draw per container over its
+own texels, instead of one pass per container. The picture is the same to the bit
+(`--glass-check` compares every pixel against one container at a time). On a tile-based GPU
+every pass loads and stores its whole target, so the split of the frame's pass, not the
+blur's texels, was the cost: on an Apple M3 Pro at Retina resolution (3200 × 1800 px), each
+split of the frame's pass took about 0.7 ms of GPU time (Metal System Trace), and the demo
+scene's eight panels made 65 passes a frame. Grouped, the demo draws six splits, and measured
+under the same load (`hem --perf-run 6 --frame-profile-sync`, three runs alternating) the
+frame's own GPU work fell from 34.3, 30.7 and 27.2 ms to 21.0, 21.9 and 19.9 ms and the CPU
+time to finish its command buffer from 4.5 ms to 3.3 ms.
 
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
