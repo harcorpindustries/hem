@@ -99,6 +99,7 @@ void hem_prefs_defaults(HemPrefs *p) {
     p->ui_size = 100;
     p->glass_transparency = 1.0f;
     p->refraction_bend = 1;
+    p->welcome_motion = 1;
     p->screen_reader = 1;
     p->save_run = 1;
     p->save_recording = 1;
@@ -158,6 +159,8 @@ void hem_prefs_load(HemPrefs *p) {
             p->glass_transparency = fv < 0.0f ? 0.0f : (fv > 1.0f ? 1.0f : fv);
         } else if (pref_int(line, "refraction_bend", &iv)) {
             p->refraction_bend = iv != 0;
+        } else if (pref_int(line, "welcome_motion", &iv)) {
+            p->welcome_motion = iv != 0;
         } else if (pref_int(line, "ui_comfortable", &iv)) {
             p->ui_comfortable = iv != 0;
         } else if (pref_int(line, "ui_size", &iv)) {
@@ -225,6 +228,7 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "save_run=%d\nsave_recording=%d\n", p->save_run ? 1 : 0, p->save_recording ? 1 : 0);
     fprintf(f, "rec_error_e=%.17g\nrec_error_h=%.17g\n", p->rec_error_e, p->rec_error_h);
     fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);
+    fprintf(f, "welcome_motion=%d\n", p->welcome_motion ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);
     for (int i = 0; i < p->n_wins && i < HEM_PREFS_WINS; ++i) {
         fprintf(f, "window=%d,%d,%d,%d,%d,%d\n", p->wins[i][0], p->wins[i][1], p->wins[i][2],

@@ -288,7 +288,7 @@ void hem_particles_update(HemParticleView *v, HemSim *sim, int draw) {
 unsigned hem_particles_ramp(double t) {
     /* dark violet, magenta, coral, peach, pale yellow: bright on the dark viewport and apart
      * from the field's green and cyan-amber maps */
-    static const unsigned stops[5] = {0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0};
+    static const unsigned stops[5] = HEM_ENERGY_RAMP;
     t = !(t >= 0.0) ? 0.0 : (t > 1.0 ? 1.0 : t); /* NaN goes to the low end */
     const double x = t * 4.0;
     int i = (int)x;
@@ -320,7 +320,7 @@ static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, 
                     const char *t, unsigned hex) {
     const int len = (int)strlen(t);
     const float tw = f->width(f->userdata, f->height, t, len);
-    nk_draw_text(cv, nk_rect(x, y, tw + 2, f->height), t, len, f, nk_rgba(0, 0, 0, 0),
+    nk_draw_text(cv, nk_rect(x, y, tw + 2, f->height), t, len, f, hem_nk(HEM_COL_NONE, 0),
                  hem_nk(hex, 255));
 }
 
@@ -342,7 +342,7 @@ void hem_particles_draw_slice(App *app, struct nk_command_buffer *cv) {
     const HemRect r = app->w->r_slice;
     const double plane = g->origin[a] + (double)app->w->view.index * d[a];
     const double half = app->particle_slab > 0 ? 0.5 * app->particle_slab * d[a] : 1e300;
-    const float q = S(1.5f);
+    const float q = S(HEM_UI_PARTICLE_DOT);
     /* at most 30000 points on the slice: a larger sample is thinned evenly */
     long shown = 0;
     for (long i = 0; i < v->n; ++i) {
@@ -363,7 +363,7 @@ void hem_particles_draw_slice(App *app, struct nk_command_buffer *cv) {
             continue;
         }
         nk_fill_rect(cv, nk_rect(x - q, y - q, 2 * q, 2 * q), 0,
-                     hem_nk(hem_particles_color(app, i), 235));
+                     hem_nk(hem_particles_color(app, i), HEM_A_MARK));
     }
 }
 
@@ -375,24 +375,25 @@ float hem_particles_draw_legend(App *app, struct nk_command_buffer *cv,
         return 0.0f;
     }
     char lo[32], hi[32], buf[96];
-    const float lw = S(180), bh = S(8), line = f->height + S(4);
+    const float lw = S(HEM_UI_PARTICLE_LEGEND_W), bh = S(HEM_UI_S2),
+                line = f->height + S(HEM_UI_S1);
     const float lx = app->w->r_view.x + app->w->r_view.w - lw - S(HEM_UI_INSET);
     if (app->particle_color == HEM_PART_COLOR_SPECIES && sim->scene.particles) {
         const HemParticles *pp = sim->scene.particles;
         float y = bottom - f->height;
         const int first = pp->n_species > 6 ? pp->n_species - 6 : 0;
         for (int s = pp->n_species - 1; s >= first; --s) {
-            const float sq = S(8);
+            const float sq = S(HEM_UI_S2);
             nk_fill_rect(cv, nk_rect(lx, y + (f->height - sq) * 0.5f, sq, sq), 0,
                          hem_nk(k_species_colors[s % 6], 255));
-            text_at(cv, f, lx + sq + S(6), y, pp->species[s].name, HEM_COL_TEXT);
+            text_at(cv, f, lx + sq + S(HEM_UI_PLOT_TICK_GAP), y, pp->species[s].name, HEM_COL_TEXT);
             y -= line;
         }
         text_at(cv, f, lx, y, "Particles by species", HEM_COL_TEXT_DIM);
         return bottom - y;
     }
     /* title, bar, end labels: the same shape as the field's colour bar below it */
-    const float y = bottom - f->height - S(4) - bh;
+    const float y = bottom - f->height - S(HEM_UI_S1) - bh;
     enum { RAMP = 48 };
     for (int i = 0; i < RAMP; ++i) {
         nk_fill_rect(cv, nk_rect(lx + lw * (float)i / RAMP, y, lw / RAMP + 1, bh), 0,
@@ -400,8 +401,8 @@ float hem_particles_draw_legend(App *app, struct nk_command_buffer *cv,
     }
     hem_format_si(v->ev_lo, "eV", 3, 1, lo, sizeof lo);
     hem_format_si(v->ev_hi, "eV", 3, 1, hi, sizeof hi);
-    text_at(cv, f, lx, y + bh + S(4), lo, HEM_COL_TEXT_DIM);
-    text_at(cv, f, lx + lw - text_w(f, hi), y + bh + S(4), hi, HEM_COL_TEXT_DIM);
+    text_at(cv, f, lx, y + bh + S(HEM_UI_S1), lo, HEM_COL_TEXT_DIM);
+    text_at(cv, f, lx + lw - text_w(f, hi), y + bh + S(HEM_UI_S1), hi, HEM_COL_TEXT_DIM);
     if (app->particle_slab > 0) {
         snprintf(buf, sizeof buf, "Particle energy, %d-cell slab", app->particle_slab);
     } else {

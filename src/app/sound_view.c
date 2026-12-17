@@ -20,14 +20,16 @@
 #include <string.h>
 
 #define S(x)     ((x) * app->w->scale)
-#define NO_BG    nk_rgba(0, 0, 0, 0)
-#define WELL     0x0C0F0E
-#define GRID     0x1C2420
-#define GRID_2   0x27312C
-#define TRACE    0x5BFF8F
-#define TRACE2   0x7FC8FF /* the third trace colour of theme.h */
+#define NO_BG    hem_nk(HEM_COL_NONE, 0)
+#define WELL     HEM_COL_PLOT_WELL
+#define GRID     HEM_COL_PLOT_GRID
+#define GRID_2   HEM_COL_PLOT_GRID_2
+#define TRACE    k_traces[0] /* the first trace colour of theme.h */
+#define TRACE2   k_traces[2] /* the third */
 #define SV_PI    3.14159265358979323846
 #define MAX_COLS 1200
+
+static const unsigned k_traces[HEM_TRACE_COUNT] = HEM_TRACE_COLORS;
 
 void hem_sound_init(HemSoundView *sv) {
     memset(sv, 0, sizeof *sv);
@@ -145,12 +147,12 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 static void frame(App *app, struct nk_rect b, const char *title, float *l, float *t, float *r,
                   float *bt) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
-    *l = b.x + S(56);
-    *r = b.x + b.w - S(12);
-    *t = b.y + S(22);
-    *bt = b.y + b.h - S(22);
-    nk_fill_rect(cv, nk_rect(*l, *t, *r - *l, *bt - *t), S(4), hem_nk(WELL, 255));
-    text_at(cv, small_font(app->w->nk), *l, b.y + S(9), title, HEM_COL_TEXT, 0);
+    *l = b.x + S(HEM_UI_PLOT_AXIS_W_LG);
+    *r = b.x + b.w - S(HEM_UI_S3);
+    *t = b.y + S(HEM_UI_PLOT_TOP);
+    *bt = b.y + b.h - S(HEM_UI_PLOT_TOP);
+    nk_fill_rect(cv, nk_rect(*l, *t, *r - *l, *bt - *t), S(HEM_UI_S1), hem_nk(WELL, 255));
+    text_at(cv, small_font(app->w->nk), *l, b.y + S(HEM_UI_PLOT_TITLE_Y), title, HEM_COL_TEXT, 0);
 }
 
 /* The pressure over time: min / max per pixel column. Returns the hovered sample or -1. */
@@ -182,16 +184,17 @@ static long time_plot(App *app, struct nk_rect b, const double *s, size_t n, dou
     char buf[64];
     for (int k = 0; k <= 4; ++k) {
         const float y = bt - (float)k / 4.0f * (bt - t);
-        nk_stroke_line(cv, l, y, r, y, 1.0f, hem_nk(k == 2 && !db ? GRID_2 : GRID, 255));
+        nk_stroke_line(cv, l, y, r, y, HEM_UI_HAIRLINE_PX,
+                       hem_nk(k == 2 && !db ? GRID_2 : GRID, 255));
         hem_format_number(lo + (hi - lo) * k / 4.0, 3, buf, sizeof buf);
-        text_at(cv, sf, l - S(6), y, buf, HEM_COL_TEXT_DIM, 2);
+        text_at(cv, sf, l - S(HEM_UI_PLOT_TICK_GAP), y, buf, HEM_COL_TEXT_DIM, 2);
     }
     for (int k = 0; k <= 5; ++k) {
         const float x = l + (float)k / 5.0f * (r - l);
-        nk_stroke_line(cv, x, t, x, bt, 1.0f, hem_nk(GRID, 255));
+        nk_stroke_line(cv, x, t, x, bt, HEM_UI_HAIRLINE_PX, hem_nk(GRID, 255));
         hem_format_si(T * k / 5.0, "s", 3, 0, buf, sizeof buf);
         /* the last time ends at the frame's right edge instead of running past the view */
-        text_at(cv, sf, x, bt + S(10), buf, HEM_COL_TEXT_DIM, k == 5 ? 2 : 1);
+        text_at(cv, sf, x, bt + S(HEM_UI_PLOT_TICK_Y), buf, HEM_COL_TEXT_DIM, k == 5 ? 2 : 1);
     }
     int cols = (int)(r - l);
     cols = cols > MAX_COLS ? MAX_COLS : (cols < 2 ? 2 : cols);
@@ -217,7 +220,7 @@ static long time_plot(App *app, struct nk_rect b, const double *s, size_t n, dou
         pts[m++] = y1;
     }
     if (m >= 4) {
-        nk_stroke_polyline(cv, pts, m / 2, S(1.2f), hem_nk(TRACE, 230));
+        nk_stroke_polyline(cv, pts, m / 2, S(HEM_UI_STROKE_FINE), hem_nk(TRACE, HEM_A_TRACE));
     }
     const struct nk_input *in = &ctx->input;
     if (n > 0 && in->mouse.pos.x >= l && in->mouse.pos.x <= r && in->mouse.pos.y >= t &&
@@ -246,9 +249,9 @@ static int spectrum_plot(App *app, struct nk_rect b) {
     char buf[64];
     for (int k = 0; k <= 6; ++k) {
         const float y = bt - (float)k / 6.0f * (bt - t);
-        nk_stroke_line(cv, l, y, r, y, 1.0f, hem_nk(GRID, 255));
+        nk_stroke_line(cv, l, y, r, y, HEM_UI_HAIRLINE_PX, hem_nk(GRID, 255));
         hem_format_fixed(lo + 10.0 * k, 0, "", 0, buf, sizeof buf);
-        text_at(cv, sf, l - S(6), y, buf, HEM_COL_TEXT_DIM, 2);
+        text_at(cv, sf, l - S(HEM_UI_PLOT_TICK_GAP), y, buf, HEM_COL_TEXT_DIM, 2);
     }
     /* decades by an integer exponent: with a float counter, f0 <= 0 never ended the loop */
     const int e0 = f0 > 0.0 ? (int)floor(log10(f0)) : 0;
@@ -261,10 +264,11 @@ static int spectrum_plot(App *app, struct nk_rect b) {
                 continue;
             }
             const float x = l + (float)(log(f / f0) / log(f1 / f0)) * (r - l);
-            nk_stroke_line(cv, x, t, x, bt, 1.0f, hem_nk(k == 1 ? GRID_2 : GRID, 255));
+            nk_stroke_line(cv, x, t, x, bt, HEM_UI_HAIRLINE_PX,
+                           hem_nk(k == 1 ? GRID_2 : GRID, 255));
             if (k == 1) {
                 hem_format_si(f, "Hz", 3, 0, buf, sizeof buf);
-                text_at(cv, sf, x, bt + S(10), buf, HEM_COL_TEXT_DIM, 1);
+                text_at(cv, sf, x, bt + S(HEM_UI_PLOT_TICK_Y), buf, HEM_COL_TEXT_DIM, 1);
             }
         }
     }
@@ -277,7 +281,7 @@ static int spectrum_plot(App *app, struct nk_rect b) {
     }
     const struct nk_rect old_clip = cv->clip;
     nk_push_scissor(cv, nk_rect(l, t, r - l, bt - t));
-    nk_stroke_polyline(cv, pts, HEM_SV_POINTS, S(1.5f), hem_nk(TRACE2, 235));
+    nk_stroke_polyline(cv, pts, HEM_SV_POINTS, S(HEM_UI_STROKE_TRACE), hem_nk(TRACE2, HEM_A_MARK));
     nk_push_scissor(cv, old_clip);
     const struct nk_input *in = &ctx->input;
     if (in->mouse.pos.x >= l && in->mouse.pos.x <= r && in->mouse.pos.y >= t &&
@@ -304,23 +308,24 @@ static void room_table(App *app, struct nk_rect b) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_user_font *sf = small_font(app->w->nk);
     const HemSoundView *sv = &app->sv;
-    nk_fill_rect(cv, b, S(6), hem_nk(HEM_COL_HEADER, 200));
-    text_at(cv, app->w->nk->style.font, b.x + S(10), b.y + S(14), "Room acoustics", HEM_COL_TITLE,
-            0);
+    nk_fill_rect(cv, b, S(HEM_UI_R_CHIP), hem_nk(HEM_COL_HEADER, HEM_A_CARD));
+    text_at(cv, app->w->nk->style.font, b.x + S(HEM_UI_CARD_INSET), b.y + S(HEM_UI_CARD_TITLE_Y),
+            "Room acoustics", HEM_COL_TITLE, 0);
     if (!sv->have_room) {
-        text_at(cv, sf, b.x + S(10), b.y + S(38), "Needs a recorded response", HEM_COL_TEXT_DIM, 0);
+        text_at(cv, sf, b.x + S(HEM_UI_CARD_INSET), b.y + S(HEM_UI_CARD_BODY_Y),
+                "Needs a recorded response", HEM_COL_TEXT_DIM, 0);
         return;
     }
     static const char *const heads[5] = {"Band", "EDT s", "T30 s", "C80 dB", "D50"};
-    const float col_w = (b.w - S(20)) / 5.0f;
-    float y = b.y + S(38);
+    const float col_w = (b.w - S(HEM_UI_S5)) / 5.0f;
+    float y = b.y + S(HEM_UI_CARD_BODY_Y);
     for (int c = 0; c < 5; ++c) {
-        text_at(cv, sf, b.x + S(10) + col_w * (float)(c + 1) - S(4), y, heads[c], HEM_COL_TEXT_DIM,
-                2);
+        text_at(cv, sf, b.x + S(HEM_UI_CARD_INSET) + col_w * (float)(c + 1) - S(HEM_UI_S1), y,
+                heads[c], HEM_COL_TEXT_DIM, 2);
     }
     for (int k = -1; k < sv->nbands; ++k) {
-        y += S(18);
-        if (y > b.y + b.h - S(8)) {
+        y += S(HEM_UI_CARD_ROW);
+        if (y > b.y + b.h - S(HEM_UI_S2)) {
             break;
         }
         const AcRoomMetrics *m = k < 0 ? &sv->broadband : &sv->band[k];
@@ -331,12 +336,12 @@ static void room_table(App *app, struct nk_rect b) {
             hem_format_si(m->centre, "Hz", 3, 0, label, sizeof label);
         }
         const unsigned col = k < 0 ? HEM_COL_TITLE : HEM_COL_TEXT;
-        text_at(cv, sf, b.x + S(10) + col_w - S(4), y, label, col, 2);
+        text_at(cv, sf, b.x + S(HEM_UI_CARD_INSET) + col_w - S(HEM_UI_S1), y, label, col, 2);
         const double t30 = isfinite(m->t30) ? m->t30 : m->t20;
-        cell(cv, sf, b.x + S(10) + col_w * 2 - S(4), y, m->edt, 3, col);
-        cell(cv, sf, b.x + S(10) + col_w * 3 - S(4), y, t30, 3, col);
-        cell(cv, sf, b.x + S(10) + col_w * 4 - S(4), y, m->c80, 1, col);
-        cell(cv, sf, b.x + S(10) + col_w * 5 - S(4), y, m->d50, 2, col);
+        cell(cv, sf, b.x + S(HEM_UI_CARD_INSET) + col_w * 2 - S(HEM_UI_S1), y, m->edt, 3, col);
+        cell(cv, sf, b.x + S(HEM_UI_CARD_INSET) + col_w * 3 - S(HEM_UI_S1), y, t30, 3, col);
+        cell(cv, sf, b.x + S(HEM_UI_CARD_INSET) + col_w * 4 - S(HEM_UI_S1), y, m->c80, 1, col);
+        cell(cv, sf, b.x + S(HEM_UI_CARD_INSET) + col_w * 5 - S(HEM_UI_S1), y, m->d50, 2, col);
     }
 }
 
@@ -345,10 +350,10 @@ void hem_sound_draw(App *app, struct nk_rect area) {
     HemWorldRun *wr = &app->world;
     char buf[768];
     /* the run bar: run / pause the world, its state and time */
-    nk_layout_row_template_begin(ctx, S(26));
-    nk_layout_row_template_push_static(ctx, S(120));
+    nk_layout_row_template_begin(ctx, S(HEM_UI_PLOT_TOOL_H));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W));
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(120));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W));
     nk_layout_row_template_end(ctx);
     const int can_run =
         wr->state == HEM_WR_READY || wr->state == HEM_WR_PAUSED || wr->state == HEM_WR_RUNNING;
@@ -375,7 +380,7 @@ void hem_sound_draw(App *app, struct nk_rect area) {
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
     const float used = nk_widget_bounds(ctx).y - c.y;
-    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    nk_layout_row_dynamic(ctx, c.h - used - S(HEM_UI_S1), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
@@ -419,14 +424,15 @@ void hem_sound_draw(App *app, struct nk_rect area) {
         hem_a11y_ui_plot(ctx, b, &fp);
     }
     /* the probe's name and sample count, the plots, and the room acoustics at the side */
-    const float side = b.w > S(760) ? S(300) : 0.0f;
-    const struct nk_rect plots = nk_rect(b.x, b.y, b.w - side - (side > 0 ? S(12) : 0), b.h);
+    const float side = b.w > S(HEM_UI_SOUND_BREAK) ? S(HEM_UI_SOUND_SIDE_W) : 0.0f;
+    const struct nk_rect plots = nk_rect(b.x, b.y, b.w - side - (side > 0 ? S(HEM_UI_S3) : 0), b.h);
     const int show = app->sv.show;
     long hover_t = -1;
     int hover_f = -1;
     if (show == 0) {
         const float hh = plots.h * 0.5f;
-        hover_t = time_plot(app, nk_rect(plots.x, plots.y, plots.w, hh - S(6)), s, n, dt);
+        hover_t =
+            time_plot(app, nk_rect(plots.x, plots.y, plots.w, hh - S(HEM_UI_PLOT_GAP)), s, n, dt);
         hover_f = spectrum_plot(app, nk_rect(plots.x, plots.y + hh, plots.w, hh));
     } else if (show == 1) {
         hover_t = time_plot(app, plots, s, n, dt);
@@ -458,7 +464,8 @@ void hem_sound_draw(App *app, struct nk_rect area) {
         hem_format_si(1.0 / dt, "Hz", 4, 1, ra, sizeof ra);
         snprintf(buf, sizeof buf, "%s.%s  \xc2\xb7  %zu samples at %s", mname, pname, n, ra);
     }
-    text_at(cv, mf, plots.x + plots.w - S(12), plots.y + S(9), buf, HEM_COL_TEXT, 2);
+    text_at(cv, mf, plots.x + plots.w - S(HEM_UI_S3), plots.y + S(HEM_UI_PLOT_TITLE_Y), buf,
+            HEM_COL_TEXT, 2);
 }
 
 /* ------------------------------------------------------------------ exports */
