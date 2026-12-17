@@ -20,6 +20,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `loop_in`, `loop_out`, `clear_loop`, `add_marker`, `remove_marker`, `clear_markers` and
   `marker`, and the state reports `timeline.loop` and `timeline.markers`. New tests
   `unit.timeline_marks` and `gui.smoke_timeline_row_marks`.
+- The welcome screen sits on glass over a bright, slow background: three soft lights drifting
+  on 32, 40 and 36 s cycles and two faint ripples on a 20 s cycle, as in the approved
+  mock-ups. Nothing flashes ([WCAG 2.2](docs/standards.md#wcag) 2.3.1: no point changes by a
+  tenth of its luminance within a third of a second), and the page's adaptive glass tint keeps
+  its text at 4.5:1 over every frame (1.4.3); `unit.welcome_bg` checks both. It holds still
+  under Reduce Motion, while HEM's window is in the background, with glass drawn solid, or when
+  paused with the page's **Pause background** button (2.2.2), Settings > Appearance > Moving
+  welcome background, or MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view
+  `welcome_motion`; the state's `view.welcome_background` says `moving`, `still` or `hidden`.
+  While it is the only thing moving, the app draws 15 frames a second and no more, and goes
+  idle as before once it is still. New tests `gui.smoke_start_glass`,
+  `gui.smoke_start_reduced`, `gui.idle_welcome` and `gui.idle_welcome_reduced`.
+
+### Changed
+
+- Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
+  are drawn only over the texels it reaches instead of the whole frame at every level, giving
+  the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
+  code short. The screenshots are unchanged.
 
 ### Changed
 
