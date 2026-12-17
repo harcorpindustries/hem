@@ -455,15 +455,25 @@ static void test_checkpoint(void) {
     hem_world_destroy(c);
 }
 
-int main(void) {
+/* usage: test_fluid_proj_heat [basic|convection|cylinder] (no argument: everything); the
+ * groups run as separate ctests so each keeps its own time limit under the sanitizers */
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    RUN_TEST(test_couette);
-    RUN_TEST(test_conduction);
-    RUN_TEST(test_puff);
-    RUN_TEST(test_sources);
-    RUN_TEST(test_checkpoint);
-    RUN_TEST(test_cavity);
-    RUN_TEST(test_conjugate);
-    RUN_TEST(test_cylinder);
+    const char *g = argc > 1 ? argv[1] : "";
+    const int all = g[0] == 0;
+    if (all || strcmp(g, "basic") == 0) {
+        RUN_TEST(test_couette);
+        RUN_TEST(test_conduction);
+        RUN_TEST(test_puff);
+        RUN_TEST(test_sources);
+        RUN_TEST(test_checkpoint);
+    }
+    if (all || strcmp(g, "convection") == 0) {
+        RUN_TEST(test_cavity);
+        RUN_TEST(test_conjugate);
+    }
+    if (all || strcmp(g, "cylinder") == 0) {
+        RUN_TEST(test_cylinder);
+    }
     return TEST_EXIT();
 }
