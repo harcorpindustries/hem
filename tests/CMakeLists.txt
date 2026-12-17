@@ -101,8 +101,11 @@ set_tests_properties(unit.fluid_proj PROPERTIES LABELS "unit;validation" TIMEOUT
 # transfer, a cylinder at Re 100, checkpoints
 hem_test_exe(test_fluid_proj_heat unit/test_fluid_proj_heat.c)
 target_link_libraries(test_fluid_proj_heat PRIVATE hem_cjson)
-add_test(NAME unit.fluid_proj_heat COMMAND test_fluid_proj_heat)
-set_tests_properties(unit.fluid_proj_heat PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+add_test(NAME unit.fluid_proj_heat COMMAND test_fluid_proj_heat basic)
+add_test(NAME unit.fluid_proj_convection COMMAND test_fluid_proj_heat convection)
+add_test(NAME unit.fluid_proj_cylinder COMMAND test_fluid_proj_heat cylinder)
+set_tests_properties(unit.fluid_proj_heat unit.fluid_proj_convection unit.fluid_proj_cylinder
+                     PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # heat and scalars in the fluid module: conduction, a puff in a stream, sources, natural
 # convection against de Vahl Davis (on Earth and on Mars), the onset of Rayleigh-Benard
 # convection, and a heat module coupled to the flow (conjugate heat transfer)
