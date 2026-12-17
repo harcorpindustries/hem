@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report: fluid cases (`hem-cli validate --case fluid.`, the app's Validation report
+  and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `validation_run`): Sod's shock tube against the exact Riemann solution
+  ([Toro 2009](docs/standards.md#compressible-flow)) at the quick level, and at the full
+  (nightly) level the lid-driven cavity by projection against Ghia et al. (1982) with its grid
+  convergence index and E against u_val
+  ([ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)), and natural convection against de Vahl Davis (1983);
+  each on the CPU or, with `--gpu`, the GPU.
+
+- Fluid: `solver: compressible` (Phase 4.3), the compressible Euler and Navier-Stokes
+  equations of an ideal gas by finite volumes: MUSCL with van Leer, minmod or MC limiters, or
+  WENO5 reconstruction; HLLC, HLL or Rusanov fluxes; SSP Runge-Kutta of third or second order
+  on a step from the waves ([Toro 2009](docs/standards.md#compressible-flow)). The gas comes from
+  the thermodynamics library (the environment's mixture or an ideal-gas material); walls,
+  symmetry faces, subsonic and supersonic inlets and outlets, moving and heated walls, coupled
+  walls, bodies, forces, probes, planes, scalars, sources and checkpoints as for the other
+  solvers; new options `equations`, `reconstruction`, `limiter`, `riemann`,
+  `time_integration`, `pressure` in `initial`; a `name.mach` field, a Mach number quantity in
+  the Flow view and a `compressible` block in `fluid_report`. It runs on the CPU (double
+  precision) and on the GPU (single precision, the same dimensionless algorithm; `gpu.fluid_comp`
+  checks it against the CPU, Sod on the GPU, conservation and checkpoints). Validated in
+  `unit.fluid_comp`:
+  Sod's shock tube against the exact Riemann solution, observed orders of MUSCL and WENO5, the
+  speed of sound in air against the thermodynamics library, compressible Couette flow and
+  conservation to 1e-12. Examples `examples/world/fluid_shock_tube.json` and
+  `fluid_blast.json`. Requirements REQ-FLD-005 and REQ-FLD-006.
+
 - Numerics: multigrid-preconditioned conjugate gradients for masked variable-coefficient
   7-point operators (`hem_stencil7_mgpcg`, `hem_gpu_stencil_mgpcg`): coarse levels by Galerkin
   aggregation, so bodies and holes are masked exactly on every level; singular (pure Neumann)

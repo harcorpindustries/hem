@@ -258,7 +258,9 @@ Standards followed: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) for code
 
 ### 4.3 Compressible flow
 
-- Finite-volume Euler/Navier–Stokes with HLLC fluxes, MUSCL/WENO reconstruction, SSP Runge–Kutta: shocks, blasts, high-speed air, supersonic flow, nozzles. Uses the thermodynamics EOS (Phase 2.5).
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-FLD-005, REQ-FLD-006.
+
+- Finite-volume Euler/Navier–Stokes with HLLC fluxes ([Toro 2009](docs/standards.md#compressible-flow)), MUSCL/WENO reconstruction, SSP Runge–Kutta: shocks, blasts, high-speed air, supersonic flow, nozzles. Uses the thermodynamics EOS (Phase 2.5).
 
 ### 4.4 Species and scalars
 

@@ -461,6 +461,15 @@ static uint32_t groups_of(uint64_t n) {
     return (uint32_t)((n + GROUP - 1) / GROUP);
 }
 
+int hem_gpu_num_read_scalars(HemGpuNum *num, uint32_t first, float *out, uint32_t count) {
+    if ((uint64_t)first + count > S_SCALARS + (uint64_t)S_PARTIALS) {
+        return fail(num, "scalars %u .. %u are outside the buffer", first, first + count);
+    }
+    return count
+               ? hem_gpu_num_download(num, num->S, (uint64_t)first * 4u, out, (uint64_t)count * 4u)
+               : 0;
+}
+
 /* Partial sums of kernel k into S[S_SCALARS..], read back and added in double. */
 static int reduce(HemGpuNum *num, int k, WGPUBuffer a, WGPUBuffer b, uint32_t n, double *out) {
     *out = 0.0;

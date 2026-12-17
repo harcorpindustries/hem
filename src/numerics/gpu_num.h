@@ -59,6 +59,9 @@ int hem_gpu_num_download(HemGpuNum *num, WGPUBuffer buf, uint64_t offset, void *
                          uint64_t bytes);
 /* Submit what has been recorded. */
 int hem_gpu_num_flush(HemGpuNum *num);
+/* Read count floats of the scalar buffer S from S[first] (a module's kernels may write partial
+ * results there from S[16] on); submits first. */
+int hem_gpu_num_read_scalars(HemGpuNum *num, uint32_t first, float *out, uint32_t count);
 
 /* Reductions over the first n floats. */
 int hem_gpu_num_sum(HemGpuNum *num, WGPUBuffer a, uint32_t n, double *out);
