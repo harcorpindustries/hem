@@ -100,8 +100,8 @@ struct nk_rect hem_sheet_card(App *app, float w, float h) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
     nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_SCRIM, HEM_A_SCRIM));
-    w = w > full.w - S(32) ? full.w - S(32) : w;
-    h = h > full.h - S(32) ? full.h - S(32) : h;
+    w = w > full.w - S(HEM_UI_S8) ? full.w - S(HEM_UI_S8) : w;
+    h = h > full.h - S(HEM_UI_S8) ? full.h - S(HEM_UI_S8) : h;
     const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
     /* a floating layer: glass over the scrim with the drop shadow, no outline; its text keeps
      * to label and label-2, and anything else sits on a solid patch (DESIGN.md, "Glass") */
@@ -119,9 +119,11 @@ float hem_sheet_title(App *app, struct nk_rect c, const char *title) {
     const struct nk_user_font *tf =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     nk_draw_text(nk_window_get_canvas(ctx),
-                 nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), tf->height), title,
-                 (int)strlen(title), tf, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
-    return c.y + S(24) + tf->height;
+                 nk_rect(c.x + S(HEM_UI_SHEET_PAD), c.y + S(HEM_UI_SHEET_PAD),
+                         c.w - 2 * S(HEM_UI_SHEET_PAD), tf->height),
+                 title, (int)strlen(title), tf, hem_nk(HEM_COL_NONE, 0),
+                 hem_nk(HEM_COL_TITLE, 255));
+    return c.y + S(HEM_UI_SHEET_PAD) + tf->height;
 }
 
 /* Key chips and descriptions, `n` rows from (x, y) in a column `w` wide; returns the bottom. */
@@ -130,21 +132,23 @@ static float shortcut_column(App *app, float x, float y, float w, const Shortcut
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
-    const float row = S(28), key_w = S(136);
+    const float row = S(HEM_UI_SHEET_ROW), key_w = S(HEM_UI_SHORTCUTS_KEY_W);
     for (int i = 0; i < n; ++i) {
         const float cy = y + row * 0.5f;
         const int kn = (int)strlen(k[i].keys);
         const float kw = m->width(m->userdata, m->height, k[i].keys, kn);
-        const struct nk_rect chip = nk_rect(x, cy - S(10), kw + S(16), S(20));
+        const struct nk_rect chip =
+            nk_rect(x, cy - S(HEM_UI_KEY_CHIP_Y), kw + S(HEM_UI_S4), S(HEM_UI_S5));
         nk_fill_rect(cv, chip, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      hem_nk(HEM_COL_HEADER, 255));
-        nk_draw_text(cv, nk_rect(chip.x + S(8), cy - m->height * 0.5f, kw + 2, m->height),
-                     k[i].keys, kn, m, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+        nk_draw_text(cv, nk_rect(chip.x + S(HEM_UI_S2), cy - m->height * 0.5f, kw + 2, m->height),
+                     k[i].keys, kn, m, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TITLE, 255));
         char what[128];
         snprintf(what, sizeof what, "%s", k[i].what);
-        hem_ui_fit_text(f, what, sizeof what, w - key_w - S(8));
-        nk_draw_text(cv, nk_rect(x + key_w + S(8), cy - f->height * 0.5f, w - key_w, f->height),
-                     what, (int)strlen(what), f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT, 255));
+        hem_ui_fit_text(f, what, sizeof what, w - key_w - S(HEM_UI_S2));
+        nk_draw_text(
+            cv, nk_rect(x + key_w + S(HEM_UI_S2), cy - f->height * 0.5f, w - key_w, f->height),
+            what, (int)strlen(what), f, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT, 255));
         y += row;
     }
     return y;
@@ -155,27 +159,31 @@ static void shortcuts_sheet(App *app) {
     const int ng = (int)(sizeof k_general / sizeof k_general[0]);
     const int nv = (int)(sizeof k_view / sizeof k_view[0]);
     const int rows = ng > nv ? ng : nv;
-    const struct nk_rect c =
-        hem_sheet_card(app, S(840), S(28) * (float)rows + S(24 + 28 + 20 + 16 + 32 + 24));
-    const float top = hem_sheet_title(app, c, "Keyboard shortcuts") + S(20);
+    const struct nk_rect c = hem_sheet_card(
+        app, S(HEM_UI_SHORTCUTS_W),
+        S(HEM_UI_SHEET_ROW) * (float)rows + S(HEM_UI_SHEET_PAD + HEM_UI_SHEET_ROW + HEM_UI_S5 +
+                                              HEM_UI_S4 + HEM_UI_BUTTON_LG_H + HEM_UI_SHEET_PAD));
+    const float top = hem_sheet_title(app, c, "Keyboard shortcuts") + S(HEM_UI_S5);
     /* the list scrolls when the window is too short for it */
-    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
-    const struct nk_rect list = nk_rect(c.x + S(24), top, c.w - S(48), by - S(16) - top);
+    const float bh = S(HEM_UI_BUTTON_LG_H), by = c.y + c.h - S(HEM_UI_SHEET_PAD) - bh,
+                bw = S(HEM_UI_SHEET_BUTTON_W);
+    const struct nk_rect list = nk_rect(c.x + S(HEM_UI_SHEET_PAD), top,
+                                        c.w - 2 * S(HEM_UI_SHEET_PAD), by - S(HEM_UI_S4) - top);
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
     nk_layout_space_push(ctx, list);
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
     if (app->sheet_scroll != 0) { /* Up / Down / Page Up / Page Down scroll the list */
         nk_uint sx = 0, sy = 0;
         nk_group_get_scroll(ctx, "shortcut_list", &sx, &sy);
-        const float y = (float)sy + S(28) * (float)app->sheet_scroll;
+        const float y = (float)sy + S(HEM_UI_SHEET_ROW) * (float)app->sheet_scroll;
         nk_group_set_scroll(ctx, "shortcut_list", sx, (nk_uint)(y > 0.0f ? y : 0.0f));
         app->sheet_scroll = 0;
     }
     if (nk_group_begin(ctx, "shortcut_list", 0)) {
-        nk_layout_row_dynamic(ctx, S(28) * (float)rows, 1);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE) * (float)rows, 1);
         struct nk_rect b;
         if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
-            const float colw = (b.w - S(24)) * 0.5f;
+            const float colw = (b.w - S(HEM_UI_S6)) * 0.5f;
             Shortcut general[sizeof k_general / sizeof k_general[0]];
             memcpy(general, k_general, sizeof general);
             for (int i = 0; i < ng && app->native_menu; ++i) {
@@ -185,12 +193,12 @@ static void shortcuts_sheet(App *app) {
                 }
             }
             shortcut_column(app, b.x, b.y, colw, general, ng);
-            shortcut_column(app, b.x + colw + S(24), b.y, colw, k_view, nv);
+            shortcut_column(app, b.x + colw + S(HEM_UI_S6), b.y, colw, k_view, nv);
         }
         nk_group_end(ctx);
     }
     nk_style_pop_vec2(ctx);
-    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(HEM_UI_S6) - bw, by, bw, bh));
     if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;
@@ -200,20 +208,21 @@ static void shortcuts_sheet(App *app) {
 
 static void about_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
-    const struct nk_rect c = hem_sheet_card(app, S(480), S(388));
-    const float pad = S(24), lx = c.x + pad, aw = c.w - 2.0f * pad; /* the content's edge */
+    const struct nk_rect c = hem_sheet_card(app, S(HEM_UI_ABOUT_W), S(HEM_UI_ABOUT_H));
+    const float pad = S(HEM_UI_S6), lx = c.x + pad, aw = c.w - 2.0f * pad; /* the content's edge */
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *display = &app->w->ui.font_display->handle;
-    const float mark = S(40);
+    const float mark = S(HEM_UI_S10);
     hem_ui_draw_mark(cv, lx, c.y + pad, mark, app->w->scale);
-    const float tx = lx + mark + S(16);
+    const float tx = lx + mark + S(HEM_UI_S4);
     nk_draw_text(cv,
-                 nk_rect(tx, c.y + pad + (mark - display->height) * 0.5f, S(200), display->height),
-                 "HEM", 3, display, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+                 nk_rect(tx, c.y + pad + (mark - display->height) * 0.5f, S(HEM_UI_ABOUT_NAME_W),
+                         display->height),
+                 "HEM", 3, display, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TITLE, 255));
     char buf[256];
-    float y = c.y + pad + mark + S(20);
-    const float lh = f->height + S(8);
+    float y = c.y + pad + mark + S(HEM_UI_S5);
+    const float lh = f->height + S(HEM_UI_S2);
     snprintf(buf, sizeof buf, "Version %s (%s)", hem_version_string(), hem_git_sha());
     hem_ui_text_bottom(cv, f, lx, y + f->height, buf, HEM_COL_TEXT);
     y += lh;
@@ -226,18 +235,18 @@ static void about_sheet(App *app) {
     hem_ui_fit_text(f, buf, sizeof buf, aw);
     const float gw = hem_ui_text_bottom(cv, f, lx, y + f->height, buf, HEM_COL_TEXT_DIM);
     hem_brand_near(&app->brand, HEM_BRAND_ABOUT, nk_rect(lx, y, gw, f->height));
-    y += lh + S(12);
+    y += lh + S(HEM_UI_S3);
     /* the company: the HARCORP wordmark (clear space at least half its height around it), the
      * credit, its site and the copyright. It keeps its size, or shrinks to its least height
      * if the card is narrower than it (brand_fit.h) */
-    y += S(16); /* space, not a rule, keeps the company apart */
+    y += S(HEM_UI_S4); /* space, not a rule, keeps the company apart */
     const HemBrandFit fit =
         hem_brand_fit(HEM_UI_BRAND_ABOUT_H, HEM_UI_BRAND_MIN_H, app->brand.wordmark_aspect, aw,
                       0.0f, 0.0f, app->w->scale);
     if (fit.show) {
         hem_brand_draw_wordmark(ctx, &app->brand, &app->w->ui, HEM_BRAND_ABOUT, lx, y, fit.h,
                                 nk_rect(lx, c.y, aw, c.h));
-        y += fit.h + S(12);
+        y += fit.h + S(HEM_UI_S3);
     }
     float tw = hem_ui_text_bottom(cv, f, lx, y + f->height, HEM_BRAND_CREDIT, HEM_COL_TEXT);
     hem_brand_near(&app->brand, HEM_BRAND_ABOUT, nk_rect(lx, y, tw, f->height));
@@ -249,9 +258,10 @@ static void about_sheet(App *app) {
     y += lh;
     /* one layout space for the link and the button: a second one would start below the
      * first, which is the window's height, and put Close off the screen */
-    const float bh = S(32), by = c.y + c.h - pad - bh, bw = S(104);
+    const float bh = S(HEM_UI_BUTTON_LG_H), by = c.y + c.h - pad - bh,
+                bw = S(HEM_UI_SHEET_BUTTON_W);
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
-    nk_layout_space_push(ctx, nk_rect(lx, y, S(160), f->height + S(4)));
+    nk_layout_space_push(ctx, nk_rect(lx, y, S(HEM_UI_ABOUT_LINK_W), f->height + S(HEM_UI_S1)));
     if (hem_ui_link(ctx, "harcorp.ai", HEM_COL_ACCENT, NK_TEXT_LEFT)) {
         if (hem_open_url(HEM_BRAND_URL) != 0) {
             HEM_WARN("cannot open a browser; Harcorp Industries is at %s", HEM_BRAND_URL);
@@ -268,10 +278,11 @@ static void about_sheet(App *app) {
 static void path_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     const int open = app->sheet == HEM_SHEET_OPEN_PATH;
-    const struct nk_rect c = hem_sheet_card(app, S(560), S(216));
+    const struct nk_rect c = hem_sheet_card(app, S(HEM_UI_PATH_W), S(HEM_UI_PATH_H));
     const float top = hem_sheet_title(app, c, open ? "Open scene" : "Save scene as");
     const struct nk_user_font *f = ctx->style.font;
-    hem_ui_text_bottom(nk_window_get_canvas(ctx), f, c.x + S(24), top + S(12) + f->height,
+    hem_ui_text_bottom(nk_window_get_canvas(ctx), f, c.x + S(HEM_UI_SHEET_PAD),
+                       top + S(HEM_UI_S3) + f->height,
                        open ? "There is no file dialog on this system. Type the path of a "
                               ".json scene."
                             : "There is no file dialog on this system. Type the path to save "
@@ -279,8 +290,9 @@ static void path_sheet(App *app) {
                        HEM_COL_TEXT_DIM);
     /* one layout space for the field and the buttons (a second one would start below it) */
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 3);
-    nk_layout_space_push(
-        ctx, nk_rect(c.x + S(24), top + S(12) + f->height + S(16), c.w - S(48), S(HEM_UI_ROW + 4)));
+    nk_layout_space_push(ctx, nk_rect(c.x + S(HEM_UI_SHEET_PAD),
+                                      top + S(HEM_UI_S3) + f->height + S(HEM_UI_S4),
+                                      c.w - 2 * S(HEM_UI_SHEET_PAD), S(HEM_UI_SHEET_ROW)));
     if (app->sheet_focus > 0) {
         /* on its first frame the field has the cursor, and the ring (it is the first stop) */
         nk_edit_focus(ctx, 0);
@@ -293,14 +305,16 @@ static void path_sheet(App *app) {
     const nk_flags ev =
         hem_ui_edit(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->sheet_path,
                     (int)sizeof app->sheet_path, open ? "Scene file to open" : "Save as", 1);
-    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    const float bh = S(HEM_UI_BUTTON_LG_H), by = c.y + c.h - S(HEM_UI_SHEET_PAD) - bh,
+                bw = S(HEM_UI_SHEET_BUTTON_W);
     int hit = -1;
-    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(HEM_UI_S6) - bw, by, bw, bh));
     if (hem_ui_button(ctx, open ? "Open" : "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         hit = 0;
     }
-    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - 2 * bw - S(8), by, bw, bh));
+    nk_layout_space_push(ctx,
+                         nk_rect(c.x + c.w - S(HEM_UI_S6) - 2 * bw - S(HEM_UI_S2), by, bw, bh));
     if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         hit = 1;
@@ -408,26 +422,30 @@ static void palette_sheet(App *app) {
 
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
-    const float row = S(32), field_h = S(HEM_UI_ROW + 4), hint_h = f->height + S(20);
-    const struct nk_rect c =
-        hem_sheet_card(app, S(640), S(24) + field_h + S(16) + row * 10 + hint_h + S(16));
+    const float row = S(HEM_UI_S8), field_h = S(HEM_UI_SHEET_ROW),
+                hint_h = f->height + S(HEM_UI_S5);
+    const struct nk_rect c = hem_sheet_card(app, S(HEM_UI_PALETTE_W),
+                                            S(HEM_UI_SHEET_PAD) + field_h + S(HEM_UI_S4) +
+                                                row * 10 + hint_h + S(HEM_UI_S4));
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 1);
     /* the search field: everything typed goes to it */
-    nk_layout_space_push(ctx, nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), field_h));
+    nk_layout_space_push(ctx, nk_rect(c.x + S(HEM_UI_SHEET_PAD), c.y + S(HEM_UI_SHEET_PAD),
+                                      c.w - 2 * S(HEM_UI_SHEET_PAD), field_h));
     nk_edit_focus(ctx, 0);
     hem_ui_edit(ctx, NK_EDIT_FIELD, app->palette_query, (int)sizeof app->palette_query,
                 "Find a command", 0);
     nk_layout_space_end(ctx);
     if (!app->palette_query[0]) {
-        hem_ui_text_bottom(cv, f, c.x + S(24 + 10), c.y + S(24) + (field_h + f->height) * 0.5f,
+        hem_ui_text_bottom(cv, f, c.x + S(HEM_UI_SHEET_PAD + HEM_UI_FIELD_TEXT_X),
+                           c.y + S(HEM_UI_SHEET_PAD) + (field_h + f->height) * 0.5f,
                            "Type to find a command", HEM_COL_TEXT_DIM);
     }
 
     /* the matches, scrolled to keep the highlighted one in view */
-    const float ly = c.y + S(24) + field_h + S(16);
+    const float ly = c.y + S(HEM_UI_SHEET_PAD) + field_h + S(HEM_UI_S4);
     const struct nk_rect list =
-        nk_rect(c.x + S(16), ly, c.w - S(32), c.y + c.h - S(16) - hint_h - ly);
+        nk_rect(c.x + S(HEM_UI_S4), ly, c.w - S(HEM_UI_S8), c.y + c.h - S(HEM_UI_S4) - hint_h - ly);
     const float content = row * (float)n;
     const float max_scroll = content > list.h ? content - list.h : 0.0f;
     const struct nk_input *in = &ctx->input;
@@ -450,7 +468,7 @@ static void palette_sheet(App *app) {
     app->palette_run = 0;
     nk_push_scissor(cv, list);
     if (n == 0) {
-        hem_ui_text_bottom(cv, f, list.x + S(12), list.y + (row + f->height) * 0.5f,
+        hem_ui_text_bottom(cv, f, list.x + S(HEM_UI_S3), list.y + (row + f->height) * 0.5f,
                            "No command matches", HEM_COL_TEXT_DIM);
     }
     const int moved = in->mouse.delta.x != 0.0f || in->mouse.delta.y != 0.0f;
@@ -476,11 +494,16 @@ static void palette_sheet(App *app) {
          * and its shortcut on the right */
         const float cy = y + row * 0.5f, by = cy + f->height * 0.5f;
         if (cmd->checked) { /* a setting that is on: a white check mark */
-            const float cx = r.x + S(8);
-            const float pts[6] = {cx, cy, cx + S(3.5f), cy + S(3.5f), cx + S(10), cy - S(4)};
-            nk_stroke_polyline(cv, pts, 3, S(1.6f), hem_nk(HEM_COL_PRIMARY, 255));
+            const float cx = r.x + S(HEM_UI_S2);
+            const float pts[6] = {cx,
+                                  cy,
+                                  cx + S(HEM_UI_CHECK_ELBOW),
+                                  cy + S(HEM_UI_CHECK_ELBOW),
+                                  cx + S(HEM_UI_CHECK_W),
+                                  cy - S(HEM_UI_S1)};
+            nk_stroke_polyline(cv, pts, 3, S(HEM_UI_STROKE_EMPH), hem_nk(HEM_COL_PRIMARY, 255));
         }
-        float right = r.x + r.w - S(12);
+        float right = r.x + r.w - S(HEM_UI_S3);
         /* label-3 is below 4.5:1 on a fill: on the chosen row dim text steps up to label-2 */
         const int hot = i == app->palette_hot && cmd->enabled;
         const unsigned dim = hot ? HEM_COL_TEXT : HEM_COL_TEXT_DIM;
@@ -488,11 +511,11 @@ static void palette_sheet(App *app) {
             const int kn = (int)strlen(cmd->key);
             const float kw = m->width(m->userdata, m->height, cmd->key, kn);
             hem_ui_text_bottom(cv, m, right - kw, cy + m->height * 0.5f, cmd->key, dim);
-            right -= kw + S(24);
+            right -= kw + S(HEM_UI_S6);
         }
         char text[160];
         snprintf(text, sizeof text, "%s", cmd->path);
-        const float tx = r.x + S(28);
+        const float tx = r.x + S(HEM_UI_PALETTE_TEXT_X);
         hem_ui_fit_text(f, text, sizeof text, right - tx);
         const char *name = last_part(text);
         const unsigned name_col = !cmd->enabled           ? HEM_COL_TEXT_DIM
@@ -508,7 +531,7 @@ static void palette_sheet(App *app) {
         }
     }
     nk_push_scissor(cv, nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h));
-    hem_ui_text_bottom(cv, f, c.x + S(24), c.y + c.h - S(16),
+    hem_ui_text_bottom(cv, f, c.x + S(HEM_UI_SHEET_PAD), c.y + c.h - S(HEM_UI_S4),
                        "\xe2\x86\x91 \xe2\x86\x93 to choose, Enter to run, Esc to close",
                        HEM_COL_TEXT_DIM);
     if (run >= 0 && run < n && all[shown[run]].enabled) {
@@ -549,14 +572,14 @@ static void settings_mode(App *app, const char *label, int *mode) {
     struct nk_context *ctx = app->w->nk;
     static const char *const modes[3] = {"Follow the system", "On", "Off"};
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-    nk_layout_row_template_push_static(ctx, S(160));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_end(ctx);
     hem_ui_label(ctx, label, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     const float w = nk_widget_width(ctx);
     const int cur = *mode >= HEM_PREF_SYSTEM && *mode <= HEM_PREF_OFF ? *mode : HEM_PREF_SYSTEM;
     const int next = hem_ui_combo(ctx, modes, 3, cur, (int)S(HEM_UI_ROW),
-                                  nk_vec2(w, S(HEM_UI_ROW + 4) * 3 + S(12)));
+                                  nk_vec2(w, S(HEM_UI_LIST_ROW) * 3 + S(HEM_UI_S3)));
     if (next != cur) {
         *mode = next;
         hem_prefs_save(&app->prefs);
@@ -595,13 +618,13 @@ static void settings_page(App *app, int tab) {
                 }
             }
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
             nk_layout_row_template_push_dynamic(ctx);
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Steps per frame", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             const float w = nk_widget_width(ctx);
             cur = hem_ui_combo(ctx, (const char **)labels, 10, cur, (int)S(HEM_UI_ROW),
-                               nk_vec2(w, S(HEM_UI_ROW + 4) * 8 + S(12)));
+                               nk_vec2(w, S(HEM_UI_LIST_ROW) * 8 + S(HEM_UI_S3)));
             sim->steps_per_frame = spf[cur];
         }
         break;
@@ -615,14 +638,14 @@ static void settings_page(App *app, int tab) {
         static const char *const cmaps[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging",
                                                           "Viridis", "Cividis"};
         nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-        nk_layout_row_template_push_static(ctx, S(160));
+        nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
         nk_layout_row_template_push_dynamic(ctx);
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         const float w = nk_widget_width(ctx);
         app->w->view.colormap =
             hem_ui_combo(ctx, (const char **)cmaps, HEM_CMAP_COUNT, app->w->view.colormap,
-                         (int)S(HEM_UI_ROW), nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
+                         (int)S(HEM_UI_ROW), nk_vec2(w, S(HEM_UI_LIST_ROW) * 4 + S(HEM_UI_S3)));
         settings_note(app, "The Display menu and the Simulation panel's Display section have "
                            "these too.");
         settings_note(app, "Glass, contrast and motion are under Appearance.");
@@ -634,9 +657,9 @@ static void settings_page(App *app, int tab) {
              * (WCAG 2.2 1.4.4 asks for 200 %); the layout follows the handle live, the fonts are
              * baked again once it rests (follow_display_scale) */
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
             nk_layout_row_template_push_dynamic(ctx);
-            nk_layout_row_template_push_static(ctx, S(72));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_VALUE_W));
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Interface size", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             int v = hem_ui_size_clamp(app->prefs.ui_size);
@@ -703,7 +726,7 @@ static void settings_page(App *app, int tab) {
             int *rt = &app->prefs.reduce_transparency;
             const int cur = *rt == HEM_PREF_ON ? 2 : (*rt == HEM_PREF_OFF ? 1 : 0);
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
             nk_layout_row_template_push_dynamic(ctx);
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Glass", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
@@ -713,7 +736,7 @@ static void settings_page(App *app, int tab) {
                 app->w->r_glass_combo = (HemRect){gb.x, gb.y, gb.w, gb.h};
             }
             const int next = hem_ui_combo(ctx, glass, 3, cur, (int)S(HEM_UI_ROW),
-                                          nk_vec2(w, S(HEM_UI_ROW + 4) * 3 + S(12)));
+                                          nk_vec2(w, S(HEM_UI_LIST_ROW) * 3 + S(HEM_UI_S3)));
             if (next != cur) {
                 *rt = next == 0 ? HEM_PREF_SYSTEM : (next == 1 ? HEM_PREF_OFF : HEM_PREF_ON);
                 hem_prefs_save(&app->prefs);
@@ -723,10 +746,10 @@ static void settings_page(App *app, int tab) {
         {
             /* how transparent: a bias inside the contrast-safe range, never past 4.5:1 */
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-            nk_layout_row_template_push_static(ctx, S(160));
-            nk_layout_row_template_push_static(ctx, S(80));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_KEY_W));
             nk_layout_row_template_push_dynamic(ctx);
-            nk_layout_row_template_push_static(ctx, S(112));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_ACTION_W));
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Glass transparency", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             hem_ui_label(ctx, "More solid", HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
@@ -764,30 +787,35 @@ static void settings_page(App *app, int tab) {
         settings_mode(app, "Increase contrast", &app->prefs.increase_contrast);
         settings_mode(app, "Reduce motion", &app->prefs.reduce_motion);
         settings_toggle(app, "Refraction bend", &app->prefs.refraction_bend, 1);
+        settings_toggle(app, "Moving welcome background", &app->prefs.welcome_motion, 1);
         settings_note(app, "Glass and Increase contrast draw menus, sheets and the panels over "
                            "the view solid when they ask for it; Auto and Follow the system use "
                            "the system's setting of the same name. However transparent, glass "
                            "keeps text at 4.5:1 over what is behind it. The bend shows only "
-                           "over a still background, and not under Reduce motion.");
+                           "over a still background, and not under Reduce motion. The welcome "
+                           "screen's background holds still under Reduce motion, while HEM is "
+                           "in the background, or when this is off.");
         {
             /* a preview: glass over a sample gradient (an illustration, not data) */
-            nk_layout_row_dynamic(ctx, S(88), 1);
+            nk_layout_row_dynamic(ctx, S(HEM_UI_PREVIEW_H), 1);
             struct nk_rect pb;
             if (nk_widget(&pb, ctx) != NK_WIDGET_INVALID) {
                 struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-                const struct nk_color c0 = nk_rgb(0x44, 0x01, 0x54), c1 = nk_rgb(0x21, 0x91, 0x8C);
-                const struct nk_color c2 = nk_rgb(0xFD, 0xE7, 0x25);
+                const struct nk_color c0 = hem_nk(HEM_COL_VIRIDIS_LO, 255),
+                                      c1 = hem_nk(HEM_COL_VIRIDIS_MID, 255);
+                const struct nk_color c2 = hem_nk(HEM_COL_VIRIDIS_HI, 255);
                 nk_fill_rect_multi_color(cv, nk_rect(pb.x, pb.y, pb.w * 0.5f, pb.h), c0, c1, c1,
                                          c0);
                 nk_fill_rect_multi_color(cv, nk_rect(pb.x + pb.w * 0.5f, pb.y, pb.w * 0.5f, pb.h),
                                          c1, c2, c2, c1);
-                const struct nk_rect gc =
-                    nk_rect(pb.x + S(24), pb.y + S(12), pb.w - S(48), pb.h - S(24));
+                const struct nk_rect gc = nk_rect(pb.x + S(HEM_UI_S6), pb.y + S(HEM_UI_S3),
+                                                  pb.w - 2 * S(HEM_UI_S6), pb.h - S(HEM_UI_S6));
                 hem_ui_glass(cv, gc, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, 0);
                 const struct nk_user_font *f = ctx->style.font;
-                hem_ui_text_bottom(cv, f, gc.x + S(16), gc.y + S(8) + f->height, "Preview",
-                                   HEM_COL_TITLE);
-                hem_ui_text_bottom(cv, f, gc.x + S(16), gc.y + S(14) + 2.0f * f->height,
+                hem_ui_text_bottom(cv, f, gc.x + S(HEM_UI_S4), gc.y + S(HEM_UI_S2) + f->height,
+                                   "Preview", HEM_COL_TITLE);
+                hem_ui_text_bottom(cv, f, gc.x + S(HEM_UI_S4),
+                                   gc.y + S(HEM_UI_PREVIEW_TEXT_Y) + 2.0f * f->height,
                                    "Glass keeps label and label-2 text at 4.5:1", HEM_COL_TEXT);
                 hem_a11y_ui_add(ctx, HEM_A11Y_IMAGE, "Preview of glass over a gradient", pb);
             }
@@ -809,13 +837,13 @@ static void settings_page(App *app, int tab) {
                 cur = minutes[i] == app->prefs.autosave_minutes ? i : cur;
             }
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
             nk_layout_row_template_push_dynamic(ctx);
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Autosave", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             const float aw = nk_widget_width(ctx);
             const int next = hem_ui_combo(ctx, every, 6, cur, (int)S(HEM_UI_ROW),
-                                          nk_vec2(aw, S(HEM_UI_ROW + 4) * 6 + S(12)));
+                                          nk_vec2(aw, S(HEM_UI_LIST_ROW) * 6 + S(HEM_UI_S3)));
             if (next != cur) {
                 app->prefs.autosave_minutes = minutes[next];
                 hem_prefs_save(&app->prefs);
@@ -851,13 +879,13 @@ static void settings_page(App *app, int tab) {
         static const char *const prec[2] = {"Exact (lossless)", "Within an error bound"};
         const int bounded = app->prefs.rec_error_e > 0.0 || app->prefs.rec_error_h > 0.0;
         nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-        nk_layout_row_template_push_static(ctx, S(160));
+        nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
         nk_layout_row_template_push_dynamic(ctx);
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Recording", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         const float pw = nk_widget_width(ctx);
         const int nb = hem_ui_combo(ctx, prec, 2, bounded, (int)S(HEM_UI_ROW),
-                                    nk_vec2(pw, S(HEM_UI_ROW + 4) * 2 + S(12)));
+                                    nk_vec2(pw, S(HEM_UI_LIST_ROW) * 2 + S(HEM_UI_S3)));
         if (nb != bounded) {
             app->prefs.rec_error_e = nb ? 1e-3 : 0.0;
             app->prefs.rec_error_h = nb ? 1e-6 : 0.0;
@@ -870,7 +898,7 @@ static void settings_page(App *app, int tab) {
             const char *ids[2] = {"rec_error_e", "rec_error_h"};
             for (int k = 0; k < 2; ++k) {
                 nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-                nk_layout_row_template_push_static(ctx, S(160));
+                nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
                 nk_layout_row_template_push_dynamic(ctx);
                 nk_layout_row_template_end(ctx);
                 hem_ui_label(ctx, labels[k], HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
@@ -901,15 +929,16 @@ static void settings_page(App *app, int tab) {
 
 static void settings_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
-    const struct nk_rect c = hem_sheet_card(app, S(760), S(460));
-    const float top = hem_sheet_title(app, c, "Settings") + S(20);
+    const struct nk_rect c = hem_sheet_card(app, S(HEM_UI_SETTINGS_W), S(HEM_UI_SETTINGS_H));
+    const float top = hem_sheet_title(app, c, "Settings") + S(HEM_UI_S5);
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
-    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
-    const float list_w = S(168), row = S(32);
+    const float bh = S(HEM_UI_BUTTON_LG_H), by = c.y + c.h - S(HEM_UI_SHEET_PAD) - bh,
+                bw = S(HEM_UI_SHEET_BUTTON_W);
+    const float list_w = S(HEM_UI_SETTINGS_TABS_W), row = S(HEM_UI_S8);
     /* the categories on the left, the selected one's settings on the right */
     for (int i = 0; i < N_SETTINGS_TABS; ++i) {
-        const struct nk_rect r = nk_rect(c.x + S(16), top + row * (float)i, list_w, row);
+        const struct nk_rect r = nk_rect(c.x + S(HEM_UI_S4), top + row * (float)i, list_w, row);
         const int sel = app->settings_tab == i;
         const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, r);
         /* the active tab is white with black text: a fill change of 17:1, not a colour alone */
@@ -917,9 +946,11 @@ static void settings_sheet(App *app) {
             nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(sel ? HEM_COL_PRIMARY : HEM_COL_HOVER, 255));
         }
-        hem_ui_text_bottom(cv, f, r.x + S(12), r.y + (row + f->height) * 0.5f, k_settings_tabs[i],
+        hem_ui_text_bottom(cv, f, r.x + S(HEM_UI_S3), r.y + (row + f->height) * 0.5f,
+                           k_settings_tabs[i],
                            sel ? HEM_COL_ON_PRIMARY : (hover ? HEM_COL_TITLE : HEM_COL_TEXT));
-        int pick = hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->w->scale);
+        int pick =
+            hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(HEM_UI_R_ICON), app->w->scale);
         HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TAB, k_settings_tabs[i], r);
         if (ak) {
             ak->selected = (unsigned char)sel;
@@ -931,8 +962,9 @@ static void settings_sheet(App *app) {
         }
     }
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
-    nk_layout_space_push(ctx, nk_rect(c.x + S(16) + list_w + S(24), top,
-                                      c.w - list_w - S(16 + 24 + 24), by - S(16) - top));
+    nk_layout_space_push(ctx, nk_rect(c.x + S(HEM_UI_S4) + list_w + S(HEM_UI_S6), top,
+                                      c.w - list_w - S(HEM_UI_S4 + 2 * HEM_UI_SHEET_PAD),
+                                      by - S(HEM_UI_S4) - top));
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
     if (nk_group_begin(ctx, "settings_page", 0)) {
         settings_page(app,
@@ -941,7 +973,7 @@ static void settings_sheet(App *app) {
         nk_group_end(ctx);
     }
     nk_style_pop_vec2(ctx);
-    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(HEM_UI_S6) - bw, by, bw, bh));
     if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;

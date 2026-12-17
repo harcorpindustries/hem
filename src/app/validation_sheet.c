@@ -191,27 +191,29 @@ void hem_validation_sheet(App *app) {
     const struct nk_user_font *mono = hem_theme_font_mono() ? hem_theme_font_mono() : f;
     /* the card, as every sheet's: a modal dialog named by its title for screen readers, and
      * the area the keyboard focus stays in */
-    const struct nk_rect c = hem_sheet_card(app, S(900), S(600));
-    float y = hem_sheet_title(app, c, "Validation report") + S(12);
+    const struct nk_rect c = hem_sheet_card(app, S(HEM_UI_VALIDATION_W), S(HEM_UI_VALIDATION_H));
+    float y = hem_sheet_title(app, c, "Validation report") + S(HEM_UI_S3);
     char line[1500];
     snprintf(line, sizeof line,
              "Cases follow the procedures of IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021), "
              "IAPWS-IF97, ISO 3382 and IEC 61260-1. Evidence, not a certification.");
-    hem_ui_fit_text(f, line, sizeof line, c.w - S(48));
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, line, HEM_COL_TEXT_DIM);
-    y += f->height + S(16);
+    hem_ui_fit_text(f, line, sizeof line, c.w - 2 * S(HEM_UI_SHEET_PAD));
+    hem_ui_text_bottom(cv, f, c.x + S(HEM_UI_SHEET_PAD), y + f->height, line, HEM_COL_TEXT_DIM);
+    y += f->height + S(HEM_UI_S4);
     /* status and progress */
     hem_mutex_lock(&g_vv.lock);
     const int running = g_vv.running;
     snprintf(line, sizeof line, "%s", g_vv.status);
     hem_mutex_unlock(&g_vv.lock);
-    hem_ui_fit_text(f, line, sizeof line, c.w - S(48));
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, line,
+    hem_ui_fit_text(f, line, sizeof line, c.w - 2 * S(HEM_UI_SHEET_PAD));
+    hem_ui_text_bottom(cv, f, c.x + S(HEM_UI_SHEET_PAD), y + f->height, line,
                        running ? HEM_COL_WARN : HEM_COL_TEXT);
-    y += f->height + S(12);
-    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(150);
-    const float row = S(26);
-    const struct nk_rect list = nk_rect(c.x + S(24), y, c.w - S(48), by - S(16) - y);
+    y += f->height + S(HEM_UI_S3);
+    const float bh = S(HEM_UI_BUTTON_LG_H), by = c.y + c.h - S(HEM_UI_SHEET_PAD) - bh,
+                bw = S(HEM_UI_VALIDATION_BUTTON_W);
+    const float row = S(HEM_UI_VALIDATION_ROW);
+    const struct nk_rect list =
+        nk_rect(c.x + S(HEM_UI_SHEET_PAD), y, c.w - 2 * S(HEM_UI_SHEET_PAD), by - S(HEM_UI_S4) - y);
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 4);
     nk_layout_space_push(ctx, list);
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
@@ -219,7 +221,7 @@ void hem_validation_sheet(App *app) {
         nk_layout_row_dynamic(ctx, row * (float)(g_vv.n > 0 ? g_vv.n : 1), 1);
         struct nk_rect b;
         if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
-            const float id_w = b.w * 0.30f, st_w = S(96);
+            const float id_w = b.w * 0.30f, st_w = S(HEM_UI_VALIDATION_STATUS_W);
             hem_mutex_lock(&g_vv.lock);
             for (int i = 0; i < g_vv.n && g_vv.res; ++i) {
                 const VvCase *k = vv_case_at(i);
@@ -228,9 +230,9 @@ void hem_validation_sheet(App *app) {
                 const float ry = b.y + row * (float)i + row * 0.5f;
                 char text[640];
                 snprintf(text, sizeof text, "%s", k->id);
-                hem_ui_fit_text(mono, text, sizeof text, id_w - S(8));
+                hem_ui_fit_text(mono, text, sizeof text, id_w - S(HEM_UI_S2));
                 nk_draw_text(cv, nk_rect(b.x, ry - mono->height * 0.5f, id_w, mono->height), text,
-                             (int)strlen(text), mono, nk_rgba(0, 0, 0, 0),
+                             (int)strlen(text), mono, hem_nk(HEM_COL_NONE, 0),
                              hem_nk(HEM_COL_TITLE, 255));
                 snprintf(text, sizeof text, "%s", status_text(r));
                 hem_ui_text_bottom(cv, f, b.x + id_w, ry + f->height * 0.5f, text,
@@ -246,21 +248,21 @@ void hem_validation_sheet(App *app) {
         nk_group_end(ctx);
     }
     nk_style_pop_vec2(ctx);
-    float bx = c.x + c.w - S(24) - S(104);
-    nk_layout_space_push(ctx, nk_rect(bx, by, S(104), bh));
+    float bx = c.x + c.w - S(HEM_UI_SHEET_PAD) - S(HEM_UI_SHEET_BUTTON_W);
+    nk_layout_space_push(ctx, nk_rect(bx, by, S(HEM_UI_SHEET_BUTTON_W), bh));
     if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;
     }
-    bx -= bw + S(8);
+    bx -= bw + S(HEM_UI_S2);
     nk_layout_space_push(ctx, nk_rect(bx, by, bw, bh));
     if (hem_ui_button(ctx, running ? "Running..." : "Run quick checks", HEM_ICON_NONE,
                       HEM_BTN_PRIMARY, HEM_COL_ACCENT, app->w->scale) &&
         !running) {
         start_run();
     }
-    nk_layout_space_push(
-        ctx, nk_rect(c.x + S(24), by + (bh - f->height) * 0.5f, S(220), f->height + S(4)));
+    nk_layout_space_push(ctx, nk_rect(c.x + S(HEM_UI_SHEET_PAD), by + (bh - f->height) * 0.5f,
+                                      S(HEM_UI_VALIDATION_NOTE_W), f->height + S(HEM_UI_S1)));
     if (hem_ui_link(ctx, "Nightly reports (full set)", HEM_COL_ACCENT, NK_TEXT_LEFT)) {
         if (hem_open_url(HEM_NIGHTLY_URL) != 0) {
             HEM_WARN("cannot open a browser; the nightly reports are at %s", HEM_NIGHTLY_URL);
