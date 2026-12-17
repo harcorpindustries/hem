@@ -161,6 +161,7 @@ typedef struct McpPartHist {
     double *rows; /* [MCP_PH_MAX][MCP_PH_COLS + nobj] */
 } McpPartHist;
 
+struct HemRecorder;
 typedef struct McpJob {
     McpServer *srv;
     int id;
@@ -180,7 +181,10 @@ typedef struct McpJob {
     int users;           /* tool calls holding the job (srv->lock) */
     int closing;         /* job_close has removed it from the list (srv->lock) */
     double t_start, t_end;
-    McpPartHist *ph; /* particle totals over time (scenes with particles), or NULL */
+    McpPartHist *ph;          /* particle totals over time (scenes with particles), or NULL */
+    struct HemRecorder *rec;  /* a field plane recorded while the run goes on, or NULL */
+    int rec_axis, rec_frames; /* run's record argument (rec_axis -1: none) */
+    double rec_pos, rec_e, rec_h;
     char error[1024];
 } McpJob;
 
@@ -316,6 +320,11 @@ int mcp_solver_options(const cJSON *args, HemBackend def, HemSolverOptions *opt,
  *  paused job of scene `scene_id` resumed from a project's run. 0, or -1 with r filled. */
 struct HemState;
 struct HemFile;
+struct HemFileWriter;
+/** Write the recording of the job `args` names (if it records) into `w`; *wrote 1 when it
+ *  did. 0, or -1 with the reason in r. */
+int mcp_job_put_recording(McpCall *c, const cJSON *args, struct HemFileWriter *w, int *wrote,
+                          McpResult *r);
 int mcp_job_save_state(McpCall *c, const cJSON *args, struct HemState *st, char **scene_json,
                        char *backend, size_t backend_size, long *step, long *steps, McpResult *r);
 int mcp_job_resume(McpCall *c, const char *scene_id, const cJSON *args, struct HemFile *f,

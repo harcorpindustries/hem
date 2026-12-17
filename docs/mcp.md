@@ -420,6 +420,8 @@ their input schemas come from `options_schema` too.
   scenes) and `level` (Zstandard ([RFC 8878](standards.md#zstd)) compression, 1 to 19,
   default 3). The file is written next to its target and checked before it replaces it,
   so a failed save never damages the old project. The answer has the project's information.
+- `project_save` embeds the mesh files the scene names unless `meshes` is `reference`, so the
+  project opens on any machine.
 - `project_open` opens a project as a new scene (`id` names it). Its settings and layout are
   kept with the scene and written back by the next `project_save`, so a project made in the
   app keeps them when an agent edits its scene. `scene_open` with a project's `path` does the
@@ -434,6 +436,10 @@ their input schemas come from `options_schema` too.
   (`job_continue` runs it on) and / or an open world (`world_run`), bit for bit as a run that
   never stopped. It is refused when the project holds no run, when the scene changed after
   the run was saved, or when the job's backend is not the one that saved it.
+- `run` takes `record` (`axis` x, y or z, `position` in m, `frames`, default 200, and the
+  bounds `error_e` V/m and `error_h` A/m, default 0: exact) to record that field plane while
+  the job runs, each frame compressed on a worker thread; `project_save` with that `job`
+  keeps the recording (unless `recording` is false), as the app and `hem-cli run --record` do.
 - Recordings: `project_save` keeps the app's recording unless `recording` is false;
   `recording_error_e` (V/m) and `recording_error_h` (A/m) keep it within those bounds instead
   of exactly (never the run or the probes). `project_recording` replays a project's recording
@@ -446,6 +452,10 @@ their input schemas come from `options_schema` too.
   that did not close left, and recovers or discards the copy the app offered at start (or
   the one at `path`). `app_control` takes the same as the actions `autosave` and
   `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- `project_recent` (app link) lists the app's recent projects and scenes as its welcome
+  screen shows them: for a project its title, state, progress, whether its run and recording
+  are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`
+  with that `mode` and `scene` `app`. `app_control` has it as the action `recent`.
 - On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
   the app's File > Save as and File > Open, with the same results; `project_open` is refused
   while the app has unsaved changes unless `discard_unsaved` is true. `app_control`

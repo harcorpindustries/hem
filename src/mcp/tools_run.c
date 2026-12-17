@@ -7,6 +7,7 @@
 #include "io/run_state.h"
 #include "mcp/internal.h"
 #include "project/project.h"
+#include "project/recorder.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -257,6 +258,7 @@ static void job_free(McpJob *job) {
         hem_sparams_destroy(job->sp);
     }
     mcp_particles_hist_free(job->ph);
+    hem_recorder_free(job->rec);
     hem_scene_free(&job->scene);
     hem_mutex_destroy(&job->lock);
     free(job);
@@ -381,6 +383,18 @@ static void job_thread(void *arg) {
             mcp_particles_record(job, 1); /* totals at the start (no-op without particles) */
         }
     }
+    if (job->sv && job->rec_axis >= 0 && !job->rec) {
+        char err[256] = "";
+        job->rec = hem_recorder_for_solver(job->sv, job->rec_axis, job->rec_pos, job->rec_frames,
+                                           job->rec_e, job->rec_h, err, sizeof err);
+        if (!job->rec || hem_recorder_capture(job->rec, job->sv) < 0) {
+            hem_mutex_lock(&srv->lock);
+            snprintf(job->error, sizeof job->error, "%s", err[0] ? err : "recording failed");
+            hem_mutex_unlock(&srv->lock);
+            hem_solver_destroy(job->sv);
+            job->sv = NULL;
+        }
+    }
     const int have_solver = job->sv != NULL;
     hem_mutex_unlock(&job->lock);
     if (!have_solver) {
@@ -397,15 +411,25 @@ static void job_thread(void *arg) {
             hem_mutex_unlock(&job->lock);
             break;
         }
-        const long n = chunk < job->stop_at - job->done ? chunk : job->stop_at - job->done;
+        long n = chunk < job->stop_at - job->done ? chunk : job->stop_at - job->done;
+        if (job->rec) {
+            /* stop at each frame's step; a worker compresses it while the run goes on */
+            const long every = (long)hem_recorder_interval(job->rec);
+            n = every - job->done % every < n ? every - job->done % every : n;
+        }
         const double t0 = hem_clock_seconds();
         const long done = hem_solver_step(job->sv, n);
+        const int rec_failed = done >= 0 && job->rec && hem_recorder_capture(job->rec, job->sv) < 0;
         hem_mutex_lock(&srv->lock);
         if (done < 0) {
             snprintf(job->error, sizeof job->error, "%s", hem_solver_error(job->sv));
             failed = 1;
         } else {
             job->done = done;
+        }
+        if (rec_failed) {
+            snprintf(job->error, sizeof job->error, "the recording failed (out of memory)");
+            failed = 1;
         }
         hem_cond_broadcast(&srv->cond);
         hem_mutex_unlock(&srv->lock);
@@ -600,6 +624,7 @@ static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult
     }
     job->srv = srv;
     job->kind = kind;
+    job->rec_axis = -1; /* no recording unless run's record asks */
     hem_mutex_init(&job->lock);
     if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &job->scene, job->scene_id, r) != 0 ||
         options_arg(args, srv->backend, &job->opt, r) != 0 ||
@@ -747,15 +772,71 @@ int mcp_job_resume(McpCall *c, const char *scene_id, const cJSON *args, HemFile 
     return rc == 0 ? 0 : mcp_fail(r, "the run cannot resume: %s", err);
 }
 
+/* The run's record argument: {axis, position, frames, error_e, error_h}, into `job`'s rec_*
+ * fields (job may be a scratch copy). */
+static int record_arg(const cJSON *args, McpJob *job, McpResult *r) {
+    job->rec_axis = -1;
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(args, "record");
+    if (!o) {
+        return 0;
+    }
+    const char *ax = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "axis"));
+    double pos = 0.0, frames = 200.0, ee = 0.0, eh = 0.0;
+    if (!cJSON_IsObject(o) || !ax || !(ax[0] >= 'x' && ax[0] <= 'z') || ax[1] ||
+        mcp_arg_num(o, "position", &pos, r) < 0 || mcp_arg_num(o, "frames", &frames, r) < 0 ||
+        mcp_arg_num(o, "error_e", &ee, r) < 0 || mcp_arg_num(o, "error_h", &eh, r) < 0) {
+        return mcp_fail(r, "record needs axis (x, y or z) and position (m); frames, error_e "
+                           "(V/m) and error_h (A/m) are optional");
+    }
+    if (!(frames >= 1.0 && frames < (double)HEM_PROJECT_REC_MAX_FRAMES) || !(ee >= 0.0) ||
+        !(eh >= 0.0) || !isfinite(pos)) {
+        return mcp_fail(r, "record: frames is 1 to %d, error bounds 0 (exact) or more",
+                        HEM_PROJECT_REC_MAX_FRAMES - 1);
+    }
+    job->rec_axis = ax[0] - 'x';
+    job->rec_pos = pos;
+    job->rec_frames = (int)frames;
+    job->rec_e = ee;
+    job->rec_h = eh;
+    return 0;
+}
+
+int mcp_job_put_recording(McpCall *c, const cJSON *args, HemFileWriter *w, int *wrote,
+                          McpResult *r) {
+    *wrote = 0;
+    McpJob *job = mcp_job_acquire(c, args, r);
+    if (!job) {
+        return -1;
+    }
+    char err[1024] = "";
+    int rc = 0;
+    if (job->rec && job->sv && hem_recorder_count(job->rec) > 0) {
+        rc = hem_recorder_write_solver(job->rec, job->sv, w, err, sizeof err);
+        *wrote = rc == 0;
+    }
+    mcp_job_release(job);
+    return rc == 0 ? 0 : mcp_fail(r, "%s", err);
+}
+
 static int t_run(McpCall *c, const cJSON *args, McpResult *r) {
     double steps = 0.0;
     if (mcp_arg_num(args, "steps", &steps, r) < 0) {
+        return -1;
+    }
+    McpJob want;
+    memset(&want, 0, sizeof want);
+    if (record_arg(args, &want, r) != 0) {
         return -1;
     }
     McpJob *job = new_job(c, args, MCP_JOB_RUN, r);
     if (!job) {
         return -1;
     }
+    job->rec_axis = want.rec_axis;
+    job->rec_pos = want.rec_pos;
+    job->rec_frames = want.rec_frames;
+    job->rec_e = want.rec_e;
+    job->rec_h = want.rec_h;
     hem_mutex_lock(&job->lock);
     hem_mutex_lock(&c->srv->lock);
     job->total = hem_scene_step_count(&job->scene);
@@ -1022,7 +1103,13 @@ const McpTool mcp_tools_run[] = {
      "names of its probes, monitors and far-field frequencies.",
      "{'type':'object','properties':{'scene':{'type':'string'},"
      "'steps':{'type':'integer','description':'Pause after this step (default: run to the "
-     "end)'}," DFT_PROP "," GPU_PROPS "," WAIT_PROPS "}}",
+     "end)'},'record':{'type':'object','description':'Record a field plane while it runs, "
+     "compressed on a worker thread; project_save with this job keeps it for replay',"
+     "'properties':{'axis':{'type':'string','enum':['x','y','z']},'position':{'type':'number',"
+     "'description':'m'},'frames':{'type':'integer','description':'default 200'},"
+     "'error_e':{'type':'number','description':'V/m (default 0: exact)'},'error_h':{'type':"
+     "'number','description':'A/m (default 0: exact)'}},'required':['axis','position']}," DFT_PROP
+     "," GPU_PROPS "," WAIT_PROPS "}}",
      0, t_run},
     {"sparams_run", "Run S-parameter sweep",
      "Run one simulation per port of the scene and compute the S-matrix over the scene's "

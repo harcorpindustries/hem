@@ -185,6 +185,11 @@ typedef struct App {
     int start_view;           /* view to show after the pending load, + 1 */
     char examples_dir[1024];  /* bundled examples, empty if not found */
     unsigned char recent_ok[HEM_RECENT_MAX]; /* recent file still exists */
+    /* the welcome screen's recent projects: what each says about itself (read from its
+     * manifest when the screen opens), and whether it is one */
+    struct HemProjectInfo *recent_info; /* [HEM_RECENT_MAX] */
+    unsigned char recent_project[HEM_RECENT_MAX];
+    int load_mode; /* the next load_path of a project: 0 open, 1 resume, 2 replay */
 
     HemCheckReport checks; /* pre-run checks on the in-memory scene */
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */
@@ -281,7 +286,8 @@ typedef struct App {
     char *autosave_scene;     /* the scene as last autosaved (or saved) */
     char recover_path[1024];  /* a recovery project waiting for the user's answer */
     char recover_lock[1024];
-    int recover_scanned; /* recovery projects were looked for at this start */
+    int recover_in_scripted; /* --offer-recovery: offer it in a scripted run too (CI) */
+    int recover_scanned;     /* recovery projects were looked for at this start */
 
     /* command palette (Help > Find a command, Cmd/Ctrl+K): every menu command, searchable */
     char palette_query[96]; /* what was typed */

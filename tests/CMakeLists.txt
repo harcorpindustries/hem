@@ -151,7 +151,7 @@ add_test(NAME unit.hemfile COMMAND test_hemfile ${CMAKE_BINARY_DIR})
 # projects: round trips, settings and layout checked by their option sets, the MCP tools
 hem_test_exe(test_project unit/test_project.c)
 target_link_libraries(test_project PRIVATE hem_mcp hem_cjson)
-add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR})
+add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.project PROPERTIES FIXTURES_SETUP project_recording)
 # hem-cli replays a project's recording as pictures and values (the project unit.project leaves)
 add_test(NAME unit.cli_export_recording
@@ -183,6 +183,12 @@ add_test(NAME unit.cli_resume
                  -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_resume
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_resume.cmake)
 set_tests_properties(unit.cli_resume PROPERTIES LABELS "unit" TIMEOUT 600)
+# hem-cli records a plane while a run goes on, into the project it saves
+add_test(NAME unit.cli_record
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_record
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_record.cmake)
+set_tests_properties(unit.cli_record PROPERTIES LABELS "unit" TIMEOUT 300)
 # crash recovery: which autosaved projects a start offers to recover
 hem_test_exe(test_recovery unit/test_recovery.c ${CMAKE_SOURCE_DIR}/src/app/recovery.c
              ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
@@ -762,6 +768,42 @@ if(HEM_BUILD_APP)
            COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
   # the Settings sheet and the editors of every kind of scene item (inserted into the demo)
+  # projects (docs/hem-format.md): a paused run opened and resumed, a recording replayed, the
+  # recovery dialog, Settings > Projects, the welcome screen's recent projects with their
+  # state and actions, and the recording budget under Run; each writes a screenshot
+  add_test(NAME gui.projects_setup
+           COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                   -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/gui_projects
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/gui_projects_setup.cmake)
+  set_tests_properties(gui.projects_setup PROPERTIES LABELS "gui" TIMEOUT 600
+                       FIXTURES_SETUP gui_projects)
+  set(_gp ${CMAKE_BINARY_DIR}/gui_projects)
+  function(hem_gui_project name config expect)
+    add_test(NAME gui.${name}
+             COMMAND ${CMAKE_COMMAND} -DHEM=$<TARGET_FILE:hem> -DCONFIG=${_gp}/${config}
+                     -DSHOT=${CMAKE_BINARY_DIR}/smoke_${name}.png "-DEXPECT=${expect}"
+                     "-DARGS=${ARGN}" -P ${CMAKE_CURRENT_SOURCE_DIR}/gui_project.cmake)
+    set_tests_properties(gui.${name} PROPERTIES LABELS "gui" TIMEOUT 600
+                         FIXTURES_REQUIRED gui_projects)
+  endfunction()
+  hem_gui_project(project_open cfg_plain "the run is back at step 300"
+                  ${_gp}/projects/paused.hem --smoke-test 30 --smoke-steps 0 --size 1600x900)
+  hem_gui_project(project_resume cfg_plain "the run is back at step 300"
+                  ${_gp}/projects/paused.hem --open-mode resume --smoke-test 40
+                  --smoke-steps 6 --size 1600x900)
+  hem_gui_project(project_replay cfg_plain "25 recorded frames"
+                  ${_gp}/projects/replay.hem --open-mode replay --smoke-test 60 --smoke-steps 0
+                  --size 1600x900)
+  hem_gui_project(project_recovery cfg_recovery "recovery: .* is waiting"
+                  --offer-recovery --smoke-test 30 --smoke-steps 0 --size 1600x900)
+  hem_gui_project(settings_projects cfg_plain ""
+                  --smoke-test 20 --size 1600x900 --sheet settings:4)
+  hem_gui_project(recent_projects cfg_recent ""
+                  --start --smoke-test 20 --size 1600x900)
+  hem_gui_project(recent_projects_narrow cfg_recent ""
+                  --start --smoke-test 20 --size 1024x640)
+  hem_gui_project(recording_budget cfg_plain ""
+                  ${_gp}/projects/cavity.hem --smoke-test 20 --smoke-steps 0 --size 1600x900)
   add_test(NAME gui.smoke_settings
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
