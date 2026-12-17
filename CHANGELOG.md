@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `marker`, and the state reports `timeline.loop` and `timeline.markers`. New tests
   `unit.timeline_marks` and `gui.smoke_timeline_row_marks`.
 
+### Changed
+
+- Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
+  are drawn only over the texels it reaches instead of the whole frame at every level, giving
+  the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
+  code short. The screenshots are unchanged.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added

@@ -274,6 +274,7 @@ if(HEM_BUILD_APP)
     src/app/commands.c
     src/app/edit.c
     src/app/glass.c
+    src/app/glass_region.c
     src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
