@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- GPU reductions use subgroup operations where the GPU has them (the WebGPU subgroups feature:
+  Apple GPUs through Metal, most Vulkan GPUs): the FDTD field and kinetic energy, the sums,
+  sums of squares and dot products of the shared numerics (the conjugate gradients' scalars)
+  and the compressible solver's fastest wave. Each subgroup adds its values in registers and
+  one thread adds the subgroups' sums in a fixed order, instead of a tree through workgroup
+  memory. Results stay within the existing tolerances (tested on both paths);
+  `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. MEASURED.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added

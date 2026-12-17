@@ -33,7 +33,12 @@ static void test_variant(void) {
     CHECK(same && strcmp(same, k_src) == 0);
     free(same);
 
-    gpu.subgroups = 1;
+    gpu.subgroups = 1; /* wgpu-native's feature: no directive */
+    char *n1 = hem_gpu_reduce_variant(&gpu, k_src);
+    CHECK(n1 && strncmp(n1, "head\n", 5) == 0 && strstr(n1, "subgroupAdd") != NULL);
+    free(n1);
+
+    gpu.subgroups = 2; /* the WebGPU feature: "enable subgroups;" first */
     char *v = hem_gpu_reduce_variant(&gpu, k_src);
     CHECK(v != NULL);
     if (v) {

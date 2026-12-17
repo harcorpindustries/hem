@@ -339,6 +339,11 @@ D3D's FXC, so they never write a vector component at a run-time index. Every GPU
 a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter where the
 runner has no GPU.
 
+The device asks for the subgroups feature where the adapter offers it (wgpu-native names it
+as its own feature on Metal). Reduction shaders then compile with subgroup operations in place
+of their workgroup-memory trees (`hem_gpu_shader_module`; docs/numerics.md "Subgroup
+reductions"); `HEM_GPU_SUBGROUPS=0` keeps the trees.
+
 ### Interface view
 
 | Interface | Audience | Stability | Defined in | Parity check |

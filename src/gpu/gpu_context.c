@@ -420,9 +420,12 @@ static int open_device(HemGpu *gpu) {
     }
     gpu->device = w.device;
     gpu->queue = wgpuDeviceGetQueue(gpu->device);
+    /* 2: the WebGPU feature (shaders say "enable subgroups;"); 1: wgpu-native's (no
+     * directive: its shader compiler takes the subgroup built-ins as they are) */
     gpu->subgroups =
-        nfeat && (wgpuDeviceHasFeature(gpu->device, WGPUFeatureName_Subgroups) ||
-                  wgpuDeviceHasFeature(gpu->device, (WGPUFeatureName)WGPUNativeFeature_Subgroup));
+        wgpuDeviceHasFeature(gpu->device, WGPUFeatureName_Subgroups)                     ? 2
+        : wgpuDeviceHasFeature(gpu->device, (WGPUFeatureName)WGPUNativeFeature_Subgroup) ? 1
+                                                                                         : 0;
 
     WGPULimits dl = WGPU_LIMITS_INIT;
     wgpuDeviceGetLimits(gpu->device, &dl);
@@ -585,8 +588,10 @@ char *hem_gpu_reduce_variant(const HemGpu *gpu, const char *wgsl) {
         gpu && gpu->subgroups &&
         marked(wgsl, "// @reduce-workgroup-begin", "// @reduce-workgroup-end", &wb, &we) == 0 &&
         marked(wgsl, "// @reduce-subgroup-begin", "// @reduce-subgroup-end", &sb, &se) == 0;
-    static const char enable[] = "enable subgroups;\n";
-    char *out = (char *)malloc(len + sizeof enable + (ok ? (size_t)(se - sb) : 0u) + 1);
+    static const char enable_std[] = "enable subgroups;\n";
+    const char *enable = gpu && gpu->subgroups == 2 ? enable_std : "";
+    const size_t enable_len = strlen(enable);
+    char *out = (char *)malloc(len + enable_len + (ok ? (size_t)(se - sb) : 0u) + 1);
     if (!out) {
         return NULL;
     }
@@ -595,8 +600,8 @@ char *hem_gpu_reduce_variant(const HemGpu *gpu, const char *wgsl) {
         return out;
     }
     char *o = out;
-    memcpy(o, enable, sizeof enable - 1);
-    o += sizeof enable - 1;
+    memcpy(o, enable, enable_len);
+    o += enable_len;
     memcpy(o, wgsl, (size_t)(wb - wgsl));
     o += wb - wgsl;
     /* the subgroup text without its comment prefix ("//| " or "//|" on an empty line) */
