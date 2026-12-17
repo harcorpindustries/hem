@@ -153,7 +153,10 @@ static const char *k_base =
     "\"sources\":[{\"quantity\":\"smoke\"}],\"initial\":[{\"temperature\":300}]},"
     "{\"name\":\"st\",\"kind\":\"struct\",\"region\":\"r\","
     "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"fixed\"}],"
-    "\"sources\":[{\"kind\":\"force\"}],\"probes\":[{\"name\":\"rx\"}]}],"
+    "\"sources\":[{\"kind\":\"force\"}],\"loads\":[{\"kind\":\"force\"}],"
+    "\"probes\":[{\"name\":\"rx\"}]},"
+    "{\"name\":\"rb\",\"kind\":\"rigid\",\"region\":\"r\","
+    "\"bodies\":[{\"entity\":\"ob\"}],\"joints\":[{\"kind\":\"ball\",\"body\":\"ob\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
 
@@ -197,7 +200,11 @@ static const struct {
     {"module.struct", "physics/st"},
     {"struct.boundary", "physics/st/boundaries/0"},
     {"struct.source", "physics/st/sources/0"},
+    {"struct.load", "physics/st/loads/0"},
     {"struct.probe", "physics/st/probes/0"},
+    {"module.rigid", "physics/rb"},
+    {"rigid.body", "physics/rb/bodies/0"},
+    {"rigid.joint", "physics/rb/joints/0"},
     {"units", "physics/a/units"},
     {"coupling", "couplings/0"},
     {"output", "outputs/0"},

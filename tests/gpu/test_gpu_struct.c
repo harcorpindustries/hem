@@ -5,6 +5,8 @@
  *     both devices: the probe series, fields and energies agree to single precision
  *   - Lamb's problem on the GPU against the wavenumber-integral solution
  *   - repeated runs and checkpoint / restore bit for bit on the GPU
+ *   - a static cantilever solved on the GPU (single-precision conjugate gradients refined against
+ *     double-precision residuals) against the CPU's solution
  */
 #include "struct_cases.h"
 
@@ -130,9 +132,56 @@ static void test_checkpoint_gpu(void) {
     hem_world_destroy(c);
 }
 
+static double cantilever_tip(const char *device, SmReport *r) {
+    static char json[4096];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"c\",\"domain\":{\"min\":0,\"max\":1,"
+             "\"cell\":0.5},\"time\":{\"steps\":1},\"materials\":[{\"name\":\"steel\","
+             "\"library\":\"structural_steel\"}],\"regions\":[{\"name\":\"r\",\"min\":[0,0,0],"
+             "\"max\":[0.4,0.02,0.04],\"cell\":0.005}],"
+             "\"physics\":[{\"name\":\"s\",\"kind\":\"struct\",\"region\":\"r\","
+             "\"analysis\":\"static\",\"device\":\"%s\",\"tolerance\":%s,"
+             "\"background\":\"steel\",\"temperature_source\":\"fixed\","
+             "\"temperature\":343.15,\"gravity\":\"standard\","
+             "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"fixed\"}],"
+             "\"loads\":[{\"kind\":\"traction\",\"where\":\"xmax\",\"direction\":[0,0,-1],"
+             "\"amount\":1.25e6}]}]}",
+             device, "1e-10");
+    HemWorld *w = sm_must_build(json);
+    if (!w) {
+        return NAN;
+    }
+    double tip = NAN;
+    if (sm_run(w, 1.0, 1.0) == 0) {
+        void *st = sm_state(w, "s");
+        tip = sm_module_face_mean(st, 0, 0.4, 2);
+        sm_module_report(st, r);
+    }
+    hem_world_destroy(w);
+    return tip;
+}
+
+static void test_static_gpu(void) {
+    SmReport rc, rg;
+    memset(&rc, 0, sizeof rc);
+    memset(&rg, 0, sizeof rg);
+    const double c = cantilever_tip("cpu", &rc), g = cantilever_tip("gpu", &rg);
+    printf("  static cantilever: tip %.8g m on the CPU, %.8g m on the GPU (%d iterations, "
+           "residual %.1e): %.1e apart\n",
+           c, g, rg.iterations, rg.residual, fabs(g / c - 1.0));
+    CHECK(rg.on_gpu);
+    /* single-precision corrections refined against double-precision residuals to the same
+     * tolerance as the CPU; two solutions with relative residuals of 1e-10 may differ by up to
+     * the condition number of the cantilever's stiffness (about 1e6) times that, 1e-4: 1e-5 */
+    CHECK(rg.residual <= 1e-10);
+    CHECK(fabs(g / c - 1.0) < 1e-5);
+    CHECK(fabs(rg.vm_max / rc.vm_max - 1.0) < 1e-5);
+}
+
 int main(void) {
     RUN_TEST(test_cpu_gpu);
     RUN_TEST(test_checkpoint_gpu);
+    RUN_TEST(test_static_gpu);
     RUN_TEST(test_lamb_gpu);
     return TEST_EXIT();
 }

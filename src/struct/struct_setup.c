@@ -235,24 +235,51 @@ void sm_config_free(SmConfig *cfg) {
     }
     free(cfg->src);
     free(cfg->probe);
+    free(cfg->load);
+    free(cfg->support);
     cfg->src = NULL;
     cfg->probe = NULL;
-    cfg->nsrc = cfg->nprobe = 0;
+    cfg->load = NULL;
+    cfg->support = NULL;
+    cfg->nsrc = cfg->nprobe = cfg->nload = cfg->nsupport = 0;
 }
 
-static int parse_boundaries(const cJSON *c, SmConfig *cfg, char *err, size_t n) {
+static int parse_boundaries(const SmSetup *s, const cJSON *c, SmConfig *cfg, char *err, size_t n) {
     const HemOptionSet *bs = hem_option_set_find("struct.boundary");
     for (int f = 0; f < 6; ++f) {
         cfg->face[f] = SM_FACE_FREE;
     }
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(c, "boundaries");
+    const int count = cJSON_GetArraySize(list);
+    cfg->support = (SmSupportDef *)calloc(count ? (size_t)count : 1, sizeof *cfg->support);
+    if (!cfg->support) {
+        return serr(err, n, "out of memory");
+    }
     const cJSON *b;
     int idx = 0;
-    cJSON_ArrayForEach(b, cJSON_GetObjectItemCaseSensitive(c, "boundaries")) {
-        const int where =
-            enum_index(hem_option_string(bs, b, "where"), "xmin|xmax|ymin|ymax|zmin|zmax|all");
+    cJSON_ArrayForEach(b, list) {
+        const int where = enum_index(hem_option_string(bs, b, "where"),
+                                     "xmin|xmax|ymin|ymax|zmin|zmax|all|object");
         const int type = enum_index(hem_option_string(bs, b, "type"), "free|fixed|symmetry|cpml");
         if (where < 0 || type < 0) {
             return serr(err, n, "struct: boundaries[%d]: bad where or type", idx);
+        }
+        if (where == 7) {
+            const char *ent = hem_option_string(bs, b, "entity");
+            const int obj = find_obj(s, ent);
+            if (obj < 0) {
+                return serr(err, n, "struct: boundaries[%d]: no object '%s' to hold", idx,
+                            ent ? ent : "");
+            }
+            if (type == SM_FACE_FREE) {
+                ++idx;
+                continue;
+            }
+            SmSupportDef *d = &cfg->support[cfg->nsupport++];
+            d->obj = obj;
+            d->comp[0] = d->comp[1] = d->comp[2] = 1;
+            ++idx;
+            continue;
         }
         SmCpml p;
         p.cells = (int)hem_option_number(bs, b, "cells");
@@ -267,6 +294,49 @@ static int parse_boundaries(const cJSON *c, SmConfig *cfg, char *err, size_t n) 
             }
         }
         ++idx;
+    }
+    return 0;
+}
+
+static int parse_loads(const SmSetup *s, const cJSON *c, SmConfig *cfg, char *err, size_t n) {
+    const HemOptionSet *ls = hem_option_set_find("struct.load");
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(c, "loads");
+    const int count = cJSON_GetArraySize(list);
+    cfg->load = (SmLoadDef *)calloc(count ? (size_t)count : 1, sizeof *cfg->load);
+    if (!cfg->load) {
+        return serr(err, n, "out of memory");
+    }
+    const cJSON *it;
+    cJSON_ArrayForEach(it, list) {
+        SmLoadDef *d = &cfg->load[cfg->nload];
+        const int kind = enum_index(hem_option_string(ls, it, "kind"), "force|pressure|traction");
+        if (kind < 0) {
+            return serr(err, n, "struct: loads[%d]: bad kind", cfg->nload);
+        }
+        d->kind = (SmLoadKind)kind;
+        d->face = enum_index(hem_option_string(ls, it, "where"), "xmin|xmax|ymin|ymax|zmin|zmax");
+        d->face = d->face < 0 ? 5 : d->face;
+        d->obj = -1;
+        const char *ent = hem_option_string(ls, it, "entity");
+        if (ent && ent[0]) {
+            d->obj = find_obj(s, ent);
+            if (d->obj < 0) {
+                return serr(err, n, "struct: loads[%d]: no object '%s'", cfg->nload, ent);
+            }
+        }
+        get_vec3(it, "position", d->pos);
+        get_vec3(it, "direction", d->dir);
+        double len = sqrt(d->dir[0] * d->dir[0] + d->dir[1] * d->dir[1] + d->dir[2] * d->dir[2]);
+        if (!(len > 0.0)) {
+            d->dir[0] = d->dir[1] = 0.0;
+            d->dir[2] = -1.0;
+            len = 1.0;
+        }
+        for (int a = 0; a < 3; ++a) {
+            d->dir[a] /= len;
+        }
+        d->amount = hem_option_number(ls, it, "amount");
+        ++cfg->nload;
     }
     return 0;
 }
@@ -404,7 +474,32 @@ int sm_config_parse(const SmSetup *s, SmConfig *cfg, char *err, size_t n) {
         cfg->band[0] = hem_option_number(set, c, "band_low");
         cfg->band[1] = hem_option_number(set, c, "band_high");
         cfg->max_samples = (long)hem_option_number(set, c, "max_samples");
-        rc = parse_boundaries(c, cfg, err, n);
+        const int ts =
+            enum_index(hem_option_string(set, c, "temperature_source"), "auto|coupling|fixed|none");
+        cfg->temp_source = ts < 0 ? SM_TEMP_AUTO : (SmTempSource)ts;
+        if (cfg->temp_source == SM_TEMP_AUTO) {
+            cfg->temp_source = s->coupled_temp ? SM_TEMP_COUPLING : SM_TEMP_NONE;
+        }
+        cfg->temperature = hem_option_number(set, c, "temperature");
+        cfg->t_ref = hem_option_number(set, c, "reference_temperature");
+        const int gv =
+            enum_index(hem_option_string(set, c, "gravity"), "none|environment|standard");
+        cfg->gravity = gv < 0 ? SM_GRAVITY_NONE : (SmGravity)gv;
+        cfg->tolerance = hem_option_number(set, c, "tolerance");
+        cfg->max_iter = (int)hem_option_number(set, c, "max_iterations");
+        cfg->modes = (int)hem_option_number(set, c, "modes");
+        cfg->mode_shown = (int)hem_option_number(set, c, "mode_shown");
+        cfg->mode_scale = hem_option_number(set, c, "mode_scale");
+        if (cfg->analysis == SM_MODAL && cfg->mode_shown > cfg->modes) {
+            rc = serr(err, n, "struct: mode_shown (%d) is beyond the %d modes found",
+                      cfg->mode_shown, cfg->modes);
+        }
+        if (rc == 0) {
+            rc = parse_boundaries(s, c, cfg, err, n);
+        }
+    }
+    if (rc == 0) {
+        rc = parse_loads(s, c, cfg, err, n);
     }
     if (rc == 0) {
         rc = parse_sources(s, c, cfg, err, n);

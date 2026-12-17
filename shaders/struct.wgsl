@@ -395,3 +395,59 @@ fn sm_record(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     }
     C[hdr(H_REC) + P.u0 * P.u2 + o] = val;
 }
+
+// ---------------------------------------------------------------- statics: y = K x
+// A: x [3 n], B: y [3 n] (component-major over the n = (nx+1)(ny+1)(nz+1) nodes), C: the
+// finite-element model: [0] the offset of the element materials (one per cell, -1: void, as
+// i32 bits), [1] the offset of the fixed mask (one float per unknown, 1: fixed), [2] the
+// offset of the stiffness matrices (576 floats per material). One thread per node gathers its
+// eight elements' rows.
+@compute @workgroup_size(256)
+fn fe_apply(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+            @builtin(local_invocation_index) li: u32) {
+    let p = flat_id(wg, nw, li);
+    if (p >= P.n) {
+        return;
+    }
+    let n = P.n;
+    let g = ijk_of(p);
+    let o_mat = bitcast<u32>(C[0]);
+    let o_fix = bitcast<u32>(C[1]);
+    let o_ke = bitcast<u32>(C[2]);
+    var acc = vec3<f32>(0.0, 0.0, 0.0);
+    for (var e = 0u; e < 8u; e = e + 1u) {
+        let d = vec3<u32>(e & 1u, (e >> 1u) & 1u, (e >> 2u) & 1u);
+        // the element whose local node a = e holds this node: cell g - d
+        if (g.x < d.x || g.y < d.y || g.z < d.z) {
+            continue;
+        }
+        let c = g - d;
+        if (c.x >= P.nx || c.y >= P.ny || c.z >= P.nz) {
+            continue;
+        }
+        let cell = c.x + P.nx * (c.y + P.ny * c.z);
+        let m = bitcast<i32>(C[o_mat + cell]);
+        if (m < 0) {
+            continue;
+        }
+        let base = o_ke + u32(m) * 576u;
+        let p0 = p - (d.x + stride(1u) * d.y + stride(2u) * d.z);
+        for (var b = 0u; b < 8u; b = b + 1u) {
+            let nb = p0 + (b & 1u) + stride(1u) * ((b >> 1u) & 1u) + stride(2u) * ((b >> 2u) & 1u);
+            for (var q = 0u; q < 3u; q = q + 1u) {
+                let xi = q * n + nb;
+                let xv = select(A[xi], 0.0, C[o_fix + xi] != 0.0);
+                if (xv == 0.0) {
+                    continue;
+                }
+                let col = 3u * b + q;
+                acc.x = acc.x + C[base + (3u * e) * 24u + col] * xv;
+                acc.y = acc.y + C[base + (3u * e + 1u) * 24u + col] * xv;
+                acc.z = acc.z + C[base + (3u * e + 2u) * 24u + col] * xv;
+            }
+        }
+    }
+    B[p] = select(acc.x, A[p], C[o_fix + p] != 0.0);
+    B[n + p] = select(acc.y, A[n + p], C[o_fix + n + p] != 0.0);
+    B[2u * n + p] = select(acc.z, A[2u * n + p], C[o_fix + 2u * n + p] != 0.0);
+}
