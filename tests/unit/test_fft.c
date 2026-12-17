@@ -137,23 +137,27 @@ static void test_backend_matches_portable(void) {
 
 static void test_round_trip_and_errors(void) {
     const size_t n = 4096;
-    double *a = (double *)malloc(4 * n * sizeof(double));
-    if (!a) {
+    double *a = (double *)malloc(2 * n * sizeof(double));
+    double *ref = (double *)malloc(2 * n * sizeof(double));
+    if (!a || !ref) {
+        free(a);
+        free(ref);
         CHECK(0);
         return;
     }
     fill(a, 2 * n, 7u);
-    memcpy(a + 2 * n, a, 2 * n * sizeof(double));
+    memcpy(ref, a, 2 * n * sizeof(double));
     CHECK(hem_fft(a, a + n, n, -1) == 0 && hem_fft(a, a + n, n, 1) == 0);
     double worst = 0.0;
     for (size_t i = 0; i < 2 * n; ++i) {
-        worst = fmax(worst, fabs(a[i] / (double)n - a[2 * n + i]));
+        worst = fmax(worst, fabs(a[i] / (double)n - ref[i]));
     }
     CHECK(worst < 1e-14);
     CHECK(hem_fft(a, a + n, 0, -1) != 0);
     CHECK(hem_fft(a, a + n, 1000, -1) != 0);
     CHECK(hem_fft_portable(a, a + n, 1000, -1) != 0);
     free(a);
+    free(ref);
 }
 
 static double now_s(void) {
