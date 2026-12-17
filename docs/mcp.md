@@ -180,7 +180,11 @@ settings, `view.system_display` (what the system asks, `null` where the platform
 setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`). It also
 takes `glass_transparency` (0 the most solid glass, 1 the lightest tint that keeps text at
 4.5:1, never past it) and `refraction_bend` (true or false), Settings > Appearance's other two
-settings, reported under the same names.
+settings, reported under the same names. `welcome_motion` (true or false) is the welcome
+screen's **Pause background** and Settings > Appearance > Moving welcome background: false
+holds the welcome screen's background still. The state reports it and
+`view.welcome_background`: `moving`, `still` (paused, Reduce Motion, or the window in the
+background) or `hidden` (the welcome screen is closed or glass is drawn solid).
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
