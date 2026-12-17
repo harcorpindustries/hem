@@ -30,6 +30,7 @@ is for, and the rules the docs follow, are in the [documentation plan](doc-plan.
 | Page | Contents |
 | --- | --- |
 | [Scene format](scene-format.md) | Every key of a scene file |
+| [Project file format](hem-format.md) | The `.hem` container: layout, manifest, limits, how it is read and written |
 | [C API](api.md) | The SDK's functions, types and stability rules |
 | [MCP tools](mcp.md) | Every tool, resource and prompt, limits and the protocol |
 | [Design guide](../DESIGN.md) | The app's colours, type, components, keyboard and accessibility |

@@ -11,6 +11,7 @@
  *     resources/subscribe, answered exactly as before.
  */
 #include "mcp/internal.h"
+#include "schema/options.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -245,12 +246,64 @@ static const ToolGroup k_groups[] = {
     {mcp_tools_results, &mcp_tools_results_count},
     {mcp_tools_particles, &mcp_tools_particles_count},
     {mcp_tools_world, &mcp_tools_world_count},
+    {mcp_tools_project, &mcp_tools_project_count},
     {mcp_tools_acoustics, &mcp_tools_acoustics_count},
     {mcp_tools_fluid, &mcp_tools_fluid_count},
     {mcp_tools_doc, &mcp_tools_doc_count},
     {mcp_tools_validation, &mcp_tools_validation_count},
     {mcp_tools_app, &mcp_tools_app_count},
 };
+
+cJSON *mcp_tool_schema(const McpTool *t) {
+    /* "@<set>|<extra properties>": the option set's JSON Schema, with the tool's own extra
+     * properties (written with single quotes) added; otherwise the schema as written */
+    const char *src = t->input_schema;
+    const char *extra = NULL;
+    cJSON *schema = NULL;
+    if (src[0] == '@') {
+        char id[96];
+        const char *bar = strchr(src, '|');
+        const size_t n = bar ? (size_t)(bar - src - 1) : strlen(src + 1);
+        if (n >= sizeof id) {
+            return NULL;
+        }
+        memcpy(id, src + 1, n);
+        id[n] = '\0';
+        const HemOptionSet *set = hem_option_set_find(id);
+        schema = set ? hem_option_set_json_schema(set) : NULL;
+        extra = bar ? bar + 1 : NULL;
+        if (!schema || !extra) {
+            return schema;
+        }
+        src = extra;
+    }
+    char *text = (char *)malloc(strlen(src) + 1);
+    cJSON *parsed = NULL;
+    if (text) {
+        memcpy(text, src, strlen(src) + 1);
+        for (char *q = text; *q; ++q) {
+            if (*q == '\'') {
+                *q = '"';
+            }
+        }
+        parsed = cJSON_Parse(text);
+        free(text);
+    }
+    if (!schema) {
+        return parsed;
+    }
+    cJSON *props = cJSON_GetObjectItemCaseSensitive(schema, "properties");
+    if (!props) {
+        props = cJSON_AddObjectToObject(schema, "properties");
+    }
+    for (cJSON *it = parsed ? parsed->child : NULL; it && props;) {
+        cJSON *next = it->next;
+        cJSON_AddItemToObject(props, it->string, cJSON_DetachItemViaPointer(parsed, it));
+        it = next;
+    }
+    cJSON_Delete(parsed);
+    return schema;
+}
 
 static const McpTool *find_tool(const McpServer *srv, const char *name) {
     for (size_t g = 0; g < sizeof k_groups / sizeof k_groups[0]; ++g) {
@@ -298,19 +351,7 @@ static cJSON *tools_list(const McpServer *srv, const cJSON *params) {
             cJSON_AddStringToObject(o, "name", t->name);
             cJSON_AddStringToObject(o, "title", t->title);
             cJSON_AddStringToObject(o, "description", t->description);
-            /* schemas are written with single quotes in the source */
-            char *text = (char *)malloc(strlen(t->input_schema) + 1);
-            cJSON *schema = NULL;
-            if (text) {
-                memcpy(text, t->input_schema, strlen(t->input_schema) + 1);
-                for (char *q = text; *q; ++q) {
-                    if (*q == '\'') {
-                        *q = '"';
-                    }
-                }
-                schema = cJSON_Parse(text);
-                free(text);
-            }
+            cJSON *schema = mcp_tool_schema(t);
             if (!schema) {
                 HEM_FAIL("mcp: bad input schema for tool %s", t->name);
                 schema = cJSON_Parse("{\"type\":\"object\"}");
@@ -1168,7 +1209,7 @@ void mcp_server_destroy(McpServer *srv) {
     free(srv->subs);
     free(srv->listeners);
     for (int i = 0; i < srv->n_scenes; ++i) {
-        free(srv->scenes[i].json);
+        mcp_scene_free(&srv->scenes[i]);
     }
     free(srv->scenes);
     hem_cond_destroy(&srv->cond);
