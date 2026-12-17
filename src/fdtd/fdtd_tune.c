@@ -71,7 +71,9 @@ static void set_cancel(int v) {
 
 static double now_s(void) {
     struct timespec ts;
-    timespec_get(&ts, TIME_UTC);
+    if (timespec_get(&ts, TIME_UTC) == 0) {
+        return 0.0;
+    }
     return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
 }
 

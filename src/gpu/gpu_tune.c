@@ -84,7 +84,7 @@ static cJSON *load(void) {
                 root = cJSON_Parse(buf);
                 free(buf);
             }
-            fclose(f);
+            (void)fclose(f); /* read only: nothing to lose */
         }
     }
     if (root && (!cJSON_IsObject(root) ||
