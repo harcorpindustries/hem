@@ -88,9 +88,12 @@ typedef struct HemGlass {
     uint32_t lw[HEM_GLASS_LEVELS], lh[HEM_GLASS_LEVELS];
     /* this frame */
     int n;
-    int blur[HEM_GLASS_MAX];     /* the layer is glass (not solid): it needs the blur passes */
-    int level_of[HEM_GLASS_MAX]; /* the blur level it samples */
+    int blur[HEM_GLASS_MAX];      /* the layer is glass (not solid): it needs the blur passes */
+    int level_of[HEM_GLASS_MAX];  /* the blur level it samples */
+    int taps[HEM_GLASS_MAX];      /* its Gaussian's taps on each side */
+    float rect[HEM_GLASS_MAX][4]; /* its rect (framebuffer px) */
     int any_blur;
+    int whole; /* draw every pass over the whole level, as before the regions (--glass-check) */
 } HemGlass;
 
 int hem_glass_init(HemGlass *g, HemGpu *gpu, WGPUTextureFormat format);
@@ -104,7 +107,8 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
                       float solidness);
 /** The texture to draw the frame into when hem_glass_prepare() returned 1. */
 WGPUTextureView hem_glass_frame_view(const HemGlass *g);
-/** The blur passes for layer i, from the frame copy (between render passes). */
+/** The blur passes for layer i, from the frame copy (between render passes): each pass is
+ *  drawn only over the texels layer i reaches (src/app/glass_region.h). */
 void hem_glass_blur(HemGlass *g, WGPUCommandEncoder enc, int i);
 /** Draw layer i (shadow, then glass or the solid fill) into an open render pass. */
 void hem_glass_draw(HemGlass *g, WGPURenderPassEncoder pass, int i);
