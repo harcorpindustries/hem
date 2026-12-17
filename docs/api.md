@@ -132,8 +132,9 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   `gpu-tuning.json` in the settings folder; later runs read it. Every shape gives
   bit-identical results. `HEM_GPU_TUNE=0` keeps the built-in 8 x 8 x 4, `HEM_GPU_TUNE=force`
   tunes again on each start, and `HEM_FIELD_WG="x,y,z"` sets a shape (benchmarks). Software
-  adapters are not tuned. On an Apple M3 Pro the tuned shape runs the 3.3 M-node `box`
-  benchmark NN % faster.
+  adapters are not tuned. On an Apple M3 Pro (Metal) the tuner keeps 32 x 8 x 1, and
+  `bench_gpu` runs `box` (3.3 M nodes) 28 % and `rcs` 21 % faster than with 8 x 8 x 4, with
+  bit-identical results.
 - **Several GPUs.** `HemSolverOptions.gpu_count` (or `HEM_GPUS`) cuts the grid into slabs
   along its longest axis that is not periodic, one per GPU: N (the first N GPUs),
   `HEM_GPUS_ALL` / `all` (every GPU), or adapter numbers `i,j,...` in `HEM_GPUS`. Each slab

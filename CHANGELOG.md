@@ -16,7 +16,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   Software adapters keep the built-in 8 x 8 x 4. `HEM_GPU_TUNE=0|auto|force` controls it;
   `hem-cli gpu-tune [--show|--forget] [--json]`, the MCP
   ([MCP 2026-07-28](docs/standards.md#mcp)) tool `gpu_tune` and Settings > Device show the
-  shape in use and tune again. On an Apple M3 Pro the `box` benchmark runs NN % faster.
+  shape in use and tune again. On an Apple M3 Pro (Metal) tuning takes 2.6 s and keeps
+  32 x 8 x 1: `bench_gpu` runs `box` 28 % and `rcs` 21 % faster (best of three rounds each,
+  bit-identical digests); `plasma`, which the particles dominate, is unchanged.
 
 ### Changed
 
