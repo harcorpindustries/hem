@@ -378,14 +378,13 @@ static int open_device(HemGpu *gpu) {
     }
 
     /* Subgroup operations for the reductions, where the adapter has them (Metal SIMD groups,
-     * Vulkan subgroups, D3D12 wave operations with DXC) and the subgroups hold at least 4
-     * threads (the kernels' second stage sums 256 / size partials in one thread). */
+     * Vulkan subgroups, D3D12 wave operations with DXC). The kernels read the subgroup's id and
+     * the number of subgroups, so they work with any subgroup size. */
     WGPUFeatureName feats[1];
     size_t nfeat = 0;
     const int want_sg = gpu->subgroups >= 0;
     gpu->subgroups = 0;
-    if (want_sg && wgpuAdapterHasFeature(gpu->adapter, WGPUFeatureName_Subgroups) &&
-        gpu->subgroup_min >= 4u && gpu->subgroup_max <= 128u) {
+    if (want_sg && wgpuAdapterHasFeature(gpu->adapter, WGPUFeatureName_Subgroups)) {
         feats[nfeat++] = WGPUFeatureName_Subgroups;
     }
 
@@ -426,8 +425,7 @@ static int open_device(HemGpu *gpu) {
              hem_gpu_backend_name(gpu->backend_type), hem_gpu_adapter_type_name(gpu->adapter_type),
              gpu->adapter_vendor);
     if (gpu->subgroups) {
-        HEM_INFO("gpu: subgroups of %u to %u threads (reductions use them)", gpu->subgroup_min,
-                 gpu->subgroup_max);
+        HEM_INFO("gpu: subgroup operations (reductions use them)");
     }
     HEM_INFO("gpu: maxStorageBufferBindingSize=%llu MiB maxBufferSize=%llu MiB",
              (unsigned long long)(gpu->limits.maxStorageBufferBindingSize >> 20),
