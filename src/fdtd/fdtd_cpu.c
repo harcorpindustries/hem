@@ -12,9 +12,11 @@
 #include "fdtd/dft_decim.h"
 #include "fdtd/fdtd.h"
 #include "fdtd/pic.h"
+#include "io/run_state.h"
 #include "platform/pool.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -74,6 +76,93 @@ int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
         hem_fdtd_cpu_free(cpu);
         return -1;
     }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ run state */
+
+/* The state arrays: name, where they live, how many floats (0: none). */
+typedef struct CpuPart {
+    const char *name;
+    float *p;
+    size_t n;
+} CpuPart;
+
+static int cpu_parts(const HemFdtdCpu *cpu, CpuPart *out) {
+    const HemFdtdSetup *s = cpu->s;
+    const size_t psi = (size_t)s->psi_count;
+    const CpuPart parts[] = {
+        {"E", cpu->E, 3 * (size_t)s->n},
+        {"H", cpu->H, 3 * (size_t)s->n},
+        {"psi_e", cpu->psiE, psi},
+        {"psi_h", cpu->psiH, psi},
+        {"inc_e", cpu->inc_e, s->tfsf ? (size_t)s->inc_len : 0},
+        {"inc_h", cpu->inc_h, s->tfsf ? (size_t)s->inc_len : 0},
+        {"disp_p", cpu->disp_p, (size_t)s->ndisp * 2u * HEM_MAX_POLES},
+        {"disp_dp", cpu->disp_dp, (size_t)s->ndisp},
+        {"port_v", cpu->port_v, (size_t)s->steps * s->nport},
+        {"dft", cpu->dft, (size_t)s->dft_count},
+        {"probes", cpu->probe_out, (size_t)s->steps * s->nprobe},
+        {"J", cpu->J, cpu->pic ? 3 * (size_t)s->n : 0},
+    };
+    const int n = (int)(sizeof parts / sizeof parts[0]);
+    memcpy(out, parts, sizeof parts);
+    return n;
+}
+
+int hem_fdtd_cpu_state_get(const HemFdtdCpu *cpu, HemState *st, const char *prefix) {
+    CpuPart parts[16];
+    memset(parts, 0, sizeof parts);
+    const int np = cpu_parts(cpu, parts);
+    const uint64_t step = cpu->step;
+    hem_state_put_u64(st, prefix, "step", &step, 1);
+    for (int i = 0; i < np; ++i) {
+        if (parts[i].n && parts[i].p) {
+            hem_state_put_f32(st, prefix, parts[i].name, parts[i].p, parts[i].n);
+        }
+    }
+    if (cpu->pic) {
+        char pre[64];
+        snprintf(pre, sizeof pre, "%spic/", prefix);
+        hem_pic_state_get(cpu->pic, st, pre);
+    }
+    return st->oom ? -1 : 0;
+}
+
+int hem_fdtd_cpu_state_set(HemFdtdCpu *cpu, const HemState *st, const char *prefix, char *err,
+                           size_t en) {
+    CpuPart parts[16];
+    memset(parts, 0, sizeof parts);
+    const int np = cpu_parts(cpu, parts);
+    uint64_t step = 0;
+    if (hem_state_get_u64(st, prefix, "step", &step, 1, err, en) != 0) {
+        return -1;
+    }
+    if (step > cpu->s->steps) {
+        snprintf(err, en, "the saved run is at step %llu, past this scene's %u steps",
+                 (unsigned long long)step, cpu->s->steps);
+        return -1;
+    }
+    for (int i = 0; i < np; ++i) {
+        if (parts[i].n && parts[i].p &&
+            hem_state_check(st, prefix, parts[i].name, 1, parts[i].n * sizeof(float), err, en) !=
+                0) {
+            return -1;
+        }
+    }
+    if (cpu->pic) {
+        char pre[64];
+        snprintf(pre, sizeof pre, "%spic/", prefix);
+        if (hem_pic_state_set(cpu->pic, st, pre, err, en) != 0) {
+            return -1;
+        }
+    }
+    for (int i = 0; i < np; ++i) {
+        if (parts[i].n && parts[i].p) {
+            (void)hem_state_get_f32(st, prefix, parts[i].name, parts[i].p, parts[i].n, err, en);
+        }
+    }
+    cpu->step = (uint32_t)step;
     return 0;
 }
 

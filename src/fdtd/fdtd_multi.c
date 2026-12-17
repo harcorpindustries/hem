@@ -1,6 +1,7 @@
 #include "fdtd/fdtd_multi.h"
 
 #include "hem/hem.h"
+#include "io/run_state.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -340,6 +341,43 @@ int hem_fdtd_multi_read_slice(HemFdtdMulti *m, int comp, int axis, uint32_t inde
             }
         }
     }
+    return 0;
+}
+
+int hem_fdtd_multi_state_get(HemFdtdMulti *m, HemState *st, const char *prefix) {
+    const uint64_t head[3] = {m->step, m->since, (uint64_t)m->n};
+    hem_state_put_u64(st, prefix, "multi", head, 3);
+    for (int i = 0; i < m->n; ++i) {
+        char pre[64];
+        snprintf(pre, sizeof pre, "%spart%d/", prefix, i);
+        if (hem_fdtd_gpu_state_get(&m->g[i], st, pre) != 0) {
+            snprintf(m->error, sizeof m->error, "%s", m->g[i].error);
+            return -1;
+        }
+    }
+    return st->oom ? -1 : 0;
+}
+
+int hem_fdtd_multi_state_set(HemFdtdMulti *m, const HemState *st, const char *prefix, char *err,
+                             size_t en) {
+    uint64_t head[3];
+    if (hem_state_get_u64(st, prefix, "multi", head, 3, err, en) != 0) {
+        return -1;
+    }
+    if (head[2] != (uint64_t)m->n || head[0] > m->s->steps || head[1] > m->s->steps) {
+        snprintf(err, en, "the saved run was cut over %llu GPUs; this run uses %d",
+                 (unsigned long long)head[2], m->n);
+        return -1;
+    }
+    for (int i = 0; i < m->n; ++i) {
+        char pre[64];
+        snprintf(pre, sizeof pre, "%spart%d/", prefix, i);
+        if (hem_fdtd_gpu_state_set(&m->g[i], st, pre, err, en) != 0) {
+            return -1; /* parts before it are restored: the caller starts the run again */
+        }
+    }
+    m->step = (uint32_t)head[0];
+    m->since = (uint32_t)head[1];
     return 0;
 }
 

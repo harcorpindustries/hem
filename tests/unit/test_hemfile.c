@@ -124,10 +124,10 @@ static void *make_file(size_t *size) {
                             sizeof err) == 0);
     CHECK(hem_file_add_f32(w, "run/em/E", g_field, 3000, attrs, 1, err, sizeof err) == 0);
     const HemFileSpec raw = {
-        "thumb.png", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE, 0, NULL};
+        "thumb.png", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE, 0, NULL, 0.0};
     CHECK(hem_file_add(w, &raw, "\x89PNGdata", 8, err, sizeof err) == 0);
     const HemFileSpec empty = {
-        "empty", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD, 0, NULL};
+        "empty", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD, 0, NULL, 0.0};
     CHECK(hem_file_add(w, &empty, NULL, 0, err, sizeof err) == 0);
     cJSON_Delete(attrs);
     cJSON *meta = cJSON_CreateObject();
@@ -217,7 +217,8 @@ static void test_roundtrip_file(void) {
         const HemFileChunk *c = hem_file_chunk(src, i);
         size_t n = 0;
         void *p = hem_file_read_alloc(src, i, 1u << 20, &n, err, sizeof err);
-        const HemFileSpec s = {c->name, c->dtype, c->filter, c->codec, c->required, c->attrs};
+        const HemFileSpec s = {c->name,     c->dtype, c->filter,     c->codec,
+                               c->required, c->attrs, c->error_bound};
         CHECK(hem_file_add(w, &s, p, n, err, sizeof err) == 0);
         free(p);
     }
@@ -284,7 +285,7 @@ static void test_writer_refusals(void) {
     hem_file_writer_abort(w);
     w = hem_file_writer_memory();
     const HemFileSpec odd = {
-        "odd", HEM_FILE_BYTES, HEM_FILE_FILTER_SHUFFLE4, HEM_FILE_CODEC_ZSTD, 0, NULL};
+        "odd", HEM_FILE_BYTES, HEM_FILE_FILTER_SHUFFLE4, HEM_FILE_CODEC_ZSTD, 0, NULL, 0.0};
     CHECK(hem_file_add(w, &odd, "abc", 3, err, sizeof err) == -1);
     hem_file_writer_abort(w);
     const float inf_value = INFINITY;
@@ -494,8 +495,8 @@ static void test_damage(void) {
     {
         float v[4] = {1.0f, 2.0f, 3.0f, 4.0f};
         HemFileWriter *w = hem_file_writer_memory();
-        const HemFileSpec s = {"x", HEM_FILE_F32, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE,
-                               1,   NULL};
+        const HemFileSpec s = {"x",  HEM_FILE_F32, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE, 1,
+                               NULL, 0.0};
         CHECK(hem_file_add(w, &s, v, sizeof v, err, sizeof err) == 0);
         void *data = NULL;
         size_t n = 0;
@@ -523,6 +524,63 @@ static void test_damage(void) {
     free(good);
 }
 
+/* Recordings may keep binary32 within an absolute bound (filter quant): every value comes back
+ * within the bound, the bound is in the entry, and a bound too small for the values, or a
+ * quantised chunk without one, is refused. */
+static void test_bounded(void) {
+    enum { N = 5000 };
+    static float v[N];
+    for (int i = 0; i < N; ++i) {
+        v[i] = (float)(sin(0.003 * i) * 37.5 + 1e-4 * (i % 13));
+    }
+    char err[256] = "";
+    HemFileWriter *w = hem_file_writer_memory();
+    const double bound = 1e-3;
+    CHECK(hem_file_add_f32_bounded(w, "rec/e", v, N, bound, NULL, 0, err, sizeof err) == 0);
+    CHECK(hem_file_add_f32_bounded(w, "rec/exact", v, N, 0.0, NULL, 0, err, sizeof err) == 0);
+    void *data = NULL;
+    size_t size = 0;
+    CHECK(hem_file_writer_take(w, NULL, &data, &size, err, sizeof err) == 0);
+    HemFile *f = hem_file_open_memory(data, size, err, sizeof err);
+    const HemFileChunk *c = hem_file_chunk(f, hem_file_find(f, "rec/e"));
+    CHECK(c && c->filter == HEM_FILE_FILTER_QUANT && c->error_bound == bound);
+    CHECK(c && c->attrs && cJSON_GetObjectItem(c->attrs, "error_bound")->valuedouble == bound);
+    static float back[N];
+    CHECK(f &&
+          hem_file_read(f, hem_file_find(f, "rec/e"), back, sizeof back, err, sizeof err) == 0);
+    double worst = 0.0;
+    for (int i = 0; i < N; ++i) {
+        const double d = fabs((double)back[i] - (double)v[i]);
+        /* within the bound, give or take the binary32 rounding of the value read back */
+        worst = d > worst ? d : worst;
+        CHECK(d <= bound + 4e-7 * fabs((double)v[i]) + 1e-12);
+    }
+    printf("  bounded: worst error %.3g for a bound of %.3g; %llu bytes stored against %llu "
+           "exact\n",
+           worst, bound, (unsigned long long)c->stored,
+           (unsigned long long)hem_file_chunk(f, hem_file_find(f, "rec/exact"))->stored);
+    CHECK(f &&
+          hem_file_read(f, hem_file_find(f, "rec/exact"), back, sizeof back, err, sizeof err) ==
+              0 &&
+          memcmp(back, v, sizeof back) == 0);
+    hem_file_close(f);
+    free(data);
+    /* a bound too small for the values */
+    w = hem_file_writer_memory();
+    const float big = 1e30f;
+    CHECK(hem_file_add_f32_bounded(w, "x", &big, 1, 1e-12, NULL, 0, err, sizeof err) == -1);
+    CHECK(strstr(err, "too small") != NULL);
+    hem_file_writer_abort(w);
+    /* a quantised chunk without a bound */
+    char e2[512];
+    CHECK(!opens(manifest_with("1.0.0", "1.0.0",
+                               "{\"name\":\"q\",\"dtype\":\"f32\",\"filter\":\"quant\","
+                               "\"codec\":\"none\",\"offset\":16,\"stored\":8,\"size\":8,"
+                               "\"sha256\":\"" ABC_SHA "\"}"),
+                 1, e2, sizeof e2));
+    CHECK(strstr(e2, "error_bound") != NULL);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         g_dir = argv[1];
@@ -534,5 +592,6 @@ int main(int argc, char **argv) {
     RUN_TEST(test_writer_refusals);
     RUN_TEST(test_versions_and_manifest);
     RUN_TEST(test_damage);
+    RUN_TEST(test_bounded);
     return TEST_EXIT();
 }

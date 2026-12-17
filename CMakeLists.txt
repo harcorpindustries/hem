@@ -93,6 +93,7 @@ set(HEM_CORE_SOURCES
   src/io/si_units.c
   src/io/sha256.c
   src/io/hemfile.c
+  src/io/run_state.c
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
@@ -143,6 +144,10 @@ set(HEM_CORE_SOURCES
   src/doc/ops.c
   src/project/project.c
   src/project/project_options.c
+  src/project/run.c
+  src/project/recorder.c
+  src/project/recording.c
+  src/project/meshes.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -296,6 +301,7 @@ if(HEM_BUILD_APP)
     src/app/flow_view.c
     src/app/world_run.c
     src/app/project_state.c
+    src/app/recovery.c
     src/app/prefs.c
     src/app/sim.c
     src/app/slice.c
