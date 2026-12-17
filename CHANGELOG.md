@@ -54,13 +54,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   are drawn only over the texels it reaches instead of the whole frame at every level, giving
   the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
   code short. The screenshots are unchanged.
-
-### Changed
-
-- Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
-  are drawn only over the texels it reaches instead of the whole frame at every level, giving
-  the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
-  code short. The screenshots are unchanged.
 - Every colour, radius, size, stroke width, opacity and type size the app draws is now a
   design token named for its role (PLAN.md Phase 12c item 3): about 1 000 numbers in
   `src/app` became tokens of the Harc scales or of the new `src/app/theme_roles.h` (sheet,
