@@ -76,20 +76,26 @@ fn edge_out(p: vec2<f32>, e0: vec2<f32>, e1: vec2<f32>, s: f32) -> f32 {
 }
 
 // a triangle: the soft edge on its outline edges (mask bits), a hard one on edges inside a
-// polygon cut into triangles, so neighbours meet without a seam
+// polygon cut into triangles, so neighbours meet without a seam. Written without an array or a
+// loop: a software rasterizer (lavapipe, WARP) runs every branch of this shader for every
+// pixel of every quad, so each kind's code is kept short.
 fn sd_triangle(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, mask: u32) -> f32 {
     let ab = b - a;
     let ac = c - a;
     let s = sign(ab.x * ac.y - ab.y * ac.x);
-    var d = array<f32, 3>(edge_out(p, a, b, s), edge_out(p, b, c, s), edge_out(p, c, a, s));
-    var outer = -1e6;
-    for (var i = 0u; i < 3u; i = i + 1u) {
-        if ((mask & (1u << i)) != 0u) {
-            outer = max(outer, d[i]);
-        } else if (d[i] > 0.0) {
-            return 1e6;
-        }
+    let d0 = edge_out(p, a, b, s);
+    let d1 = edge_out(p, b, c, s);
+    let d2 = edge_out(p, c, a, s);
+    let o0 = (mask & 1u) != 0u;
+    let o1 = (mask & 2u) != 0u;
+    let o2 = (mask & 4u) != 0u;
+    if ((!o0 && d0 > 0.0) || (!o1 && d1 > 0.0) || (!o2 && d2 > 0.0)) {
+        return 1e6;
     }
+    var outer = -1e6;
+    outer = select(outer, max(outer, d0), o0);
+    outer = select(outer, max(outer, d1), o1);
+    outer = select(outer, max(outer, d2), o2);
     return outer;
 }
 
@@ -113,11 +119,15 @@ fn shape_distance(v: VsOut) -> f32 {
 
 @fragment
 fn fs_main(v: VsOut) -> @location(0) vec4<f32> {
+    // the texture and the derivatives first, where every pixel of the quad still runs
     let t = textureSample(font_tex, font_smp, v.uv);
+    let w = max(fwidth(v.p.x) + fwidth(v.p.y), 1e-3) * 0.5;
+    let c = v.color * t;
+    if (v.kind < 0.5) {
+        return c; // text and images: the texture covers the pixel as it is
+    }
     let d = shape_distance(v);
     // the coverage of a pixel from the distance to the edge, one pixel wide
-    let w = max(fwidth(v.p.x) + fwidth(v.p.y), 1e-3) * 0.5;
     let cover = clamp(0.5 - d / w, 0.0, 1.0);
-    let c = v.color * t;
     return vec4<f32>(c.rgb, c.a * cover);
 }

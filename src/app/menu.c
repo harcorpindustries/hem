@@ -1474,13 +1474,13 @@ typedef struct Geo {
 static Geo geo(const App *app) {
     Geo g;
     g.item_h = S(HEM_UI_MENU_ROW);
-    g.sep_h = S(9);
-    g.pad = S(4);
-    g.check_x = S(12);
-    g.text_x = S(32);
-    g.right_pad = S(16);
-    g.key_gap = S(24);
-    g.arrow_w = S(12);
+    g.sep_h = S(HEM_UI_MENU_SEP_H);
+    g.pad = S(HEM_UI_S1);
+    g.check_x = S(HEM_UI_S3);
+    g.text_x = S(HEM_UI_S8);
+    g.right_pad = S(HEM_UI_S4);
+    g.key_gap = S(HEM_UI_S6);
+    g.arrow_w = S(HEM_UI_S3);
     return g;
 }
 
@@ -1508,8 +1508,8 @@ static float list_width(App *app, const MList *l) {
     }
     float w = g.text_x + lw + (kw > 0 ? g.key_gap + kw : 0) + (subs ? g.key_gap + g.arrow_w : 0) +
               g.right_pad;
-    w = fmaxf(w, S(208));
-    return fminf(w, S(420));
+    w = fmaxf(w, S(HEM_UI_MENU_MIN_W));
+    return fminf(w, S(HEM_UI_MENU_MAX_W));
 }
 
 /* y of item i inside a list starting at y0 */
@@ -1567,7 +1567,7 @@ static int next_item(const MList *l, int from, int dir) {
 
 static float title_width(App *app, int i) {
     const struct nk_user_font *f = app->w->nk->style.font;
-    return f->width(f->userdata, f->height, k_titles[i], (int)strlen(k_titles[i])) + S(20);
+    return f->width(f->userdata, f->height, k_titles[i], (int)strlen(k_titles[i])) + S(HEM_UI_S5);
 }
 
 float hem_menu_bar_width(App *app) {
@@ -1585,7 +1585,7 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
-    const float h = S(28);
+    const float h = S(HEM_UI_MENU_ROW);
     float x = r.x;
     if (app->native_menu) {
         app->w->menu_count = 0;
@@ -1620,7 +1620,7 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
         const float tw = f->width(f->userdata, f->height, k_titles[i], n);
         nk_draw_text(
             cv, nk_rect(t.x + (w - tw) * 0.5f, t.y + (h - f->height) * 0.5f, tw + 2, f->height),
-            k_titles[i], n, f, nk_rgba(0, 0, 0, 0),
+            k_titles[i], n, f, hem_nk(HEM_COL_NONE, 0),
             hem_nk(open || hover ? HEM_COL_TITLE : HEM_COL_TEXT, 255));
         x += w;
     }
@@ -1852,10 +1852,12 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
     const float content = list_height(app, l);
     nk_push_scissor(cv, nk_rect(r.x, r.y + 1, r.w, r.h - 2));
     if (content > r.h + 0.5f) {
-        const float th = fmaxf(S(24), r.h * r.h / content);
+        const float th = fmaxf(S(HEM_UI_S6), r.h * r.h / content);
         const float ty = r.y + (r.h - th) * (scroll / (content - r.h));
-        nk_fill_rect(cv, nk_rect(r.x + r.w - S(5), ty + S(2), S(3), th - S(4)), S(1.5f),
-                     hem_nk(HEM_COL_SCROLL_DRAG, 255));
+        nk_fill_rect(cv,
+                     nk_rect(r.x + r.w - S(HEM_UI_MENU_SCROLL_X), ty + S(HEM_UI_NUDGE),
+                             S(HEM_UI_MENU_SCROLL_W), th - 2 * S(HEM_UI_NUDGE)),
+                     S(HEM_UI_R_SCROLL), hem_nk(HEM_COL_SCROLL_DRAG, 255));
     }
     float y = r.y + g.pad - scroll;
     for (int i = 0; i < l->n; ++i) {
@@ -1867,14 +1869,15 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         if (it->kind == MI_HEAD) { /* a caption over its group */
             const int hn = (int)strlen(it->label);
             nk_draw_text(cv,
-                         nk_rect(r.x + S(12), y + (g.item_h - f->height) * 0.5f + S(2),
+                         nk_rect(r.x + S(HEM_UI_S3),
+                                 y + (g.item_h - f->height) * 0.5f + S(HEM_UI_NUDGE),
                                  f->width(f->userdata, f->height, it->label, hn) + 2, f->height),
-                         it->label, hn, f, nk_rgba(0, 0, 0, 0),
+                         it->label, hn, f, hem_nk(HEM_COL_NONE, 0),
                          hem_nk(hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             y += g.item_h;
             continue;
         }
-        const struct nk_rect row = nk_rect(r.x + S(4), y, r.w - S(8), g.item_h);
+        const struct nk_rect row = nk_rect(r.x + S(HEM_UI_S1), y, r.w - S(HEM_UI_S2), g.item_h);
         const int lit = (i == hot || i == open_sub - 1) && it->enabled;
         HemA11yNode *ak = hem_a11y_ui_add(ctx,
                                           it->kind == MI_CHECK   ? HEM_A11Y_MENU_ITEM_CHECK
@@ -1912,24 +1915,29 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         const float cy = y + g.item_h * 0.5f;
         if (it->checked && it->kind == MI_CHECK) {
             const float cx = r.x + g.check_x;
-            const float pts[6] = {cx, cy, cx + S(3.5f), cy + S(3.5f), cx + S(10), cy - S(4)};
-            nk_stroke_polyline(cv, pts, 3, S(1.6f), hem_nk(HEM_COL_ACCENT, 255));
+            const float pts[6] = {cx,
+                                  cy,
+                                  cx + S(HEM_UI_CHECK_ELBOW),
+                                  cy + S(HEM_UI_CHECK_ELBOW),
+                                  cx + S(HEM_UI_CHECK_W),
+                                  cy - S(HEM_UI_S1)};
+            nk_stroke_polyline(cv, pts, 3, S(HEM_UI_STROKE_EMPH), hem_nk(HEM_COL_ACCENT, 255));
         } else if (it->checked && it->kind == MI_RADIO) {
-            const float d = S(6);
-            nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(2), cy - d * 0.5f, d, d), d * 0.5f,
-                         hem_nk(HEM_COL_ACCENT, 255));
+            const float d = S(HEM_UI_MENU_DOT);
+            nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(HEM_UI_NUDGE), cy - d * 0.5f, d, d),
+                         d * 0.5f, hem_nk(HEM_COL_ACCENT, 255));
         } else if (it->checked) { /* an action that is "on" (e.g. the welcome screen) */
-            const float d = S(6);
-            nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(2), cy - d * 0.5f, d, d), d * 0.5f,
-                         hem_nk(hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
+            const float d = S(HEM_UI_MENU_DOT);
+            nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(HEM_UI_NUDGE), cy - d * 0.5f, d, d),
+                         d * 0.5f, hem_nk(hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
         }
         float right = r.x + r.w - g.right_pad;
         if (it->kind == MI_SUB) {
-            const float ax = right - S(4), s = S(4);
+            const float ax = right - S(HEM_UI_S1), s = S(HEM_UI_S1);
             nk_fill_triangle(
-                cv, ax - s, cy - s, ax + S(1), cy, ax - s, cy + s,
+                cv, ax - s, cy - s, ax + S(HEM_UI_NUDGE_SM), cy, ax - s, cy + s,
                 hem_nk(it->enabled ? HEM_COL_TEXT : hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
-            right -= g.arrow_w + S(8);
+            right -= g.arrow_w + S(HEM_UI_S2);
         }
         const float lw = right - (r.x + g.text_x);
         char label[96];
@@ -1941,7 +1949,7 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
             const float kw = f->width(f->userdata, f->height, key, kn);
             /* label-3 is below 4.5:1 on a fill: on a lit row the shortcut steps up to label-2 */
             nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), key, kn,
-                         f, nk_rgba(0, 0, 0, 0),
+                         f, hem_nk(HEM_COL_NONE, 0),
                          hem_nk(lit ? HEM_COL_TEXT : hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             hem_ui_fit_text(f, label, sizeof label, lw - kw - g.key_gap);
         } else {
@@ -1951,7 +1959,7 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         nk_draw_text(cv,
                      nk_rect(r.x + g.text_x, cy - f->height * 0.5f,
                              f->width(f->userdata, f->height, label, ln) + 2, f->height),
-                     label, ln, f, nk_rgba(0, 0, 0, 0), hem_nk(col, 255));
+                     label, ln, f, hem_nk(HEM_COL_NONE, 0), hem_nk(col, 255));
         y += g.item_h;
     }
     nk_push_scissor(cv, r);
@@ -2019,24 +2027,24 @@ void hem_menu_frame(App *app) {
     sub.n = 0;
     const Geo g = geo(app);
     const float W = (float)app->w->fb_w, H = (float)app->w->fb_h;
-    struct nk_rect mr = nk_rect(0, app->w->r_status.y + app->w->r_status.h + S(4),
+    struct nk_rect mr = nk_rect(0, app->w->r_status.y + app->w->r_status.h + S(HEM_UI_S1),
                                 list_width(app, &top), list_height(app, &top));
     if (context) { /* at the pointer; above it when there is no room below */
         mr.x = app->ctx_x;
         mr.y = app->ctx_y;
-        if (mr.y + mr.h > H - S(8) && app->ctx_y - mr.h >= S(8)) {
+        if (mr.y + mr.h > H - S(HEM_UI_S2) && app->ctx_y - mr.h >= S(HEM_UI_S2)) {
             mr.y = app->ctx_y - mr.h;
         }
-        mr.y = fmaxf(S(8), mr.y);
+        mr.y = fmaxf(S(HEM_UI_S2), mr.y);
     } else {
         mr.x = app->w->menu_title[menu].x;
     }
-    if (mr.x + mr.w > W - S(8)) {
-        mr.x = W - S(8) - mr.w;
+    if (mr.x + mr.w > W - S(HEM_UI_S2)) {
+        mr.x = W - S(HEM_UI_S2) - mr.w;
     }
     /* no taller than the window: the rest scrolls (wheel, or the keys keep the item in view) */
     const float main_content = mr.h;
-    mr.h = fminf(mr.h, H - S(8) - mr.y);
+    mr.h = fminf(mr.h, H - S(HEM_UI_S2) - mr.y);
     scroll_list(app, &top, mr, main_content, &g_scroll_main, app->w->menu_hot,
                 (float)app->w->scroll_px_y, over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
     app->w->menu_drop = (HemRect){mr.x, mr.y, mr.w, mr.h};
@@ -2052,16 +2060,16 @@ void hem_menu_frame(App *app) {
         }
         sr.w = list_width(app, &sub);
         sr.h = list_height(app, &sub);
-        sr.x = mr.x + mr.w - S(4);
-        if (sr.x + sr.w > W - S(8)) {
-            sr.x = mr.x - sr.w + S(4); /* no room on the right: open to the left */
+        sr.x = mr.x + mr.w - S(HEM_UI_S1);
+        if (sr.x + sr.w > W - S(HEM_UI_S2)) {
+            sr.x = mr.x - sr.w + S(HEM_UI_S1); /* no room on the right: open to the left */
         }
         sr.y = item_y(app, &top, mr.y - g_scroll_main, sub_at) - g.pad;
         const float sub_content = sr.h;
-        if (sr.y + sr.h > H - S(8)) {
-            sr.y = fmaxf(S(8), H - S(8) - sr.h);
+        if (sr.y + sr.h > H - S(HEM_UI_S2)) {
+            sr.y = fmaxf(S(HEM_UI_S2), H - S(HEM_UI_S2) - sr.h);
         }
-        sr.h = fminf(sr.h, H - S(8) - sr.y);
+        sr.h = fminf(sr.h, H - S(HEM_UI_S2) - sr.y);
         scroll_list(app, &sub, sr, sub_content, &g_scroll_sub, app->w->menu_sub_hot,
                     (float)app->w->scroll_px_y, over((HemRect){sr.x, sr.y, sr.w, sr.h}, mx, my));
     } else {
@@ -2295,7 +2303,7 @@ void hem_menu_context_frame(App *app) {
         app->ctx_py = my;
         return;
     }
-    if (fabsf(mx - app->ctx_px) + fabsf(my - app->ctx_py) >= S(4) || app->w->menu_open) {
+    if (fabsf(mx - app->ctx_px) + fabsf(my - app->ctx_py) >= S(HEM_UI_S1) || app->w->menu_open) {
         return;
     }
     const int where = context_at(app, mx, my, tree);
