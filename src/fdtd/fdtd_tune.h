@@ -72,4 +72,11 @@ typedef struct HemTuneStatus {
 int hem_fdtd_tune_command(HemGpu *gpu, HemTuneAction action, HemTuneStatus *st, HemFdtdTune *t,
                           char *err, size_t err_size);
 
+/** The app: tune on a worker thread with a device of its own when HEM_GPU_TUNE allows, `gpu`
+ *  is a hardware GPU and nothing is cached for it (force: always); returns at once. Runs that
+ *  start meanwhile use the built-in shape (set HemGpu.no_auto_tune); later ones the result. */
+void hem_fdtd_tune_background_start(const HemGpu *gpu);
+/** Stop that worker (it gives up between two shapes) and wait for it; nothing when none. */
+void hem_fdtd_tune_background_stop(void);
+
 #endif

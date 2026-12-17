@@ -128,7 +128,7 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   updates from there. The results are bit-identical either way; whether it is faster depends
   on the GPU (`hem-cli run --gpu-tiling on|off` to compare).
 - **Workgroup tuning.** The first GPU run on each GPU and driver times the field updates
-  in up to 20 workgroup shapes (about a second on a hardware GPU) and caches the fastest in
+  in up to 14 workgroup shapes (two to five seconds on a hardware GPU) and caches the fastest in
   `gpu-tuning.json` in the settings folder; later runs read it. Every shape gives
   bit-identical results. `HEM_GPU_TUNE=0` keeps the built-in 8 x 8 x 4, `HEM_GPU_TUNE=force`
   tunes again on each start, and `HEM_FIELD_WG="x,y,z"` sets a shape (benchmarks). Software

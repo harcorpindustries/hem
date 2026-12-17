@@ -49,6 +49,7 @@ typedef struct HemGpu {
     uint32_t field_wg[3]; /* FDTD field update shape to use (tests, the tuner); 0: tuned or
                            * built-in (fdtd_tune.c) */
     int tuning;           /* the tuner is timing on this device: no nested tuning */
+    int no_auto_tune;     /* never tune while a solver starts (the app tunes on a worker) */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,

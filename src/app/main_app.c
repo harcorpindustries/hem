@@ -18,6 +18,7 @@
 #include "app/ui_widgets.h"
 #include "app/welcome_bg.h"
 #include "app/windows.h"
+#include "fdtd/fdtd_tune.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
 #include "io/out_csv.h"
@@ -7291,6 +7292,12 @@ int main(int argc, char **argv) {
     app.log_follow = 1;
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
+    /* the field update shape is tuned once per GPU on a worker (fdtd_tune.h), so a first
+     * start never waits for it; scripted runs keep the built-in shape */
+    app.gpu.no_auto_tune = 1;
+    if (!scripted) {
+        hem_fdtd_tune_background_start(&app.gpu);
+    }
     app.recover_in_scripted = args.offer_recovery;
     if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
         hem_prefs_defaults(&app.prefs);
@@ -8095,6 +8102,7 @@ done:
         }
         wgpuSurfaceRelease(app.w->surface);
     }
+    hem_fdtd_tune_background_stop();
     hem_gpu_destroy(&app.gpu);
     hem_modal_tick_stop();
     if (app.w->window) {

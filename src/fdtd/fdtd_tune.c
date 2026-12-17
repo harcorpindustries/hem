@@ -23,16 +23,15 @@
 
 /* The candidates: x is the unit-stride axis, so most are wide in x. The first is the built-in
  * shape; shapes over the device's limits are skipped. */
-static const uint32_t k_cand[][3] = {{8, 8, 4},  {16, 8, 2}, {32, 4, 2}, {32, 8, 1}, {16, 16, 1},
-                                     {16, 4, 4}, {32, 2, 4}, {64, 4, 1}, {64, 2, 2}, {8, 8, 2},
-                                     {16, 8, 1}, {32, 4, 1}, {8, 4, 4},  {4, 8, 8},  {16, 8, 4},
-                                     {32, 4, 4}, {32, 8, 2}, {8, 8, 8},  {64, 4, 2}, {16, 16, 2}};
+static const uint32_t k_cand[][3] = {{8, 8, 4},  {16, 8, 2}, {32, 4, 2}, {32, 8, 1}, {16, 4, 4},
+                                     {32, 2, 4}, {64, 4, 1}, {64, 2, 2}, {32, 4, 1}, {16, 8, 4},
+                                     {32, 4, 4}, {32, 8, 2}, {64, 4, 2}, {16, 16, 2}};
 #define N_CAND ((int)(sizeof k_cand / sizeof k_cand[0]))
 
 /* A shape must beat the built-in one by this much to be kept (run-to-run noise is about 2 %). */
 #define KEEP_GAIN 1.03
 
-/* The timed box: 96 mm of 1 mm cells with a 10-cell CPML and a dipole, about 1 M nodes. Large
+/* The timed box: 96 mm of 1 mm cells with a 10-cell CPML and a dipole, about 1.6 M nodes. Large
  * enough that the field updates dominate a step, small enough to time in well under a second
  * per shape. */
 #define K_SCENE                                                                                    \
@@ -41,10 +40,34 @@ static const uint32_t k_cand[][3] = {{8, 8, 4},  {16, 8, 2}, {32, 4, 2}, {32, 8,
     "\"sources\":[{\"name\":\"d\",\"type\":\"current\",\"component\":\"Ez\","                      \
     "\"position\":[0,0,0.0005],\"waveform\":{\"type\":\"ricker\",\"f0\":6e9,"                      \
     "\"amplitude\":0.001}}]}"
-#define TUNE_HALF_CELLS 48 /* 96 cells across: about 1 M nodes */
+#define TUNE_HALF_CELLS 48 /* 96 cells across (117 with the CPML): about 1.6 M nodes */
 
 #define WARM_STEPS  8u
-#define TIMED_STEPS 24u
+#define TIMED_STEPS 16u
+
+/* Set to stop a tuning run early (hem_fdtd_tune_background_stop). */
+static HemOnce g_cancel_once = HEM_ONCE_INIT;
+static HemMutex g_cancel_lock;
+static int g_cancel;
+
+static void init_cancel(void) {
+    hem_mutex_init(&g_cancel_lock);
+}
+
+static int cancelled(void) {
+    hem_once(&g_cancel_once, init_cancel);
+    hem_mutex_lock(&g_cancel_lock);
+    const int c = g_cancel;
+    hem_mutex_unlock(&g_cancel_lock);
+    return c;
+}
+
+static void set_cancel(int v) {
+    hem_once(&g_cancel_once, init_cancel);
+    hem_mutex_lock(&g_cancel_lock);
+    g_cancel = v;
+    hem_mutex_unlock(&g_cancel_lock);
+}
 
 static double now_s(void) {
     struct timespec ts;
@@ -109,7 +132,7 @@ int hem_fdtd_tune_box(HemGpu *gpu, int half_cells, HemFdtdTune *out, char *err, 
     gpu->tuning = 1;
     /* round 1: every shape once; round 2: the built-in shape and the three fastest, three
      * more times each (the best timing of each counts) */
-    for (int c = 0; c < N_CAND && out->n < HEM_TUNE_MAX_CAND; ++c) {
+    for (int c = 0; c < N_CAND && out->n < HEM_TUNE_MAX_CAND && !cancelled(); ++c) {
         if (!hem_gpu_tune_fits(gpu, k_cand[c])) {
             continue;
         }
@@ -127,7 +150,7 @@ int hem_fdtd_tune_box(HemGpu *gpu, int half_cells, HemFdtdTune *out, char *err, 
             }
         }
     }
-    for (int t = 0; t < 4; ++t) {
+    for (int t = 0; t < 4 && !cancelled(); ++t) {
         if (top[t] >= 0) {
             HemFdtdTuneShape *e = &out->cand[top[t]];
             const double r = time_shape(gpu, &s, e->wg, 3);
@@ -140,6 +163,10 @@ int hem_fdtd_tune_box(HemGpu *gpu, int half_cells, HemFdtdTune *out, char *err, 
     hem_fdtd_setup_free(&s);
     hem_scene_free(&scene);
 
+    if (cancelled()) {
+        snprintf(err, err_size, "cancelled");
+        return -1;
+    }
     const double base = out->n ? out->cand[0].steps_per_s : 0.0;
     if (base <= 0.0) {
         snprintf(err, err_size, "the built-in field update shape did not run");
@@ -226,9 +253,15 @@ HemFieldShapeSource hem_fdtd_field_shape(HemGpu *gpu, uint32_t wg[3]) {
     if (mode == HEM_TUNE_OFF || gpu->tuning) {
         return HEM_SHAPE_BUILTIN;
     }
-    const int force = mode == HEM_TUNE_FORCE && force_first(gpu);
+    const int force = mode == HEM_TUNE_FORCE && !gpu->no_auto_tune && force_first(gpu);
     if (!force && hem_gpu_tune_get(gpu, HEM_TUNE_FDTD_FIELD, wg) == 0) {
         return HEM_SHAPE_CACHED;
+    }
+    if (gpu->no_auto_tune) { /* the app tunes on a worker; until then, the built-in shape */
+        wg[0] = HEM_FIELD_WG_X;
+        wg[1] = HEM_FIELD_WG_Y;
+        wg[2] = HEM_FIELD_WG_Z;
+        return HEM_SHAPE_BUILTIN;
     }
     if (!hardware(gpu) && !force) {
         return HEM_SHAPE_BUILTIN;
@@ -311,4 +344,49 @@ int hem_fdtd_tune_command(HemGpu *gpu, HemTuneAction action, HemTuneStatus *st, 
         hem_gpu_destroy(&own);
     }
     return rc;
+}
+
+/* ------------------------------------------------------------------ on a worker (the app) */
+
+static HemThread g_worker;
+static int g_worker_on;
+
+void hem_fdtd_tune_background_stop(void);
+
+static void tune_worker(void *arg) {
+    (void)arg;
+    HemTuneStatus st;
+    HemFdtdTune *t = (HemFdtdTune *)calloc(1, sizeof *t);
+    char err[256] = "";
+    if (t && hem_fdtd_tune_command(NULL, HEM_TUNE_RUN, &st, t, err, sizeof err) != 0 &&
+        strcmp(err, "cancelled") != 0) {
+        HEM_WARN("fdtd: GPU tuning failed (%s); runs use the built-in shape", err);
+    }
+    free(t);
+}
+
+void hem_fdtd_tune_background_start(const HemGpu *gpu) {
+    const HemTuneMode mode = hem_gpu_tune_mode();
+    uint32_t wg[3];
+    hem_fdtd_tune_background_stop(); /* a finished worker is joined; a running one restarts */
+    if (mode == HEM_TUNE_OFF || !hardware(gpu) ||
+        (mode == HEM_TUNE_AUTO && hem_gpu_tune_get(gpu, HEM_TUNE_FDTD_FIELD, wg) == 0)) {
+        return;
+    }
+    set_cancel(0);
+    if (hem_thread_start(&g_worker, tune_worker, NULL) == 0) {
+        g_worker_on = 1;
+        HEM_INFO("fdtd: timing the field update workgroup shapes on %s (once per GPU)",
+                 gpu->adapter_name);
+    }
+}
+
+void hem_fdtd_tune_background_stop(void) {
+    if (!g_worker_on) {
+        return;
+    }
+    set_cancel(1);
+    hem_thread_join(g_worker);
+    g_worker_on = 0;
+    set_cancel(0);
 }

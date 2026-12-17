@@ -340,8 +340,9 @@ a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter w
 runner has no GPU.
 
 Workgroup shapes are tuned per GPU (`src/gpu/gpu_tune.c`, `src/fdtd/fdtd_tune.c`). The first
-FDTD run on a hardware GPU times the field updates in each candidate shape on a throw-away
-box and keeps the fastest when it beats the built-in 8 x 8 x 4 by 3 % or more. The result
+FDTD run on a hardware GPU (in the app: a worker thread at start, so nothing waits) times the
+field updates in each candidate shape on a throw-away box and keeps the fastest when it beats
+the built-in 8 x 8 x 4 by 3 % or more. The result
 goes to `gpu-tuning.json` in the settings folder, under a key naming the adapter, vendor,
 backend, driver and HEM version, so a new driver or a new HEM is timed again. The shapes only
 regroup threads that each update their own node, so every shape gives bit-identical fields

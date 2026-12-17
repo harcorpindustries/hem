@@ -949,10 +949,12 @@ static void settings_page(App *app, int tab) {
                                        HEM_COL_ACCENT, app->w->scale);
             }
             settings_note(app, "HEM times the workgroup sizes of the field updates once on each "
-                               "GPU, on its first run, and keeps the fastest. Every size gives "
-                               "the same results. Tune again times them on the next run.");
+                               "GPU, in the background, and keeps the fastest; runs started "
+                               "meanwhile use the built-in size. Every size gives the same "
+                               "results. Tune again times them now.");
             if (forget) {
                 (void)hem_fdtd_tune_command(&app->gpu, HEM_TUNE_FORGET, &st, NULL, err, sizeof err);
+                hem_fdtd_tune_background_start(&app->gpu);
                 read_at = 0;
             }
         }

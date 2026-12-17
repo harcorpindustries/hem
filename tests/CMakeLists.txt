@@ -1252,4 +1252,9 @@ foreach(_t IN LISTS _hem_tests)
     message(FATAL_ERROR "test '${_t}' has no 'unit', 'gpu', 'gui', 'bench' or 'nightly' label: "
                         "CI would never run it")
   endif()
+  # tests run with the built-in workgroup shapes, so none of them spends seconds tuning a GPU
+  # first (gpu.tune and gpu.vs_cpu check the tuning and the other shapes; benchmarks tune)
+  if(NOT _labels MATCHES "(^|;)bench(;|$)")
+    set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT HEM_GPU_TUNE=0)
+  endif()
 endforeach()
