@@ -28,7 +28,7 @@ claims no certification. Requirements and the tests that verify them are traced 
 | System (GUI) | The app driven with scripted input under a virtual display: windows, menus, editors, shortcuts, screenshots | `gui` | `build (linux-gcc)`, `sanitize (app)` |
 | Validation | Physics against analytic solutions, published benchmarks and standard procedures | `validation` (with `unit` or `gpu`), `nightly` | Every build job (fast set) and nightly (full set) |
 | API and ABI | The installed SDK, its exported symbols and struct layouts | `unit.api`, `unit.abi`, SDK step | Every build job |
-| Performance | CPU and GPU solver speed; frames drawn while idle | `bench`, `gui.perf_*`, `gui.idle` | `bench` job (informational) |
+| Performance | CPU and GPU solver speed; frames drawn while idle; on macOS, hand-written Metal kernels against the WGSL ones ([metal-kernels.md](metal-kernels.md)) | `bench`, `gui.perf_*`, `gui.idle` | `bench` job (informational); `bench.metal` by hand |
 | Memory and thread safety | Address, undefined-behaviour and thread sanitizers over the unit, GPU and GUI tests | (all) | `sanitize`, `sanitize-app`, `tsan` |
 | Fuzzing | The parsers of files and requests from outside (scenes, STL, WAV ([RIFF WAVE 1991](standards.md#wav)), checkpoints, `.hem` project files, MCP messages, numbers) under libFuzzer with the address and undefined-behaviour sanitizers; the inputs found are replayed as unit tests | `unit` (`fuzz.*`, replay) | ClusterFuzzLite on pull requests and daily ([Fuzzing](#fuzzing)) |
 | Static analysis | clang-tidy, cppcheck, MSVC `/analyze` | | `analyze`, `analyze-msvc` |
