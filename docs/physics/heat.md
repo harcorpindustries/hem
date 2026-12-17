@@ -253,7 +253,9 @@ against the build before; three or four runs each, alternating; the checkpoints 
 were byte for byte the same): explicit, 100 windows of 20 ms, 3.51, 3.58 and 3.57 s before and
 1.45, 1.44 and 1.29 s after; explicit, 200 windows of 2 ms (one step each), 4.85, 4.86 and
 4.80 s and 0.49, 0.49 and 0.48 s; backward Euler, 40 windows of 20 ms, 4.91, 4.23, 4.88 and
-4.02 s and 3.71, 3.96, 3.76 and 3.77 s; backward Euler, 20 windows of 2 ms, 0.90, 0.91 and
+4.02 s and 3.71, 3.96, 3.76 and 3.77 s (an earlier set of 20 such windows gave 1.98, 1.98
+and 2.33 s against 2.18, 2.17 and 2.19 s: within the noise of these short runs, which is why
+the longer set was run); backward Euler, 20 windows of 2 ms, 0.90, 0.91 and
 0.70 s and 0.68, 0.67 and 0.68 s.
 
 ## Limits
