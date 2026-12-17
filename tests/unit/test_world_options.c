@@ -188,7 +188,7 @@ static void test_registry(void) {
     for (int i = 0; i < hem_option_set_count(); ++i) {
         const HemOptionSet *s = hem_option_set_at(i);
         bound += s->bound;
-        world += !s->bound && !hem_option_set_is_operator(s);
+        world += !s->bound && !hem_option_set_is_operator(s) && !hem_option_set_is_project(s);
         ops += hem_option_set_is_operator(s);
         for (int j = 0; j < i; ++j) {
             CHECK(strcmp(s->id, hem_option_set_at(j)->id) != 0);

@@ -13,6 +13,7 @@ license; the HEM proprietary license does not apply to them.
 | Inter | UI font (embedded) | SIL Open Font License 1.1 | <https://github.com/rsms/inter> |
 | JetBrains Mono | numeric / log font (embedded) | SIL Open Font License 1.1 | <https://github.com/JetBrains/JetBrainsMono> |
 | cJSON | JSON scene files | MIT | <https://github.com/DaveGamble/cJSON> |
+| Zstandard (zstd) 1.6.0 | Compression of `.hem` project files (the library's compression and decompression sources, built in) | BSD-3-Clause (zstd is offered under BSD-3-Clause or GPL-2.0-only; HEM uses it under BSD-3-Clause) | <https://github.com/facebook/zstd> |
 | AccessKit (accesskit-c) 0.24.0 | Screen readers: the accessibility tree handed to NSAccessibility, UI Automation and AT-SPI (shipped as a shared library beside the app) | MIT OR Apache-2.0; parts derived from Chromium under BSD-3-Clause | <https://github.com/AccessKit/accesskit-c> |
 | Matplotlib colour map data | 33 samples of the cividis colour map (Nuñez, Anderton and Renslow 2018) | Matplotlib License (BSD-style) | <https://github.com/matplotlib/matplotlib> |
 
@@ -283,4 +284,46 @@ END OF TERMS AND CONDITIONS
 // THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Zstandard
+
+HEM builds the Zstandard library (zstd 1.6.0) into its core library from the release archive
+`zstd-1.6.0.tar.gz`, which the build checks against its SHA-256
+(`2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8`) before use. Only the
+sources of `lib/common`, `lib/compress` and `lib/decompress` are compiled. Zstandard is
+licensed under the BSD licence below or the GNU General Public License version 2, at the
+recipient's option; HEM uses it under the BSD licence.
+
+```text
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```

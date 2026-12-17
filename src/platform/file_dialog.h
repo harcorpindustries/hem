@@ -18,9 +18,14 @@ typedef enum HemDialogResult {
 HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
                                      char *out, size_t out_size);
 
-/** Pick an existing file with extension `ext` (no dot, e.g. "stl"); `desc` names the type. */
-HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
-                                     char *out, size_t out_size);
+/** Pick an existing file with one of the extensions `exts` ("hem;json"); `desc` names them. */
+HemDialogResult hem_dialog_open_types(const char *title, const char *exts, const char *desc,
+                                      char *out, size_t out_size);
+
+/** Choose a file name to save to with extension `ext` (no dot; added when the user leaves it
+ *  off); `default_name` pre-fills the name field, `desc` names the type. */
+HemDialogResult hem_dialog_save_file(const char *title, const char *default_name, const char *ext,
+                                     const char *desc, char *out, size_t out_size);
 
 /** `s` as one argument for the shell that popen/system run: single-quoted for a POSIX shell,
  *  double-quoted for cmd.exe on Windows. Returns -1 and leaves `out` empty when it cannot be

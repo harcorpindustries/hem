@@ -280,8 +280,8 @@ static void test_json_sets(McpServer *srv, Cap *c) {
     int checked = 0, accepted = 0, inapplicable = 0;
     for (int si = 0; si < hem_option_set_count(); ++si) {
         const HemOptionSet *set = hem_option_set_at(si);
-        if (set->bound || hem_option_set_is_operator(set)) {
-            continue;
+        if (set->bound || hem_option_set_is_operator(set) || hem_option_set_is_project(set)) {
+            continue; /* project settings are not in the scene: unit.project checks them */
         }
         const char *base = where_of(set->id);
         if (!base) {
@@ -694,7 +694,10 @@ static void test_listed(McpServer *srv, Cap *c) {
             const cJSON *id = cJSON_GetObjectItemCaseSensitive(it, "id");
             listed |= cJSON_IsString(id) && strcmp(id->valuestring, set->id) == 0;
         }
-        const int shown = hem_option_set_is_operator(set) || hem_inspect_reaches(set);
+        /* operator parameters and project settings are not in the scene the inspector shows
+         * (the app writes and reads the project settings: unit.project) */
+        const int shown = hem_option_set_is_operator(set) || hem_option_set_is_project(set) ||
+                          hem_inspect_reaches(set);
         if (!listed || !shown) {
             fprintf(stderr, "  set %s:%s%s\n", set->id, listed ? "" : " not listed by MCP",
                     shown ? "" : " not shown by the app");

@@ -120,6 +120,8 @@ extern const VvCase vv_cases_acoustics[];
 extern const int vv_cases_acoustics_count;
 extern const VvCase vv_cases_heat[];
 extern const int vv_cases_heat_count;
+extern const VvCase vv_cases_fluid[];
+extern const int vv_cases_fluid_count;
 
 typedef struct CaseGroup {
     const VvCase *cases;
@@ -130,6 +132,7 @@ static const CaseGroup k_groups[] = {
     {vv_cases_em, &vv_cases_em_count},
     {vv_cases_thermo, &vv_cases_thermo_count},
     {vv_cases_heat, &vv_cases_heat_count},
+    {vv_cases_fluid, &vv_cases_fluid_count},
     {vv_cases_acoustics, &vv_cases_acoustics_count},
 };
 

@@ -11,9 +11,14 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <direct.h>
+#include <process.h>
 #include <windows.h>
 #else
+#include <dirent.h>
+#include <errno.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 #endif
 #ifdef __APPLE__
@@ -150,4 +155,83 @@ int hem_path_config_dir(char *out, size_t size) {
 #endif
     make_dir(out);
     return 0;
+}
+
+/* ------------------------------------------------------------------ recovery (projects) */
+
+int hem_path_recovery_dir(char *out, size_t size) {
+    char base[4096];
+    if (hem_path_config_dir(base, sizeof base) != 0) {
+        return -1;
+    }
+    const int n = snprintf(out, size, "%s/recovery", base); /* Windows takes "/" too */
+    if (n < 0 || (size_t)n >= size) {
+        return -1;
+    }
+    make_dir(out);
+    return 0;
+}
+
+long hem_process_id(void) {
+#ifdef _WIN32
+    return (long)_getpid();
+#else
+    return (long)getpid();
+#endif
+}
+
+int hem_process_alive(long pid) {
+    if (pid <= 0) {
+        return 0;
+    }
+#ifdef _WIN32
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (!h) {
+        return 0;
+    }
+    DWORD code = 0;
+    const int alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return alive;
+#else
+    return kill((pid_t)pid, 0) == 0 || errno == EPERM;
+#endif
+}
+
+int hem_path_list(const char *dir, const char *suffix, char (*out)[1024], int max) {
+    int n = 0;
+    const size_t sl = strlen(suffix);
+#ifdef _WIN32
+    char pattern[1100];
+    snprintf(pattern, sizeof pattern, "%s\\*%s", dir, suffix);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n < max) {
+            /* "/" as the recovery folder's other paths have it (Windows takes both) */
+            snprintf(out[n++], 1024, "%s/%s", dir, fd.cFileName);
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    (void)sl;
+#else
+    DIR *d = opendir(dir);
+    if (!d) {
+        return 0;
+    }
+    const struct dirent *e;
+    while ((e = readdir(d)) != NULL && n < max) {
+        const size_t len = strlen(e->d_name);
+        if (len > sl && strcmp(e->d_name + len - sl, suffix) == 0 && e->d_name[0] != '.') {
+            if (snprintf(out[n], 1024, "%s/%s", dir, e->d_name) < 1024) {
+                ++n;
+            }
+        }
+    }
+    (void)closedir(d);
+#endif
+    return n;
 }

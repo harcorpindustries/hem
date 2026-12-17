@@ -1015,6 +1015,7 @@ struct PicParams {
     seed: vec4<u32>,     // hash seed, J fixed-point scale and its inverse (f32 bits), first
                          // wall-heat word in pstate
     wmc2: array<vec4<f32>, 4>, // per species: weight * mass * c^2, J
+    heat: vec4<f32>,     // x: wall-heat fixed-point scale (units per J)
 };
 
 const PIC_C2: f32 = 8.987551787368176e16; // c^2, m^2/s^2
@@ -1132,8 +1133,11 @@ fn pic_interp(h: bool, a: u32, x: vec3<f32>) -> f32 {
 // arrives first. One deposit is at most |f| (one particle moving at most one cell), and the scale
 // maps the largest |f| to 2^24, so a single add stays well inside i32 and the 64-bit sum cannot
 // overflow.
-// Kinetic energy (J) of a particle that went into metal at x: added to the float of the
-// nearest node in the wall-heat words of pstate (compare-and-swap; the host reads them).
+// Kinetic energy (J) of a particle that went into metal at x: added to the nearest node's
+// wall heat in pstate, a 64-bit fixed-point sum (two u32 words, low first) as J is: integer
+// adds give the same sum in any order, so the heat - and a resumed run - does not depend on
+// which thread arrives first. One weighted particle at rest energy maps to 2^32 units, so a
+// deposit is resolved to 2^-32 of it and the sum holds 2^31 of them between reads.
 fn pic_add_heat(x: vec3<f32>, s: u32, u: vec3<f32>) {
     var q = vec3<u32>(0u);
     for (var a = 0u; a < 3u; a = a + 1u) {
@@ -1145,14 +1149,23 @@ fn pic_add_heat(x: vec3<f32>, s: u32, u: vec3<f32>) {
     let k = s % 4u;
     let wm = select(select(select(v.x, v.y, k == 1u), v.z, k == 2u), v.w, k == 3u);
     let e = wm * (b2 / (sqrt(1.0 + b2) + 1.0));
-    let idx = Q.seed.w + q.x + Q.grid.x * (q.y + Q.grid.y * q.z);
-    var old = atomicLoad(&pstate[idx]);
-    loop {
-        let r = atomicCompareExchangeWeak(&pstate[idx], old, bitcast<u32>(bitcast<f32>(old) + e));
-        if (r.exchanged) {
-            break;
-        }
-        old = r.old_value;
+    let idx = Q.seed.w + 2u * (q.x + Q.grid.x * (q.y + Q.grid.y * q.z));
+    var units = round(e * Q.heat.x);
+    if (!(units >= 0.0)) {
+        atomicAdd(&pstate[PS_SAT], 1u); // NaN: dropped
+        return;
+    }
+    if (units > 4503599627370496.0) { // 2^52: far past any particle the scale is made for
+        atomicAdd(&pstate[PS_SAT], 1u);
+        units = 4503599627370496.0;
+    }
+    let hi = floor(units / 4294967296.0);
+    let lo = u32(units - hi * 4294967296.0); // exact: units has at most 24 significant bits
+    let old = atomicAdd(&pstate[idx], lo);
+    let carry = select(0u, 1u, old + lo < old);
+    let up = u32(hi) + carry;
+    if (up != 0u) {
+        atomicAdd(&pstate[idx + 1u], up);
     }
 }
 

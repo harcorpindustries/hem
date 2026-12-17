@@ -11,9 +11,12 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/project_state.h"
+#include "app/recovery.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "app/welcome_bg.h"
 #include "app/windows.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
@@ -21,11 +24,15 @@
 #include "io/out_vti.h"
 #include "io/parse_num.h"
 #include "io/scroll_input.h"
+#include "io/text_safe.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
 #include "platform/modal_tick.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
+#include "io/run_state.h"
+#include "project/project.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 #include <math.h>
@@ -48,7 +55,10 @@ typedef struct AppArgs {
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
+    int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
+    int offer_recovery; /* scripted runs too look for work to recover (shown, never changed) */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
+    int timeline_marks; /* smoke mode: a loop over 25..75 % and markers at 10, 50 and 90 % */
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
@@ -71,6 +81,8 @@ typedef struct AppArgs {
     int reduce_transparency;   /* --reduce-transparency: glass drawn solid this run */
     int increase_contrast;     /* --increase-contrast: the same, as Increase Contrast */
     int reduce_motion;         /* --reduce-motion: no springs, no bend this run */
+    double welcome_time;       /* --welcome-time S: the welcome background at S s (< 0: 0) */
+    int welcome_motion;        /* --welcome-motion: it moves without the focus too (CI) */
     int drag_slice;            /* --drag-slice: a scripted Slice drag during a run, timed */
     int no_drag_budget;        /* --no-drag-budget: without the drag's frame budget (to compare) */
     int ui_size;               /* --ui-size PCT: the interface size for this run */
@@ -98,7 +110,12 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --glass-check         with --screenshot: fail unless the glass drawn over each\n"
+        "                        container's region matches the whole-frame blur\n"
+        "  --glass-whole         blur the whole frame for every glass container, as HEM 1.9\n"
+        "                        did (to time the two)\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
+        "  --timeline-marks      with --smoke-test: a loop and three markers on the timeline\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
         "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
         "                        the plane and come back; fail if the playback bar goes (CI)\n"
@@ -112,6 +129,11 @@ static void usage(void) {
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
+        "  --welcome-time S      the start screen's background as it is S s in\n"
+        "  --welcome-motion      its background moves without the window's focus (CI)\n"
+        "  --open-mode M         a project given: open (default), resume or replay\n"
+        "  --offer-recovery      with --smoke-test: still offer to recover work left by a\n"
+        "                        session that did not close (the dialog only; CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
@@ -179,6 +201,10 @@ static int want_native_menu(const AppArgs *a) {
 #endif
 }
 
+/* --glass-check (glass_check() below); --glass-whole: every glass pass over the whole frame,
+ * as before the regions (to time the two on one machine) */
+static int g_glass_check, g_glass_whole;
+
 static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
     a->width = 1600;
@@ -219,10 +245,16 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                         : strcmp(argv[i], "sound") == 0   ? 3
                         : strcmp(argv[i], "flow") == 0    ? 4
                                                           : 0;
+        } else if (strcmp(s, "--timeline-marks") == 0) {
+            a->timeline_marks = 1;
         } else if (strcmp(s, "--timeline-shot") == 0 && i + 1 < argc) {
             a->timeline_shot = argv[++i];
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
+        } else if (strcmp(s, "--glass-check") == 0) {
+            g_glass_check = 1;
+        } else if (strcmp(s, "--glass-whole") == 0) {
+            g_glass_whole = 1;
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
             int wh[2];
             if (hem_parse_ints(argv[++i], 'x', 1, 32768, wh, 2) != 0) {
@@ -238,6 +270,18 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
+        } else if (strcmp(s, "--offer-recovery") == 0) {
+            a->offer_recovery = 1;
+        } else if (strcmp(s, "--open-mode") == 0 && i + 1 < argc) {
+            ++i;
+            a->open_mode = strcmp(argv[i], "resume") == 0   ? 1
+                           : strcmp(argv[i], "replay") == 0 ? 2
+                           : strcmp(argv[i], "open") == 0   ? 0
+                                                            : -1;
+            if (a->open_mode < 0) {
+                fprintf(stderr, "bad --open-mode (open, resume or replay)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--agent-port") == 0 && i + 1 < argc) {
             a->agent = 1;
             if (hem_parse_int(argv[++i], 0, 65535, &a->agent_port) != 0) {
@@ -312,6 +356,13 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->increase_contrast = 1;
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
+        } else if (strcmp(s, "--welcome-motion") == 0) {
+            a->welcome_motion = 1;
+        } else if (strcmp(s, "--welcome-time") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 86400.0, &a->welcome_time) != 0) {
+                fprintf(stderr, "bad --welcome-time (seconds)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--timeline-views-test") == 0) {
             a->timeline_views_test = 1;
         } else if (strcmp(s, "--size-slider-test") == 0) {
@@ -526,13 +577,43 @@ static void apply_edits(App *app) {
 static void load_path(App *app, const char *path);
 
 static int save_as_dialog(App *app);
+static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
+                        size_t err_size);
+static void autosave_saved(App *app);
+static void autosave_tick(App *app);
+static int recovery_answer(App *app, int choice, char *err, size_t err_size);
 
-/* Save to `path`, which becomes the scene's file. 0 when saved. */
+/* `path` ends with ".json" (any case): a scene file rather than a project */
+static int is_json_path(const char *path) {
+    const size_t n = strlen(path);
+    if (n < 5) {
+        return 0;
+    }
+    char e[6];
+    for (int i = 0; i < 5; ++i) {
+        const char c = path[n - 5 + (size_t)i];
+        e[i] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+    e[5] = '\0';
+    return strcmp(e, ".json") == 0;
+}
+
+/* Save to `path`, which becomes the scene's file: a project (.hem), or the scene alone when
+ * the path ends with .json. 0 when saved. */
 static int save_to(App *app, const char *path) {
     HemSim *sim = &app->sim;
     char p[sizeof app->current_path];
     snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
     char err[512];
+    if (!is_json_path(p)) {
+        if (project_save(app, p, app->prefs.save_run, app->prefs.save_recording, 3, err,
+                         sizeof err) != 0) {
+            HEM_FAIL("save: %s", err);
+            hem_app_notice(app, HEM_COL_ALERT, "Not saved: %s", err);
+            return -1;
+        }
+        return 0;
+    }
     if (hem_scene_save_json(&sim->scene, p, err, sizeof err) != 0) {
         HEM_FAIL("save: %s", err);
         return -1;
@@ -540,9 +621,11 @@ static int save_to(App *app, const char *path) {
     snprintf(sim->source, sizeof sim->source, "%s", p);
     snprintf(app->current_path, sizeof app->current_path, "%s", p);
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    app->project_created[0] = '\0';
     hem_history_track(&app->hist, &sim->scene);
     hem_history_mark_saved(&app->hist);
     hem_prefs_add_recent(&app->prefs, p);
+    autosave_saved(app);
     HEM_INFO("scene saved to %s", p);
     hem_app_notice(app, HEM_COL_ACCENT, "Saved %s", p);
     return 0;
@@ -562,7 +645,8 @@ static int save_scene(App *app) {
 
 static void open_dialog(App *app) {
     char path[sizeof app->path_edit];
-    const HemDialogResult r = hem_dialog_open_json("Open scene", path, sizeof path);
+    const HemDialogResult r =
+        hem_dialog_open_types("Open", "hem;json", "HEM projects and scenes", path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         load_path(app, path);
     } else if (r == HEM_DIALOG_UNAVAILABLE) {
@@ -600,10 +684,16 @@ static int save_as_dialog(App *app) {
         while (j > 0 && name[j - 1] == '_') {
             --j;
         }
-        snprintf(name + j, sizeof name - j, "%s", j ? ".json" : "scene.json");
+        snprintf(name + j, sizeof name - j, "%s", j ? ".hem" : "project.hem");
+    }
+    /* a scene file's name becomes the project's: plate.json -> plate.hem */
+    const size_t nl = strlen(name);
+    if (is_json_path(name) && nl - 5 + 5 < sizeof name) {
+        memcpy(name + nl - 5, ".hem", 5);
     }
     char path[sizeof app->path_edit];
-    const HemDialogResult r = hem_dialog_save_json("Save scene as", name, path, sizeof path);
+    const HemDialogResult r =
+        hem_dialog_save_file("Save project as", name, "hem", "HEM projects", path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         return save_to(app, path);
     }
@@ -788,9 +878,22 @@ static void load_new(App *app) {
     }
 }
 
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size);
+
 static void load_path(App *app, const char *path) {
     char p[sizeof app->path_edit];
     snprintf(p, sizeof p, "%s", path); /* path may be app->path_edit itself */
+    if (hem_project_is_file(p)) {
+        char err[512];
+        const int mode = app->load_mode;
+        app->load_mode = 0;
+        if (project_open(app, p, mode, err, sizeof err) != 0) {
+            HEM_WARN("Could not open %s: %s", p, err);
+            hem_app_notice(app, HEM_COL_ALERT, "Could not open %s: %s", p, err);
+            app->start_view = 0;
+        }
+        return;
+    }
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
     if (hem_sim_load_file(&app->sim, p) == 0) {
         hem_prefs_add_recent(&app->prefs, p);
@@ -1039,25 +1142,8 @@ static void run_pending(App *app) {
 
 /* ------------------------------------------------------------------ layout */
 
-/* Layout limits (logical px). Columns: default, smallest and largest width; the log's
- * height; the stacked panels' smallest height; a collapsed column or log. */
-#define LEFT_DEF        300.0f
-#define LEFT_MIN        220.0f
-#define LEFT_MAX        640.0f
-#define RIGHT_DEF       360.0f
-#define RIGHT_MIN       260.0f
-#define RIGHT_MAX       720.0f
-#define LOG_DEF         132.0f
-#define LOG_MIN         64.0f
-#define VIEW_MIN        480.0f
-#define BODY_MIN        240.0f
-#define STACK_MIN       96.0f
-#define STRIP_W         36.0f
-#define STRIP_LOG       36.0f
-#define RIGHT_WIDE_DEF  (2.0f * RIGHT_DEF + HEM_UI_GAP) /* wide: Simulation beside Probes */
-#define RIGHT_WIDE_MAX  1000.0f
-#define SPLIT_LEFT_DEF  0.48f
-#define SPLIT_RIGHT_DEF 0.60f
+/* Layout limits: the HEM_UI_LEFT_*, _RIGHT_*, _LOG_*, _VIEW_MIN, _BODY_MIN, _STACK_MIN and
+ * _STRIP_* tokens of theme_roles.h (columns, the log, the stacked panels, a collapsed column). */
 
 static float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -1087,8 +1173,8 @@ static void compute_layout(App *app) {
                 }
                 /* the right column (Simulation, the probe plot) stays when the view keeps its
                  * least width beside it at its least width */
-                const float need =
-                    (2.0f * HEM_UI_GAP + STRIP_W + RIGHT_MIN + 2.0f * HEM_UI_GAP + VIEW_MIN);
+                const float need = (2.0f * HEM_UI_GAP + HEM_UI_STRIP_W + HEM_UI_RIGHT_MIN +
+                                    2.0f * HEM_UI_GAP + HEM_UI_VIEW_MIN);
                 if (L->right == HEM_PANEL_OPEN && W / s < need) {
                     L->right = HEM_PANEL_COLLAPSED;
                     app->w->compact_closed |= 2;
@@ -1120,16 +1206,19 @@ static void compute_layout(App *app) {
      * down to their smallest width; the saved widths are kept for when it grows again. */
     float left = L->left == HEM_PANEL_HIDDEN ? 0.0f
                  : L->left == HEM_PANEL_COLLAPSED
-                     ? STRIP_W * s
-                     : clampf(L->left_w > 0 ? L->left_w : LEFT_DEF, LEFT_MIN, LEFT_MAX) * s;
+                     ? HEM_UI_STRIP_W * s
+                     : clampf(L->left_w > 0 ? L->left_w : HEM_UI_LEFT_DEF, HEM_UI_LEFT_MIN,
+                              HEM_UI_LEFT_MAX) *
+                           s;
     float right = L->right == HEM_PANEL_HIDDEN ? 0.0f
                   : L->right == HEM_PANEL_COLLAPSED
-                      ? STRIP_W * s
-                      : clampf(L->right_w > 0 ? L->right_w : (wide ? RIGHT_WIDE_DEF : RIGHT_DEF),
-                               RIGHT_MIN, wide ? RIGHT_WIDE_MAX : RIGHT_MAX) *
+                      ? HEM_UI_STRIP_W * s
+                      : clampf(L->right_w > 0 ? L->right_w
+                                              : (wide ? HEM_UI_RIGHT_WIDE_DEF : HEM_UI_RIGHT_DEF),
+                               HEM_UI_RIGHT_MIN, wide ? HEM_UI_RIGHT_WIDE_MAX : HEM_UI_RIGHT_MAX) *
                             s;
     const float lgap = left > 0.0f ? gap : 0.0f, rgap = right > 0.0f ? gap : 0.0f;
-    const float min_view = VIEW_MIN * s;
+    const float min_view = HEM_UI_VIEW_MIN * s;
     const float room = W - 2 * gap - lgap - rgap - min_view;
     const int lopen = L->left == HEM_PANEL_OPEN, ropen = L->right == HEM_PANEL_OPEN;
     if (left + right > room && (lopen || ropen)) {
@@ -1137,20 +1226,21 @@ static void compute_layout(App *app) {
         const float k =
             fmaxf(0.0f, room - fixed) / ((lopen ? left : 0.0f) + (ropen ? right : 0.0f));
         if (lopen) {
-            left = fmaxf(left * k, LEFT_MIN * s);
+            left = fmaxf(left * k, HEM_UI_LEFT_MIN * s);
         }
         if (ropen) {
-            right = fmaxf(right * k, RIGHT_MIN * s);
+            right = fmaxf(right * k, HEM_UI_RIGHT_MIN * s);
         }
     }
     /* the log: saved height (default 132), at most what leaves the body 240 px */
-    float log_h = L->log == HEM_PANEL_HIDDEN ? 0.0f
-                  : L->log == HEM_PANEL_COLLAPSED
-                      ? STRIP_LOG * s
-                      : clampf(L->log_h > 0 ? L->log_h : LOG_DEF, LOG_MIN, 4000.0f) * s;
-    const float max_log = H - (gap + top + gap) - gap - BODY_MIN * s - gap;
+    float log_h =
+        L->log == HEM_PANEL_HIDDEN ? 0.0f
+        : L->log == HEM_PANEL_COLLAPSED
+            ? HEM_UI_STRIP_LOG * s
+            : clampf(L->log_h > 0 ? L->log_h : HEM_UI_LOG_DEF, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX) * s;
+    const float max_log = H - (gap + top + gap) - gap - HEM_UI_BODY_MIN * s - gap;
     if (L->log == HEM_PANEL_OPEN && log_h > max_log) {
-        log_h = fmaxf(max_log, LOG_MIN * s);
+        log_h = fmaxf(max_log, HEM_UI_LOG_MIN * s);
     }
     const float body_y = top > 0.0f ? gap + top + gap : gap;
     const float body_h = H - body_y - gap - log_h - (log_h > 0.0f ? gap : 0.0f);
@@ -1166,19 +1256,19 @@ static void compute_layout(App *app) {
     /* stacked panels: Scene tree over Properties, Simulation over Probes, split at the saved
      * share, each at least 96 px */
     {
-        const float sl = L->split_left > 0.0f ? L->split_left : SPLIT_LEFT_DEF;
+        const float sl = L->split_left > 0.0f ? L->split_left : HEM_UI_SPLIT_LEFT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sl, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        const float th = clampf(avail * sl, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
         app->w->r_scene = (HemRect){app->w->r_left.x, body_y, left, th};
         app->w->r_props = (HemRect){app->w->r_left.x, body_y + th + gap, left, avail - th};
     }
     {
-        const float sr = L->split_right > 0.0f ? L->split_right : SPLIT_RIGHT_DEF;
+        const float sr = L->split_right > 0.0f ? L->split_right : HEM_UI_SPLIT_RIGHT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
-        if (wide && right >= (2.0f * RIGHT_MIN + HEM_UI_GAP) * s) {
+        const float th = clampf(avail * sr, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
+        if (wide && right >= (2.0f * HEM_UI_RIGHT_MIN + HEM_UI_GAP) * s) {
             /* wide: side by side, each the column's full height */
             const float half = (right - gap) * 0.5f;
             app->w->r_sim = (HemRect){app->w->r_right.x, body_y, half, body_h};
@@ -1192,8 +1282,9 @@ static void compute_layout(App *app) {
     /* narrow viewports: the field header goes under the view tabs, the timeline above the
      * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
     const float vw = app->w->r_view.w;
-    app->w->narrow_head = vw < 760.0f * s;
-    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (180.0f + 2 * HEM_UI_GAP) * s < 320.0f * s;
+    app->w->narrow_head = vw < HEM_UI_VIEW_NARROW_W * s;
+    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP) * s <
+                            HEM_UI_TIMELINE_MIN_W * s;
 
     app->w->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -1206,21 +1297,23 @@ static void compute_layout(App *app) {
     const double d[3] = {g->dx, g->dy, g->dz};
     const int ua = app->w->view.axis == 0 ? 1 : 0, va = app->w->view.axis == 2 ? 1 : 2;
     const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
-    const float margin = 48.0f * s; /* left and right: ticks and their labels */
+    const float margin = HEM_UI_SLICE_MARGIN * s; /* left and right: ticks and their labels */
     const HemRect v = app->w->r_view;
-    const float fh = app->w->nk->style.font ? app->w->nk->style.font->height : 16.0f * s;
+    const float fh =
+        app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
     /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
      * the tabs then the header under them; bottom band: the colour bar with the timeline
      * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
      * covers it at zoom 1. */
-    const float tabs_band = (HEM_UI_INSET_Y + 28.0f) * s;
-    const float above = app->w->narrow_head
-                            ? tabs_band + HEM_UI_GAP * s + 2 * fh + 6.0f * s + 12.0f * s
-                            : tabs_band + fh + 12.0f * s;
-    const float colour_bar = (8.0f + 4.0f) * s + fh;
-    const float below = app->w->narrow_bottom
-                            ? (HEM_UI_INSET_Y + HEM_UI_GAP + 40.0f + 12.0f) * s + colour_bar
-                            : (HEM_UI_INSET_Y + 40.0f + 12.0f) * s;
+    const float tabs_band = (HEM_UI_INSET_Y + HEM_UI_VIEW_TABS_H) * s;
+    const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
+                                                  HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
+                                            : tabs_band + fh + HEM_UI_S3 * s;
+    const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float below =
+        app->w->narrow_bottom
+            ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
+            : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s;
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -1341,13 +1434,13 @@ static void splitter_drag(App *app) {
     const float avail = app->w->r_left.h - HEM_UI_GAP * s;
     switch (app->w->split_drag) {
     case HEM_SPLIT_LEFT:
-        L->left_w = clampf(a->left_w + dx, LEFT_MIN, LEFT_MAX);
+        L->left_w = clampf(a->left_w + dx, HEM_UI_LEFT_MIN, HEM_UI_LEFT_MAX);
         break;
     case HEM_SPLIT_RIGHT:
-        L->right_w = clampf(a->right_w - dx, RIGHT_MIN, RIGHT_MAX);
+        L->right_w = clampf(a->right_w - dx, HEM_UI_RIGHT_MIN, HEM_UI_RIGHT_MAX);
         break;
     case HEM_SPLIT_LOG:
-        L->log_h = clampf(a->log_h - dy, LOG_MIN, 4000.0f);
+        L->log_h = clampf(a->log_h - dy, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX);
         break;
     case HEM_SPLIT_LEFT_INNER:
         if (avail > 0.0f) {
@@ -1756,7 +1849,7 @@ static void button_input(App *app, int button, int action, int mods) {
             app->w->orbit_travel = 0.0;
         } else if (action == GLFW_RELEASE && app->w->orbiting) {
             app->w->orbiting = 0;
-            if (app->w->orbit_travel < 4.0 * app->w->scale && app->sim.has_scene) {
+            if (app->w->orbit_travel < HEM_UI_DRAG_SLOP * app->w->scale && app->sim.has_scene) {
                 /* a click, not a drag: select what is under the pointer */
                 const HemPick pk = hem_view3d_pick(&app->w->v3d, &app->sim.scene, app->w->mouse_x,
                                                    app->w->mouse_y);
@@ -2133,12 +2226,28 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         } else if (key == GLFW_KEY_K) {
             tl->playing = 0;
         } else {
-            if (!tl->reviewing || tl->cursor >= tl->count - 1) {
-                hem_timeline_seek(tl, 0);
-            }
-            tl->playing = 1;
-            tl->play_acc = 0.0;
+            hem_timeline_play(tl);
         }
+    } else if ((key == GLFW_KEY_I || key == GLFW_KEY_O) && timeline_shown(app) &&
+               (shift || key == GLFW_KEY_O || app->sel_kind != HEM_SEL_OBJECT)) {
+        /* the loop's in and out points at the frame on screen; Shift clears one (I with an
+         * object selected stays Isolate) */
+        HemTimeline *tl = &app->tl;
+        if (key == GLFW_KEY_I) {
+            if (shift) {
+                hem_tl_clear_in(&tl->marks);
+            } else {
+                hem_timeline_set_in_here(tl);
+            }
+        } else if (shift) {
+            hem_tl_clear_out(&tl->marks);
+        } else {
+            hem_timeline_set_out_here(tl);
+        }
+    } else if (key == GLFW_KEY_M && timeline_shown(app)) {
+        hem_timeline_marker_here(&app->tl, !shift); /* M adds a marker, Shift+M removes it */
+    } else if ((key == GLFW_KEY_UP || key == GLFW_KEY_DOWN) && timeline_shown(app)) {
+        hem_timeline_go_marker(&app->tl, key == GLFW_KEY_DOWN ? 1 : -1); /* the previous, next */
     } else if (key == GLFW_KEY_ESCAPE && app->tl.reviewing) {
         hem_timeline_live(&app->tl);
     } else if (key == GLFW_KEY_SPACE) {
@@ -2327,6 +2436,21 @@ static void wait_or_poll(App *app) {
         glfwPollEvents();
         return;
     }
+    if (app->welcome_moving) {
+        /* only the welcome screen's background moves: its next frame, at HEM_WELCOME_FPS;
+         * any input still wakes the app at once */
+        const double next = app->welcome_last + 1.0 / HEM_WELCOME_FPS - now;
+        if (next > 0.0) {
+            glfwWaitEventsTimeout(next);
+        } else {
+            glfwPollEvents();
+        }
+        const double after = glfwGetTime();
+        if (next > 0.0 && after - now < 0.9 * next) {
+            app->t_active = after; /* woken by input */
+        }
+        return;
+    }
     glfwWaitEventsTimeout(IDLE_WAIT_S);
     const double after = glfwGetTime();
     if (after - now < 0.9 * IDLE_WAIT_S) {
@@ -2365,7 +2489,7 @@ static void input_finish(App *app) {
         const double dx = app->w->mouse_x - app->w->pan_last_x,
                      dy = app->w->mouse_y - app->w->pan_last_y;
         app->w->orbit_travel += fabs(dx) + fabs(dy);
-        if (app->w->orbit_travel >= 4.0 * app->w->scale) {
+        if (app->w->orbit_travel >= HEM_UI_DRAG_SLOP * app->w->scale) {
             hem_view3d_orbit(&app->w->v3d, dx / app->w->scale, dy / app->w->scale);
         }
         app->w->pan_last_x = app->w->mouse_x;
@@ -2483,11 +2607,35 @@ static void clamp_rect(const App *app, HemRect r, uint32_t out[4]) {
     out[3] = (uint32_t)(y1 - y0);
 }
 
+/* The welcome screen's background (app/welcome_bg.h): drawn on the main window while the
+ * welcome screen is open and glass is drawn; its clock runs only while it moves. */
+static void welcome_tick(App *app) {
+    HemBackdrop *b = &app->w->backdrop;
+    const int main_w = app->win_index == 0;
+    b->welcome = hem_start_bg_shown(app);
+    b->welcome_scale = app->w->scale;
+    if (!main_w) {
+        return;
+    }
+    const double now = glfwGetTime();
+    const int focused = glfwGetWindowAttrib(app->w->window, GLFW_FOCUSED) != 0;
+    app->welcome_moving =
+        hem_welcome_moving(app->start_open, 1, focused || app->force_welcome_motion,
+                           hem_ui_glass_solid(), hem_ui_reduce_motion(), app->prefs.welcome_motion);
+    if (app->welcome_moving && app->welcome_last > 0.0 && now > app->welcome_last) {
+        /* a long gap (the window was away) resumes where it stopped, not with a jump */
+        const double dt = now - app->welcome_last;
+        b->welcome_t += dt < 0.25 ? dt : 1.0 / HEM_WELCOME_FPS;
+    }
+    app->welcome_last = now;
+}
+
 /* Upload per-frame uniforms; must happen before encoding the pass. */
 static void prepare_frame(App *app, float t) {
     /* the view is drawn over the whole canvas; the camera frames the safe area (r_view) */
     const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
     const HemRect safe = app->w->r_view;
+    welcome_tick(app);
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
     const HemRect r = app->w->r_slice;
@@ -2516,7 +2664,8 @@ static void prepare_frame(App *app, float t) {
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */
-    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3;
+    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3 ||
+                          (app->w->backdrop.welcome && app->welcome_moving);
     const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
     /* the time since this window's last frame eases the adaptive tint (glass_tint.h) */
     const double now = glfwGetTime();
@@ -2526,6 +2675,7 @@ static void prepare_frame(App *app, float t) {
                                            (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live,
                                            app->w->scale, hem_ui_glass_solid(),
                                            hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
+    app->w->glass.whole = g_glass_whole;
 }
 
 /* --drag-slice: the frames of a scripted Slice drag during a run, against a baseline of the
@@ -3032,7 +3182,7 @@ static int timeline_shot(App *app, const char *path) {
     if (!px) {
         return -1;
     }
-    const float m = 8.0f * app->w->scale;
+    const float m = HEM_UI_S2 * app->w->scale;
     int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
@@ -3063,10 +3213,11 @@ static int controls_shot(App *app, const char *prefix) {
     }
     const float s = app->w->scale;
     const HemRect sim = app->w->r_sim;
-    const HemRect parts[4] = {{sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)},
-                              app->w->r_toolbar,
-                              app->w->r_timeline,
-                              app->w->r_probes};
+    const HemRect parts[4] = {
+        {sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)}, /* token-lint: ok: a test's crop */
+        app->w->r_toolbar,
+        app->w->r_timeline,
+        app->w->r_probes};
     static const char *const names[4] = {"buttons", "switches", "scrubber", "probes"};
     int rc = 0;
     /* each coloured value on glass in the Probes panel lies inside its solid box, and the box
@@ -3119,12 +3270,62 @@ static int controls_shot(App *app, const char *prefix) {
     return rc;
 }
 
+/* --glass-check: the frame drawn again with every glass pass over the whole of its level, as
+ * before the passes were cut to each container's region (src/app/glass_region.h), must be the
+ * same to the bit (DESIGN.md, "How HEM draws glass") */
+
+static int glass_check(App *app, const uint8_t *px, uint32_t row) {
+    HemGlass *g = &app->w->glass;
+    int layers = 0;
+    for (int i = 0; i < g->n; ++i) {
+        layers += g->blur[i];
+    }
+    const int was = g->whole;
+    g->whole = 1;
+    uint32_t row2 = 0;
+    uint8_t *ref = capture_frame(app, &row2);
+    g->whole = was;
+    if (!ref || row2 != row) {
+        free(ref);
+        HEM_FAIL("glass check: cannot draw the frame again");
+        return -1;
+    }
+    const uint32_t w = (uint32_t)app->w->fb_w, h = (uint32_t)app->w->fb_h;
+    size_t differ = 0;
+    int worst = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint8_t *a = px + (size_t)y * row, *b = ref + (size_t)y * row;
+        for (uint32_t x = 0; x < w; ++x) {
+            int d = 0;
+            for (int c = 0; c < 4; ++c) {
+                const int e = abs((int)a[4 * x + c] - (int)b[4 * x + c]);
+                d = e > d ? e : d;
+            }
+            differ += d > 0;
+            worst = d > worst ? d : worst;
+        }
+    }
+    free(ref);
+    if (differ) {
+        HEM_FAIL("glass check: %zu of %u pixels differ from the whole-frame blur (at most %d)",
+                 differ, w * h, worst);
+        return -1;
+    }
+    HEM_INFO("glass check: %d blurred layer(s), every one of %u pixels the same as the "
+             "whole-frame blur",
+             layers, w * h);
+    return 0;
+}
+
 /* Render the current frame offscreen and save it as PNG (smoke test). */
 static int screenshot(App *app, const char *path) {
     uint32_t row = 0;
     uint8_t *px = capture_frame(app, &row);
     int rc = px ? hem_write_png_rgba8(path, (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, px, row)
                 : -1;
+    if (rc == 0 && g_glass_check && glass_check(app, px, row) != 0) {
+        rc = -1;
+    }
     free(px);
     if (rc == 0) {
         HEM_INFO("screenshot: wrote %s (%dx%d)", path, app->w->fb_w, app->w->fb_h);
@@ -3278,6 +3479,10 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(o, "scene_name", sim->has_scene ? sim->scene.name : "");
     cJSON_AddStringToObject(o, "file", app->current_path);
     cJSON_AddBoolToObject(o, "unsaved_changes", sim->has_scene && hem_history_unsaved(&app->hist));
+    cJSON_AddNumberToObject(o, "autosave_minutes", app->prefs.autosave_minutes);
+    if (app->recover_path[0]) {
+        cJSON_AddStringToObject(o, "recovery_offered", app->recover_path);
+    }
     cJSON_AddBoolToObject(o, "edits_not_applied", app->scene_dirty);
     if (sim->has_setup) {
         cJSON_AddNumberToObject(o, "step", hem_sim_step_index(sim));
@@ -3373,6 +3578,13 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "reduce_motion", hem_pref_mode_name(app->prefs.reduce_motion));
     cJSON_AddNumberToObject(v, "glass_transparency", app->prefs.glass_transparency);
     cJSON_AddBoolToObject(v, "refraction_bend", app->prefs.refraction_bend);
+    /* the welcome screen's background: the setting, and what it does now (moving, still, or
+     * not shown: the screen is closed or glass is solid) */
+    cJSON_AddBoolToObject(v, "welcome_motion", app->prefs.welcome_motion);
+    cJSON_AddStringToObject(v, "welcome_background",
+                            !app->main_w.backdrop.welcome ? "hidden"
+                            : app->welcome_moving         ? "moving"
+                                                          : "still");
     {
         cJSON *sys = cJSON_AddObjectToObject(v, "system_display");
         const HemOsPrefs *op = &app->os_prefs;
@@ -3471,6 +3683,33 @@ static char *agent_state(App *app) {
         const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
         cJSON_AddNumberToObject(tl, "step", app->tl.step[at]);
     }
+    {
+        /* the loop (steps of recorded frames, null when unset; first_frame and last_frame
+         * are what playback loops over) and the markers, ascending */
+        const HemTlMarks *mk = &app->tl.marks;
+        cJSON *loop = cJSON_AddObjectToObject(tl, "loop");
+        if (mk->has_in) {
+            cJSON_AddNumberToObject(loop, "in", mk->in);
+        } else {
+            cJSON_AddNullToObject(loop, "in");
+        }
+        if (mk->has_out) {
+            cJSON_AddNumberToObject(loop, "out", mk->out);
+        } else {
+            cJSON_AddNullToObject(loop, "out");
+        }
+        int first = 0, last = 0;
+        const int on = hem_tl_loop_frames(mk, app->tl.step, app->tl.count, &first, &last);
+        cJSON_AddBoolToObject(loop, "on", on);
+        if (on) {
+            cJSON_AddNumberToObject(loop, "first_frame", first);
+            cJSON_AddNumberToObject(loop, "last_frame", last);
+        }
+        cJSON *marks = cJSON_AddArrayToObject(tl, "markers");
+        for (int i = 0; i < mk->n; ++i) {
+            cJSON_AddItemToArray(marks, cJSON_CreateNumber(mk->marker[i]));
+        }
+    }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
     if (sim->has_setup) {
@@ -3503,6 +3742,86 @@ static int unsaved_work(App *app) {
     return hem_history_unsaved(&app->hist);
 }
 
+/* MCP timeline_seek's loop and markers (the bar's Loop and markers menu): loop_in and
+ * loop_out set a point at the recorded frame at or before a solver step, -1 clears it;
+ * clear_loop clears both; add_marker and remove_marker take a solver step, clear_markers
+ * drops them all; marker "next" or "previous" shows the next or previous one from the frame
+ * on screen (after any frame, fraction or step in the same request). 0, or -1 with `err`. */
+static int timeline_marks_request(App *app, const cJSON *req, int navigate, char *err,
+                                  size_t err_size) {
+    HemTimeline *tl = &app->tl;
+    if (navigate) {
+        const cJSON *mk = cJSON_GetObjectItemCaseSensitive(req, "marker");
+        if (!mk) {
+            return 0;
+        }
+        const char *dir = cJSON_GetStringValue(mk);
+        if (!dir || (strcmp(dir, "next") != 0 && strcmp(dir, "previous") != 0)) {
+            snprintf(err, err_size, "marker: next or previous");
+            return -1;
+        }
+        if (!hem_timeline_go_marker(tl, strcmp(dir, "next") == 0 ? 1 : -1)) {
+            snprintf(err, err_size, "no marker %s the frame on screen",
+                     strcmp(dir, "next") == 0 ? "after" : "before");
+            return -1;
+        }
+        return 0;
+    }
+    static const char *const keys[] = {"loop_in", "loop_out", "add_marker", "remove_marker"};
+    uint32_t at[4] = {0, 0, 0, 0};
+    int set[4] = {0, 0, 0, 0};
+    for (int k = 0; k < 4; ++k) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(req, keys[k]);
+        if (!v) {
+            continue;
+        }
+        const double lo = k < 2 ? -1.0 : 0.0;
+        if (!cJSON_IsNumber(v) || v->valuedouble < lo || v->valuedouble > 4294967295.0 ||
+            v->valuedouble != floor(v->valuedouble)) {
+            snprintf(err, err_size, "%s: a solver step, 0 or more%s", keys[k],
+                     k < 2 ? " (-1 clears it)" : "");
+            return -1;
+        }
+        if (v->valuedouble >= 0.0 && tl->count < 1) {
+            snprintf(err, err_size, "%s: nothing recorded yet: run first", keys[k]);
+            return -1;
+        }
+        set[k] = v->valuedouble < 0.0 ? -1 : 1;
+        at[k] = set[k] > 0 ? hem_timeline_snap(tl, (uint32_t)v->valuedouble) : 0;
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_loop"))) {
+        hem_tl_clear_loop(&tl->marks);
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_markers"))) {
+        tl->marks.n = 0;
+    }
+    if (set[0] < 0) {
+        hem_tl_clear_in(&tl->marks);
+    }
+    if (set[1] < 0) {
+        hem_tl_clear_out(&tl->marks);
+    }
+    if (set[0] > 0 && set[1] > 0 && at[0] > at[1]) {
+        snprintf(err, err_size, "loop_in is after loop_out");
+        return -1;
+    }
+    if (set[0] > 0) {
+        hem_tl_set_in(&tl->marks, at[0]);
+    }
+    if (set[1] > 0) {
+        hem_tl_set_out(&tl->marks, at[1]);
+    }
+    if (set[3] > 0 && hem_tl_marker_remove(&tl->marks, at[3]) != 0) {
+        snprintf(err, err_size, "remove_marker: no marker at step %u", at[3]);
+        return -1;
+    }
+    if (set[2] > 0 && hem_tl_marker_add(&tl->marks, at[2]) < 0) {
+        snprintf(err, err_size, "add_marker: at most %d markers", HEM_TL_MAX_MARKERS);
+        return -1;
+    }
+    return 0;
+}
+
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
     HemSim *sim = &app->sim;
     cJSON *req = cJSON_Parse(request ? request : "{}");
@@ -3513,6 +3832,215 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     app->start_open = 0; /* show the scene the agent works on */
     if (strcmp(a, "status") == 0) {
         /* nothing to do */
+    } else if (strcmp(a, "recent") == 0) {
+        /* the welcome screen's recent projects and scenes, with what each project says about
+         * itself (state, progress, run and recording kept) */
+        cJSON *o = cJSON_CreateObject();
+        cJSON *arr = cJSON_AddArrayToObject(o, "recent");
+        for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
+            const char *rp = app->prefs.recent[i];
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "path", rp);
+            const int exists = hem_path_is_file(rp);
+            cJSON_AddBoolToObject(e, "exists", exists);
+            HemProjectInfo info;
+            char why[256];
+            if (exists && hem_project_is_file(rp) &&
+                hem_project_peek(rp, &info, why, sizeof why) == 0) {
+                cJSON_AddItemToObject(e, "project", hem_project_info_json(&info));
+                cJSON *acts = cJSON_AddArrayToObject(e, "actions");
+                if (info.has_run && info.state != HEM_PROJECT_DONE &&
+                    info.state != HEM_PROJECT_FAILED) {
+                    cJSON_AddItemToArray(acts, cJSON_CreateString("resume"));
+                }
+                if (info.has_recording) {
+                    cJSON_AddItemToArray(acts, cJSON_CreateString("replay"));
+                }
+                cJSON_AddItemToArray(acts, cJSON_CreateString("open"));
+            }
+            cJSON_AddItemToArray(arr, e);
+        }
+        answer = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+    } else if (strcmp(a, "autosave") == 0) {
+        /* Settings > Projects > Autosave: minutes (0 off); now true autosaves at once */
+        const cJSON *mn = cJSON_GetObjectItemCaseSensitive(req, "minutes");
+        if (mn && (!cJSON_IsNumber(mn) || mn->valuedouble < 0.0 || mn->valuedouble > 60.0 ||
+                   mn->valuedouble != floor(mn->valuedouble))) {
+            rc = -1;
+            snprintf(err, err_size, "minutes is a whole number from 0 (off) to 60");
+        } else {
+            if (mn) {
+                app->prefs.autosave_minutes = (int)mn->valuedouble;
+                hem_prefs_save(&app->prefs);
+            }
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "now"))) {
+                app->autosave_at = -1e30;
+                free(app->autosave_scene); /* counts as changed */
+                app->autosave_scene = NULL;
+                autosave_tick(app);
+            }
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "minutes", app->prefs.autosave_minutes);
+            cJSON_AddStringToObject(o, "path", app->autosave_path);
+            HemProjectInfo info;
+            char why[256];
+            if (app->autosave_path[0] &&
+                hem_project_peek(app->autosave_path, &info, why, sizeof why) == 0) {
+                cJSON_AddItemToObject(o, "last", hem_project_info_json(&info));
+            }
+            answer = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
+        }
+    } else if (strcmp(a, "recovery") == 0) {
+        /* crash recovery: list what a session that did not close left, and recover or
+         * discard the one offered (the start's "Recover unsaved work?") */
+        const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "op"));
+        if (!op || strcmp(op, "list") == 0) {
+            char dir[1024];
+            cJSON *o = cJSON_CreateObject();
+            cJSON *arr = cJSON_AddArrayToObject(o, "projects");
+            if (hem_path_recovery_dir(dir, sizeof dir) == 0) {
+                HemRecovery found[16];
+                const int n = hem_recovery_scan(dir, hem_process_id(), found, 16);
+                for (int i = 0; i < n; ++i) {
+                    HemProjectInfo info;
+                    char why[256];
+                    cJSON *e = cJSON_CreateObject();
+                    cJSON_AddStringToObject(e, "path", found[i].path);
+                    if (hem_project_peek(found[i].path, &info, why, sizeof why) == 0) {
+                        cJSON_AddItemToObject(e, "project", hem_project_info_json(&info));
+                    }
+                    cJSON_AddItemToArray(arr, e);
+                }
+            }
+            cJSON_AddStringToObject(o, "offered", app->recover_path);
+            answer = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
+        } else if (strcmp(op, "recover") == 0 || strcmp(op, "discard") == 0) {
+            const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+            if (path && path[0]) {
+                char dir[1024];
+                HemRecovery found[16];
+                const int n = hem_path_recovery_dir(dir, sizeof dir) == 0
+                                  ? hem_recovery_scan(dir, hem_process_id(), found, 16)
+                                  : 0;
+                int k = -1;
+                for (int i = 0; i < n; ++i) {
+                    k = strcmp(found[i].path, path) == 0 ? i : k;
+                }
+                if (k < 0) {
+                    rc = -1;
+                    snprintf(err, err_size, "'%s' is not a recovery project (recovery op list)",
+                             path);
+                } else {
+                    hem_utf8_copy(app->recover_path, sizeof app->recover_path, found[k].path);
+                    hem_utf8_copy(app->recover_lock, sizeof app->recover_lock, found[k].lock);
+                }
+            }
+            if (rc == 0) {
+                const int recovering = strcmp(op, "recover") == 0;
+                if (recovering && unsaved_work(app) &&
+                    !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "discard_unsaved"))) {
+                    rc = -1;
+                    snprintf(err, err_size,
+                             "the open scene has unsaved changes: save it first, "
+                             "or pass discard_unsaved true");
+                } else {
+                    rc = recovery_answer(app, recovering ? 1 : 2, err, err_size);
+                    if (app->confirm_kind == HEM_CONFIRM_RECOVER) {
+                        app->confirm_open = 0; /* answered here, not in the dialog */
+                    }
+                }
+            }
+        } else {
+            rc = -1;
+            snprintf(err, err_size, "recovery op is list, recover or discard");
+        }
+    } else if (strcmp(a, "project_save") == 0 || strcmp(a, "project_open") == 0) {
+        /* File > Save, Save as, Open (MCP project_save, project_open): the parameters are the
+         * option sets op.project.save and op.project.open */
+        const int save = strcmp(a, "project_save") == 0;
+        const HemOptionSet *set = hem_option_set_find(save ? "op.project.save" : "op.project.open");
+        const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+        char target[sizeof app->current_path];
+        snprintf(target, sizeof target, "%s", path && path[0] ? path : app->current_path);
+        if (!set || hem_option_check(set, req, a, err, err_size) != 0) {
+            rc = -1;
+        } else if (save) {
+            if (!target[0]) {
+                rc = -1;
+                snprintf(err, err_size, "give a path: the scene has no project file yet");
+            } else if (is_json_path(target)) {
+                rc = -1;
+                snprintf(err, err_size, "a project is a .hem file (scene_save writes .json)");
+            } else {
+                const cJSON *rq = cJSON_GetObjectItemCaseSensitive(req, "recording");
+                const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
+                const int keep_ref = app->prefs.reference_meshes;
+                const char *mm =
+                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "meshes"));
+                if (mm) {
+                    app->prefs.reference_meshes = strcmp(mm, "reference") == 0;
+                }
+                const int rec = rq ? cJSON_IsTrue(rq) : app->prefs.save_recording;
+                /* this save's bounds (else the Settings' ones) */
+                const double keep_e = app->prefs.rec_error_e, keep_h = app->prefs.rec_error_h;
+                const cJSON *re = cJSON_GetObjectItemCaseSensitive(req, "recording_error_e");
+                const cJSON *rh = cJSON_GetObjectItemCaseSensitive(req, "recording_error_h");
+                if (cJSON_IsNumber(re)) {
+                    app->prefs.rec_error_e = re->valuedouble;
+                }
+                if (cJSON_IsNumber(rh)) {
+                    app->prefs.rec_error_h = rh->valuedouble;
+                }
+                rc = project_save(app, target, run, rec, (int)hem_option_number(set, req, "level"),
+                                  err, err_size);
+                app->prefs.rec_error_e = keep_e;
+                app->prefs.rec_error_h = keep_h;
+                app->prefs.reference_meshes = keep_ref;
+            }
+        } else {
+            const char *mode = hem_option_string(set, req, "mode");
+            const int m = mode && strcmp(mode, "resume") == 0   ? 1
+                          : mode && strcmp(mode, "replay") == 0 ? 2
+                                                                : 0;
+            const int discard =
+                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "discard_unsaved"));
+            if (!path || !path[0]) {
+                rc = -1;
+                snprintf(err, err_size, "give the path of the project or scene to open");
+            } else if (unsaved_work(app) && !discard) {
+                rc = -1;
+                snprintf(err, err_size,
+                         "the open scene has unsaved changes: save it first, or pass "
+                         "discard_unsaved true");
+            } else if (hem_project_is_file(path)) {
+                rc = project_open(app, path, m, err, err_size);
+            } else if (m != 0) {
+                rc = -1;
+                snprintf(err, err_size, "only a project (.hem) can resume or replay");
+            } else {
+                load_path(app, path);
+                if (strcmp(app->current_path, path) != 0) {
+                    rc = -1;
+                    snprintf(err, err_size, "%s",
+                             app->sim.error[0] ? app->sim.error : "not opened");
+                }
+            }
+        }
+        if (rc == 0) {
+            HemProjectInfo info;
+            char why[256];
+            if (!is_json_path(app->current_path) &&
+                hem_project_peek(app->current_path, &info, why, sizeof why) == 0) {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "path", app->current_path);
+                cJSON_AddItemToObject(o, "project", hem_project_info_json(&info));
+                answer = cJSON_PrintUnformatted(o);
+                cJSON_Delete(o);
+            }
+        }
     } else if (strcmp(a, "log") == 0) {
         /* the log panel's lines, oldest first (the last `last` of them) */
         const cJSON *last = cJSON_GetObjectItemCaseSensitive(req, "last");
@@ -3745,11 +4273,17 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         if (rc == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "recorded_plane"))) {
             hem_app_show_recorded_plane(app); /* the bar's Recorded plane */
         }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 0, err, err_size);
+        }
+        const int marks_only = !fr && !fx && !st && !pl &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "live") &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "marker");
         if (rc != 0) {
             /* (a bad speed: nothing else changes) */
         } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
             hem_timeline_live(&app->tl);
-        } else if (app->tl.count < 1) {
+        } else if (app->tl.count < 1 && !marks_only) {
             rc = -1;
             snprintf(err, err_size, "nothing recorded yet: run first");
         } else if (cJSON_IsNumber(fr)) {
@@ -3765,11 +4299,15 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                                   hem_timeline_frame_at_step(&app->tl, (uint32_t)st->valuedouble));
             }
         }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 1, err, err_size);
+        }
         if (rc == 0 && cJSON_IsBool(pl)) {
-            if (cJSON_IsTrue(pl) && !app->tl.reviewing) {
-                hem_timeline_seek(&app->tl, 0);
+            if (cJSON_IsTrue(pl)) {
+                hem_timeline_play(&app->tl); /* within the loop when one is set */
+            } else {
+                app->tl.playing = 0;
             }
-            app->tl.playing = cJSON_IsTrue(pl);
         }
     } else if (strcmp(a, "apply") == 0) {
         /* Edit > Apply edits: the grid is rebuilt from the scene as edited */
@@ -3925,6 +4463,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             const cJSON *rb = cJSON_GetObjectItemCaseSensitive(req, "refraction_bend");
             if (cJSON_IsBool(rb)) {
                 app->prefs.refraction_bend = cJSON_IsTrue(rb);
+                changed = 1;
+            }
+            const cJSON *wm = cJSON_GetObjectItemCaseSensitive(req, "welcome_motion");
+            if (cJSON_IsBool(wm)) { /* the welcome screen's Pause background */
+                app->prefs.welcome_motion = cJSON_IsTrue(wm);
                 changed = 1;
             }
             if (changed) {
@@ -4353,7 +4896,7 @@ static void fit_window_to_display(App *app) {
 static void style_for_scale(App *app) {
     nk_style_set_font(app->w->nk, &app->w->ui.font->handle);
     hem_theme_apply(app->w->nk, app->w->scale);
-    app->w->backdrop.radius = 8.0f * app->w->scale;
+    app->w->backdrop.radius = HEM_UI_R_BACKDROP * app->w->scale;
     hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                         &app->w->ui.font_small->handle);
 }
@@ -4667,6 +5210,577 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
 }
 
 /* Window > ...: a panel window toggles (open, or put back); a working area always opens. */
+/* ------------------------------------------------------------------ projects (.hem) */
+
+/* The open windows as a layout lists them (kind, view, x, y, width, height). */
+static int windows_now(const App *app, int (*wins)[6], int max) {
+    int n = 0;
+    for (int i = 0; i < app->n_wins && n < max; ++i) {
+        const HemWin *w = app->wins[i];
+        wins[n][0] = (int)w->kind;
+        wins[n][1] = w->st.view_mode;
+        glfwGetWindowPos(w->st.window, &wins[n][2], &wins[n][3]);
+        glfwGetWindowSize(w->st.window, &wins[n][4], &wins[n][5]);
+        ++n;
+    }
+    return n;
+}
+
+/* Where the run stands, as a project records it. */
+static void project_info_now(const App *app, HemProjectInfo *info) {
+    const HemSim *sim = &app->sim;
+    memset(info, 0, sizeof *info);
+    snprintf(info->title, sizeof info->title, "%s", sim->has_scene ? sim->scene.name : "");
+    snprintf(info->saved_by, sizeof info->saved_by, "app");
+    if (sim->has_setup) {
+        info->step = (long)hem_sim_step_index(sim);
+        info->steps = (long)sim->setup.steps;
+    }
+    if (app->world.w) {
+        info->time = hem_world_run_time(&app->world);
+        info->end_time = app->world.end_time;
+    }
+    switch (sim->state) {
+    case HEM_SIM_DONE:
+        info->state = HEM_PROJECT_DONE;
+        break;
+    case HEM_SIM_UNSTABLE:
+    case HEM_SIM_ERROR:
+        info->state = HEM_PROJECT_FAILED;
+        hem_utf8_copy(info->error, sizeof info->error,
+                      sim->error[0] ? sim->error : "the run became unstable");
+        break;
+    default:
+        info->state = info->step > 0 ? HEM_PROJECT_PAUSED : HEM_PROJECT_NEW;
+        break;
+    }
+    if (app->world.state == HEM_WR_ERROR) {
+        info->state = HEM_PROJECT_FAILED;
+        hem_utf8_copy(info->error, sizeof info->error, app->world.error);
+    }
+}
+
+/* Add the run's state (the electromagnetic solver and the world) to a project being written,
+ * when there is one to keep: 1 when added, 0 when there is none or it cannot be kept (with a
+ * warning), -1 when writing failed. */
+static int project_put_run(App *app, HemFileWriter *w, char *err, size_t err_size) {
+    HemSim *sim = &app->sim;
+    if (app->scene_dirty) {
+        HEM_WARN("save: the run is not kept: the scene has edits that are not applied yet");
+        return 0;
+    }
+    const int em = sim->has_solver && hem_sim_step_index(sim) > 0;
+    const int world = app->world.w && hem_world_time(app->world.w) > 0.0;
+    if (!em && !world) {
+        return 0;
+    }
+    cJSON *info = hem_project_run_info_new(&sim->scene);
+    if (!info) {
+        snprintf(err, err_size, "out of memory");
+        return -1;
+    }
+    int added = 0, rc = 0;
+    if (em) {
+        HemState st;
+        hem_state_init(&st);
+        char why[256] = "";
+        if (hem_sim_state_get(sim, &st, why, sizeof why) != 0 || !hem_state_finite(&st)) {
+            HEM_WARN("save: the run is not kept: %s", why[0] ? why : "it is not finite");
+        } else {
+            rc = hem_project_put_em(w, info, &st, "gpu", (long)hem_sim_step_index(sim),
+                                    (long)sim->setup.steps, err, err_size);
+            added = rc == 0;
+        }
+        hem_state_free(&st);
+    }
+    if (rc == 0 && world) {
+        rc = hem_project_put_world(w, info, app->world.w, err, err_size);
+        added |= rc == 0;
+    }
+    if (rc == 0 && added) {
+        rc = hem_project_put_run_info(w, info, err, err_size);
+    }
+    cJSON_Delete(info);
+    return rc != 0 ? -1 : added;
+}
+
+/* Add the timeline's recording and the probes to a project being written: 1 when added, 0 when
+ * there is none, -1 when writing failed. */
+static int project_put_recording(App *app, HemFileWriter *w, char *err, size_t err_size) {
+    HemTimeline *tl = &app->tl;
+    HemSim *sim = &app->sim;
+    if (!sim->has_setup || tl->count < 1 || tl->axis < 0 || tl->generation != sim->generation) {
+        return 0;
+    }
+    hem_sim_settle(sim);
+    const size_t plane = (size_t)tl->w * tl->h;
+    float *e = (float *)malloc(3 * plane * sizeof(float));
+    float *h = (float *)malloc(3 * plane * sizeof(float));
+    uint32_t *mat = (uint32_t *)malloc(plane * sizeof(uint32_t));
+    int rc = e && h && mat ? 0 : -1;
+    if (rc != 0) {
+        snprintf(err, err_size, "out of memory saving the recording");
+    }
+    const double be = app->prefs.rec_error_e, bh = app->prefs.rec_error_h;
+    for (int i = 0; i < tl->count && rc == 0; ++i) {
+        if (hem_timeline_read_frame(tl, i, e, h) != 0) {
+            snprintf(err, err_size, "reading recorded frame %d from the GPU failed", i);
+            rc = -1;
+        } else {
+            rc = hem_project_put_frame(w, i, e, h, plane, be, bh, err, err_size);
+        }
+    }
+    HemRecordingInfo info;
+    memset(&info, 0, sizeof info);
+    info.axis = tl->axis;
+    info.index = tl->index;
+    info.width = tl->w;
+    info.height = tl->h;
+    info.count = tl->count;
+    info.steps = tl->step;
+    info.interval = tl->interval;
+    info.dt = sim->setup.dt;
+    info.bound_e = be;
+    info.bound_h = bh;
+    info.nprobe = sim->setup.nprobe;
+    info.probe_steps = sim->probe_upto;
+    if (rc == 0) {
+        const int have_mat = hem_timeline_read_materials(tl, mat) == 0;
+        rc = hem_project_put_recording(w, &info, have_mat ? mat : NULL,
+                                       sim->probe_upto && sim->probe_hist ? sim->probe_hist : NULL,
+                                       err, err_size);
+    }
+    free(e);
+    free(h);
+    free(mat);
+    return rc == 0 ? 1 : -1;
+}
+
+/* Take a project's recording back into the timeline (and the probes, when the run did not
+ * bring them); `replay`: play it from the first frame. */
+static void project_get_recording(App *app, HemFile *f, const char *path, int replay) {
+    HemRecordingInfo ri;
+    char err[512] = "";
+    const int got = hem_project_recording(f, &ri, err, sizeof err);
+    if (got != 0) {
+        if (got < 0) {
+            HEM_WARN("open %s: the recording is not opened: %s", path, err);
+        }
+        if (replay) {
+            hem_app_notice(app, HEM_COL_WARN, "%s holds no recording to replay", path);
+        }
+        return;
+    }
+    HemTimeline *tl = &app->tl;
+    HemSim *sim = &app->sim;
+    if (hem_timeline_load_begin(tl, sim, ri.axis, ri.index, ri.interval) != 0 ||
+        tl->w != ri.width || tl->h != ri.height) {
+        HEM_WARN("open %s: the recording does not fit this scene's grid", path);
+        hem_timeline_clear(tl);
+        hem_recording_info_free(&ri);
+        return;
+    }
+    const size_t plane = (size_t)ri.width * ri.height;
+    float *e = (float *)malloc(3 * plane * sizeof(float));
+    float *h = (float *)malloc(3 * plane * sizeof(float));
+    int ok = e && h;
+    for (int i = 0; ok && i < ri.count && i < tl->cap; ++i) {
+        ok = hem_project_read_frame(f, &ri, i, e, h, err, sizeof err) == 0 &&
+             hem_timeline_load_frame(tl, ri.steps[i], e, h) == 0;
+    }
+    free(e);
+    free(h);
+    if (ok && ri.has_materials) {
+        uint32_t *mat = (uint32_t *)malloc(plane * sizeof(uint32_t));
+        if (mat && hem_project_read_rec_materials(f, &ri, mat, err, sizeof err) == 0) {
+            hem_timeline_load_materials(tl, mat);
+        }
+        free(mat);
+    }
+    if (!ok) {
+        HEM_WARN("open %s: the recording is not opened: %s", path, err[0] ? err : "out of memory");
+        hem_timeline_clear(tl);
+        hem_recording_info_free(&ri);
+        return;
+    }
+    tl->bound_e = ri.bound_e;
+    tl->bound_h = ri.bound_h;
+    /* the probes, when the run did not bring them back */
+    if (sim->probe_upto == 0 && sim->probe_hist && ri.nprobe == sim->setup.nprobe &&
+        ri.probe_steps > 0 && ri.probe_steps <= sim->setup.steps &&
+        hem_project_read_rec_probes(f, &ri, sim->probe_hist, err, sizeof err) == 0) {
+        sim->probe_upto = ri.probe_steps;
+    }
+    /* the view on the recorded plane */
+    app->main_w.view.axis = ri.axis;
+    app->main_w.view.index = ri.index;
+    if (ri.bound_e > 0.0 || ri.bound_h > 0.0) {
+        HEM_INFO("open %s: the recording keeps E within %g V/m and H within %g A/m", path,
+                 ri.bound_e, ri.bound_h);
+    }
+    if (replay) {
+        if (app->main_w.view_mode != 0 && app->main_w.view_mode != 3) {
+            app->main_w.view_mode = 0;
+        }
+        hem_timeline_seek(tl, 0);
+        tl->playing = 1;
+        tl->play_acc = 0.0;
+    }
+    HEM_INFO("open %s: %d recorded frames", path, tl->count);
+    hem_recording_info_free(&ri);
+}
+
+/* Take a project's run back: the solver paused at its step (or done), the world at its time. */
+static void project_get_run(App *app, HemFile *f, const char *path) {
+    char err[512] = "";
+    cJSON *info = hem_project_get_run_info(f, err, sizeof err);
+    if (!info) {
+        if (err[0]) {
+            HEM_WARN("open %s: the run is not resumed: %s", path, err);
+        }
+        return;
+    }
+    if (hem_project_check_scene(info, &app->sim.scene, err, sizeof err) != 0) {
+        HEM_WARN("open %s: %s", path, err);
+        cJSON_Delete(info);
+        return;
+    }
+    HemState st;
+    const int em = hem_project_get_em(f, info, "gpu", &st, err, sizeof err);
+    if (em == 0 && hem_sim_state_set(&app->sim, &st, err, sizeof err) == 0) {
+        HEM_INFO("open %s: the run is back at step %u of %u", path, hem_sim_step_index(&app->sim),
+                 app->sim.setup.steps);
+    } else if (em != 1) {
+        HEM_WARN("open %s: the run is not resumed: %s", path, err);
+    }
+    hem_state_free(&st);
+    if (app->world.w) {
+        const int wr = hem_project_get_world(f, info, app->world.w, err, sizeof err);
+        if (wr == 0) {
+            const double t = hem_world_time(app->world.w);
+            app->world.state = app->world.end_time > 0.0 && t >= app->world.end_time * (1.0 - 1e-12)
+                                   ? HEM_WR_DONE
+                                   : HEM_WR_PAUSED;
+            ++app->world.serial;
+            HEM_INFO("open %s: the world is back at t = %g s", path, t);
+        } else if (wr != 1) {
+            HEM_WARN("open %s: the world is not resumed: %s", path, err);
+        }
+    }
+    cJSON_Delete(info);
+}
+
+/* Save the open scene, the view settings and the layout as a project at `path`, which becomes
+ * the scene's file; with `run`, the run's state too, so it resumes bit for bit. `recording`:
+ * the run's recording (a later part of Phase 11b). 0, or -1 with the reason. */
+/* ------------------------------------------------------------------ autosave and recovery */
+
+static long run_step_now(const App *app) {
+    return app->sim.has_setup ? (long)hem_sim_step_index(&app->sim) : 0;
+}
+
+/* The work was saved to its own file: the autosave copy is no longer needed until it changes
+ * again. */
+static void autosave_saved(App *app) {
+    free(app->autosave_scene);
+    app->autosave_scene = app->sim.has_scene ? hem_scene_to_json(&app->sim.scene) : NULL;
+    app->autosave_step = run_step_now(app);
+    app->autosave_wtime = hem_world_run_time(&app->world);
+    if (app->autosave_path[0]) {
+        (void)remove(app->autosave_path);
+    }
+}
+
+static int project_write(App *app, const char *p, int run, int recording, int level, int autosave,
+                         char *err, size_t err_size);
+
+/* Autosave (Settings > Projects): every so many minutes, when the scene or the run changed
+ * since the last save or autosave, the work goes to this session's recovery project. */
+static void autosave_tick(App *app) {
+    if (app->prefs.read_only || app->prefs.autosave_minutes <= 0 || !app->autosave_path[0] ||
+        !app->sim.has_scene || app->confirm_open || app->sim.sweep_active) {
+        return;
+    }
+    const double now = glfwGetTime();
+    if (now - app->autosave_at < 60.0 * app->prefs.autosave_minutes) {
+        return;
+    }
+    app->autosave_at = now;
+    char *scene = hem_scene_to_json(&app->sim.scene);
+    const long step = run_step_now(app);
+    const double wt = hem_world_run_time(&app->world);
+    const int changed = scene && (!app->autosave_scene || strcmp(scene, app->autosave_scene) != 0 ||
+                                  step != app->autosave_step || wt != app->autosave_wtime);
+    if (!changed) {
+        free(scene);
+        return;
+    }
+    char err[512] = "";
+    const double t0 = hem_clock_seconds();
+    if (project_write(app, app->autosave_path, app->prefs.save_run, 0, 1, 1, err, sizeof err) !=
+        0) {
+        HEM_WARN("autosave: %s", err);
+        free(scene);
+        return;
+    }
+    free(app->autosave_scene);
+    app->autosave_scene = scene;
+    app->autosave_step = step;
+    app->autosave_wtime = wt;
+    HEM_INFO("autosaved to %s in %.2f s", app->autosave_path, hem_clock_seconds() - t0);
+}
+
+/* Offer the next recovery project a session that did not close left behind (one at a time:
+ * the dialog's answer comes back through recovery_answer). */
+static void recovery_offer(App *app) {
+    if (app->confirm_open || app->recover_path[0] ||
+        (app->prefs.read_only && !app->recover_in_scripted)) {
+        return;
+    }
+    char dir[1024];
+    if (hem_path_recovery_dir(dir, sizeof dir) != 0) {
+        return;
+    }
+    HemRecovery found[4];
+    const int n = hem_recovery_scan(dir, hem_process_id(), found, 4);
+    for (int i = 0; i < n; ++i) {
+        HemProjectInfo info;
+        char err[256];
+        if (hem_project_peek(found[i].path, &info, err, sizeof err) != 0) {
+            if (app->prefs.read_only) {
+                continue; /* a scripted run changes nothing */
+            }
+            HEM_WARN("recovery: %s cannot be read (%s); it is removed", found[i].path, err);
+            hem_recovery_remove(found[i].path, found[i].lock);
+            continue;
+        }
+        hem_utf8_copy(app->recover_path, sizeof app->recover_path, found[i].path);
+        hem_utf8_copy(app->recover_lock, sizeof app->recover_lock, found[i].lock);
+        app->confirm_kind = HEM_CONFIRM_RECOVER;
+        app->confirm_open = 1;
+        app->confirm_choice = 0;
+        app->pending = HEM_PENDING_NONE;
+        HEM_INFO("recovery: %s (%s, autosaved %s) is waiting", found[i].path, info.title,
+                 info.modified);
+        return;
+    }
+}
+
+/* Recover (1), discard (2) or keep for later (3) the offered recovery project. 0, or -1 with
+ * the reason. */
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size);
+static int recovery_answer(App *app, int choice, char *err, size_t err_size) {
+    if (!app->recover_path[0]) {
+        snprintf(err, err_size, "there is no work to recover");
+        return -1;
+    }
+    int rc = 0;
+    if (choice == 1) {
+        HemProjectInfo info;
+        const int peeked = hem_project_peek(app->recover_path, &info, err, err_size) == 0;
+        rc = peeked ? project_open(app, app->recover_path, 0, err, err_size) : -1;
+        if (rc == 0) {
+            /* the work belongs to its own file (or to none) and is not saved there yet */
+            hem_utf8_copy(app->current_path, sizeof app->current_path, info.origin);
+            hem_utf8_copy(app->path_edit, sizeof app->path_edit, info.origin);
+            hem_utf8_copy(app->sim.source, sizeof app->sim.source,
+                          info.origin[0] ? info.origin : "recovered");
+            app->project_created[0] = '\0';
+            hem_history_mark_unsaved(&app->hist);
+            hem_app_notice(app, HEM_COL_ACCENT, "Recovered %s; save it to keep it",
+                           info.title[0] ? info.title : "your work");
+            hem_recovery_remove(app->recover_path, app->recover_lock);
+        }
+    } else if (choice == 2) {
+        hem_recovery_remove(app->recover_path, app->recover_lock);
+        HEM_INFO("recovery: %s discarded", app->recover_path);
+    }
+    app->recover_path[0] = app->recover_lock[0] = '\0';
+    return rc;
+}
+
+/* A normal exit: this session's recovery project and lock go. */
+static void recovery_end(App *app) {
+    hem_recovery_remove(app->autosave_path, app->autosave_lock);
+    app->autosave_path[0] = app->autosave_lock[0] = '\0';
+    free(app->autosave_scene);
+    app->autosave_scene = NULL;
+}
+
+/* Write the project to `p` (Save, Save as, autosave). `autosave`: an autosave of this
+ * session's work (the meta says so, and where the work belongs). 0, or -1 with the reason. */
+static int project_write(App *app, const char *p, int run, int recording, int level, int autosave,
+                         char *err, size_t err_size) {
+    HemSim *sim = &app->sim;
+    HemProject pr;
+    hem_project_init(&pr);
+    pr.scene = hem_scene_to_json(&sim->scene);
+    pr.settings = hem_app_settings_capture(app);
+    int wins[HEM_PREFS_WINS][6];
+    const int nw = windows_now(app, wins, HEM_PREFS_WINS);
+    pr.layout = hem_app_layout_capture(app, (const int(*)[6])wins, nw);
+    pr.reference_meshes = app->prefs.reference_meshes;
+    project_info_now(app, &pr.info);
+    if (autosave) {
+        pr.info.autosave = 1;
+        snprintf(pr.info.origin, sizeof pr.info.origin, "%s", app->current_path);
+        if (sim->state == HEM_SIM_RUNNING || app->world.state == HEM_WR_RUNNING) {
+            pr.info.state = HEM_PROJECT_RUNNING;
+        }
+    }
+    HemFileWriter *w =
+        pr.scene && pr.settings && pr.layout
+            ? hem_project_begin(p, &pr,
+                                app->project_created[0] && !autosave ? app->project_created : NULL,
+                                err, err_size)
+            : NULL;
+    if (!pr.scene || !pr.settings || !pr.layout) {
+        snprintf(err, err_size, "out of memory");
+    }
+    hem_file_writer_level(w, level);
+    int rc = w ? 0 : -1;
+    if (rc == 0 && run) {
+        const int kept = project_put_run(app, w, err, err_size);
+        rc = kept < 0 ? -1 : 0;
+        pr.info.has_run = kept > 0;
+    }
+    if (rc == 0 && recording) {
+        const int kept = project_put_recording(app, w, err, err_size);
+        rc = kept < 0 ? -1 : 0;
+        pr.info.has_recording = kept > 0;
+    }
+    if (rc == 0) {
+        rc = hem_project_finish(w, &pr.info, err, err_size);
+    } else {
+        hem_file_writer_abort(w);
+    }
+    hem_project_free(&pr);
+    return rc;
+}
+
+static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
+                        size_t err_size) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        snprintf(err, err_size, "there is no scene to save");
+        return -1;
+    }
+    char p[sizeof app->current_path];
+    snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
+    if (project_write(app, p, run, recording, level, 0, err, err_size) != 0) {
+        return -1;
+    }
+    if (!app->project_created[0]) {
+        HemProjectInfo back;
+        char why[256];
+        if (hem_project_peek(p, &back, why, sizeof why) == 0) {
+            snprintf(app->project_created, sizeof app->project_created, "%s", back.created);
+        }
+    }
+    snprintf(sim->source, sizeof sim->source, "%s", p);
+    snprintf(app->current_path, sizeof app->current_path, "%s", p);
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    hem_history_track(&app->hist, &sim->scene);
+    hem_history_mark_saved(&app->hist);
+    hem_prefs_add_recent(&app->prefs, p);
+    autosave_saved(app);
+    HEM_INFO("project saved to %s", p);
+    hem_app_notice(app, HEM_COL_ACCENT, "Saved %s", p);
+    return 0;
+}
+
+/* Open a project: its scene, its run paused where it stopped, then its settings and layout
+ * (windows on the next frame). `mode`: 0 open, 1 resume (the run goes on at once; 2 replay
+ * joins in a later part of Phase 11b). 0, or -1 with the reason (the open scene is kept). */
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size) {
+    char p[sizeof app->current_path];
+    snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
+    HemProject pr;
+    HemFile *f = NULL;
+    char warning[512] = "";
+    if (hem_project_load(p, &pr, &f, warning, sizeof warning, err, err_size) != 0) {
+        HEM_FAIL("open: %s: %s", p, err);
+        return -1;
+    }
+    if (hem_sim_load_text_in(&app->sim, pr.scene, p) != 0) {
+        snprintf(err, err_size, "%s", app->sim.error);
+        hem_file_close(f);
+        hem_project_free(&pr);
+        return -1;
+    }
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    loaded(app);
+    snprintf(app->project_created, sizeof app->project_created, "%s", pr.info.created);
+    project_get_run(app, f, p);
+    project_get_recording(app, f, p, mode == 2);
+    hem_file_close(f);
+    if (mode == 1) {
+        /* Resume: the run goes on where it stopped */
+        if (app->sim.state == HEM_SIM_PAUSED) {
+            app->sim.state = HEM_SIM_RUNNING;
+        }
+        if (app->world.state == HEM_WR_PAUSED) {
+            app->world.state = HEM_WR_RUNNING;
+        }
+        if (!pr.info.has_run) {
+            hem_app_notice(app, HEM_COL_WARN, "%s holds no run to resume; it opened as saved", p);
+        }
+    }
+    if (pr.settings) {
+        hem_app_settings_apply(app, pr.settings);
+    }
+    if (pr.layout) {
+        app->n_pending_wins = hem_app_layout_apply(app, pr.layout, app->pending_wins, 6);
+        app->request_wins_restore = 1;
+        const int focus = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pr.layout, "focus"));
+        if (focus != app->focus) {
+            hem_app_toggle_focus(app);
+        }
+    }
+    if (!hem_app_selection_valid(app)) {
+        app->sel_kind = 0;
+    }
+    if (warning[0]) {
+        HEM_WARN("open %s: %s", p, warning);
+    }
+    hem_prefs_add_recent(&app->prefs, p);
+    HEM_INFO("project %s opened (%s, %s)", p, pr.info.title, hem_project_state_name(pr.info.state));
+    hem_project_free(&pr);
+    return 0;
+}
+
+/* File > Export > Scene (.json): the scene alone, for other tools and older HEM; the open
+ * file stays the scene's file. */
+static void export_scene(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    char path[sizeof app->path_edit];
+    char name[160];
+    snprintf(name, sizeof name, "%s.json", sim->scene.name[0] ? sim->scene.name : "scene");
+    for (char *q = name; *q; ++q) {
+        if (*q == '/' || *q == '\\' || *q == ':') {
+            *q = '_';
+        }
+    }
+    const HemDialogResult r = hem_dialog_save_json("Export scene", name, path, sizeof path);
+    if (r == HEM_DIALOG_UNAVAILABLE) {
+        HEM_WARN("no native file dialog available (on Linux install zenity or kdialog)");
+        return;
+    }
+    if (r != HEM_DIALOG_OK) {
+        return;
+    }
+    char err[512];
+    if (hem_scene_save_json(&sim->scene, path, err, sizeof err) != 0) {
+        HEM_FAIL("export: %s", err);
+        return;
+    }
+    HEM_INFO("scene exported to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "Scene written to %s", path);
+}
+
 static void window_toggle(App *app, HemWinKind kind, int view_mode) {
     if (kind != HEM_WIN_VIEW) {
         for (int i = 0; i < app->n_wins; ++i) {
@@ -6177,10 +7291,22 @@ int main(int argc, char **argv) {
     app.log_follow = 1;
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
+    app.recover_in_scripted = args.offer_recovery;
     if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
         hem_prefs_defaults(&app.prefs);
     } else {
         hem_prefs_load(&app.prefs);
+    }
+    if (!app.prefs.read_only) {
+        /* this session's recovery project and lock (autosave; app/recovery.h) */
+        char dir[1024];
+        if (hem_path_recovery_dir(dir, sizeof dir) != 0 ||
+            hem_recovery_begin(dir, hem_process_id(), app.autosave_path, sizeof app.autosave_path,
+                               app.autosave_lock, sizeof app.autosave_lock) != 0) {
+            HEM_WARN("autosave: no recovery folder; work is not autosaved");
+            app.autosave_path[0] = app.autosave_lock[0] = '\0';
+        }
+        app.autosave_at = glfwGetTime();
     }
     if (args.ui_size > 0) {
         app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
@@ -6190,6 +7316,8 @@ int main(int argc, char **argv) {
     app.force_reduce_transparency = args.reduce_transparency;
     app.force_increase_contrast = args.increase_contrast;
     app.force_reduce_motion = args.reduce_motion;
+    app.force_welcome_motion = args.welcome_motion;
+    app.w->backdrop.welcome_t = args.welcome_time;
     {
         /* screen readers: the tree is built while the switch is on (Settings > General, on
          * unless switched off), or while the accessibility check reads it */
@@ -6207,6 +7335,7 @@ int main(int argc, char **argv) {
     }
     g_a11y.on = args.a11y;
     if (args.scene) {
+        app.load_mode = args.open_mode;
         load_path(&app, args.scene);
     }
     if (!app.sim.has_scene) {
@@ -6429,7 +7558,13 @@ int main(int argc, char **argv) {
             app.confirm_open = 0;
             /* the path field may hold the file about to be opened: Save must write to the
              * scene's own file, and Cancel leaves the field as it was */
-            if (app.confirm_kind == HEM_CONFIRM_RESET) {
+            if (app.confirm_kind == HEM_CONFIRM_RECOVER) {
+                char err[512] = "";
+                if (recovery_answer(&app, choice, err, sizeof err) != 0) {
+                    hem_app_notice(&app, HEM_COL_ALERT, "Not recovered: %s", err);
+                }
+                app.pending = HEM_PENDING_NONE;
+            } else if (app.confirm_kind == HEM_CONFIRM_RESET) {
                 if (choice != 2) {
                     app.pending = HEM_PENDING_NONE; /* cancelled: keep the run */
                 }
@@ -6592,6 +7727,29 @@ int main(int argc, char **argv) {
                 window_close(&app, app.n_wins - 1, 1);
             }
         }
+        if (app.request_wins_restore) {
+            /* an opened project's windows: those open now close, its own open */
+            app.request_wins_restore = 0;
+            while (app.n_wins > 0) {
+                window_close(&app, app.n_wins - 1, 1);
+            }
+            for (int i = 0; i < app.n_pending_wins && i < 6; ++i) {
+                const int *v = app.pending_wins[i];
+                if (v[0] >= 0 && v[0] < HEM_WIN_KINDS) {
+                    (void)window_open(&app, (HemWinKind)v[0], v[1], v + 2);
+                }
+            }
+            app.n_pending_wins = 0;
+        }
+        if (app.request_export_scene) {
+            app.request_export_scene = 0;
+            export_scene(&app);
+        }
+        if (!app.recover_scanned && app.frame > 2 && !app.tour.active) {
+            app.recover_scanned = 1;
+            recovery_offer(&app);
+        }
+        autosave_tick(&app);
         if (app.request_window_close) {
             const int k = app.request_window_close - 1;
             app.request_window_close = 0;
@@ -6646,6 +7804,15 @@ int main(int argc, char **argv) {
         hem_timeline_update(&app.tl, ui_clock(&app, frame_dt), hem_timeline_fps(app.tl.speed));
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
+        }
+        if (args.smoke_frames > 0 && args.timeline_marks && app.frame == args.smoke_frames - 8 &&
+            app.tl.count > 1) {
+            const int last = app.tl.count - 1;
+            hem_tl_set_in(&app.tl.marks, app.tl.step[last / 4]);
+            hem_tl_set_out(&app.tl.marks, app.tl.step[3 * last / 4]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 10]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 2]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[9 * last / 10]);
         }
         if (args.gesture && args.smoke_frames > 0) {
             smoke_gesture(&app, app.frame - (args.smoke_frames - 24));
@@ -6802,9 +7969,12 @@ int main(int argc, char **argv) {
             } else if (t_count >= 0.0 && t >= t_count + args.idle_test) {
                 const double span = t - t_count;
                 const long frames = app.frame - f_count;
-                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second)", frames, span,
-                         (double)frames / span);
-                if ((double)frames / span > 4.0) {
+                /* the welcome screen's background moving: frames at its rate, no more */
+                const double most = app.welcome_moving ? 1.2 * HEM_WELCOME_FPS : 4.0;
+                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second, at most %.0f%s)", frames,
+                         span, (double)frames / span, most,
+                         app.welcome_moving ? ", the welcome background moving" : "");
+                if ((double)frames / span > most) {
                     HEM_FAIL("idle: the app kept drawing with nothing to show");
                     rc = 1;
                 }
@@ -6887,6 +8057,9 @@ done:
         }
     }
     hem_agent_stop(&app);
+    recovery_end(&app);
+    free(app.recent_info);
+    app.recent_info = NULL;
     hem_a11y_adapter_free(app.main_w.a11y);
     app.main_w.a11y = NULL;
     hem_a11y_ui_free(app.main_w.a11y_ui);

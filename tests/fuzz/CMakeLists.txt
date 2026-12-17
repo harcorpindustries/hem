@@ -45,4 +45,5 @@ hem_fuzzer(stl SOURCES fuzz_stl.c SEEDS ${CMAKE_SOURCE_DIR}/examples/meshes/*.st
 hem_fuzzer(wav SOURCES fuzz_wav.c)
 hem_fuzzer(parse_num SOURCES fuzz_parse_num.c)
 hem_fuzzer(checkpoint SOURCES fuzz_checkpoint.c)
+hem_fuzzer(hemfile SOURCES fuzz_hemfile.c LIBS hem_zstd)
 hem_fuzzer(mcp SOURCES fuzz_mcp.c LIBS hem_mcp hem_cjson)
