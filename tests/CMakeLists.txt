@@ -350,7 +350,7 @@ add_test(NAME unit.cli_struct COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/struct_seismic.json --until 0.02 --window 0.01
          --st-device cpu --struct mechanisms=2 --st-probes ${CMAKE_BINARY_DIR}/cli_st.csv)
 add_test(NAME unit.cli_struct_static COMMAND hem-cli world
-         ${CMAKE_SOURCE_DIR}/examples/world/struct_bracket.json --st-device cpu
+         ${CMAKE_SOURCE_DIR}/examples/world/struct_bracket_cli.json --st-device cpu
          --struct tolerance=1e-9)
 add_test(NAME unit.cli_struct_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/struct_seismic.json --struct courant=2)

@@ -447,7 +447,7 @@ static void test_checkpoint(void) {
 /* The example scenes load and solve: the bracket on its wall bends down under its loads, and
  * its modes come out positive and ascending. */
 static void test_examples(const char *dir) {
-    static const char *const names[] = {"struct_bracket.json", "struct_bracket_modes.json"};
+    static const char *const names[] = {"struct_bracket_cli.json", "struct_bracket_modes.json"};
     for (size_t i = 0; dir && i < sizeof names / sizeof names[0]; ++i) {
         char path[1024], err[1024] = "";
         snprintf(path, sizeof path, "%s/world/%s", dir, names[i]);

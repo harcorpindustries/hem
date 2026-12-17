@@ -190,7 +190,7 @@ direction); the fields show mode `mode_shown` scaled to a largest displacement o
 - **CLI**: `hem-cli world scene.json` with `--struct KEY=VALUE` (every structures module),
   `--st-device`, `--st-probes FILE.csv`; a report of each structures module is printed after
   the run.
-- **Examples**: `examples/world/struct_bracket.json` (a steel bracket bolted to a concrete
+- **Examples**: `examples/world/struct_bracket_cli.json` (a steel bracket bolted to a concrete
   wall, held where it touches the wall, under a pressure, a point load and its own weight) and
   `examples/world/struct_bracket_modes.json` (its natural frequencies), besides the waves of
   `struct_seismic.json` and `struct_ultrasound.json`.
