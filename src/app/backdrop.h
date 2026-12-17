@@ -9,6 +9,10 @@ typedef struct HemBackdrop {
     WGPUBindGroup bind_group;
     WGPUBuffer uniforms;
     float radius; /* card corner radius in framebuffer pixels */
+    /* the welcome screen's background instead of the card (src/app/welcome_bg.h) */
+    int welcome;
+    float welcome_scale; /* the window's scale */
+    double welcome_t;    /* its time, s: it advances only while it moves */
 } HemBackdrop;
 
 int hem_backdrop_init(HemBackdrop *b, HemGpu *gpu, WGPUTextureFormat format);
