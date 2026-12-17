@@ -106,6 +106,12 @@ add_test(NAME unit.fluid_proj_convection COMMAND test_fluid_proj_heat convection
 add_test(NAME unit.fluid_proj_cylinder COMMAND test_fluid_proj_heat cylinder)
 set_tests_properties(unit.fluid_proj_heat unit.fluid_proj_convection unit.fluid_proj_cylinder
                      PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the compressible solver: Sod's shock tube against the exact Riemann solution, orders of
+# accuracy, the speed of sound, Couette flow, conservation, checkpoints
+hem_test_exe(test_fluid_comp unit/test_fluid_comp.c)
+target_link_libraries(test_fluid_comp PRIVATE hem_cjson)
+add_test(NAME unit.fluid_comp COMMAND test_fluid_comp)
+set_tests_properties(unit.fluid_comp PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # heat and scalars in the fluid module: conduction, a puff in a stream, sources, natural
 # convection against de Vahl Davis (on Earth and on Mars), the onset of Rayleigh-Benard
 # convection, and a heat module coupled to the flow (conjugate heat transfer)
@@ -411,6 +417,13 @@ add_test(NAME unit.cli_fluid_two_solvers COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/fluid_convection_two_solvers.json --until 0.5
          --window 0.25)
 set_tests_properties(unit.cli_fluid_two_solvers PROPERTIES LABELS "unit" TIMEOUT 300)
+# the compressible examples: a shock tube and a blast in a street
+add_test(NAME unit.cli_fluid_shock_tube COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_shock_tube.json)
+add_test(NAME unit.cli_fluid_blast COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_blast.json --until 0.001 --window 0.0005)
+set_tests_properties(unit.cli_fluid_shock_tube unit.cli_fluid_blast PROPERTIES LABELS "unit"
+                                                                    TIMEOUT 300)
 set_tests_properties(unit.cli_fluid PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_fluid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 
@@ -540,6 +553,22 @@ add_test(NAME gpu.fluid COMMAND test_gpu_fluid ${CMAKE_SOURCE_DIR}/examples)
 # core it takes loses touch with GitHub (macos-x64 did, twice)
 set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800
                                           ENVIRONMENT "HEM_THREADS=2")
+# the projection solver on the GPU against the CPU reference; the cavity (Ghia) and natural
+# convection at Ra 1e5 (de Vahl Davis) on the GPU; checkpoints bit for bit
+hem_test_exe(test_gpu_fluid_proj gpu/test_gpu_fluid_proj.c)
+target_link_libraries(test_gpu_fluid_proj PRIVATE hem_cjson)
+# every pull request: the GPU against the CPU and checkpoints; nightly: also the cavity and the
+# convection (thousands of steps on the software adapters)
+add_test(NAME gpu.fluid_proj COMMAND test_gpu_fluid_proj --fast)
+set_tests_properties(gpu.fluid_proj PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+add_test(NAME gpu.fluid_proj_full COMMAND test_gpu_fluid_proj)
+set_tests_properties(gpu.fluid_proj_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
+# the compressible solver on the GPU against the CPU reference; Sod on the GPU; conservation;
+# checkpoints bit for bit
+hem_test_exe(test_gpu_fluid_comp gpu/test_gpu_fluid_comp.c)
+target_link_libraries(test_gpu_fluid_comp PRIVATE hem_cjson)
+add_test(NAME gpu.fluid_comp COMMAND test_gpu_fluid_comp)
+set_tests_properties(gpu.fluid_comp PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)

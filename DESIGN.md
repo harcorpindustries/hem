@@ -2295,6 +2295,11 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   (`src/app/results.c`). It is 540 px wide, narrower in a narrow viewport, where the labels
   shorten to Slice / 3D / Far / S-par. / Phot. / Sound. The other
   views replace the field slice and keep the same rounded card behind them.
+- **Flow view** (`src/app/flow_view.c`): its quantity list holds only what the module publishes,
+  so a compressible run adds **Mach number** (viridis, like every magnitude) and its side bar
+  swaps the lattice Boltzmann solver's relaxation time for the density range (kg/m³), the sound
+  speed and the gas's heat capacity ratio, each row with its unit. Agents pick the same quantity
+  with `app_control` view `flow_quantity: mach`.
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
 - **Far field:**
