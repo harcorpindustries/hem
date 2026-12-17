@@ -540,6 +540,13 @@ set_tests_properties(gpu.reduce gpu.reduce_workgroup PROPERTIES LABELS "gpu" TIM
 hem_test_exe(test_reduce_variant unit/test_reduce_variant.c)
 add_test(NAME unit.reduce_variant COMMAND test_reduce_variant)
 set_tests_properties(unit.reduce_variant PROPERTIES LABELS "unit" TIMEOUT 60)
+# the FDTD preview precision (16-bit field storage): conversions (unit), accuracy against full
+# precision, slices and saved runs (gpu)
+hem_test_exe(test_gpu_f16 gpu/test_gpu_f16.c)
+add_test(NAME unit.half_convert COMMAND test_gpu_f16 --convert)
+set_tests_properties(unit.half_convert PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.f16_preview COMMAND test_gpu_f16 --gpu)
+set_tests_properties(gpu.f16_preview PROPERTIES LABELS "gpu" TIMEOUT 900)
 # shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)

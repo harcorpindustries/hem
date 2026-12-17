@@ -545,6 +545,8 @@ static void describe(McpJob *job, cJSON *o) {
         cJSON_AddNumberToObject(s, "gpu_mb", (double)in->gpu_bytes / 1048576.0);
         cJSON_AddNumberToObject(s, "dft_decimation", in->dft_decimation);
         cJSON_AddBoolToObject(s, "gpu_tiling", in->gpu_tiling);
+        cJSON_AddStringToObject(s, "precision",
+                                in->field_precision == HEM_PRECISION_PREVIEW ? "preview" : "full");
         cJSON_AddNumberToObject(s, "gpus", in->gpu_count);
         cJSON_AddNumberToObject(s, "halo", in->gpu_halo);
         cJSON *res = cJSON_AddObjectToObject(o, "results");

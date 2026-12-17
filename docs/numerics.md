@@ -123,3 +123,37 @@ precision below about `1e-7 diag |x| / |b|` (a few 1e-4 on a 64 x 64 Poisson pro
 "Precision" above), while the recurrence's keeps falling as the solution improves; the solution
 itself is what the tests compare. The GPU uploads the CPU's levels, so both run the
 same cycle; its scalars, means and vectors stay on the GPU.
+
+## Preview precision
+
+`solver.precision: "preview"` ([scene-format.md](scene-format.md#solver)) keeps the FDTD
+solver's E and H in 16-bit floats (binary16 of [IEEE 754-2019](standards.md#ieee-754)) on the
+GPU, with H stored as 256 H; every kernel reads them into 32-bit floats, computes as at full
+precision and rounds the result back. The kernels reach the fields only through `ldE`, `stE`,
+`ldH` and `stH` (`shaders/fdtd.wgsl`, `shaders/reduce.wgsl`): at full precision these are
+plain loads and stores, and the results stay bit-identical to before (the `bench_gpu` digests
+of `box`, `rcs` and `plasma` are unchanged). The preview variant changes two lines and adds
+`enable f16;` (`hem_fdtd_half_variant`). Readers (fields, slices, saved runs) widen the values
+back to 32 bits, so projects and checkpoints keep one format.
+
+It is used only where a test shows its accuracy holds (`gpu.f16_preview`, against the same
+run at full precision on an Apple M3 Pro):
+
+| Scene | Fields half way (relative L2, E / H) | Probe (largest difference over its peak) | DFT monitor (relative L2) | Used |
+| --- | --- | --- | --- | --- |
+| Plane wave (TF/SF) on a dielectric sphere, 61^3 cells | 0.098 % / 0.094 % | 0.27 % | 0.016 % | yes; the test's bounds: 0.5 %, 1 %, 0.1 % |
+| Current source (dipole), 49^3 cells | 19 % / 17 % | 2.1 % | | no: runs at full precision |
+
+Near a current source the field has a slowly varying part (the charge the current moves) that
+is large next to the source and changes little from one node to the next: its differences, which
+the update uses, are lost in 16-bit rounding. So a scene with current sources, lumped ports or
+charged particles runs at full precision even when it asks for the preview, with a warning in the
+log; `HemSolverInfo.field_precision` and the MCP ([MCP 2026-07-28](standards.md#mcp)) job's `solver.precision` say what ran.
+
+Speed, `bench_gpu` case `pw` (a plane wave on a dielectric sphere, 3.3 M nodes, one probe;
+full and preview alternated, best of three rounds) on the same machine: 214 to 254 steps/s
+(+18 %) with 8 x 8 x 4 workgroups and 264 to 323 (+22 %) with 32 x 8 x 1. A stand-alone Yee
+update of 7.1 M nodes ran 1.76x faster with 16-bit storage (390 against 222 steps/s, 32 x 8 x 1
+workgroups); the solver gains less because the material indices, the CPML ([Roden and Gedney 2000](standards.md#cpml)) auxiliary fields and
+the coefficients stay 32-bit. A run bound by its DFT monitors and far field ([IEEE Std 145-2025](standards.md#far-field)) (`rcs`) gains
+nothing: those accumulate in 32 bits.

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Preview precision (opt-in; full 32-bit precision stays the default): `solver.precision:
+  "preview"` in the scene (the app's Grid and time page, MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `scene_patch` / `prop_set`, `hem-cli run
+  --precision preview`, `HemScene.field_precision`) keeps the GPU solver's E and H in 16-bit
+  floats (binary16 of [IEEE 754-2019](docs/standards.md#ieee-754), H stored as 256 H) where
+  the GPU has 16-bit floats, for a quick look; never for results or validation. Used only
+  where a test shows the accuracy holds, fields driven by plane waves (against full precision:
+  0.1 % of the fields, 0.3 % at a probe, 0.02 % on a DFT monitor); scenes with current
+  sources, lumped ports or particles run at full precision with a warning. On an Apple M3 Pro
+  a 3.3 M-node plane-wave run is 18 to 22 % faster. `HemSolverInfo.field_precision` and the
+  MCP job's `solver.precision` report what ran; saved runs keep 32-bit fields either way. Full
+  precision is bit-identical to before. `bench_gpu` has a new case `pw` and
+  `HEM_BENCH_PRECISION=preview`; the `bench` workflow reports it.
+
 ### Changed
 
 - GPU reductions use subgroup operations where the GPU has them (the WebGPU subgroups feature:

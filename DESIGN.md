@@ -1834,7 +1834,7 @@ options (each with
 
 | Selection | Editors |
 | --- | --- |
-| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, cell size, domain |
+| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, field precision (Full, or Preview speed with a warn-colour note that the results are approximate), cell size, domain |
 | Boundaries | Each face: absorbing (PML), metal (PEC) or periodic; PML thickness, grading order, σ factor, κ max, α max while a face absorbs |
 | Material | Name, perfect conductor, εr, μr, σ, σm, dispersion terms (Lorentz / Drude / Debye, up to four, each removable) |
 | Object | Name, material, the shape's geometry |

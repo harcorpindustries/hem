@@ -15,21 +15,31 @@
 #define FREQ_MAX 1e17
 
 #define NUM(k, l, h, u, lo, hi, owner, field)                                                      \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_NUMBER, .unit = (u), .min = (lo),   \
-        .max = (hi), .offset = offsetof(owner, field)                                              \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = (h),                                                                                  \
+     .type = HEM_OPT_NUMBER,                                                                       \
+     .unit = (u),                                                                                  \
+     .min = (lo),                                                                                  \
+     .max = (hi),                                                                                  \
+     .offset = offsetof(owner, field)}
 #define VEC(k, l, h, u, lo, hi, owner, field)                                                      \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_VEC3, .unit = (u), .min = (lo),     \
-        .max = (hi), .offset = offsetof(owner, field)                                              \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = (h),                                                                                  \
+     .type = HEM_OPT_VEC3,                                                                         \
+     .unit = (u),                                                                                  \
+     .min = (lo),                                                                                  \
+     .max = (hi),                                                                                  \
+     .offset = offsetof(owner, field)}
 #define NAME(owner)                                                                                \
-    {                                                                                              \
-        .key = "name", .label = "Name", .help = "Unique name, used in results and by agents",      \
-        .type = HEM_OPT_STRING, .unit = "", .max_count = HEM_NAME_MAX,                             \
-        .offset = offsetof(owner, name)                                                            \
-    }
+    {.key = "name",                                                                                \
+     .label = "Name",                                                                              \
+     .help = "Unique name, used in results and by agents",                                         \
+     .type = HEM_OPT_STRING,                                                                       \
+     .unit = "",                                                                                   \
+     .max_count = HEM_NAME_MAX,                                                                    \
+     .offset = offsetof(owner, name)}
 
 /* ------------------------------------------------------------------ shared choices */
 
@@ -124,11 +134,13 @@ static const HemOptionSet k_set_waveform = {
     .bound = 1};
 
 #define WAVE(owner, field)                                                                         \
-    {                                                                                              \
-        .key = "waveform", .label = "Signal", .help = "What drives it over time",                  \
-        .type = HEM_OPT_OBJECT, .unit = "", .offset = offsetof(owner, field),                      \
-        .sub = &k_set_waveform                                                                     \
-    }
+    {.key = "waveform",                                                                            \
+     .label = "Signal",                                                                            \
+     .help = "What drives it over time",                                                           \
+     .type = HEM_OPT_OBJECT,                                                                       \
+     .unit = "",                                                                                   \
+     .offset = offsetof(owner, field),                                                             \
+     .sub = &k_set_waveform}
 
 /* ------------------------------------------------------------------ point source, probe */
 
@@ -373,11 +385,16 @@ static const char *const k_bc_json[3] = {"cpml", "pec", "periodic"};
 static const int k_bc_v[3] = {HEM_BC_CPML, HEM_BC_PEC, HEM_BC_PERIODIC};
 
 #define FACE(k, l, i)                                                                              \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = "What the domain does at this face",                     \
-        .type = HEM_OPT_ENUM, .unit = "", .n_items = 3, .items = k_bc, .json_items = k_bc_json,    \
-        .values = k_bc_v, .offset = offsetof(HemScene, boundary) + (i) * sizeof(HemBoundary)       \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = "What the domain does at this face",                                                  \
+     .type = HEM_OPT_ENUM,                                                                         \
+     .unit = "",                                                                                   \
+     .n_items = 3,                                                                                 \
+     .items = k_bc,                                                                                \
+     .json_items = k_bc_json,                                                                      \
+     .values = k_bc_v,                                                                             \
+     .offset = offsetof(HemScene, boundary) + (i) * sizeof(HemBoundary)}
 
 static const HemOption k_boundaries[] = {
     FACE("x-", "Low X", 0),  FACE("x+", "High X", 1), FACE("y-", "Low Y", 2),
@@ -429,6 +446,27 @@ static const HemOption k_pml[] = {
      .max = 1.0,
      .offset = offsetof(HemPmlSettings, alpha_max),
      .flags = HEM_OPTF_ADVANCED},
+};
+
+/* ------------------------------------------------------------------ solver */
+
+static const char *const k_prec[2] = {"Full (32-bit)", "Preview speed (16-bit)"};
+static const char *const k_prec_json[2] = {"full", "preview"};
+static const int k_prec_v[2] = {HEM_PRECISION_FULL, HEM_PRECISION_PREVIEW};
+
+static const HemOption k_solver[] = {
+    {.key = "precision",
+     .label = "Field precision",
+     .help = "Full: 32-bit fields, for results. Preview speed: the GPU keeps the fields in "
+             "16-bit floats where it can (faster, less accurate; a quick look only, never for "
+             "validation or results)",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 2,
+     .items = k_prec,
+     .json_items = k_prec_json,
+     .values = k_prec_v,
+     .offset = offsetof(HemScene, field_precision)},
 };
 
 /* ------------------------------------------------------------------ materials */
@@ -564,10 +602,13 @@ static const HemOption k_pole_opts[] = {
 /* ------------------------------------------------------------------ the sets */
 
 #define SET(i, t, loc, opts)                                                                       \
-    {                                                                                              \
-        .id = (i), .title = (t), .location = (loc), .description = (t), .options = (opts),         \
-        .count = (int)(sizeof(opts) / sizeof((opts)[0])), .bound = 1                               \
-    }
+    {.id = (i),                                                                                    \
+     .title = (t),                                                                                 \
+     .location = (loc),                                                                            \
+     .description = (t),                                                                           \
+     .options = (opts),                                                                            \
+     .count = (int)(sizeof(opts) / sizeof((opts)[0])),                                             \
+     .bound = 1}
 
 static const HemOptionSet k_sets[] = {
     SET("waveform", "Waveform", "waveform", k_waveform),
@@ -581,6 +622,7 @@ static const HemOptionSet k_sets[] = {
     SET("far_field", "Far-field box", "far_field", k_far_field),
     SET("boundaries", "Boundaries", "boundaries", k_boundaries),
     SET("pml", "Absorbing layer (PML)", "pml", k_pml),
+    SET("solver", "Solver", "solver", k_solver),
     SET("material", "Material", "materials[]", k_material),
     SET("pole", "Dispersion term", "materials[].poles[]", k_pole_opts),
 };

@@ -154,6 +154,12 @@ typedef struct HemPlaneWave {
 #define HEM_MAX_DFT_FREQS      8
 #define HEM_MAX_DFT_DECIMATION 1024 /* largest explicit time.dft_decimation */
 
+/* HemScene.field_precision */
+#define HEM_PRECISION_FULL 0 /* 32-bit floats (default) */
+#define HEM_PRECISION_PREVIEW                                                                      \
+    1 /* 16-bit float storage on the GPU: a quick look, not for results                            \
+       */
+
 typedef enum HemMonitorType {
     HEM_MONITOR_DFT_PLANE = 0,
     HEM_MONITOR_PHOTON_DETECTOR = 1
@@ -500,7 +506,10 @@ typedef struct HemScene {
     /* DFT monitors accumulate every N steps: 0 = auto (from the spectrum of the sources),
      * 1 = every step (takes one of the reserved slots; since 1.5) */
     int dft_decimation;
-    int pad_dft;
+    /* Field storage of the GPU solver (since 1.12): HEM_PRECISION_FULL (32-bit floats, the
+     * default) or HEM_PRECISION_PREVIEW (16-bit floats where the GPU has them: faster, less
+     * accurate; never for validation). JSON: "solver": {"precision": "full" | "preview"}. */
+    int field_precision;
     HemWorldScene *world; /* schema 2 world description, or NULL (another reserved slot) */
     double reserved[13];  /* zero; room for new fields within 1.x */
 } HemScene;

@@ -363,6 +363,9 @@ void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
     info->dft_decimation = (int)(s->dft_every ? s->dft_every : 1u);
     info->gpu_tiling =
         sv->multi ? sv->multi->g[0].tiling : sv->backend == HEM_BACKEND_GPU && sv->g.tiling;
+    const int half =
+        sv->multi ? sv->multi->g[0].half : sv->backend == HEM_BACKEND_GPU && sv->g.half;
+    info->field_precision = half ? HEM_PRECISION_PREVIEW : HEM_PRECISION_FULL;
 }
 
 const char *hem_solver_error(const HemSolver *sv) {

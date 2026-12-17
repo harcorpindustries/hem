@@ -94,6 +94,7 @@ typedef struct HemFdtdGpu {
     uint64_t staging_size;
     uint32_t wg[3];     /* field update workgroup shape */
     int tiling;         /* field updates through workgroup memory (8 x 8 x 4) */
+    int half;           /* E and H stored as 16-bit floats, H as 256 H (the preview precision) */
     WGPUBuffer mon_tab; /* every DFT monitor (one dispatch, z = monitor) */
     /* multi-GPU halo exchange: (kind, word) lists, the packed words (sent, then received)
      * and each pass's (count, first word) */
@@ -113,6 +114,16 @@ typedef struct HemFdtdGpu {
     int e2;                 /* sum E^2 at every node after each step (gpu_reduce.c) */
     uint32_t e2_steps;      /* steps summed since hem_fdtd_gpu_e2_start */
 } HemFdtdGpu;
+
+/** IEEE 754 binary16 to binary32 and back (round to nearest even), for the preview
+ *  precision's 16-bit field storage. */
+float hem_half_to_float(uint16_t h);
+uint16_t hem_float_to_half(float f);
+/** Why the preview precision is not used for this setup (it runs at full precision), or
+ *  NULL when it is: only fields driven by plane waves, where a test shows its accuracy. */
+const char *hem_fdtd_preview_refusal(const HemFdtdSetup *s);
+/** `wgsl` (fdtd.wgsl or reduce.wgsl) with 16-bit field storage (malloc'd). */
+char *hem_fdtd_half_variant(const char *wgsl);
 
 /** -1 on failure with the reason in g->error (kept after the cleanup). */
 int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s);

@@ -127,6 +127,11 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   workgroup loads the other field over its tile and one layer of neighbours once, then
   updates from there. The results are bit-identical either way; whether it is faster depends
   on the GPU (`hem-cli run --gpu-tiling on|off` to compare).
+- **Preview precision.** `HemScene.field_precision` (`HEM_PRECISION_FULL`, the default, or
+  `HEM_PRECISION_PREVIEW`; the scene's `solver.precision`) stores the GPU solver's E and H in
+  16-bit floats where the GPU has them: faster, approximate, never for results or validation
+  ([numerics.md](numerics.md#preview-precision)). `HemSolverInfo.field_precision` says which
+  ran (full on a GPU without 16-bit floats and on the CPU).
 - **Several GPUs.** `HemSolverOptions.gpu_count` (or `HEM_GPUS`) cuts the grid into slabs
   along its longest axis that is not periodic, one per GPU: N (the first N GPUs),
   `HEM_GPUS_ALL` / `all` (every GPU), or adapter numbers `i,j,...` in `HEM_GPUS`. Each slab

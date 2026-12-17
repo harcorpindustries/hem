@@ -511,6 +511,10 @@ its GPU memory until `job_close`.
   speed depends on the GPU), `gpus` (a count, `"all"` or `"same:N"`: cut the grid into
   slabs over several GPUs, same results, particles need one GPU) and `halo` (ghost layers
   between slabs). The job's `solver` object reports `gpu_tiling`, `gpus` and `halo`.
+- The preview precision is a scene setting (`solver.precision`, `"full"` or `"preview"`):
+  `scene_patch {solver: {precision: "preview"}}` or `prop_set` at `solver/precision`. The
+  job's `solver` object reports the `precision` that ran (`"full"` on a GPU without 16-bit
+  floats).
 - `run` and `sparams_run` take `dft_decimation` (`"auto"` or 1 to 1024) to override the
   scene's `time.dft_decimation` for that run; set it in the scene with
   `scene_patch {time: {dft_decimation: 4}}` (read it back with `scene_get`; absent means

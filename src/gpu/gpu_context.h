@@ -50,6 +50,7 @@ typedef struct HemGpu {
     int subgroups; /* subgroup operations for the reductions: 0 none, 1 wgpu-native's feature,
                     * 2 the WebGPU feature */
     uint32_t subgroup_min, subgroup_max; /* the adapter's subgroup sizes (0: unknown) */
+    int shader_f16; /* the device has 16-bit floats in shaders (the FDTD preview precision) */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,
@@ -88,6 +89,10 @@ WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const cha
  *  "enable subgroups;" is put first. Without
  *  subgroups the text is returned as it is. */
 char *hem_gpu_reduce_variant(const HemGpu *gpu, const char *wgsl);
+
+/** A copy of `wgsl` (malloc'd; NULL when out of memory) with `prefix` (may be NULL) put first
+ *  and every occurrence of pairs[2 i] replaced by pairs[2 i + 1], for i < npairs. */
+char *hem_gpu_wgsl_edit(const char *wgsl, const char *prefix, const char *const *pairs, int npairs);
 
 /** Map `buffer` (MapRead usage) and copy `size` bytes from `offset` into `dst`. 0 on success. */
 int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst);
