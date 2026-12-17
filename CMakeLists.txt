@@ -93,6 +93,9 @@ set(HEM_CORE_SOURCES
   src/io/out_csv.c
   src/io/out_vti.c
   src/io/si_units.c
+  src/io/sha256.c
+  src/io/hemfile.c
+  src/io/run_state.c
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
@@ -145,6 +148,12 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
+  src/project/project.c
+  src/project/project_options.c
+  src/project/run.c
+  src/project/recorder.c
+  src/project/recording.c
+  src/project/meshes.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -158,7 +167,7 @@ target_include_directories(hem_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hem_core SYSTEM PRIVATE ${HEM_STB_DIR})
 target_compile_definitions(hem_core PUBLIC HEM_STATIC)
-target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson)
+target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson hem_zstd)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
@@ -205,7 +214,7 @@ hem_set_warnings(hem_validation)
 add_executable(hem-cli src/cli/main_cli.c src/cli/cli_validate.c)
 hem_version_resource(hem-cli hem-cli "HEM command-line runner")
 target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hem-cli PRIVATE hem_core hem_validation)
+target_link_libraries(hem-cli PRIVATE hem_core hem_validation hem_cjson)
 hem_set_warnings(hem-cli)
 
 # ---------------------------------------------------------------- MCP server
@@ -222,6 +231,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
+  src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
   src/mcp/limits.c
@@ -296,6 +306,8 @@ if(HEM_BUILD_APP)
     src/app/sound_view.c
     src/app/flow_view.c
     src/app/world_run.c
+    src/app/project_state.c
+    src/app/recovery.c
     src/app/prefs.c
     src/app/sim.c
     src/app/slice.c
