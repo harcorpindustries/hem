@@ -137,4 +137,14 @@ int hem_pic_into_wall(const HemPicSetup *ps, const double x[3]);
 /** Kinetic energy of all real particles, J. */
 double hem_pic_kinetic_energy(const HemPic *p);
 
+struct HemState;
+/** The particles' state for a checkpoint (io/run_state.h), parts named `prefix` + ...: the
+ *  particles, the injection and emission carries, the totals and the random-number state. */
+int hem_pic_state_get(const HemPic *p, struct HemState *st, const char *prefix);
+/** Take a saved state back: every part is checked first (sizes against this setup, species,
+ *  finite values, positions where particles may be), so a refused state changes nothing.
+ *  0, or -1 with a message. */
+int hem_pic_state_set(HemPic *p, const struct HemState *st, const char *prefix, char *err,
+                      size_t err_size);
+
 #endif
