@@ -144,6 +144,31 @@ them the same way: SI prefixes, a space before the unit symbol, a real minus sig
 `× 10ⁿ` for powers of ten (ISO 80000-1 and the SI Brochure). `unit.units_on_screen` checks
 that UI code doesn't bypass it.
 
+Project files (`.hem`) are read and written by one module, `src/io/hemfile.h`: a container of
+named chunks, each compressed with Zstandard ([RFC 8878](standards.md#zstd)) and checked by its SHA-256 digest ([FIPS 180-4](standards.md#sha2)), listed in a JSON
+manifest (docs/hem-format.md). It knows nothing about projects; the layer above it decides which
+chunks a project has. Every file it reads is untrusted input, with fixed limits and a fuzz
+target, and it saves through a `.part` file that is flushed, read back and checked before it
+replaces the old one, so a full disk or a crash never leaves a damaged project. The project
+layer above it, `src/project/project.h`, decides what a project holds (the scene, the app's
+settings and layout, later the run's state and recording) and is the one path through which
+the app, `hem-cli` and the MCP server save and open projects. `hem-cli` and MCP runs record
+a field plane through `src/project/recorder.c`, which compresses each frame on a worker
+thread (`hem_file_encode`, thread-safe and apart from any writer) while the run goes on. The parameters of those actions
+are option sets of the one schema (`op.project.save`, `op.project.open`), and the settings
+and layout a project keeps are checked against theirs (`project.settings`, `project.layout`);
+MCP's input schemas for `project_save` and `project_open` are made from those sets. A run's
+state reaches a project as named parts (`src/io/run_state.h`): each solver (CPU, GPU, several
+GPUs, particles on either) hands over every array that changes as it runs and takes them back
+after checking every part against its own setup, so a refused resume changes nothing; the
+world hands over its checkpoint. On the GPU, every sum that particles add to from many threads
+at once (the current, and the heat they carry into metal) is kept in 64-bit fixed point with
+integer atomics, so its value does not depend on the order the threads arrive in and a run
+repeats, and resumes, bit for bit. Autosave and crash recovery use the platform layer's recovery
+folder (`hem_path_recovery_dir`), process ids and directory listing (`src/platform/paths.h`):
+each app session writes its own autosave beside a lock with its process id, and a start offers
+the copies whose sessions are no longer running.
+
 Field images are coloured by `src/io/slice_image.h`. Magnitudes default to viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)), and
 cividis is offered too; both are perceptually uniform and readable with colour-vision
 deficiency, which `unit.colormap_cvd` checks for every map and palette.
@@ -160,7 +185,7 @@ deficiency, which `unit.colormap_cvd` checks for every map and palette.
   same time cannot race.
 - Registries (operators, option sets, module kinds) are constant tables, and so are the
   material library's names (generated from `data/materials/library.json` at build time) and
-  the CRC-32 table. Nothing in these paths is filled lazily or shared between instances: state
+  the CRC-32 and SHA-256 tables. Nothing in these paths is filled lazily or shared between instances: state
   that needs a lock lives in the object that owns it (an MCP server's send lock is the server's).
 
 ## Architecture description (ISO/IEC/IEEE 42010:2022)
@@ -320,6 +345,7 @@ runner has no GPU.
 | --- | --- | --- | --- | --- |
 | C API and ABI | SDK integrators | Additive within 1.x; ABI checked | `include/hem/*.h` | `unit.api`, `unit.abi` |
 | Scene format | Everyone | Schema version 1 only grows | [docs/scene-format.md](scene-format.md) | `unit.scene`, `unit.scene_v2` |
+| Project files (`.hem`) | Everyone | Format 1.x only grows; every later HEM opens older files | [docs/hem-format.md](hem-format.md) | `unit.hemfile`, `fuzz.hemfile` |
 | MCP tools | Agents | Tools and fields only added | [docs/mcp.md](mcp.md) | `unit.option_parity`, `unit.mcp*` |
 | App UI | People | Follows [DESIGN.md](../DESIGN.md) | `src/app/` | `unit.option_parity`, `gui.*` |
 | CLI | Scripts | Flags only added | `hem-cli --help` | `unit.cli_*`, `gpu.cli_*` |
@@ -339,3 +365,4 @@ runner has no GPU.
 | Immediate-mode UI (Nuklear) | Small, portable, no platform UI toolkit | Qt, native toolkits |
 | Document as JSON with operators and merge-patch history | One undo for app, MCP and scripts; diffable | Custom binary model |
 | Flow solvers as choices of one `fluid` module (`solver: lbm`, `projection` or `compressible`), one per region | The same geometry, materials, boundaries, heat, scalars, couplings, reports, Flow view and MCP tools whichever solver runs; regions with different solvers cross-check each other in one scene | A module per solver (each would repeat the boundaries, reports and UI) |
+| Project files as a JSON manifest with Zstandard ([RFC 8878](standards.md#zstd)) chunks checked by SHA-256 ([FIPS 180-4](standards.md#sha2)) | One small, fast, BSD-licensed dependency; chunks stream, so a large file opens at once; the manifest is readable with ordinary tools | HDF5 (large library, own format rules), ZIP (no streaming of large members without extensions, weaker integrity), a custom format without compression |

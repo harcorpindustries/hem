@@ -82,6 +82,7 @@ enum {
     M_SAVE,
     M_SAVE_AS,
     M_EXP_FIELDS,
+    M_EXP_SCENE,
     M_EXP_PROBES,
     M_EXP_TOUCHSTONE,
     M_EXP_SP_CSV,
@@ -789,7 +790,7 @@ static void sub_items(App *app, int sub, MList *l) {
                 0);
         }
         if (l->n == 0) {
-            add(l, MI_ACTION, M_NONE, "No recent scenes", "", 0, 0);
+            add(l, MI_ACTION, M_NONE, "No recent projects or scenes", "", 0, 0);
         }
         break;
     case SUB_EXAMPLES:
@@ -799,6 +800,7 @@ static void sub_items(App *app, int sub, MList *l) {
         }
         break;
     case SUB_EXPORT:
+        add(l, MI_ACTION, M_EXP_SCENE, "Scene (.json)" ELLIPSIS, "", sim->has_scene, 0);
         add(l, MI_ACTION, M_EXP_FIELDS, "Fields (.vti)", "", sim->has_solver, 0);
         add(l, MI_ACTION, M_EXP_PROBES, "Probe signals (.csv)", "",
             sim->has_setup && sim->setup.nprobe > 0, 0);
@@ -1129,6 +1131,9 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_SAVE_AS:
         app->request_save_as = 1;
+        break;
+    case M_EXP_SCENE:
+        app->request_export_scene = 1;
         break;
     case M_EXP_FIELDS:
         app->request_export_fields = 1;

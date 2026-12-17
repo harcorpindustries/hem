@@ -223,6 +223,14 @@ typedef struct HemFdtdCpu {
 } HemFdtdCpu;
 
 int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s);
+struct HemState;
+/** The run's state for a checkpoint (io/run_state.h): the step, every array that changes as
+ *  it runs, and the particles; parts named `prefix` + ... */
+int hem_fdtd_cpu_state_get(const HemFdtdCpu *cpu, struct HemState *st, const char *prefix);
+/** Take a saved state back; every part is checked against this setup first, so a refused
+ *  state changes nothing. 0, or -1 with a message. */
+int hem_fdtd_cpu_state_set(HemFdtdCpu *cpu, const struct HemState *st, const char *prefix,
+                           char *err, size_t err_size);
 /** Advance up to `nsteps` steps (clamped to the configured total). */
 void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps);
 void hem_fdtd_cpu_free(HemFdtdCpu *cpu);
