@@ -31,6 +31,11 @@ run_ok("${CLI}" run "${OUT}/pw120.hem" --cpu --stop-at 47 --save-project "${OUT}
 run_ok("${CLI}" run "${OUT}/pw_half.hem" --cpu --resume -o "${OUT}/resumed.csv"
        --out-dir "${OUT}")
 same("${OUT}/whole.csv" "${OUT}/resumed.csv" "probes")
+# autosave while running: the project is written as the run goes and at its end
+run_ok("${CLI}" run "${OUT}/pw120.hem" --cpu --autosave 0.0002 --save-project "${OUT}/pw_auto.hem"
+       -o "${OUT}/auto.csv" --out-dir "${OUT}")
+run_ok("${CLI}" project info "${OUT}/pw_auto.hem" --verify)
+same("${OUT}/whole.csv" "${OUT}/auto.csv" "probes with autosaves on the way")
 # a project saved by a resumed run says it is done
 execute_process(COMMAND "${CLI}" project info "${OUT}/pw_half.hem" --json OUTPUT_VARIABLE j)
 string(JSON state GET "${j}" project state)

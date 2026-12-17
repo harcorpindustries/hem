@@ -20,11 +20,9 @@ int hem_project_scene_digest(const HemScene *s, char hex[65]) {
         hex[0] = '\0';
         return -1;
     }
-    unsigned char d[HEM_SHA256_BYTES];
-    hem_sha256(text, strlen(text), d);
+    const int rc = hem_project_scene_digest_json(text, hex);
     free(text);
-    hem_sha256_hex(d, hex);
-    return 0;
+    return rc;
 }
 
 int hem_project_put_state(HemFileWriter *w, const char *prefix, const HemState *st, char *err,
@@ -45,7 +43,8 @@ int hem_project_put_state(HemFileWriter *w, const char *prefix, const HemState *
                                   p->f32 ? HEM_FILE_FILTER_SHUFFLE4 : HEM_FILE_FILTER_NONE,
                                   HEM_FILE_CODEC_ZSTD,
                                   1,
-                                  NULL};
+                                  NULL,
+                                  0.0};
         if (hem_file_add(w, &spec, p->data, p->bytes, err, n) != 0) {
             return -1;
         }
@@ -194,8 +193,13 @@ int hem_project_put_world(HemFileWriter *w, cJSON *info, HemWorld *world, char *
         snprintf(err, n, "%s", hem_world_error(world));
         return -1;
     }
-    const HemFileSpec spec = {
-        HEM_PROJECT_RUN_WORLD, HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD, 1, NULL};
+    const HemFileSpec spec = {HEM_PROJECT_RUN_WORLD,
+                              HEM_FILE_BYTES,
+                              HEM_FILE_FILTER_NONE,
+                              HEM_FILE_CODEC_ZSTD,
+                              1,
+                              NULL,
+                              0.0};
     const int rc = hem_file_add(w, &spec, data, size, err, n);
     hem_world_free(data);
     if (rc != 0) {

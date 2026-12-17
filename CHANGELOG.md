@@ -70,6 +70,40 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   changed scene, another backend or a part that does not fit is refused with the reason.
   New tests `unit.resume`, `gpu.resume` and `unit.cli_resume` run N steps against K, save,
   reopen and N - K, and compare bit for bit.
+- Replay without running again: a project keeps the run's recording (the timeline's frames,
+  all six field components on the recorded plane, and every probe). Opening it loads the
+  recording into the timeline; MCP `project_open` mode `replay` plays it. Recordings are
+  exact by default; Settings > Projects (and `project_save`'s `recording_error_e` and
+  `recording_error_h`) can keep them within an absolute error bound per field, stored with
+  every frame (the container's new `quant` filter) and shown above the colour bar, in MCP
+  answers and in exported files; never for the run or the probes. New: Settings >
+  Projects (keep the run, keep the recording, recording precision), MCP
+  `project_recording`, and `hem-cli project export-recording` (PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) or CSV ([RFC 4180](docs/standards.md#csv)) frames, probes,
+  recording.json). Tests `unit.project`, `unit.hemfile` (bounded round trip) and
+  `unit.cli_export_recording`.
+- Autosave and crash recovery: Settings > Projects > Autosave (off, or every 1 to 15
+  minutes; 5 by default) keeps a copy of changed work, its run included, in the recovery
+  folder, one per running HEM beside a lock with its process id. After a session that did
+  not close, the next start asks "Recover unsaved work?" (Recover, Discard, Not now); the
+  recovered work is unsaved and belongs to its own file. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `project_autosave` and `project_recovery` (app
+  link), `app_control` actions `autosave` and `recovery`, and `hem-cli run --autosave MIN`
+  (the project is saved as the run goes). Tests `unit.recovery` and `unit.cli_resume`.
+- The welcome screen's recent projects say what each is, read from its manifest alone: its
+  title and its run's state ("Not run", "Paused at step 400 of 1000", "Done", "Failed: …"),
+  and offer one click back into it: Resume (the run goes on), Replay (the recording plays)
+  and Open, each named with the project's title for screen readers. MCP `project_recent` (app
+  link) and the `app_control` action `recent` list the same, with the actions each offers.
+- Recording outside the app: `hem-cli run --record x|y|z:POS[:FRAMES]` (with
+  `--record-error-e`, `--record-error-h`) and MCP `run`'s `record` keep a field plane in the
+  project they save; each frame is compressed on a worker thread while the run goes on.
+- The recording budget before a run: frames, plane, GPU memory and about the saved size,
+  under Run above the pre-run checks.
+- Portable projects: mesh files are embedded in the project by default (Settings > Projects >
+  Mesh files, `project_save`'s `meshes`, `hem-cli project save --reference-meshes` to name
+  their paths instead), written on opening to a cache under their SHA-256 digest; the scene's
+  digest names each mesh by its contents, so a project moved to another machine still
+  resumes its run.
 
 ### Changed
 

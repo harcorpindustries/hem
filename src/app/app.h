@@ -185,6 +185,11 @@ typedef struct App {
     int start_view;           /* view to show after the pending load, + 1 */
     char examples_dir[1024];  /* bundled examples, empty if not found */
     unsigned char recent_ok[HEM_RECENT_MAX]; /* recent file still exists */
+    /* the welcome screen's recent projects: what each says about itself (read from its
+     * manifest when the screen opens), and whether it is one */
+    struct HemProjectInfo *recent_info; /* [HEM_RECENT_MAX] */
+    unsigned char recent_project[HEM_RECENT_MAX];
+    int load_mode; /* the next load_path of a project: 0 open, 1 resume, 2 replay */
 
     HemCheckReport checks; /* pre-run checks on the in-memory scene */
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */
@@ -271,6 +276,18 @@ typedef struct App {
     int pending_wins[6][6];   /* windows a project's layout lists: kind, view, x, y, w, h */
     int n_pending_wins;
     int request_wins_restore; /* close the open windows and open pending_wins */
+
+    /* autosave and crash recovery (app/recovery.h) */
+    char autosave_path[1024]; /* this session's recovery project ("": none) */
+    char autosave_lock[1024]; /* its lock */
+    double autosave_at;       /* glfwGetTime of the last autosave or change of what is saved */
+    long autosave_step;       /* solver step at the last autosave */
+    double autosave_wtime;    /* world time then */
+    char *autosave_scene;     /* the scene as last autosaved (or saved) */
+    char recover_path[1024];  /* a recovery project waiting for the user's answer */
+    char recover_lock[1024];
+    int recover_in_scripted; /* --offer-recovery: offer it in a scripted run too (CI) */
+    int recover_scanned;     /* recovery projects were looked for at this start */
 
     /* command palette (Help > Find a command, Cmd/Ctrl+K): every menu command, searchable */
     char palette_query[96]; /* what was typed */
@@ -501,7 +518,8 @@ int hem_open_url(const char *url);
 /** What the confirmation dialog asks. */
 typedef enum HemConfirmKind {
     HEM_CONFIRM_SAVE = 0, /* "Save changes?": Save / Don't save / Cancel */
-    HEM_CONFIRM_RESET     /* "Discard this run?": Reset / Cancel */
+    HEM_CONFIRM_RESET,    /* "Discard this run?": Reset / Cancel */
+    HEM_CONFIRM_RECOVER   /* "Recover unsaved work?": Recover / Discard / Not now */
 } HemConfirmKind;
 
 /** Actions that discard the current scene (or run) and so ask first. */

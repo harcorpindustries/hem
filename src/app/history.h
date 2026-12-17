@@ -40,6 +40,8 @@ int hem_history_redo(HemHistory *h, HemScene *s);
 int hem_history_revert(HemHistory *h, HemScene *s);
 
 void hem_history_mark_saved(HemHistory *h);
+/** Forget the saved state: the scene counts as unsaved (work recovered after a crash). */
+void hem_history_mark_unsaved(HemHistory *h);
 void hem_history_mark_applied(HemHistory *h);
 int hem_history_unsaved(const HemHistory *h);
 int hem_history_can_undo(const HemHistory *h);

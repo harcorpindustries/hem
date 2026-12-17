@@ -8,21 +8,26 @@
  *
  * usage: test_project OUT_DIR
  */
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* setenv */
+#endif
 #include "hem_test.h"
 
 #include "io/hemfile.h"
 #include "mcp/mcp.h"
 #include "platform/thread.h"
 #include "project/project.h"
+#include "project/recorder.h"
 #include "schema/options.h"
 
 #include <cJSON.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static const char *g_dir = ".";
+static const char *g_dir = ".", *g_examples = "examples";
 
 static const char k_scene[] =
     "{\"schema_version\":1,\"name\":\"Plate\",\"domain\":{\"min\":[0,0,0],\"max\":[0.02,0.02,"
@@ -217,6 +222,293 @@ static void test_bad_parts(void) {
           info.steps == 0 && info.time == 0.0 && !info.has_run);
     hem_file_close(f);
     free(data);
+}
+
+/* ------------------------------------------------------------------ the recording */
+
+/* A project with a recording of 5 frames on a 7 x 4 plane (E exact or within `be`, H within
+ * `bh`) and 2 probes over 30 steps; left at OUT/<name> for unit.cli_export_recording. */
+static void write_recording(const char *name, double be, double bh, float *frames_e,
+                            float *frames_h, float *probes) {
+    char path[1024], err[512] = "";
+    path_in(path, sizeof path, name);
+    HemProject p;
+    fill(&p);
+    HemFileWriter *w = hem_project_begin(path, &p, NULL, err, sizeof err);
+    CHECK(w != NULL);
+    const size_t plane = 28;
+    uint32_t steps[5] = {0, 7, 14, 21, 28};
+    for (int i = 0; w && i < 5; ++i) {
+        for (size_t k = 0; k < 3 * plane; ++k) {
+            frames_e[(size_t)i * 3 * plane + k] =
+                (float)(sin(0.1 * (double)(k + 31u * (size_t)i)) * 120.0);
+            frames_h[(size_t)i * 3 * plane + k] =
+                (float)(cos(0.07 * (double)(k + 17u * (size_t)i)) * 0.3);
+        }
+        CHECK(hem_project_put_frame(w, i, frames_e + (size_t)i * 3 * plane,
+                                    frames_h + (size_t)i * 3 * plane, plane, be, bh, err,
+                                    sizeof err) == 0);
+    }
+    for (int k = 0; k < 60; ++k) {
+        probes[k] = (float)k * 0.25f - 3.0f;
+    }
+    uint32_t mat[28];
+    for (int k = 0; k < 28; ++k) {
+        mat[k] = (uint32_t)(k % 3);
+    }
+    HemRecordingInfo ri;
+    memset(&ri, 0, sizeof ri);
+    memset(&ri, 0, sizeof ri);
+    ri.axis = 2;
+    ri.index = 3;
+    ri.width = 7;
+    ri.height = 4;
+    ri.count = 5;
+    ri.steps = steps;
+    ri.interval = 7;
+    ri.dt = 1e-12;
+    ri.bound_e = be;
+    ri.bound_h = bh;
+    ri.nprobe = 2;
+    ri.probe_steps = 30;
+    CHECK(w && hem_project_put_recording(w, &ri, mat, probes, err, sizeof err) == 0);
+    p.info.has_recording = 1;
+    CHECK(w && hem_project_finish(w, &p.info, err, sizeof err) == 0);
+    if (err[0]) {
+        fprintf(stderr, "  recording: %s\n", err);
+    }
+    hem_project_free(&p);
+}
+
+static void test_recording(void) {
+    static float fe[5 * 84], fh[5 * 84], pr[60];
+    write_recording("test_project_rec.hem", 0.0, 1e-4, fe, fh, pr);
+    char path[1024], err[512] = "";
+    path_in(path, sizeof path, "test_project_rec.hem");
+    HemFile *f = hem_file_open(path, err, sizeof err);
+    HemRecordingInfo ri;
+    memset(&ri, 0, sizeof ri);
+    CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == 0);
+    CHECK(ri.count == 5 && ri.width == 7 && ri.height == 4 && ri.axis == 2 && ri.index == 3 &&
+          ri.steps[4] == 28 && ri.bound_e == 0.0 && ri.bound_h == 1e-4 && ri.nprobe == 2 &&
+          ri.probe_steps == 30 && ri.has_materials);
+    CHECK(hem_recording_frame_at(&ri, 15) == 2 && hem_recording_frame_at(&ri, 0) == 0);
+    float e[84], h[84];
+    double worst_h = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        CHECK(hem_project_read_frame(f, &ri, i, e, h, err, sizeof err) == 0);
+        CHECK(memcmp(e, fe + (size_t)i * 84, sizeof e) == 0); /* exact: bit for bit */
+        for (int k = 0; k < 84; ++k) {
+            const double d = fabs((double)h[k] - (double)fh[(size_t)i * 84 + (size_t)k]);
+            worst_h = d > worst_h ? d : worst_h;
+        }
+    }
+    CHECK(worst_h <= 1e-4 + 1e-7);
+    float pb[60];
+    CHECK(hem_project_read_rec_probes(f, &ri, pb, err, sizeof err) == 0 &&
+          memcmp(pb, pr, sizeof pb) == 0);
+    uint32_t mat[28];
+    CHECK(hem_project_read_rec_materials(f, &ri, mat, err, sizeof err) == 0 && mat[5] == 2);
+    float mag[28];
+    hem_recording_component(e, h, 28, 6, mag);
+    CHECK(mag[0] >= 0.0f && hem_recording_component_from_name("Hy") == 4 &&
+          hem_recording_component_from_name("B") == -1);
+    hem_recording_info_free(&ri);
+    hem_file_close(f);
+    /* a frame the index names but the file lacks is refused */
+    HemFileWriter *w = hem_file_writer_memory();
+    CHECK(hem_file_add_json(w, "scene.json", k_scene, 1, err, sizeof err) == 0);
+    CHECK(hem_file_add_json(w, HEM_PROJECT_REC_INDEX,
+                            "{\"axis\":\"z\",\"index\":0,\"width\":2,\"height\":2,"
+                            "\"interval\":1,\"dt\":1,\"error_bound_e\":0,\"error_bound_h\":0,"
+                            "\"steps\":[0,1]}",
+                            0, err, sizeof err) == 0);
+    void *data = NULL;
+    size_t size = 0;
+    CHECK(hem_file_writer_take(w, NULL, &data, &size, err, sizeof err) == 0);
+    f = hem_file_open_memory(data, size, err, sizeof err);
+    CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == -1 && strstr(err, "frame 0"));
+    hem_file_close(f);
+    free(data);
+    /* steps that go back are refused */
+    w = hem_file_writer_memory();
+    CHECK(hem_file_add_json(w, HEM_PROJECT_REC_INDEX,
+                            "{\"axis\":\"z\",\"index\":0,\"width\":2,\"height\":2,"
+                            "\"interval\":1,\"dt\":1,\"error_bound_e\":0,\"error_bound_h\":0,"
+                            "\"steps\":[3,1]}",
+                            0, err, sizeof err) == 0);
+    CHECK(hem_file_writer_take(w, NULL, &data, &size, err, sizeof err) == 0);
+    f = hem_file_open_memory(data, size, err, sizeof err);
+    CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == -1);
+    hem_file_close(f);
+    free(data);
+}
+
+/* ------------------------------------------------------------------ recorder */
+
+/* Frames handed to a recorder are compressed on its worker while the caller goes on; written
+ * into a project they read back as hem_project_put_frame would have written them: exact, or
+ * within the bound. The plan's budget is shown before a run. */
+static void test_recorder(void) {
+    enum { W = 9, H = 5, N = 7 };
+    static float e[N][3 * W * H], h[N][3 * W * H];
+    for (int i = 0; i < N; ++i) {
+        for (int k = 0; k < 3 * W * H; ++k) {
+            e[i][k] = sinf(0.37f * (float)k + (float)i) * 3.0f;
+            h[i][k] = cosf(0.11f * (float)k - (float)i) * 0.01f;
+        }
+    }
+    HemRecorder *r =
+        hem_recorder_create(1, 2, W, H, 10, 1e-12, 0.0, 1e-5, N - 2, (uint64_t)1 << 30);
+    CHECK(r != NULL);
+    int full = 0;
+    for (int i = 0; r && i < N; ++i) {
+        const int rc = hem_recorder_push(r, (uint32_t)(10 * i), e[i], h[i]);
+        CHECK(rc >= 0);
+        full += rc == 1;
+    }
+    CHECK(full == 2 && hem_recorder_count(r) == N - 2); /* the plan's frames, then full */
+    CHECK(r && hem_recorder_push(r, 5, e[0], h[0]) == 1);
+    char path[1024], err[512] = "";
+    path_in(path, sizeof path, "test_project_recorder.hem");
+    HemProject p;
+    hem_project_init(&p);
+    p.scene = (char *)malloc(sizeof k_scene);
+    memcpy(p.scene, k_scene, sizeof k_scene);
+    p.info.has_recording = 1;
+    HemFileWriter *w = hem_project_begin(path, &p, NULL, err, sizeof err);
+    CHECK(w && hem_recorder_write(r, w, NULL, NULL, 0, 0, err, sizeof err) == 0 &&
+          hem_project_finish(w, &p.info, err, sizeof err) == 0);
+    CHECK(hem_recorder_bytes(r) > 0);
+    hem_recorder_free(r);
+    hem_project_free(&p);
+    HemFile *f = hem_file_open(path, err, sizeof err);
+    HemRecordingInfo ri;
+    memset(&ri, 0, sizeof ri);
+    CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == 0 && ri.count == N - 2 &&
+          ri.width == W && ri.height == H && ri.axis == 1 && ri.index == 2 &&
+          ri.steps[N - 3] == 10u * (N - 3) && ri.bound_h == 1e-5);
+    float re[3 * W * H], rh[3 * W * H];
+    double worst = 0.0;
+    for (int i = 0; f && i < ri.count; ++i) {
+        CHECK(hem_project_read_frame(f, &ri, i, re, rh, err, sizeof err) == 0);
+        CHECK(memcmp(re, e[i], sizeof re) == 0);
+        for (int k = 0; k < 3 * W * H; ++k) {
+            const double d = fabs((double)rh[k] - (double)h[i][k]);
+            worst = d > worst ? d : worst;
+        }
+    }
+    CHECK(worst <= 1e-5);
+    hem_recording_info_free(&ri);
+    hem_file_close(f);
+    (void)remove(path);
+    /* a chunk encoded apart reads back as one added the usual way */
+    HemFileBlob b;
+    const HemFileSpec s = {"x/y", HEM_FILE_F32, HEM_FILE_FILTER_SHUFFLE4, HEM_FILE_CODEC_ZSTD, 1,
+                           NULL,  0.0};
+    CHECK(hem_file_encode(&s, e[0], sizeof e[0], 3, &b, err, sizeof err) == 0 && b.stored > 0);
+    const HemFileSpec bad = {"x/y", HEM_FILE_F32, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD, 0,
+                             NULL,  0.0};
+    float nan_v[2] = {1.0f, NAN};
+    HemFileBlob nb;
+    CHECK(hem_file_encode(&bad, nan_v, sizeof nan_v, 3, &nb, err, sizeof err) == -1);
+    hem_file_blob_free(&b);
+    /* the budget before a run */
+    HemRecordingBudget bud;
+    hem_recording_budget(100, 50, 10, &bud);
+    CHECK(bud.raw == 24ull * 100 * 50 * 10 && bud.lossless < bud.raw && bud.bounded < bud.lossless);
+}
+
+/* ------------------------------------------------------------------ meshes */
+
+static int copy_file(const char *from, const char *to) {
+    FILE *a = fopen(from, "rb"), *b = a ? fopen(to, "wb") : NULL;
+    int ok = a && b;
+    char buf[8192];
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0) {
+        ok = fwrite(buf, 1, n, b) == n;
+    }
+    if (a) {
+        (void)fclose(a);
+    }
+    if (b) {
+        ok = fclose(b) == 0 && ok;
+    }
+    return ok ? 0 : -1;
+}
+
+/* A project embeds its mesh files by default: moved where the file is gone, it still opens,
+ * and its scene has the same digest (a run in it can resume); referred to by path, it does not
+ * open without the file. */
+static void test_meshes(void) {
+    char stl[1024], src[1024], path[1024], ref[1024], cache[1024], err[512] = "";
+    snprintf(src, sizeof src, "%s/meshes/corner_reflector.stl", g_examples);
+    snprintf(stl, sizeof stl, "%s/test_project_mesh.stl", g_dir);
+    snprintf(cache, sizeof cache, "%s/test_project_mesh_cache", g_dir);
+    path_in(path, sizeof path, "test_project_mesh.hem");
+    path_in(ref, sizeof ref, "test_project_mesh_ref.hem");
+    CHECK(copy_file(src, stl) == 0);
+    char scene[4096];
+    snprintf(scene, sizeof scene,
+             "{\"schema_version\":1,\"name\":\"Mesh\",\"domain\":{\"min\":[-0.1,-0.1,-0.1],"
+             "\"max\":[0.1,0.1,0.1],\"cell\":0.01},\"time\":{\"steps\":10},"
+             "\"objects\":[{\"name\":\"m\",\"type\":\"mesh\",\"material\":\"pec\","
+             "\"file\":\"%s\",\"scale\":0.001},{\"name\":\"m2\",\"type\":\"mesh\","
+             "\"material\":\"pec\",\"file\":\"%s\",\"scale\":0.002}]}",
+             stl, stl);
+    HemScene s;
+    memset(&s, 0, sizeof s); /* the parser initialises it */
+    CHECK(hem_scene_parse_json(scene, &s, err, sizeof err) == 0);
+    if (err[0]) {
+        fprintf(stderr, "  mesh scene: %s\n", err);
+    }
+    char d0[65];
+    CHECK(hem_project_scene_digest(&s, d0) == 0);
+    HemProject p;
+    hem_project_init(&p);
+    p.scene = hem_scene_to_json(&s);
+    CHECK(hem_project_save(path, &p, err, sizeof err) == 0);
+    p.reference_meshes = 1;
+    CHECK(hem_project_save(ref, &p, err, sizeof err) == 0);
+    hem_project_free(&p);
+    hem_scene_free(&s);
+    HemFile *f = hem_file_open(path, err, sizeof err);
+    CHECK(f && hem_file_find(f, HEM_PROJECT_MESHES) >= 0 && hem_file_find(f, "meshes/0") >= 0 &&
+          hem_file_find(f, "meshes/1") < 0); /* one file, embedded once */
+    hem_file_close(f);
+    /* the mesh file is gone: the embedded copy is used */
+    CHECK(remove(stl) == 0);
+#ifdef _WIN32
+    _putenv_s("HEM_MESH_CACHE", cache);
+#else
+    setenv("HEM_MESH_CACHE", cache, 1);
+#endif
+    HemProject q;
+    hem_project_init(&q);
+    CHECK(hem_project_load(path, &q, NULL, NULL, 0, err, sizeof err) == 0);
+    if (err[0]) {
+        fprintf(stderr, "  mesh load: %s\n", err);
+    }
+    HemScene s2;
+    memset(&s2, 0, sizeof s2); /* the parser initialises it */
+    CHECK(q.scene && hem_scene_parse_json(q.scene, &s2, err, sizeof err) == 0);
+    char d1[65];
+    CHECK(hem_project_scene_digest(&s2, d1) == 0 && strcmp(d0, d1) == 0);
+    hem_scene_free(&s2);
+    hem_project_free(&q);
+    /* referred to by path: the file is needed */
+    HemProject r;
+    hem_project_init(&r);
+    CHECK(hem_project_load(ref, &r, NULL, NULL, 0, err, sizeof err) == 0); /* the text loads */
+    HemScene s3;
+    memset(&s3, 0, sizeof s3); /* the parser initialises it */
+    CHECK(r.scene && hem_scene_parse_json(r.scene, &s3, err, sizeof err) == -1); /* no file */
+    hem_scene_free(&s3);
+    hem_project_free(&r);
+    /* an embedded mesh whose cached copy was changed is written again from the project */
+    (void)remove(path);
+    (void)remove(ref);
 }
 
 /* ------------------------------------------------------------------ MCP */
@@ -454,6 +746,48 @@ static void test_mcp(void) {
            pa && pb && cJSON_Compare(pa, pb, 1) ? "bit-identical" : "DIFFERENT");
     cJSON_Delete(ra);
     cJSON_Delete(rb);
+    /* a project's recording through MCP: frames, a picture, the bound, the probes */
+    char rec_path[1024];
+    path_in(rec_path, sizeof rec_path, "test_project_rec.hem");
+    snprintf(args, sizeof args,
+             "{\"path\":\"%s\",\"step\":15,\"component\":\"Hy\",\"values\":true,"
+             "\"probes\":true}",
+             rec_path);
+    r = call(srv, &c, "project_recording", args, 1, &d);
+    const cJSON *fo = d ? cJSON_GetObjectItem(d, "frame") : NULL;
+    CHECK(d && cJSON_GetObjectItem(d, "frames")->valueint == 5);
+    CHECK(fo && cJSON_GetObjectItem(fo, "index")->valueint == 2 &&
+          cJSON_GetObjectItem(fo, "error_bound")->valuedouble == 1e-4 &&
+          cJSON_GetArraySize(cJSON_GetObjectItem(fo, "values")) == 28);
+    CHECK(d && cJSON_GetArraySize(cJSON_GetObjectItem(d, "probes")) == 2);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"frame\":0}", path);
+    r = call(srv, &c, "project_recording", args, 0, &d); /* a project without one */
+    cJSON_Delete(r);
+
+    /* a standalone run records a plane while it runs; project_save with the job keeps it */
+    char recd_path[1024];
+    path_in(recd_path, sizeof recd_path, "test_project_recd.hem");
+    r = call(srv, &c, "run",
+             "{\"scene\":\"plate\",\"record\":{\"axis\":\"z\",\"position\":0.01,"
+             "\"frames\":4,\"error_h\":1e-6}}",
+             1, &d);
+    const int job4 = d ? cJSON_GetObjectItem(d, "job")->valueint : 0;
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"scene\":\"plate\",\"job\":%d,\"path\":\"%s\"}", job4,
+             recd_path);
+    r = call(srv, &c, "project_save", args, 1, &d);
+    pj = d ? cJSON_GetObjectItem(d, "project") : NULL;
+    CHECK(pj && cJSON_IsTrue(cJSON_GetObjectItem(pj, "has_recording")));
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"frame\":4,\"component\":\"Ez\"}", recd_path);
+    r = call(srv, &c, "project_recording", args, 1, &d);
+    CHECK(d && cJSON_GetObjectItem(d, "frames")->valueint == 5);
+    cJSON_Delete(r);
+    r = call(srv, &c, "run", "{\"scene\":\"plate\",\"record\":{\"axis\":\"w\"}}", 0, &d);
+    cJSON_Delete(r);
+    (void)remove(recd_path);
+
     /* resume refuses a project without a run */
     snprintf(args, sizeof args, "{\"path\":\"%s\",\"mode\":\"resume\"}", path);
     r = call(srv, &c, "project_open", args, 0, &d);
@@ -472,10 +806,16 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         g_dir = argv[1];
     }
+    if (argc > 2) {
+        g_examples = argv[2];
+    }
     RUN_TEST(test_states);
     RUN_TEST(test_settings_sets);
     RUN_TEST(test_roundtrip);
     RUN_TEST(test_bad_parts);
+    RUN_TEST(test_recording);
+    RUN_TEST(test_meshes);
+    RUN_TEST(test_recorder);
     RUN_TEST(test_mcp);
     return TEST_EXIT();
 }

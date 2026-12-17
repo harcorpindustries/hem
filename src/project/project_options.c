@@ -27,6 +27,20 @@ static const HemOption k_save[] = {
       "Where to save the project (.hem). Empty: the project's own file.", NULL),
     P("run", HEM_OPT_BOOL, "", 0, 0, 1.0, NULL, NULL,
       "Keep the run's state, so it resumes from where it stopped, bit for bit.", NULL),
+    P("recording", HEM_OPT_BOOL, "", 0, 0, 1.0, NULL, NULL,
+      "Keep the run's recording (the timeline's frames and every probe), so it replays without "
+      "running again.",
+      NULL),
+    P("recording_error_e", HEM_OPT_NUMBER, "V/m", 0.0, 1e30, 0.0, NULL, NULL,
+      "Keep the recording's electric field within this absolute error (0: exact). Never used "
+      "for the run's state or the probes.",
+      NULL),
+    P("recording_error_h", HEM_OPT_NUMBER, "A/m", 0.0, 1e30, 0.0, NULL, NULL,
+      "Keep the recording's magnetic field within this absolute error (0: exact).", NULL),
+    P("meshes", HEM_OPT_ENUM, "", 0, 0, 0.0, "embed", "embed|reference",
+      "embed: mesh files go into the project, so it opens on any machine; reference: the "
+      "project names their paths.",
+      NULL),
     P("level", HEM_OPT_INTEGER, "1", 1, 19, 3.0, NULL, NULL,
       "Zstandard compression level: higher is smaller and slower to save (any level opens "
       "equally fast).",
@@ -36,9 +50,9 @@ static const HemOption k_save[] = {
 static const HemOption k_open[] = {
     PR("path", HEM_OPT_STRING, "", 0, 4095, 0.0, NULL, NULL,
        "The project (.hem) or scene (.json) to open."),
-    P("mode", HEM_OPT_ENUM, "", 0, 0, 0.0, "open", "open|resume",
+    P("mode", HEM_OPT_ENUM, "", 0, 0, 0.0, "open", "open|resume|replay",
       "open: the project as it was saved, its run paused where it stopped; resume: the same, "
-      "and the run goes on.",
+      "and the run goes on; replay: its recording plays from the first frame.",
       NULL),
 };
 
