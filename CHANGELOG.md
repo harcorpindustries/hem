@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Heat on the GPU: the temperatures stay on the GPU between steps and come back only when
+  something reads them (a coupling, a view, a probe, the energy budget, a checkpoint), and
+  explicit steps are queued on the GPU without waiting for each other; the source power and
+  the explicit stable step are no longer worked out again in every step. Results are the same
+  bits ([docs/physics/heat.md](docs/physics/heat.md#cpu-and-gpu)).
+
 ## [1.10.0] - 2026-12-17
 
 ### Added

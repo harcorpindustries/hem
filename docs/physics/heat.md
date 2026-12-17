@@ -236,6 +236,17 @@ iterations. Runs are deterministic on a given device (reductions add in a fixed 
 checkpoint restores a run bit for bit on either device. A checkpoint whose step count is not a
 whole number in range is refused.
 
+On the GPU the temperatures stay on the device between steps. They come back (one readback
+of theta, and of the enthalpy with phase change) only when something reads them: a coupling,
+a view, a probe, the energy budget, a checkpoint, a property update, the radiation exchange
+or the steady enclosure loop ([fields left on the GPU](../world.md#fields-left-on-the-gpu)).
+Explicit steps read nothing back unless a surface radiates (the stable step then follows the
+hottest cell); up to eight of them are queued on the GPU before the host waits for the oldest.
+The total source power and, without radiation, the explicit stable step are worked out once
+per model upload instead of in every step. `test_lazy_readback` in
+`tests/gpu/test_gpu_heat.c` checks that reading T after every window and only at the end
+gives the same bits, with and without radiation.
+
 ## Limits
 
 - Conduction only: no fluid flow (Phase 4 adds conjugate heat transfer). Convection is a

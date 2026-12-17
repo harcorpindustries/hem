@@ -16,6 +16,7 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
 | Multigrid-preconditioned conjugate gradients for the same operators: coarse levels by Galerkin aggregation of 2 x 2 x 2 cells, one V-cycle of damped Jacobi; masked cells and singular (pure Neumann) operators | `stencil_mg.c` (double) | `hem_gpu_stencil_multigrid`, `hem_gpu_stencil_mgpcg` (float; the cycle, the means and every scalar on the GPU, one readback per four iterations) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
+| Queued steps: a stepper that reads nothing back submits each step (`hem_gpu_num_submit` gives the submit's index) and waits only for the step a few submits back (`hem_gpu_num_wait`), so the GPU always has the next step queued and the queue stays short | — | `wgpuQueueSubmitForIndex`, `wgpuDevicePoll` on that index |
 
 ## Poisson solves
 

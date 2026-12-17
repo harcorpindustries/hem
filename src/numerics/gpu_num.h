@@ -59,6 +59,11 @@ int hem_gpu_num_download(HemGpuNum *num, WGPUBuffer buf, uint64_t offset, void *
                          uint64_t bytes);
 /* Submit what has been recorded. */
 int hem_gpu_num_flush(HemGpuNum *num);
+/* Submit what has been recorded and give the index of the latest submit, for hem_gpu_num_wait
+ * (a stepper that reads nothing back keeps a bounded number of steps queued with these). */
+int hem_gpu_num_submit(HemGpuNum *num, uint64_t *index);
+/* Block until the GPU has finished the submit `index` and everything before it. */
+int hem_gpu_num_wait(HemGpuNum *num, uint64_t index);
 /* Read count floats of the scalar buffer S from S[first] (a module's kernels may write partial
  * results there from S[16] on); submits first. */
 int hem_gpu_num_read_scalars(HemGpuNum *num, uint32_t first, float *out, uint32_t count);

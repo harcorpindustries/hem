@@ -92,6 +92,7 @@ struct HemGpuNum {
     WGPUComputePassEncoder pass;
     uint32_t max_groups;
     unsigned long err_mark;
+    uint64_t last_submit; /* index of the latest submit (wgpuQueueSubmitForIndex) */
     int failed;
     char error[256];
 };
@@ -236,8 +237,23 @@ int hem_gpu_num_flush(HemGpuNum *num) {
     if (!cb) {
         return fail(num, "command buffer finish failed");
     }
-    wgpuQueueSubmit(num->gpu->queue, 1, &cb);
+    num->last_submit = wgpuQueueSubmitForIndex(num->gpu->queue, 1, &cb);
     wgpuCommandBufferRelease(cb);
+    return check_device(num);
+}
+
+int hem_gpu_num_submit(HemGpuNum *num, uint64_t *index) {
+    const int rc = hem_gpu_num_flush(num);
+    *index = num->last_submit;
+    return rc;
+}
+
+int hem_gpu_num_wait(HemGpuNum *num, uint64_t index) {
+    if (num->failed) {
+        return -1;
+    }
+    const WGPUSubmissionIndex at = index;
+    wgpuDevicePoll(num->gpu->device, 1u, &at);
     return check_device(num);
 }
 
