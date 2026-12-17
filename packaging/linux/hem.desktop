@@ -7,3 +7,4 @@ Exec=hem %f
 Icon=hem
 Terminal=false
 Categories=Science;Physics;Engineering;
+MimeType=application/vnd.harcorp.hem;

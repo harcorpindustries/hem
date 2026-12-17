@@ -2038,6 +2038,17 @@ layout, preferences and which objects are hidden in the 3D view.
   `HEM_COL_BG` at 67 % opacity. Title in the title font, one dim line, then right-aligned
   **Cancel** (secondary), **Don't save** (danger) and **Save** (primary). Esc cancels. The
   panels behind it get no input.
+- **Opening from the file manager.** A `.hem` project (or a JSON scene through Open With)
+  opened from Finder, Explorer or a Linux file manager, or dropped on HEM's Dock icon, opens
+  as File > Open does (docs/hem-format.md, "How the operating system recognises a .hem
+  file"). When HEM runs, its main window comes to the front (restored if minimised) and the
+  file replaces the scene, after **Save changes?** when there are unsaved changes; Cancel
+  keeps the open scene and drops the request. While a question is up, the request waits until
+  it is answered. A file that cannot be opened gives the same notice as File > Open ("Could
+  not open ..."). macOS and Windows keep one HEM: the file goes to the HEM that runs, never
+  to a second window; Linux opens a new window. When HEM starts for the file, the welcome
+  screen is skipped, as for a file on the command line. HEM holds one project, so of several
+  files opened together the last one is opened, and the log says how many were left.
 - **Discard the run?** Reset, R, Run on a finished run, and Run or Step with pending edits
   throw the fields, probe traces and recording away. Once the solver has taken a step, the
   same card asks first ("Discard the run at step 1250?") with **Cancel** and one danger

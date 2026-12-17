@@ -329,6 +329,7 @@ if(HEM_BUILD_APP)
     src/platform/gestures.c
     src/platform/os_prefs.c
     src/platform/modal_tick.c
+    src/platform/open_docs.c
     src/platform/paths.c
     src/platform/surface_glfw.c
   )
@@ -378,10 +379,14 @@ if(HEM_BUILD_APP)
   if(WIN32)
     # the system's display settings (src/platform/os_prefs.c): registry and SystemParametersInfo
     target_link_libraries(hem PRIVATE advapi32 user32)
+    # files opened from Explorer handed to the HEM that runs (src/platform/open_docs_win32.c)
+    target_sources(hem PRIVATE src/platform/open_docs_win32.c)
   endif()
   if(APPLE)
     # the menus in the system menu bar (Objective-C runtime from C)
     target_sources(hem PRIVATE src/platform/menubar_macos.c)
+    # files opened from Finder and the Dock (src/platform/open_docs_macos.c)
+    target_sources(hem PRIVATE src/platform/open_docs_macos.c)
     target_link_libraries(hem PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework Metal" objc)
   endif()
   hem_set_warnings(hem)

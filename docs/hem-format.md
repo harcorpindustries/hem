@@ -7,8 +7,9 @@ The reader is `src/io/hemfile.c`; the project layer that fills it is described u
 [Project contents](#project-contents).
 
 - **Media type:** `application/vnd.harcorp.hem`, a vendor-tree name after
-  [RFC 6838](standards.md#media-types) (clause 3.2). Registration with IANA is planned; until then the name is
-  used as is.
+  [RFC 6838](standards.md#media-types) (clause 3.2). It is not registered with IANA: the name is
+  used as is, by HEM and by the file types it declares to the operating system
+  ([below](#how-the-operating-system-recognises-a-hem-file)).
 - **File extension:** `.hem`.
 - **Format version:** 1.0.0. The version follows
   [Semantic Versioning 2.0.0](standards.md#semver): a new minor version only adds things older readers may skip,
@@ -244,3 +245,51 @@ The parameters of Save and Open are the option sets `op.project.save` (path, whe
 the run and the recording, the recording's error bounds, compression level) and
 `op.project.open` (path, and mode `open`, `resume` or `replay`), shared by the app (File >
 Save and Settings > Projects), `hem-cli` and MCP.
+
+## How the operating system recognises a .hem file
+
+The packages declare the `.hem` type to the operating system, so a double click on a project in
+Finder, Explorer or a Linux file manager opens it in HEM, Open With lists HEM, and the file
+shows a document icon: the HEM tile on a sheet of paper, drawn by `packaging/make_icons.py`
+from the same design as the app icon.
+
+| System | What declares the type | How the file reaches HEM |
+| --- | --- | --- |
+| macOS | `HEM.app`'s `Info.plist` exports the Uniform Type Identifier ([Apple Uniform Type Identifiers](standards.md#uti)) `com.harcorpindustries.hem.project` (conforms to `public.data` and `public.content`; extension `hem`; media type above; icon `hem-doc.icns`) and lists it in `CFBundleDocumentTypes` with role Editor and handler rank Owner. JSON scenes (`public.json`) are listed with rank Alternate: HEM appears under Open With for them but never becomes their default app | the "open documents" Apple event, at launch and while HEM runs; also a file dropped on HEM's icon in the Dock |
+| Windows | the installer (`packaging/windows/hem.iss`) registers the ProgID ([Microsoft File Types and ProgIDs](standards.md#progid)) `HEM.Project` (name "HEM project", icon `hem-doc.ico`, verb Open running `"hem.exe" "%1"`), links `.hem` to it with content type `application/vnd.harcorp.hem`, and adds HEM to Open With. A per-user install writes them under `HKCU\Software\Classes`, an install for all users under `HKLM`; the uninstaller removes them | the command line `hem.exe "<path>"` |
+| Linux | `packaging/linux/harcorp-hem.xml` gives the type to the Shared MIME-info ([Shared MIME-info 0.21](standards.md#shared-mime-info)) database: glob `*.hem` and the signature as magic; `hem.desktop` lists it under `MimeType` ([Desktop Entry Specification 1.5](standards.md#desktop-entry)) and starts `hem %f` | the command line `hem <path>` |
+
+Installing on Linux: the `.tar.gz` holds the desktop entry, the type and the icons under
+`share/`; `./install-desktop.sh` installs them for the current user (in `$XDG_DATA_HOME`,
+by default `~/.local/share`, with `Exec` pointing at that folder's `hem`) and updates the
+MIME and desktop databases; `./install-desktop.sh --uninstall` removes them. An AppImage
+registers nothing by itself: it carries the type in `usr/share/mime/packages`, and the
+user's AppImage integration tool (one that adds AppImages to the menu) registers it with the
+desktop entry. Without such a tool, use the tarball, or choose HEM with Open With.
+
+What HEM does with the file:
+
+- **Same as File > Open.** The path joins one queue, which the app empties between frames
+  through File > Open's code: the "Save changes?" question comes first when the open scene
+  has unsaved changes, and the file is checked as any file from outside is
+  ([Reading untrusted files](#reading-untrusted-files)): the limits, the digests and the
+  scene checks apply, and nothing in it is ever run. A file that fails is refused with the
+  same message as in File > Open, and the scene that was open stays.
+- **One HEM.** On macOS the system sends the file to the HEM that runs. On Windows a launch
+  whose command line is one path hands it to the HEM that runs (`src/platform/open_docs_win32.c`:
+  a named mutex orders launches; the path goes by `WM_COPYDATA` to the running HEM's
+  message-only window, which only processes of the same user session at the same or a higher
+  integrity level can reach) and exits; a launch with options, or with no HEM running, opens
+  its own window. On Linux each launch opens a window of its own.
+- **One project at a time.** When several files are opened at once, HEM opens the last one
+  and says in the log how many it left.
+- Paths longer than 511 bytes are refused rather than shortened.
+
+Tests: `unit.open_docs` (the command line a file manager uses, and the queue) and
+`tests/gui/open_document.py`: everywhere, a project on the command line opens and a damaged
+one is refused; on Windows a second launch's path is handed to the running HEM; on macOS,
+through LaunchServices with a scratch `HEM.app`, a launch to open a file and a file opened
+while HEM runs. CI runs it as `gui.open_document` on Linux and as steps on Windows and macOS.
+The release workflow checks the packages: the `Info.plist` keys and document icon, a silent
+install and uninstall of the Windows installer (`packaging/windows/check_assoc.ps1`), and on
+Linux the type in the AppImage and `install-desktop.sh` from the tarball.
