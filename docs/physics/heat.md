@@ -247,6 +247,15 @@ per model upload instead of in every step. `test_lazy_readback` in
 `tests/gpu/test_gpu_heat.c` checks that reading T after every window and only at the end
 gives the same bits, with and without radiation.
 
+Measured on an Apple M3 Pro (Metal, Release build, `hem-cli world` on a 128 x 128 x 64 aluminium
+block of 1 mm cells with a source, convection and a fixed-temperature face, device `gpu`,
+against the build before; three or four runs each, alternating; the checkpoints at the end
+were byte for byte the same): explicit, 100 windows of 20 ms, 3.51, 3.58 and 3.57 s before and
+1.45, 1.44 and 1.29 s after; explicit, 200 windows of 2 ms (one step each), 4.85, 4.86 and
+4.80 s and 0.49, 0.49 and 0.48 s; backward Euler, 40 windows of 20 ms, 4.91, 4.23, 4.88 and
+4.02 s and 3.71, 3.96, 3.76 and 3.77 s; backward Euler, 20 windows of 2 ms, 0.90, 0.91 and
+0.70 s and 0.68, 0.67 and 0.68 s.
+
 ## Limits
 
 - Conduction only: no fluid flow (Phase 4 adds conjugate heat transfer). Convection is a
