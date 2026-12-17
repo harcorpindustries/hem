@@ -14,6 +14,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "app/welcome_bg.h"
 #include "app/windows.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
@@ -49,6 +50,7 @@ typedef struct AppArgs {
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
+    int timeline_marks; /* smoke mode: a loop over 25..75 % and markers at 10, 50 and 90 % */
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
@@ -71,6 +73,8 @@ typedef struct AppArgs {
     int reduce_transparency;   /* --reduce-transparency: glass drawn solid this run */
     int increase_contrast;     /* --increase-contrast: the same, as Increase Contrast */
     int reduce_motion;         /* --reduce-motion: no springs, no bend this run */
+    double welcome_time;       /* --welcome-time S: the welcome background at S s (< 0: 0) */
+    int welcome_motion;        /* --welcome-motion: it moves without the focus too (CI) */
     int drag_slice;            /* --drag-slice: a scripted Slice drag during a run, timed */
     int no_drag_budget;        /* --no-drag-budget: without the drag's frame budget (to compare) */
     int ui_size;               /* --ui-size PCT: the interface size for this run */
@@ -98,7 +102,12 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --glass-check         with --screenshot: fail unless the glass drawn over each\n"
+        "                        container's region matches the whole-frame blur\n"
+        "  --glass-whole         blur the whole frame for every glass container, as HEM 1.9\n"
+        "                        did (to time the two)\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
+        "  --timeline-marks      with --smoke-test: a loop and three markers on the timeline\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
         "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
         "                        the plane and come back; fail if the playback bar goes (CI)\n"
@@ -112,6 +121,8 @@ static void usage(void) {
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
+        "  --welcome-time S      the start screen's background as it is S s in\n"
+        "  --welcome-motion      its background moves without the window's focus (CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
@@ -179,6 +190,10 @@ static int want_native_menu(const AppArgs *a) {
 #endif
 }
 
+/* --glass-check (glass_check() below); --glass-whole: every glass pass over the whole frame,
+ * as before the regions (to time the two on one machine) */
+static int g_glass_check, g_glass_whole;
+
 static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
     a->width = 1600;
@@ -219,10 +234,16 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                         : strcmp(argv[i], "sound") == 0   ? 3
                         : strcmp(argv[i], "flow") == 0    ? 4
                                                           : 0;
+        } else if (strcmp(s, "--timeline-marks") == 0) {
+            a->timeline_marks = 1;
         } else if (strcmp(s, "--timeline-shot") == 0 && i + 1 < argc) {
             a->timeline_shot = argv[++i];
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
+        } else if (strcmp(s, "--glass-check") == 0) {
+            g_glass_check = 1;
+        } else if (strcmp(s, "--glass-whole") == 0) {
+            g_glass_whole = 1;
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
             int wh[2];
             if (hem_parse_ints(argv[++i], 'x', 1, 32768, wh, 2) != 0) {
@@ -312,6 +333,13 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->increase_contrast = 1;
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
+        } else if (strcmp(s, "--welcome-motion") == 0) {
+            a->welcome_motion = 1;
+        } else if (strcmp(s, "--welcome-time") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 86400.0, &a->welcome_time) != 0) {
+                fprintf(stderr, "bad --welcome-time (seconds)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--timeline-views-test") == 0) {
             a->timeline_views_test = 1;
         } else if (strcmp(s, "--size-slider-test") == 0) {
@@ -2123,12 +2151,28 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         } else if (key == GLFW_KEY_K) {
             tl->playing = 0;
         } else {
-            if (!tl->reviewing || tl->cursor >= tl->count - 1) {
-                hem_timeline_seek(tl, 0);
-            }
-            tl->playing = 1;
-            tl->play_acc = 0.0;
+            hem_timeline_play(tl);
         }
+    } else if ((key == GLFW_KEY_I || key == GLFW_KEY_O) && timeline_shown(app) &&
+               (shift || key == GLFW_KEY_O || app->sel_kind != HEM_SEL_OBJECT)) {
+        /* the loop's in and out points at the frame on screen; Shift clears one (I with an
+         * object selected stays Isolate) */
+        HemTimeline *tl = &app->tl;
+        if (key == GLFW_KEY_I) {
+            if (shift) {
+                hem_tl_clear_in(&tl->marks);
+            } else {
+                hem_timeline_set_in_here(tl);
+            }
+        } else if (shift) {
+            hem_tl_clear_out(&tl->marks);
+        } else {
+            hem_timeline_set_out_here(tl);
+        }
+    } else if (key == GLFW_KEY_M && timeline_shown(app)) {
+        hem_timeline_marker_here(&app->tl, !shift); /* M adds a marker, Shift+M removes it */
+    } else if ((key == GLFW_KEY_UP || key == GLFW_KEY_DOWN) && timeline_shown(app)) {
+        hem_timeline_go_marker(&app->tl, key == GLFW_KEY_DOWN ? 1 : -1); /* the previous, next */
     } else if (key == GLFW_KEY_ESCAPE && app->tl.reviewing) {
         hem_timeline_live(&app->tl);
     } else if (key == GLFW_KEY_SPACE) {
@@ -2317,6 +2361,21 @@ static void wait_or_poll(App *app) {
         glfwPollEvents();
         return;
     }
+    if (app->welcome_moving) {
+        /* only the welcome screen's background moves: its next frame, at HEM_WELCOME_FPS;
+         * any input still wakes the app at once */
+        const double next = app->welcome_last + 1.0 / HEM_WELCOME_FPS - now;
+        if (next > 0.0) {
+            glfwWaitEventsTimeout(next);
+        } else {
+            glfwPollEvents();
+        }
+        const double after = glfwGetTime();
+        if (next > 0.0 && after - now < 0.9 * next) {
+            app->t_active = after; /* woken by input */
+        }
+        return;
+    }
     glfwWaitEventsTimeout(IDLE_WAIT_S);
     const double after = glfwGetTime();
     if (after - now < 0.9 * IDLE_WAIT_S) {
@@ -2473,11 +2532,35 @@ static void clamp_rect(const App *app, HemRect r, uint32_t out[4]) {
     out[3] = (uint32_t)(y1 - y0);
 }
 
+/* The welcome screen's background (app/welcome_bg.h): drawn on the main window while the
+ * welcome screen is open and glass is drawn; its clock runs only while it moves. */
+static void welcome_tick(App *app) {
+    HemBackdrop *b = &app->w->backdrop;
+    const int main_w = app->win_index == 0;
+    b->welcome = hem_start_bg_shown(app);
+    b->welcome_scale = app->w->scale;
+    if (!main_w) {
+        return;
+    }
+    const double now = glfwGetTime();
+    const int focused = glfwGetWindowAttrib(app->w->window, GLFW_FOCUSED) != 0;
+    app->welcome_moving =
+        hem_welcome_moving(app->start_open, 1, focused || app->force_welcome_motion,
+                           hem_ui_glass_solid(), hem_ui_reduce_motion(), app->prefs.welcome_motion);
+    if (app->welcome_moving && app->welcome_last > 0.0 && now > app->welcome_last) {
+        /* a long gap (the window was away) resumes where it stopped, not with a jump */
+        const double dt = now - app->welcome_last;
+        b->welcome_t += dt < 0.25 ? dt : 1.0 / HEM_WELCOME_FPS;
+    }
+    app->welcome_last = now;
+}
+
 /* Upload per-frame uniforms; must happen before encoding the pass. */
 static void prepare_frame(App *app, float t) {
     /* the view is drawn over the whole canvas; the camera frames the safe area (r_view) */
     const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
     const HemRect safe = app->w->r_view;
+    welcome_tick(app);
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
     const HemRect r = app->w->r_slice;
@@ -2506,7 +2589,8 @@ static void prepare_frame(App *app, float t) {
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */
-    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3;
+    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3 ||
+                          (app->w->backdrop.welcome && app->welcome_moving);
     const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
     /* the time since this window's last frame eases the adaptive tint (glass_tint.h) */
     const double now = glfwGetTime();
@@ -2516,6 +2600,7 @@ static void prepare_frame(App *app, float t) {
                                            (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live,
                                            app->w->scale, hem_ui_glass_solid(),
                                            hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
+    app->w->glass.whole = g_glass_whole;
 }
 
 /* --drag-slice: the frames of a scripted Slice drag during a run, against a baseline of the
@@ -3110,12 +3195,62 @@ static int controls_shot(App *app, const char *prefix) {
     return rc;
 }
 
+/* --glass-check: the frame drawn again with every glass pass over the whole of its level, as
+ * before the passes were cut to each container's region (src/app/glass_region.h), must be the
+ * same to the bit (DESIGN.md, "How HEM draws glass") */
+
+static int glass_check(App *app, const uint8_t *px, uint32_t row) {
+    HemGlass *g = &app->w->glass;
+    int layers = 0;
+    for (int i = 0; i < g->n; ++i) {
+        layers += g->blur[i];
+    }
+    const int was = g->whole;
+    g->whole = 1;
+    uint32_t row2 = 0;
+    uint8_t *ref = capture_frame(app, &row2);
+    g->whole = was;
+    if (!ref || row2 != row) {
+        free(ref);
+        HEM_FAIL("glass check: cannot draw the frame again");
+        return -1;
+    }
+    const uint32_t w = (uint32_t)app->w->fb_w, h = (uint32_t)app->w->fb_h;
+    size_t differ = 0;
+    int worst = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint8_t *a = px + (size_t)y * row, *b = ref + (size_t)y * row;
+        for (uint32_t x = 0; x < w; ++x) {
+            int d = 0;
+            for (int c = 0; c < 4; ++c) {
+                const int e = abs((int)a[4 * x + c] - (int)b[4 * x + c]);
+                d = e > d ? e : d;
+            }
+            differ += d > 0;
+            worst = d > worst ? d : worst;
+        }
+    }
+    free(ref);
+    if (differ) {
+        HEM_FAIL("glass check: %zu of %u pixels differ from the whole-frame blur (at most %d)",
+                 differ, w * h, worst);
+        return -1;
+    }
+    HEM_INFO("glass check: %d blurred layer(s), every one of %u pixels the same as the "
+             "whole-frame blur",
+             layers, w * h);
+    return 0;
+}
+
 /* Render the current frame offscreen and save it as PNG (smoke test). */
 static int screenshot(App *app, const char *path) {
     uint32_t row = 0;
     uint8_t *px = capture_frame(app, &row);
     int rc = px ? hem_write_png_rgba8(path, (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, px, row)
                 : -1;
+    if (rc == 0 && g_glass_check && glass_check(app, px, row) != 0) {
+        rc = -1;
+    }
     free(px);
     if (rc == 0) {
         HEM_INFO("screenshot: wrote %s (%dx%d)", path, app->w->fb_w, app->w->fb_h);
@@ -3364,6 +3499,13 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "reduce_motion", hem_pref_mode_name(app->prefs.reduce_motion));
     cJSON_AddNumberToObject(v, "glass_transparency", app->prefs.glass_transparency);
     cJSON_AddBoolToObject(v, "refraction_bend", app->prefs.refraction_bend);
+    /* the welcome screen's background: the setting, and what it does now (moving, still, or
+     * not shown: the screen is closed or glass is solid) */
+    cJSON_AddBoolToObject(v, "welcome_motion", app->prefs.welcome_motion);
+    cJSON_AddStringToObject(v, "welcome_background",
+                            !app->main_w.backdrop.welcome ? "hidden"
+                            : app->welcome_moving         ? "moving"
+                                                          : "still");
     {
         cJSON *sys = cJSON_AddObjectToObject(v, "system_display");
         const HemOsPrefs *op = &app->os_prefs;
@@ -3462,6 +3604,33 @@ static char *agent_state(App *app) {
         const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
         cJSON_AddNumberToObject(tl, "step", app->tl.step[at]);
     }
+    {
+        /* the loop (steps of recorded frames, null when unset; first_frame and last_frame
+         * are what playback loops over) and the markers, ascending */
+        const HemTlMarks *mk = &app->tl.marks;
+        cJSON *loop = cJSON_AddObjectToObject(tl, "loop");
+        if (mk->has_in) {
+            cJSON_AddNumberToObject(loop, "in", mk->in);
+        } else {
+            cJSON_AddNullToObject(loop, "in");
+        }
+        if (mk->has_out) {
+            cJSON_AddNumberToObject(loop, "out", mk->out);
+        } else {
+            cJSON_AddNullToObject(loop, "out");
+        }
+        int first = 0, last = 0;
+        const int on = hem_tl_loop_frames(mk, app->tl.step, app->tl.count, &first, &last);
+        cJSON_AddBoolToObject(loop, "on", on);
+        if (on) {
+            cJSON_AddNumberToObject(loop, "first_frame", first);
+            cJSON_AddNumberToObject(loop, "last_frame", last);
+        }
+        cJSON *marks = cJSON_AddArrayToObject(tl, "markers");
+        for (int i = 0; i < mk->n; ++i) {
+            cJSON_AddItemToArray(marks, cJSON_CreateNumber(mk->marker[i]));
+        }
+    }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
     if (sim->has_setup) {
@@ -3492,6 +3661,86 @@ static int unsaved_work(App *app) {
     }
     hem_history_track(&app->hist, &app->sim.scene);
     return hem_history_unsaved(&app->hist);
+}
+
+/* MCP timeline_seek's loop and markers (the bar's Loop and markers menu): loop_in and
+ * loop_out set a point at the recorded frame at or before a solver step, -1 clears it;
+ * clear_loop clears both; add_marker and remove_marker take a solver step, clear_markers
+ * drops them all; marker "next" or "previous" shows the next or previous one from the frame
+ * on screen (after any frame, fraction or step in the same request). 0, or -1 with `err`. */
+static int timeline_marks_request(App *app, const cJSON *req, int navigate, char *err,
+                                  size_t err_size) {
+    HemTimeline *tl = &app->tl;
+    if (navigate) {
+        const cJSON *mk = cJSON_GetObjectItemCaseSensitive(req, "marker");
+        if (!mk) {
+            return 0;
+        }
+        const char *dir = cJSON_GetStringValue(mk);
+        if (!dir || (strcmp(dir, "next") != 0 && strcmp(dir, "previous") != 0)) {
+            snprintf(err, err_size, "marker: next or previous");
+            return -1;
+        }
+        if (!hem_timeline_go_marker(tl, strcmp(dir, "next") == 0 ? 1 : -1)) {
+            snprintf(err, err_size, "no marker %s the frame on screen",
+                     strcmp(dir, "next") == 0 ? "after" : "before");
+            return -1;
+        }
+        return 0;
+    }
+    static const char *const keys[] = {"loop_in", "loop_out", "add_marker", "remove_marker"};
+    uint32_t at[4] = {0, 0, 0, 0};
+    int set[4] = {0, 0, 0, 0};
+    for (int k = 0; k < 4; ++k) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(req, keys[k]);
+        if (!v) {
+            continue;
+        }
+        const double lo = k < 2 ? -1.0 : 0.0;
+        if (!cJSON_IsNumber(v) || v->valuedouble < lo || v->valuedouble > 4294967295.0 ||
+            v->valuedouble != floor(v->valuedouble)) {
+            snprintf(err, err_size, "%s: a solver step, 0 or more%s", keys[k],
+                     k < 2 ? " (-1 clears it)" : "");
+            return -1;
+        }
+        if (v->valuedouble >= 0.0 && tl->count < 1) {
+            snprintf(err, err_size, "%s: nothing recorded yet: run first", keys[k]);
+            return -1;
+        }
+        set[k] = v->valuedouble < 0.0 ? -1 : 1;
+        at[k] = set[k] > 0 ? hem_timeline_snap(tl, (uint32_t)v->valuedouble) : 0;
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_loop"))) {
+        hem_tl_clear_loop(&tl->marks);
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_markers"))) {
+        tl->marks.n = 0;
+    }
+    if (set[0] < 0) {
+        hem_tl_clear_in(&tl->marks);
+    }
+    if (set[1] < 0) {
+        hem_tl_clear_out(&tl->marks);
+    }
+    if (set[0] > 0 && set[1] > 0 && at[0] > at[1]) {
+        snprintf(err, err_size, "loop_in is after loop_out");
+        return -1;
+    }
+    if (set[0] > 0) {
+        hem_tl_set_in(&tl->marks, at[0]);
+    }
+    if (set[1] > 0) {
+        hem_tl_set_out(&tl->marks, at[1]);
+    }
+    if (set[3] > 0 && hem_tl_marker_remove(&tl->marks, at[3]) != 0) {
+        snprintf(err, err_size, "remove_marker: no marker at step %u", at[3]);
+        return -1;
+    }
+    if (set[2] > 0 && hem_tl_marker_add(&tl->marks, at[2]) < 0) {
+        snprintf(err, err_size, "add_marker: at most %d markers", HEM_TL_MAX_MARKERS);
+        return -1;
+    }
+    return 0;
 }
 
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
@@ -3736,11 +3985,17 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         if (rc == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "recorded_plane"))) {
             hem_app_show_recorded_plane(app); /* the bar's Recorded plane */
         }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 0, err, err_size);
+        }
+        const int marks_only = !fr && !fx && !st && !pl &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "live") &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "marker");
         if (rc != 0) {
             /* (a bad speed: nothing else changes) */
         } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
             hem_timeline_live(&app->tl);
-        } else if (app->tl.count < 1) {
+        } else if (app->tl.count < 1 && !marks_only) {
             rc = -1;
             snprintf(err, err_size, "nothing recorded yet: run first");
         } else if (cJSON_IsNumber(fr)) {
@@ -3756,11 +4011,15 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                                   hem_timeline_frame_at_step(&app->tl, (uint32_t)st->valuedouble));
             }
         }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 1, err, err_size);
+        }
         if (rc == 0 && cJSON_IsBool(pl)) {
-            if (cJSON_IsTrue(pl) && !app->tl.reviewing) {
-                hem_timeline_seek(&app->tl, 0);
+            if (cJSON_IsTrue(pl)) {
+                hem_timeline_play(&app->tl); /* within the loop when one is set */
+            } else {
+                app->tl.playing = 0;
             }
-            app->tl.playing = cJSON_IsTrue(pl);
         }
     } else if (strcmp(a, "apply") == 0) {
         /* Edit > Apply edits: the grid is rebuilt from the scene as edited */
@@ -3916,6 +4175,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             const cJSON *rb = cJSON_GetObjectItemCaseSensitive(req, "refraction_bend");
             if (cJSON_IsBool(rb)) {
                 app->prefs.refraction_bend = cJSON_IsTrue(rb);
+                changed = 1;
+            }
+            const cJSON *wm = cJSON_GetObjectItemCaseSensitive(req, "welcome_motion");
+            if (cJSON_IsBool(wm)) { /* the welcome screen's Pause background */
+                app->prefs.welcome_motion = cJSON_IsTrue(wm);
                 changed = 1;
             }
             if (changed) {
@@ -6181,6 +6445,8 @@ int main(int argc, char **argv) {
     app.force_reduce_transparency = args.reduce_transparency;
     app.force_increase_contrast = args.increase_contrast;
     app.force_reduce_motion = args.reduce_motion;
+    app.force_welcome_motion = args.welcome_motion;
+    app.w->backdrop.welcome_t = args.welcome_time;
     {
         /* screen readers: the tree is built while the switch is on (Settings > General, on
          * unless switched off), or while the accessibility check reads it */
@@ -6638,6 +6904,15 @@ int main(int argc, char **argv) {
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
         }
+        if (args.smoke_frames > 0 && args.timeline_marks && app.frame == args.smoke_frames - 8 &&
+            app.tl.count > 1) {
+            const int last = app.tl.count - 1;
+            hem_tl_set_in(&app.tl.marks, app.tl.step[last / 4]);
+            hem_tl_set_out(&app.tl.marks, app.tl.step[3 * last / 4]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 10]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 2]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[9 * last / 10]);
+        }
         if (args.gesture && args.smoke_frames > 0) {
             smoke_gesture(&app, app.frame - (args.smoke_frames - 24));
         }
@@ -6793,9 +7068,12 @@ int main(int argc, char **argv) {
             } else if (t_count >= 0.0 && t >= t_count + args.idle_test) {
                 const double span = t - t_count;
                 const long frames = app.frame - f_count;
-                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second)", frames, span,
-                         (double)frames / span);
-                if ((double)frames / span > 4.0) {
+                /* the welcome screen's background moving: frames at its rate, no more */
+                const double most = app.welcome_moving ? 1.2 * HEM_WELCOME_FPS : 4.0;
+                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second, at most %.0f%s)", frames,
+                         span, (double)frames / span, most,
+                         app.welcome_moving ? ", the welcome background moving" : "");
+                if ((double)frames / span > most) {
                     HEM_FAIL("idle: the app kept drawing with nothing to show");
                     rc = 1;
                 }

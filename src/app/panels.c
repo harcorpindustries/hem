@@ -3766,10 +3766,22 @@ void hem_confirm_dialog(App *app) {
     nk_style_pop_style_item(ctx);
 }
 
+/* The bar's Loop and markers button opens the timeline's context menu on the frame after its
+ * click, so the release that pressed it can't also pick the menu item under the pointer. */
+static struct {
+    const void *win; /* the window whose button was pressed, or NULL */
+    float x, y;
+    int keyboard;
+} g_tl_menu;
+
 /* Timeline under the field view: play the recorded frames, scrub, or go back to live. */
 static void timeline_bar(App *app) {
     HemTimeline *tl = &app->tl;
     HemSim *sim = &app->sim;
+    if (g_tl_menu.win == (const void *)app->w) {
+        g_tl_menu.win = NULL;
+        hem_menu_context_open(app, HEM_CTX_TIMELINE, g_tl_menu.x, g_tl_menu.y, g_tl_menu.keyboard);
+    }
     /* shown whenever there is a recording, in the slice and the 3D view; on another plane
      * than the recorded one it stays usable (probes, charts and particles follow it) and offers
      * to go back to that plane */
@@ -3830,8 +3842,9 @@ static void timeline_bar(App *app) {
         const float least_scrub = S(HEM_UI_TIMELINE_SCRUB_MIN);
         const float plane_w = text_width(f, "Recorded plane") + S(HEM_UI_S6);
         int show_speed = 1, show_goto = 1, show_time = 1;
-        float used = nav_w + group + group + goto_w + within + time_w + within + speed_w + within +
-                     live_w + (off_plane ? plane_w + within : 0.0f);
+        /* the Loop and markers button sits right of the scrubber, 8 px from it */
+        float used = nav_w + group + btn + within + group + goto_w + within + time_w + within +
+                     speed_w + within + live_w + (off_plane ? plane_w + within : 0.0f);
         if (inner - used < least_scrub) {
             show_speed = 0;
             used -= speed_w + within;
@@ -3865,11 +3878,7 @@ static void timeline_bar(App *app) {
             if (playing) {
                 tl->playing = 0;
             } else {
-                if (!tl->reviewing || tl->cursor >= tl->count - 1) {
-                    hem_timeline_seek(tl, 0);
-                }
-                tl->playing = 1;
-                tl->play_acc = 0.0;
+                hem_timeline_play(tl); /* within the loop when one is set */
             }
         }
         x += btn + within;
@@ -3882,11 +3891,34 @@ static void timeline_bar(App *app) {
         x += btn + group;
         int cur = tl->reviewing ? tl->cursor : tl->count - 1;
         nk_layout_space_push(ctx, nk_rect(x, cy, scrub_w, row_h));
-        if (hem_ui_scrubber(ctx, "Recorded frame", &cur, tl->count - 1, app->w->scale)) {
+        /* the loop and the markers on the track, as recorded frames */
+        int marker_frames[HEM_TL_MAX_MARKERS];
+        HemUiTrackMarks mk = {-1, -1, marker_frames, tl->marks.n};
+        for (int i = 0; i < tl->marks.n; ++i) {
+            marker_frames[i] = hem_timeline_frame_at_step(tl, tl->marks.marker[i]);
+        }
+        if (hem_tl_loop_frames(&tl->marks, tl->step, tl->count, &mk.loop_first, &mk.loop_last) ==
+            0) {
+            mk.loop_first = -1;
+        }
+        if (hem_ui_scrubber(ctx, "Recorded frame", &cur, tl->count - 1, app->w->scale, &mk)) {
             tl->playing = 0;
             hem_timeline_seek(tl, cur);
         }
-        x += scrub_w + group;
+        x += scrub_w + within;
+        /* Loop and markers: the commands of the timeline's context menu, from a button, so a
+         * pointer, the keyboard (Tab, then Space) and a screen reader reach every one */
+        nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
+        if (hem_ui_icon_button(ctx, HEM_ICON_MORE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                               "Loop and markers (I, O, M)", app->w->scale)) {
+            /* from the button's top: a menu ends there when it opens upward, as it does from
+             * the bar along the view's bottom */
+            g_tl_menu.win = (const void *)app->w;
+            g_tl_menu.x = r.x + x;
+            g_tl_menu.y = r.y + cy;
+            g_tl_menu.keyboard = hem_ui_focus_active();
+        }
+        x += btn + group;
         const uint32_t step = tl->reviewing ? tl->step[tl->cursor] : hem_sim_step_index(sim);
         const unsigned rc = tl->reviewing ? HEM_COL_WARN : HEM_COL_TEXT;
         char tt[32];
@@ -4104,13 +4136,67 @@ static void log_area(App *app) {
     }
 }
 
+/* The welcome screen's background (app/welcome_bg.h): its Pause button, shown while the
+ * background is (WCAG 2.2 2.2.2), sized for the longer of its two names so it never jumps. */
+static const char k_bg_pause[] = "Pause background", k_bg_play[] = "Play background";
+
+int hem_start_bg_shown(const App *app) {
+    return app->start_open && app->win_index == 0 && !hem_ui_glass_solid();
+}
+
+float hem_start_bg_button_width(App *app) {
+    if (!hem_start_bg_shown(app)) {
+        return 0.0f;
+    }
+    const struct nk_user_font *f = app->w->nk->style.font;
+    const float tw = f->width(f->userdata, f->height, k_bg_pause, (int)strlen(k_bg_pause));
+    return ceilf(tw + S(2 * HEM_UI_PAD_X + HEM_UI_ROW)); /* padding, icon and its gap */
+}
+
+void hem_start_bg_button(App *app) {
+    /* paused also when the system or HEM's Reduce motion holds it still: then the button
+     * offers Play, which turns the setting on again for when motion is allowed */
+    const int on = app->prefs.welcome_motion;
+    if (hem_ui_button(app->w->nk, on ? k_bg_pause : k_bg_play, on ? HEM_ICON_PAUSE : HEM_ICON_PLAY,
+                      HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->w->scale)) {
+        app->prefs.welcome_motion = !on;
+        hem_prefs_save(&app->prefs);
+    }
+}
+
+/* The welcome page on glass: one glass layer over the whole window, under the menus (where
+ * HEM draws them) and the page, so the background shows through it blurred and tinted and the
+ * page's text keeps 4.5:1 (DESIGN.md, "Start screen"). Glass drawn solid keeps the solid page. */
+static int welcome_page_glass(App *app) {
+    if (!hem_start_bg_shown(app)) {
+        return 0;
+    }
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_rect r = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    if (nk_begin(ctx, "welcome_glass", r,
+                 NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
+        hem_ui_glass(nk_window_get_canvas(ctx), r, HEM_UI_R0, 0);
+    }
+    nk_end(ctx);
+    return 1;
+}
+
 static void build_panels(App *app) {
     const HemLayout *L = app->w->layout;
     if (app->start_open) {
+        const int glass = welcome_page_glass(app); /* leaves the page's background hidden */
+        if (glass) {
+            hem_ui_glass_text(1);
+        }
         if (!app->native_menu) {
             status_bar(app); /* the menus, as plain controls on the page */
         }
         hem_start_screen(app);
+        if (glass) {
+            hem_ui_glass_text(0);
+            nk_style_pop_style_item(app->w->nk);
+        }
         log_area(app);
         agent_card(app);
         return;

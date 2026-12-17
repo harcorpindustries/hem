@@ -180,7 +180,11 @@ settings, `view.system_display` (what the system asks, `null` where the platform
 setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`). It also
 takes `glass_transparency` (0 the most solid glass, 1 the lightest tint that keeps text at
 4.5:1, never past it) and `refraction_bend` (true or false), Settings > Appearance's other two
-settings, reported under the same names.
+settings, reported under the same names. `welcome_motion` (true or false) is the welcome
+screen's **Pause background** and Settings > Appearance > Moving welcome background: false
+holds the welcome screen's background still. The state reports it and
+`view.welcome_background`: `moving`, `still` (paused, Reduce Motion, or the window in the
+background) or `hidden` (the welcome screen is closed or glass is drawn solid).
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
@@ -190,7 +194,7 @@ the menu item runs:
 | `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
 | `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
 | `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
-| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane) | Simulation > Replay from the start, Back to live, the timeline's Go to and Speed |
+| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane); the loop and markers: `loop_in` and `loop_out` (a solver step, snapped to the recorded frame at or before it; −1 clears that point), `clear_loop`, `add_marker`, `remove_marker` (solver steps), `clear_markers`, `marker` (`next` or `previous` from the frame on screen); the state's `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers` (steps, ascending) | Simulation > Replay from the start, Back to live, Loop and markers, Go to marker, the timeline's Go to, Speed and Loop and markers |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
 | `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |

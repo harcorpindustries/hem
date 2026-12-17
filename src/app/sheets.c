@@ -76,6 +76,9 @@ static const Shortcut k_view[] = {
     {"F", "Fit the view"},
     {"H  I", "Hide, isolate the selected object"},
     {"Left  Right", "Step through the recording"},
+    {"I  O", "Loop in, out (Shift: clear)"},
+    {"M", "Add a marker (Shift: remove)"},
+    {"Up  Down", "Previous, next marker"},
     {"Wheel, pinch", "Zoom about the pointer"},
     {MOD "Scroll", "Zoom (trackpads too)"},
     {"Two fingers", "Pan the slice, orbit the 3D view"},
@@ -783,11 +786,14 @@ static void settings_page(App *app, int tab) {
         settings_mode(app, "Increase contrast", &app->prefs.increase_contrast);
         settings_mode(app, "Reduce motion", &app->prefs.reduce_motion);
         settings_toggle(app, "Refraction bend", &app->prefs.refraction_bend, 1);
+        settings_toggle(app, "Moving welcome background", &app->prefs.welcome_motion, 1);
         settings_note(app, "Glass and Increase contrast draw menus, sheets and the panels over "
                            "the view solid when they ask for it; Auto and Follow the system use "
                            "the system's setting of the same name. However transparent, glass "
                            "keeps text at 4.5:1 over what is behind it. The bend shows only "
-                           "over a still background, and not under Reduce motion.");
+                           "over a still background, and not under Reduce motion. The welcome "
+                           "screen's background holds still under Reduce motion, while HEM is "
+                           "in the background, or when this is off.");
         {
             /* a preview: glass over a sample gradient (an illustration, not data) */
             nk_layout_row_dynamic(ctx, S(HEM_UI_PREVIEW_H), 1);

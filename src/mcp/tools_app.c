@@ -215,7 +215,9 @@ const McpTool mcp_tools_app[] = {
      "springs and the glass bend; the state's view.glass, view.motion and view.system_display "
      "say what is in effect and what the system asks), glass_transparency (0 the most solid "
      "glass .. 1 the lightest tint that keeps text at 4.5:1; never past that) and "
-     "refraction_bend (Settings > Appearance), "
+     "refraction_bend (Settings > Appearance), welcome_motion (false pauses the welcome "
+     "screen's background, as its Pause background button does; the state's "
+     "view.welcome_background says moving, still or hidden), "
      "and the Flow view's flow_quantity (speed / ux / uy / uz / p / vorticity / rho / T / "
      "lighthill / wall_heat or a scalar's name; the state's view.flow.quantities lists them), "
      "flow_axis x / y / z / auto (the thinnest axis), flow_position (m along it, null the "
@@ -239,6 +241,7 @@ const McpTool mcp_tools_app[] = {
      "'reduce_motion':{'type':'string','enum':['system','on','off']},"
      "'glass_transparency':{'type':'number','minimum':0,'maximum':1},"
      "'refraction_bend':{'type':'boolean'},"
+     "'welcome_motion':{'type':'boolean'},"
      "'auto_speed':{'type':'boolean'},'steps_per_frame':{'type':'integer'},"
      "'focus':{'type':'boolean'},'fullscreen':{'type':'boolean'},'reset':{'type':'boolean'},"
      "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
@@ -296,11 +299,22 @@ const McpTool mcp_tools_app[] = {
      "fields (Back to live), play starts or stops playback, speed sets how fast it plays (the "
      "timeline's Speed: 0.25x, 1x, 4x or 16x of 30 frames a second, or 30 fps, 60 fps), "
      "recorded_plane true puts the slice back on the recorded plane (Show recorded plane). "
-     "Returns the app's state (timeline.step, timeline.speed).",
+     "The loop and markers (the timeline's Loop and markers): loop_in and loop_out set the "
+     "loop's in and out point at the recorded frame at or before a solver step (-1 clears "
+     "one; an in point after the out point clears the out point, and the other way round), "
+     "clear_loop clears both, and playback then loops between them; add_marker and "
+     "remove_marker take a solver step, clear_markers removes every marker, and marker "
+     "'next' or 'previous' shows the next or previous marker from the frame on screen. "
+     "Returns the app's state (timeline.step, timeline.speed, timeline.loop with in, out, on, "
+     "first_frame and last_frame, and timeline.markers, the markers' steps).",
      "{'type':'object','properties':{'start':{'type':'boolean'},'frame':{'type':'integer'},"
      "'fraction':{'type':'number'},'step':{'type':'integer','minimum':0},"
      "'live':{'type':'boolean'},'play':{'type':'boolean'},'recorded_plane':{'type':'boolean'},"
-     "'speed':{'type':'string','enum':['0.25x','1x','4x','16x','30 fps','60 fps']}}}",
+     "'speed':{'type':'string','enum':['0.25x','1x','4x','16x','30 fps','60 fps']},"
+     "'loop_in':{'type':'integer','minimum':-1},'loop_out':{'type':'integer','minimum':-1},"
+     "'clear_loop':{'type':'boolean'},'add_marker':{'type':'integer','minimum':0},"
+     "'remove_marker':{'type':'integer','minimum':0},'clear_markers':{'type':'boolean'},"
+     "'marker':{'type':'string','enum':['next','previous']}}}",
      MCP_HOST_ONLY, t_timeline_seek},
     {"log_get", "Read the app's log",
      "The lines of the app's log panel, oldest first: time (s), level and text; last limits "

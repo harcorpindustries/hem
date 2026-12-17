@@ -890,6 +890,25 @@ With glass on screen the frame is drawn into a copy and copied to the window at 
 bend moves the backdrop sample inward within 12 px of the edge, more near the edge; it draws
 no line.
 
+Each container's passes are drawn only over the texels it reaches (`src/app/glass_region.c`):
+the Gaussian's second pass over the texels its rectangle samples (and one more on each side
+for the antialiased edge and the sampler), the first pass over those grown by the taps, and
+each halving over what the level below it reads. A pass costs its texels on a software
+rasterizer (lavapipe on Linux and WARP on Windows, which CI's GUI tests use), and blurring
+the whole frame at every level for every container was most of a frame there: a menu or a
+sheet over static chrome is blurred at half size with 37 taps a pass. Inside the container
+the texels are the same numbers the whole-frame passes gave. `unit.glass_region` blurs random
+frames both ways in a model of the shader, with every texel outside the regions not a number,
+and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
+screenshot's frame again with every pass over the whole frame and fails if one pixel differs
+(`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
+CI). `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
+drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
+the running slice, glass against solid on lavapipe: the glass's share of a frame went from
+60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
+68.0 ms to 21.8 ms.
+
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
 changes?" dialog, combo lists, and the view tabs over the viewport. Tooltips and notices stay
@@ -1088,7 +1107,7 @@ glass doesn't bend.
 | --- | --- | --- | --- | --- |
 | Reduce Transparency | Reduce transparency | Transparency effects off | none (HEM's own setting only) | All glass solid |
 | Increase Contrast | Increase contrast | A contrast theme on | High Contrast | All glass solid |
-| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant |
+| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant; the welcome background holds still |
 
 HEM reads them (`src/platform/os_prefs.c`) every two seconds on macOS (`NSWorkspace`) and
 Windows (the `EnableTransparency` registry value and `SystemParametersInfo`), and once at start
@@ -1113,6 +1132,7 @@ accessibility tree and each readable and settable over MCP (`app_control` view a
 | Increase contrast | Follow the system, On, Off | `increase_contrast` |
 | Reduce motion | Follow the system, On, Off | `reduce_motion` |
 | Refraction bend | On (default), Off; only ever over a still backdrop | `refraction_bend` |
+| Moving welcome background | On (default), Off; the welcome screen's Pause background does the same | `welcome_motion` |
 
 Glass transparency only biases the adaptive tint between the lightest contrast-safe tint
 (Most transparent) and 82 % (More solid): it can't take the glass under 4.5:1 for label-2. A
@@ -1431,6 +1451,10 @@ the check mark and the rest) are vector paths: lines, triangles and circles as s
 their arcs cut at the device's size within 0.2 px. None is a picture. The rounded box is the
 same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
 whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
+
+A software rasterizer runs every branch of the fragment shader for every pixel, so each
+kind's code is kept short: text and images return before the distance is taken, and the
+triangle's three edges are worked out without an array or a loop.
 
 Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
 clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
@@ -1861,16 +1885,17 @@ startup** toggle turns that off) and from File or Help > Welcome screen. It repl
 Scene, viewport and Simulation columns with one panel, and the log stays, so load errors
 remain visible. There is no separate header bar: the brand line (the mark, HEM, the version,
 the divider and the HARCORP wordmark) sits on the page at the top left, with its controls on
-the right as plain controls, no bar background, glass or solid, behind them. Where the menus
+the right as plain controls, no bar background behind them: they share the page's one glass
+layer (Background, below). Where the menus
 are the system's (macOS) the top bar is not drawn and the page starts at the top; where HEM
 draws its own menus (Windows, Linux) they stay above the page as plain controls, with no bar.
 
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
   - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
-    and the version in dim text on the same baseline; on the right **Open scene…**
-    (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
-    centred in the band.
+    and the version in dim text on the same baseline; on the right **Pause background**
+    (secondary, while the background is shown), **Open scene…** (primary, 152 px) and
+    **Continue to editor** (secondary, 168 px), 32 px high and centred in the band.
   - **Body:** scrolls when the window is short. One lead line in text colour (Inter
     ×1.22), then examples on the left and a 320 px side column on the right.
   - **Footer (24 px):** dim "HEM version (commit) · GPU · backend" (cut with an ellipsis
@@ -1886,7 +1911,50 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
   name as title and the folder as body; files that no longer exist are hidden. Tips are
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
-  secondary button. No border, no shadow.
+  secondary button. No border, no shadow. The fill is solid, so a card's text keeps its
+  contrast whatever the background does.
+- **Background** (`src/app/welcome_bg.c`, `shaders/backdrop.wgsl`; PLAN.md Phase 12b item 6):
+  the whole page, the brand line and HEM's own menus included, sits on one glass layer over a
+  bright, slow background, as in the approved mock-ups: a dark sky (`HEM_COL_WELCOME_TOP` to
+  `HEM_COL_WELCOME_BASE`), three soft lights (warm upper left, cool right, deep at the bottom;
+  `HEM_COL_WELCOME_*` and their `HEM_A_WELCOME_*` opacities in `theme.h`) drifting and
+  breathing on 32, 40 and 36 s cycles, and two faint ripples (rings `HEM_UI_WELCOME_RING_GAP`
+  apart, at most 5 % white) growing and fading on a 20 s cycle (the mock-ups' 16 s, lengthened
+  to the plan's 20 s or more). It is decoration: no meaning rides on its colours, and no data
+  is drawn on it.
+  - **Contrast** ([WCAG 2.2](docs/standards.md#wcag) 1.4.3). The page's glass takes its
+    adaptive tint from the brightest channel of the background under it, so label and
+    label-2 keep 4.5:1 over every frame; label-3 steps up to label-2 on the page
+    (`hem_ui_glass_text`), coloured text keeps its solid patch (rule (a)), and cards and
+    buttons are solid fills. `unit.welcome_bg` computes the background on the CPU with the
+    shader's sums over a 48 × 27 grid every 0.5 s for 400 s, at 1x and 2x, and checks label
+    and label-2 on the glass at every point (lowest 11.21:1 and 5.41:1).
+  - **No flashing** (2.3.1). Every cycle is 20 s or longer, and no point's relative luminance
+    changes by 0.1 within a third of a second even before the glass blurs it (the largest
+    change is 0.027; `unit.welcome_bg`).
+  - **Pause** (2.2.2). **Pause background** in the header (a secondary button with the pause
+    icon, before **Open scene…**; **Play background** when paused) stops it where it is; it
+    is in the Tab order, a named button for screen readers, and the same setting as
+    Settings > Appearance > Moving welcome background and MCP `app_control` view
+    `welcome_motion` (saved in the prefs).
+  - **When it moves.** Only while the welcome screen is open on the main window, the window
+    has the focus, glass is drawn and motion is not reduced (the system's setting or HEM's
+    own), and it isn't paused. Otherwise it holds still where it was (and with glass drawn
+    solid the page is solid `HEM_COL_PANEL` as before, the background not drawn at all).
+    The state's `view.welcome_background` is `moving`, `still` or `hidden`.
+  - **Cost.** While the background is the only thing that moves, the app draws
+    `HEM_WELCOME_FPS` (15) frames a second and waits for input between them, instead of
+    drawing at the display's rate; still, it goes idle as before. A light's edge moves about
+    1 px a frame and the page's glass blurs it by 28 px, so 15 frames look smooth. The
+    background is one full-window triangle of a few dozen arithmetic operations a pixel, and
+    the page glass is one blur (the live setting, 28 px, with no bend: rule (e)). Over a
+    moving background the glass is the live kind; held still, it is static and may bend.
+    `gui.idle_welcome` counts the frames drawn in 3 s with it moving (at most 18 a second)
+    and `gui.idle_welcome_reduced` with Reduce Motion (at most 4). Measured on an M3 Pro at
+    2x, 1600 × 900 logical px, over 10 s: moving, 13.9 frames a second and 0.19 s of CPU a
+    second for the whole app; held still (Reduce Motion), 1 frame a second and 0.12 s.
+  - **Screenshots.** `gui.smoke_start_glass` (`--welcome-time 16`: the lights halfway) and
+    `gui.smoke_start_reduced` (Reduce Motion: the same page, still).
 - **Keys:** Esc closes the screen; the menus and the file shortcuts (New, Open, Quit, F1)
   work, other shortcuts are ignored while it is open.
 - **Settings:** recent files and the startup toggle are saved in `prefs.txt` in the user
@@ -1943,7 +2011,8 @@ with the recording when the view returns to its plane.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
   one another (`--draw-check-here`). It shows once two frames exist. Left to right:
   previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
-  the scrubber, which takes the remaining width; 16 px; **Go to** and a typed step field (the
+  the scrubber, which takes the remaining width; 8 px; **Loop and markers** (a "more" button,
+  below); 16 px; **Go to** and a typed step field (the
   recorded frame at or before that solver step is shown); the time in JetBrains Mono,
   right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
   menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
@@ -1958,22 +2027,47 @@ with the recording when the view returns to its plane.
   palette, and MCP `timeline_seek` `recorded_plane`). Switching between 3D and the slice never
   moves the plane. `gui.timeline_views` runs the demo to its end, then goes 3D, slice, 3D,
   slice, to another plane and back, and fails if the bar goes away.
-- **The full playback bar (to come):** the layout canvas's bar also has a loop region between
-  in and out handles (Loop in-out, I and O), markers (+ Marker, orange diamonds on the track),
-  an 18 px knob, the bar across the view's whole bottom edge with the side panels ending above
-  it, and the colour bar on its own chip above the bar. These are a follow-up.
+- **Loop and markers** (`src/app/timeline_marks.c`): a loop between an in and an out point,
+  and up to 32 markers, each kept as the solver step of a recorded frame, so they stay put
+  while a run goes on recording; a new recording drops them. Setting the in point after the
+  out point clears the out point, and the other way round; with only one point set, the loop
+  runs from it to the recording's end or from its start. While a loop is set, Play starts at
+  its first frame (unless the frame on screen is inside it) and playback goes round it until
+  paused. On the track the loop is the track twice as thick (8 px) between two white ticks the
+  height of the thumb, played and unplayed as along the rest, and a marker is an 8 px white
+  diamond just above the track: shapes and thickness tell them apart, not colour
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). They are white rather than the layout canvas's
+  orange because the bar is glass over the live view, where a coloured mark would need a solid
+  patch (rule (a)); white on glass over a white backdrop is 9.89:1 (3:1 needed, 1.4.11). The
+  commands are in one place, the timeline's context menu, which the bar's **Loop and markers**
+  button (Tab to it, Space) opens: Set loop in (I), Set loop out (O), Clear loop in
+  (Shift+I), Clear loop out (Shift+O), Clear loop; Add marker (M), Remove marker (Shift+M),
+  Previous marker (Up), Next marker (Down), Go to marker (a list of every marker by step and
+  time) and Clear markers. The same commands are under Simulation > Loop and markers and Go to
+  marker, so the command palette and the macOS menu bar find them. I with an object selected
+  stays Isolate; Shift+I and the menu still reach the loop then. MCP `timeline_seek` takes
+  `loop_in`, `loop_out` (a solver step, or −1 to clear), `clear_loop`, `add_marker`,
+  `remove_marker`, `clear_markers` and `marker` (`next`, `previous`), and the state reports
+  `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers`.
+  `unit.timeline_marks` tests the points, the markers and playback round a loop;
+  `gui.smoke_timeline_row_marks` takes a close-up of the row with a loop and three markers.
+- **The full playback bar (to come):** the layout canvas's bar also has an 18 px knob, the bar
+  across the view's whole bottom edge with the side panels ending above it, and the colour bar
+  on its own chip above the bar. These are a follow-up.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
   the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
-  slider for screen readers. `gui.smoke_timeline_row`, `_review` and `_narrow` take close-up
+  slider for screen readers. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
   screenshots of the row (`--timeline-shot`).
 - **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
   marker at the replayed step next to the warn line at the live step. Play runs at the chosen
   speed (30 recorded frames a second at 1x) and stops on the last frame; Play on the last
   frame starts again from the first.
 - **Keys:** Left / Right step one recorded frame while the bar is on screen, Shift with them
-  ten; J one frame back, K pause, L play; Space runs or pauses the solver; Esc returns to
-  live. The MCP `timeline_seek` tool takes `step` (Go to), `speed` and `play`, and the state
-  reports `timeline.step` and `timeline.speed`.
+  ten; J one frame back, K pause, L play; I and O set the loop's in and out point, Shift+I and
+  Shift+O clear them; M adds a marker, Shift+M removes it, Up and Down go to the previous and
+  next marker; Space runs or pauses the solver; Esc returns to live. The MCP `timeline_seek`
+  tool takes `step` (Go to), `speed`, `play` and the loop and marker fields above, and the
+  state reports `timeline.step`, `timeline.speed`, `timeline.loop` and `timeline.markers`.
 
 ### Agent link
 
@@ -2312,11 +2406,13 @@ the value is when the target changes. Hover and press fade exponentially toward 
 Because both use frame time, they behave the same at any frame rate. First appearance never
 animates: switches and segmented controls start at their current value. Under Reduce Motion
 (the system's or HEM's own setting, "OS preferences" above) every value jumps to its target,
-the running status stops pulsing and glass doesn't bend.
+the running status stops pulsing, glass doesn't bend and the welcome screen's background
+holds still.
 
 **Idle:** when nothing moves (no run, sweep, timeline playback, photon build-up, fading
 notice, drag or read in flight), frames continue for 1 s after the last input so easing and
 reads settle, then the app waits for the next event and draws once a second for the clock.
+The welcome screen's moving background alone draws 15 frames a second ("Start screen").
 Any input or agent request wakes it at once. While a run moves, the solver's steps run on
 the GPU while the app builds the frame, and the app waits for them only before drawing.
 
@@ -2370,6 +2466,9 @@ the same without the budget, for comparison.
 | F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames (Shift: ten at a time) |
 | J / K / L | One recorded frame back, pause, play the recording |
+| I / O, Shift+I / Shift+O | Set the timeline's loop in / out point at the frame on screen; clear it (I with an object selected isolates it) |
+| M, Shift+M | Add a marker on the timeline at the frame on screen, remove it |
+| Up / Down | Previous / next marker on the timeline |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
