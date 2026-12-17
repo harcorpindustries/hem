@@ -62,6 +62,11 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when
 it is closed, so a full disk is reported. The same holds for `hem-cli validate`.
 
+`hem-cli world` runs a scene's multiphysics world and takes each module's options on the
+command line: `--heat`, `--acoustics`, `--fluid` and `--struct KEY=VALUE`, checked against the
+module's options, with `--st-device` and `--st-probes FILE.csv` for structures (a report of each
+module is printed after the run; `hem-cli --help` lists every flag).
+
 ## C API
 
 `#include <hem/hem.h>` gives the whole API: the scene model (`hem/scene.h`) and the solver

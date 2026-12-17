@@ -144,6 +144,7 @@ set(HEM_CORE_SOURCES
   src/struct/struct_gpu_fe.c
   src/struct/struct_gpu.c
   src/struct/struct_module.c
+  src/struct/struct_ops.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -246,6 +247,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
+  src/mcp/tools_struct.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
   src/mcp/tools_validation.c

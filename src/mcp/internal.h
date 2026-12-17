@@ -95,6 +95,8 @@ extern const McpTool mcp_tools_acoustics[];
 extern const int mcp_tools_acoustics_count;
 extern const McpTool mcp_tools_fluid[];
 extern const int mcp_tools_fluid_count;
+extern const McpTool mcp_tools_struct[];
+extern const int mcp_tools_struct_count;
 extern const McpTool mcp_tools_validation[];
 extern const int mcp_tools_validation_count;
 extern const McpTool mcp_tools_doc[];
@@ -286,6 +288,8 @@ int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *l
 HemWorld *mcp_world_lock(McpCall *c, const cJSON *args, McpResult *r, void **handle);
 void mcp_world_unlock(McpServer *srv, void *handle);
 int mcp_world_id(const void *handle);
+/** The id of the scene an open world was built from. */
+const char *mcp_world_scene(const void *handle);
 /** Recordings the scene's acoustics modules read (signal wav): each file resolved as every
  *  MCP path is (relative to the output folder, inside the server's root) and made
  *  absolute in the scene's configuration; 0, or -1 with r filled (tools_acoustics.c). */

@@ -228,6 +228,25 @@ static const HemOption k_probe[] = {
       "Where it records (each component is interpolated between its staggered points).", ANIM,
       NULL),
 };
+
+static const HemOption k_op_setup[] = {
+    O("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "The object to give structures (a bracket, a beam, a block of ground): its region "
+      "follows its bounds.", 0, "object"),
+    O("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "An existing region (or 'domain') instead of an object; with an object, the name of its "
+      "region (default: the object's name).", 0, "region"),
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "struct", NULL,
+      "The structures module (created, or updated when it exists).", 0, NULL),
+    O("cell", HEM_OPT_VEC3, "m", 0.0, 1e299, 1, 0, 0.0, NULL, NULL,
+      "Cell size of the region (needed when it is new; cubes).", 0, NULL),
+    O("options", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Options of the module (module.struct), merged into it; null removes one.", 0, NULL),
+    O("temperature_from", HEM_OPT_FIELD, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "A temperature (K) of another module to couple into the module's temperature for "
+      "thermal stress (heat.T): the analysis becomes static when not given and the "
+      "temperature comes from the coupling.", 0, NULL),
+};
 /* clang-format on */
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -251,6 +270,8 @@ static const HemOptionSet k_sets[] = {
     {"struct.probe", "Receiver", "physics[].probes[] (kind struct)",
      "A point where a structures module records velocity and displacement.", k_probe, N(k_probe), 1,
      0},
+    {"op.struct.setup", "Structures", "operator", "Parameters of the struct.setup operator.",
+     k_op_setup, N(k_op_setup), 0, 0},
 };
 
 const HemOptionSet *hem_struct_option_sets(int *count) {

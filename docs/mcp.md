@@ -362,6 +362,9 @@ acoustics_auralise                       a listener's WAV (optionally a dry reco
 fluid_setup                              flow on an object or region (conjugate_with a heat module)
 fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
 fluid_slice                              any flow quantity on a plane of cells, paged
+struct_setup                             structures on an object or region (temperature_from heat.T)
+struct_report, struct_series             displacement, stress, energy, solver, modes; probe series, paged
+struct_slice, struct_modes               displacement, stress or yield ratio on a plane, paged; modes, mode shown
 thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 validation_list, validation_run          the validation report's cases (docs/validation.md): run, results as JSON
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
@@ -617,6 +620,22 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   pressure, density, vorticity, Lighthill's source, temperature, wall heat, the Mach number of a
   compressible run or a scalar on a
   plane of cells, a page at a time).
+- Structures (docs/physics/structures.md): `struct_setup` gives an object (a bracket, a beam,
+  a block of ground) or a region a structures module with its options (analysis `dynamic`,
+  `static` or `modal`, background, boundaries and supports on objects, loads, gravity, sources,
+  probes, modes, device; `world_schema` id `module.struct`) as one undo step: the operator
+  `struct.setup`. With `temperature_from` it couples another module's temperature (`heat.T`)
+  into the module's `temperature` and makes the analysis static with the coupled temperature:
+  thermal stress in one step. Options stay editable with `prop_set`
+  (`physics/struct/loads/0/amount`). After `world_open` and `world_run`: `struct_report` (the
+  largest displacement, von Mises stress and yield ratio; waves: steps, time step, the fastest
+  P and slowest S speed and the energy budget; statics: solves, conjugate-gradient iterations
+  and residual and the energy bookkeeping; modes: each mode's frequency, participation factors,
+  effective masses and mass fractions), `struct_series` (a probe's velocity and displacement
+  every step, a page at a time), `struct_slice` (displacement, velocity, a stress component,
+  von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
+  (the modes; `show` puts a mode's shape in the fields at once and sets the scene's
+  `mode_shown`, one undo step, so worlds built later show it too).
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
   IAPWS-IF97 ([IAPWS R7-97(2012)](standards.md#iapws-if97)), ISO 3382, IEC 61260-1; V&V terms as in

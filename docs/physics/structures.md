@@ -207,6 +207,26 @@ Examples: `examples/world/struct_bracket.json` (a steel cantilever with a hole u
 load: statics, the stress round the hole) and `examples/world/struct_plate_modes.json` (the
 lowest six modes of a clamped steel plate).
 
+## Tools
+
+- **Operator** `struct.setup` (document undo, `op_call`, `batch`): an object (its region
+  follows its bounds) or a region gets a structures module with its options, and
+  `temperature_from` couples another module's temperature (`heat.T`) into it for thermal
+  stress (the analysis becomes `static`, its temperature from the coupling).
+- **MCP** ([MCP 2026-07-28](../standards.md#mcp)): `struct_setup`, `struct_report`
+  (displacement, stress, energy, solver iterations, the modes' frequencies, participation
+  factors and effective masses), `struct_series` (a probe's velocity and displacement, paged),
+  `struct_slice` (a plane of any field, paged) and `struct_modes` (the modes, and the one the
+  fields show) (docs/mcp.md). Every option is also a property path for `prop_get` /
+  `prop_set`.
+- **CLI**: `hem-cli world scene.json` with `--struct KEY=VALUE` (every structures module),
+  `--st-device`, `--st-probes FILE.csv`; a report of each structures module is printed after
+  the run.
+- **Examples**: `examples/world/struct_bracket_cli.json` (a steel bracket bolted to a concrete
+  wall, held where it touches the wall, under a pressure, a point load and its own weight) and
+  `examples/world/struct_bracket_modes.json` (its natural frequencies), besides the waves of
+  `struct_seismic.json` and `struct_ultrasound.json`.
+
 ## Limits
 
 - Statics and modes: linear, small displacements (no buckling, no contact); the stresses at

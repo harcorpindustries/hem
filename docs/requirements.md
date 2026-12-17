@@ -121,9 +121,9 @@ The test approach is in [testing.md](testing.md).
 | --- | --- | --- | --- | --- |
 | REQ-API-001 | The shared library shall export exactly the functions declared `HEM_API`. | Phase 1.7 | T | `unit.api`, `ci:build` |
 | REQ-API-002 | Public struct layouts shall not change within 1.x. | Phase 1.7 | T | `unit.abi` |
-| REQ-CLI-001 | `hem-cli` shall run a scene headless and write the requested outputs, with a non-zero exit code on failure. | Shipped | T | `unit.cli_run_cpu`, `gpu.cli_run*`, `unit.cli_particles` |
-| REQ-CLI-002 | `hem-cli` shall refuse a run it cannot do with a message, not a crash. | Shipped | T | `unit.cli_world_refused`, `unit.cli_acoustics_refused` |
-| REQ-MCP-001 | The MCP server shall expose every scene, run and result operation the app offers. | UI/MCP parity rule | T | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_doc`, `unit.option_parity` |
+| REQ-CLI-001 | `hem-cli` shall run a scene headless and write the requested outputs, with a non-zero exit code on failure. | Shipped | T | `unit.cli_run_cpu`, `gpu.cli_run*`, `unit.cli_particles`, `unit.cli_struct`, `unit.cli_struct_static` |
+| REQ-CLI-002 | `hem-cli` shall refuse a run it cannot do with a message, not a crash. | Shipped | T | `unit.cli_world_refused`, `unit.cli_acoustics_refused`, `unit.cli_struct_refused` |
+| REQ-MCP-001 | The MCP server shall expose every scene, run and result operation the app offers. | UI/MCP parity rule | T | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_struct`, `unit.mcp_doc`, `unit.option_parity` |
 | REQ-MCP-002 | Safety limits on the MCP server shall be configurable, and paging shall return every item. | Phase 13 | T | `unit.mcp_limits` |
 | REQ-MCP-003 | The MCP server shall run as a separate process over stdio and over HTTP bound to 127.0.0.1. | Shipped | T | `unit.mcp_smoke` |
 | REQ-MCP-004 | The app's agent link shall serve the app's accessibility tree (`app_ui_tree`, resource `hem://ui/tree`) with ids stable across frames, filters, answers within stated caps that say how to page, the nodes changed since a revision, and change notifications to subscribers, also with screen-reader support off. | Phase 13, UI/MCP parity rule | T | `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |

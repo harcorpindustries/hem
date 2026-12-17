@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `struct_magnification`, `struct_mode`; `view.structures` in the state; `window_open` mode
   `structures`). Examples: a steel bracket with a hole under a tip load, and the modes of a
   clamped plate.
+- Structures in the CLI and over MCP: the `struct.setup` operator (one undo step: a
+  structures module on an object or region, with `temperature_from` coupling `heat.T` in for
+  thermal stress), the [MCP 2026-07-28](docs/standards.md#mcp) tools `struct_setup`, `struct_report`, `struct_series`,
+  `struct_slice` and `struct_modes` (paged, with modal frequencies, participation factors and
+  effective masses, and the mode shown), and `hem-cli world` flags `--struct KEY=VALUE`,
+  `--st-device` and `--st-probes FILE.csv` with a report after the run. Examples: a steel
+  bracket bolted to a wall under load and self-weight, and its natural frequencies.
 - Shared numerics: matrix-free preconditioned conjugate gradients for operators a module
   supplies, on the CPU (`numerics/krylov.h`) and the GPU (`hem_gpu_pcg_*`).
 - Materials v2 mechanical group: `loss_factor` and `shear_loss_factor` (damping `1/Q`); the
