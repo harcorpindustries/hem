@@ -65,6 +65,13 @@ hem_test_exe(test_a11y_json unit/test_a11y_json.c ${CMAKE_SOURCE_DIR}/src/app/a1
              ${CMAKE_SOURCE_DIR}/src/app/a11y_tree.c)
 target_link_libraries(test_a11y_json PRIVATE hem_cjson)
 add_test(NAME unit.a11y_json COMMAND test_a11y_json)
+hem_test_exe(test_fft unit/test_fft.c)
+if(APPLE AND HEM_ACCELERATE)
+  target_compile_definitions(test_fft PRIVATE HEM_EXPECT_ACCELERATE)
+endif()
+add_test(NAME unit.fft COMMAND test_fft)
+add_test(NAME bench.fft COMMAND test_fft bench)
+set_tests_properties(bench.fft PROPERTIES LABELS "bench")
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -371,7 +378,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.welcome_bg
+                     unit.dft_decim unit.fft unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json

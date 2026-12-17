@@ -167,7 +167,8 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
   mean random-incidence absorption ([ISO 354:2003](../standards.md#sound-absorption)); the random-incidence absorption
   of a locally reacting real impedance comes from Paris' integral over angles.
 - **Auralisation**: the response resampled to an audio rate (a Hann-windowed sinc, cut off at
-  0.95 of the lower Nyquist frequency) and, with a dry recording, convolved with it (FFT); written
+  0.95 of the lower Nyquist frequency) and, with a dry recording, convolved with it (FFT: vDSP from Apple's Accelerate framework on macOS, the portable
+  transform elsewhere; see [docs/numerics.md](../numerics.md#fft)); written
   as 32-bit float or 16-bit PCM WAV ([RIFF WAVE 1991](../standards.md#wav)), normalised to -1 dBFS or calibrated (`full_scale` Pa).
 
 ## Tools

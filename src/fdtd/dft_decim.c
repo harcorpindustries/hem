@@ -1,44 +1,10 @@
 #include "fdtd/dft_decim.h"
 
 #include "fdtd/fdtd.h"
+#include "numerics/fft.h"
 
 #include <math.h>
 #include <stdlib.h>
-
-/* In-place iterative radix-2 FFT of n (a power of 2) complex values (re, im interleaved). */
-static void fft(double *a, size_t n) {
-    for (size_t i = 1, j = 0; i < n; ++i) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) {
-            j ^= bit;
-        }
-        j ^= bit;
-        if (i < j) {
-            double t = a[2 * i];
-            a[2 * i] = a[2 * j];
-            a[2 * j] = t;
-            t = a[2 * i + 1];
-            a[2 * i + 1] = a[2 * j + 1];
-            a[2 * j + 1] = t;
-        }
-    }
-    const double two_pi = 6.283185307179586476925;
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -two_pi / (double)len;
-        for (size_t k = 0; k < len / 2; ++k) {
-            /* twiddles from the angle directly (no drift over long stages), once per stage */
-            const double wr = cos(ang * (double)k), wi = sin(ang * (double)k);
-            for (size_t i = 0; i < n; i += len) {
-                double *u = &a[2 * (i + k)], *v = &a[2 * (i + k + len / 2)];
-                const double vr = v[0] * wr - v[1] * wi, vi = v[0] * wi + v[1] * wr;
-                v[0] = u[0] - vr;
-                v[1] = u[1] - vi;
-                u[0] += vr;
-                u[1] += vi;
-            }
-        }
-    }
-}
 
 double hem_dft_spectrum_top(const float *x, size_t stride, size_t n, double dt, double db) {
     if (n == 0 || !(dt > 0.0)) {
@@ -51,33 +17,34 @@ double hem_dft_spectrum_top(const float *x, size_t stride, size_t n, double dt, 
     while (len < 2 * n) {
         len <<= 1; /* zero-padded to at least twice the length: finer frequency bins */
     }
-    double *a = (double *)calloc(2 * len, sizeof(double));
-    if (!a) {
+    double *re = (double *)calloc(2 * len, sizeof(double));
+    if (!re) {
         return -1.0;
     }
+    double *im = re + len;
     int any = 0;
     for (size_t i = 0; i < n; ++i) {
-        a[2 * i] = (double)x[i * stride];
+        re[i] = (double)x[i * stride];
         any |= x[i * stride] != 0.0f;
     }
     if (!any) {
-        free(a);
+        free(re);
         return 0.0;
     }
-    fft(a, len);
+    hem_fft(re, im, len, -1);
     double peak = 0.0;
     for (size_t k = 0; k <= len / 2; ++k) {
-        const double m = hypot(a[2 * k], a[2 * k + 1]);
+        const double m = hypot(re[k], im[k]);
         peak = m > peak ? m : peak;
     }
     const double floor_mag = peak * pow(10.0, -db / 20.0);
     size_t top = 0;
     for (size_t k = 0; k <= len / 2; ++k) {
-        if (hypot(a[2 * k], a[2 * k + 1]) >= floor_mag) {
+        if (hypot(re[k], im[k]) >= floor_mag) {
             top = k;
         }
     }
-    free(a);
+    free(re);
     /* the next bin up, to be safe about where between bins the level is crossed */
     const size_t bin = top + 1 < len / 2 ? top + 1 : len / 2;
     return (double)bin / ((double)len * dt);

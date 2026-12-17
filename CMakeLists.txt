@@ -20,6 +20,9 @@ option(HEM_TSAN "Build with ThreadSanitizer (GCC/Clang; not with HEM_SANITIZE)" 
 option(HEM_ANALYZE "MSVC: run the code analyser (/analyze) on first-party code" OFF)
 option(HEM_HARDEN "Build with hardening flags (stack protector, FORTIFY_SOURCE, CFG)" ON)
 option(HEM_FUZZ "Link the fuzz targets (tests/fuzz) with a fuzzing engine (ClusterFuzzLite)" OFF)
+# macOS: CPU FFTs through the Accelerate framework's vDSP (src/numerics/fft.c); off, or on
+# other systems, they use the portable transform
+option(HEM_ACCELERATE "macOS: use the Accelerate framework for CPU FFTs" ON)
 set(HEM_FUZZ_ENGINE "-fsanitize=fuzzer" CACHE STRING "HEM_FUZZ: link flags of the fuzzing engine")
 set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (packaging)")
 
@@ -106,6 +109,7 @@ set(HEM_CORE_SOURCES
   src/schema/sets_world.c
   src/io/text_safe.c
   src/io/parse_num.c
+  src/numerics/fft.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
   src/numerics/stencil.c
@@ -170,6 +174,10 @@ target_compile_definitions(hem_core PUBLIC HEM_STATIC)
 target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson hem_zstd)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
+endif()
+if(APPLE AND HEM_ACCELERATE)
+  target_compile_definitions(hem_core PRIVATE HEM_HAVE_ACCELERATE)
+  target_link_libraries(hem_core PUBLIC "-framework Accelerate")
 endif()
 hem_set_warnings(hem_core)
 

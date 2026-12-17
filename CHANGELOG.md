@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Speed: on macOS the CPU FFTs (the source spectra that choose the DFT decimation and the
+  auralisation's convolution) run on vDSP from Apple's Accelerate framework, 7 to 21 times
+  faster than the portable transform on an Apple M3 Pro; auralising a 30 s recording takes 0.42 s instead of
+  2.1 s. Other systems keep the portable transform, now with its twiddle factors computed once
+  per stage (same results, bit for bit). The CMake option `HEM_ACCELERATE` turns it off.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added

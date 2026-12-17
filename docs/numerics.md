@@ -16,6 +16,43 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
 | Multigrid-preconditioned conjugate gradients for the same operators: coarse levels by Galerkin aggregation of 2 x 2 x 2 cells, one V-cycle of damped Jacobi; masked cells and singular (pure Neumann) operators | `stencil_mg.c` (double) | `hem_gpu_stencil_multigrid`, `hem_gpu_stencil_mgpcg` (float; the cycle, the means and every scalar on the GPU, one readback per four iterations) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
+| Complex FFT of 2^k points (`hem_fft`: source spectra for DFT decimation, auralisation) | `fft.c`: vDSP from Apple's Accelerate framework on macOS, a portable radix-2 transform elsewhere (see "FFT" below) | — |
+
+## FFT
+
+`hem_fft` (`src/numerics/fft.c`) transforms 2^k complex points in place, in split form (real and
+imaginary parts in two arrays), forward with `exp(-2 pi i j k / n)` or inverse without scaling.
+Two places use it: the spectrum of each source and of the plane wave that picks the DFT
+decimation (`dft_decimation: "auto"` in [docs/scene-format.md](scene-format.md); one transform
+of twice the run's length per source when a solver is made) and the convolution of a response
+with a dry recording in auralisation ([docs/physics/acoustics.md](physics/acoustics.md); three
+transforms).
+
+- **macOS**: vDSP (`vDSP_fft_zipD`) from Apple's Accelerate framework, a system framework, so
+  nothing is added to what HEM ships. Its plans are made on first use of each length and kept.
+  The CMake option `HEM_ACCELERATE` (on by default) turns it off.
+- **Everywhere else, and with `HEM_ACCELERATE=OFF`**: the portable iterative radix-2 transform
+  with each stage's twiddle factors computed once from the angle. It gives the same bits as the
+  transforms HEM used before (the auralisation's then computed its twiddles inside the
+  butterfly loop, which made it several times slower but not different).
+
+The two agree to rounding, not bit for bit. `unit.fft` checks the portable transform against a
+direct DFT (to 1e-12), against the previous transform (bit for bit), and `hem_fft` against the
+portable transform for every length from 1 to 2^20 (to 1e-12 of the largest value), with a
+round trip. Timings on an Apple M3 Pro (`test_fft bench`, label `bench`; best of five, ms per
+forward transform):
+
+| Points | Portable | Accelerate | Speed-up |
+| --- | --- | --- | --- |
+| 2^10 | 0.106 | 0.014 | 7.5x |
+| 2^14 | 3.87 | 0.269 | 14x |
+| 2^18 | 147 | 9.9 | 15x |
+| 2^20 | 834 | 44 | 19x |
+| 2^22 | 3851 | 186 | 21x |
+
+The first transform of a length also makes its plan (2^20: 119 ms instead of 44). Auralising a
+2 s response with a 30 s dry recording at 48 kHz (three transforms of 2^21 points) went from
+2146 ms to 418 ms; with a 5 s recording from 575 ms to 191 ms. What remains is the resampling.
 
 ## Poisson solves
 
