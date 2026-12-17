@@ -852,6 +852,24 @@ static void settings_page(App *app, int tab) {
                                "your files. If HEM closes without saving, the next start offers "
                                "to recover it.");
         }
+        {
+            static const char *const how[2] = {"Embed in the project", "Refer to their files"};
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Mesh files", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const float mw = nk_widget_width(ctx);
+            const int cur = app->prefs.reference_meshes ? 1 : 0;
+            const int next = hem_ui_combo(ctx, how, 2, cur, (int)S(HEM_UI_ROW),
+                                          nk_vec2(mw, S(HEM_UI_LIST_ROW) * 2 + S(HEM_UI_S3)));
+            if (next != cur) {
+                app->prefs.reference_meshes = next;
+                hem_prefs_save(&app->prefs);
+            }
+            settings_note(app, "Embedded, a project opens on any machine; referred to, it stays "
+                               "small but needs the mesh files where they were.");
+        }
         settings_toggle(app, "Keep the run when saving", &app->prefs.save_run, 1);
         settings_note(app, "A project saved with its run opens paused where it stopped and goes "
                            "on bit for bit, as if it had never stopped.");

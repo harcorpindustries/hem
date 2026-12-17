@@ -88,7 +88,8 @@ typedef struct HemPrefs {
     /* Settings > Projects: what Save keeps (op.project.save: run, recording,
      * recording_error_e, recording_error_h) */
     int save_run, save_recording;
-    int autosave_minutes;            /* Settings > Projects: every so many minutes (0: off) */
+    int autosave_minutes; /* Settings > Projects: every so many minutes (0: off) */
+    int reference_meshes; /* Settings > Projects: mesh files referred to by path, not embedded */
     double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
     /* names of the objects hidden in the views */
     int n_hidden;

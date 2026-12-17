@@ -37,6 +37,10 @@ static const HemOption k_save[] = {
       NULL),
     P("recording_error_h", HEM_OPT_NUMBER, "A/m", 0.0, 1e30, 0.0, NULL, NULL,
       "Keep the recording's magnetic field within this absolute error (0: exact).", NULL),
+    P("meshes", HEM_OPT_ENUM, "", 0, 0, 0.0, "embed", "embed|reference",
+      "embed: mesh files go into the project, so it opens on any machine; reference: the "
+      "project names their paths.",
+      NULL),
     P("level", HEM_OPT_INTEGER, "1", 1, 19, 3.0, NULL, NULL,
       "Zstandard compression level: higher is smaller and slower to save (any level opens "
       "equally fast).",

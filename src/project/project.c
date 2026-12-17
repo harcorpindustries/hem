@@ -276,6 +276,9 @@ static HemFileWriter *add_contents(HemFileWriter *w, const HemProject *p, char *
         return NULL;
     }
     int rc = hem_file_add_json(w, HEM_PROJECT_SCENE, p->scene, 1, err, n);
+    if (rc == 0 && !p->reference_meshes) {
+        rc = hem_project_put_meshes(w, p->scene, err, n) < 0 ? -1 : 0;
+    }
     if (rc == 0 && p->settings) {
         char *t = cJSON_PrintUnformatted(p->settings);
         rc = t ? hem_file_add_json(w, HEM_PROJECT_SETTINGS, t, 0, err, n) : -1;
@@ -405,6 +408,10 @@ int hem_project_read(HemFile *f, HemProject *out, char *warning, size_t wn, char
     }
     if (strlen(out->scene) != len) {
         say(err, n, "the project's scene holds a NUL byte");
+        hem_project_free(out);
+        return -1;
+    }
+    if (hem_project_get_meshes(f, &out->scene, err, n) < 0) {
         hem_project_free(out);
         return -1;
     }

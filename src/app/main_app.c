@@ -55,6 +55,8 @@ typedef struct AppArgs {
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
+    int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
+    int offer_recovery; /* scripted runs too look for work to recover (shown, never changed) */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
     int timeline_marks; /* smoke mode: a loop over 25..75 % and markers at 10, 50 and 90 % */
     int agent;          /* start the agent link */
@@ -129,6 +131,9 @@ static void usage(void) {
         "  --start               open the start screen (examples, recent files)\n"
         "  --welcome-time S      the start screen's background as it is S s in\n"
         "  --welcome-motion      its background moves without the window's focus (CI)\n"
+        "  --open-mode M         a project given: open (default), resume or replay\n"
+        "  --offer-recovery      with --smoke-test: still offer to recover work left by a\n"
+        "                        session that did not close (the dialog only; CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
@@ -265,6 +270,18 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
+        } else if (strcmp(s, "--offer-recovery") == 0) {
+            a->offer_recovery = 1;
+        } else if (strcmp(s, "--open-mode") == 0 && i + 1 < argc) {
+            ++i;
+            a->open_mode = strcmp(argv[i], "resume") == 0   ? 1
+                           : strcmp(argv[i], "replay") == 0 ? 2
+                           : strcmp(argv[i], "open") == 0   ? 0
+                                                            : -1;
+            if (a->open_mode < 0) {
+                fprintf(stderr, "bad --open-mode (open, resume or replay)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--agent-port") == 0 && i + 1 < argc) {
             a->agent = 1;
             if (hem_parse_int(argv[++i], 0, 65535, &a->agent_port) != 0) {
@@ -871,6 +888,7 @@ static void load_path(App *app, const char *path) {
         const int mode = app->load_mode;
         app->load_mode = 0;
         if (project_open(app, p, mode, err, sizeof err) != 0) {
+            HEM_WARN("Could not open %s: %s", p, err);
             hem_app_notice(app, HEM_COL_ALERT, "Could not open %s: %s", p, err);
             app->start_view = 0;
         }
@@ -3959,6 +3977,12 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             } else {
                 const cJSON *rq = cJSON_GetObjectItemCaseSensitive(req, "recording");
                 const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
+                const int keep_ref = app->prefs.reference_meshes;
+                const char *mm =
+                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "meshes"));
+                if (mm) {
+                    app->prefs.reference_meshes = strcmp(mm, "reference") == 0;
+                }
                 const int rec = rq ? cJSON_IsTrue(rq) : app->prefs.save_recording;
                 /* this save's bounds (else the Settings' ones) */
                 const double keep_e = app->prefs.rec_error_e, keep_h = app->prefs.rec_error_h;
@@ -3974,6 +3998,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                                   err, err_size);
                 app->prefs.rec_error_e = keep_e;
                 app->prefs.rec_error_h = keep_h;
+                app->prefs.reference_meshes = keep_ref;
             }
         } else {
             const char *mode = hem_option_string(set, req, "mode");
@@ -5508,7 +5533,8 @@ static void autosave_tick(App *app) {
 /* Offer the next recovery project a session that did not close left behind (one at a time:
  * the dialog's answer comes back through recovery_answer). */
 static void recovery_offer(App *app) {
-    if (app->confirm_open || app->recover_path[0] || app->prefs.read_only) {
+    if (app->confirm_open || app->recover_path[0] ||
+        (app->prefs.read_only && !app->recover_in_scripted)) {
         return;
     }
     char dir[1024];
@@ -5521,6 +5547,9 @@ static void recovery_offer(App *app) {
         HemProjectInfo info;
         char err[256];
         if (hem_project_peek(found[i].path, &info, err, sizeof err) != 0) {
+            if (app->prefs.read_only) {
+                continue; /* a scripted run changes nothing */
+            }
             HEM_WARN("recovery: %s cannot be read (%s); it is removed", found[i].path, err);
             hem_recovery_remove(found[i].path, found[i].lock);
             continue;
@@ -5590,6 +5619,7 @@ static int project_write(App *app, const char *p, int run, int recording, int le
     int wins[HEM_PREFS_WINS][6];
     const int nw = windows_now(app, wins, HEM_PREFS_WINS);
     pr.layout = hem_app_layout_capture(app, (const int(*)[6])wins, nw);
+    pr.reference_meshes = app->prefs.reference_meshes;
     project_info_now(app, &pr.info);
     if (autosave) {
         pr.info.autosave = 1;
@@ -7261,6 +7291,7 @@ int main(int argc, char **argv) {
     app.log_follow = 1;
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
+    app.recover_in_scripted = args.offer_recovery;
     if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
         hem_prefs_defaults(&app.prefs);
     } else {
@@ -7304,6 +7335,7 @@ int main(int argc, char **argv) {
     }
     g_a11y.on = args.a11y;
     if (args.scene) {
+        app.load_mode = args.open_mode;
         load_path(&app, args.scene);
     }
     if (!app.sim.has_scene) {

@@ -5,6 +5,7 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "project/recorder.h"
 #include "app/inspect.h"
 #include "doc/doc.h"
 #include "app/ui_theme.h"
@@ -2199,6 +2200,36 @@ static void checks_block(App *app) {
         }
     }
     const float w = nk_window_get_content_region(ctx).w;
+    if (sim->has_setup && hem_sim_step_index(sim) == 0) {
+        /* the recording budget before the run (Phase 11b): frames of the plane on view, their
+         * GPU memory, and about what a saved project keeps of them; gone once the run starts,
+         * so it takes no room from the panel while it runs */
+        uint32_t pw = 0, ph = 0;
+        hem_slice_dims(&sim->setup, app->w->view.axis, &pw, &ph);
+        const uint64_t frame = 2ull * ((3ull * pw * ph * 4u + 255u) / 256u * 256u);
+        uint64_t cap = frame ? (256ull << 20) / frame : 0;
+        cap = cap > HEM_TIMELINE_MAX_FRAMES ? HEM_TIMELINE_MAX_FRAMES : cap;
+        if (cap > sim->setup.steps) {
+            cap = sim->setup.steps;
+        }
+        HemRecordingBudget b;
+        hem_recording_budget(pw, ph, (int)cap, &b);
+        const int bounded = app->prefs.rec_error_e > 0.0 || app->prefs.rec_error_h > 0.0;
+        char mem[32], disk[32];
+        hem_format_si((double)(frame * cap), "B", 3, 1, mem, sizeof mem);
+        hem_format_si((double)(bounded ? b.bounded : b.lossless), "B", 2, 1, disk, sizeof disk);
+        if (app->prefs.save_recording) {
+            snprintf(buf, sizeof buf,
+                     "Recording: %d frames of %u \xc3\x97 %u, %s on the GPU, about %s saved",
+                     (int)cap, pw, ph, mem, disk);
+        } else {
+            snprintf(buf, sizeof buf,
+                     "Recording: %d frames of %u \xc3\x97 %u, %s on the GPU (not saved)", (int)cap,
+                     pw, ph, mem);
+        }
+        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, buf, w, app->w->scale), 1);
+        hem_ui_note(ctx, buf, HEM_COL_TEXT_DIM, app->w->scale);
+    }
     for (int i = 0; i < r->n && i < 4; ++i) {
         const HemCheck *c = &r->items[i];
         const unsigned col = c->level == HEM_CHECK_ERROR  ? HEM_COL_ALERT

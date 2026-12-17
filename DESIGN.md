@@ -1870,7 +1870,9 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   (`.json`, imported as before); a project reopens as it was left, its windows included.
   A scene opened from a `.json` file is saved back to that file by Save, so a scene file is
   never turned into something else unasked; Save as offers the same name with `.hem`, and
-  File > Export > Scene (.json)… writes the scene alone without changing the open file. A
+  File > Export > Scene (.json)… writes the scene alone without changing the open file. Mesh
+  files go into the project (Settings > Projects > Mesh files: Embed in the project, or Refer
+  to their files), so it opens on any machine. A
   project's settings or layout that do not pass their option sets (`project.settings`,
   `project.layout`) are left out with a warning in the log; the scene still opens. Saving
   goes through a `.part` file that is checked before it replaces the old project, so a full
@@ -1901,6 +1903,12 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   ("Recorded within ±1 mV/m"), so the bound is shown wherever its frames are. The parameters of
   Save and Open are the option sets `op.project.save` and `op.project.open`, which MCP's
   `project_save` and `project_open` take too.
+- **The recording budget before a run:** under Run, above the pre-run checks, one dim note
+  says what the timeline will record of the plane on view before the run starts ("Recording:
+  600 frames of 101 × 101, 147 MB on the GPU, about 70 MB saved"), with "(not saved)" when
+  Settings > Projects does not keep the recording, and the saved size within a bound when one
+  is set, so the memory and the file's size are known before they are spent. The note goes
+  once the run starts (step 0 only), so it takes no room from the panel while it runs.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, the path prompt sheet asks for the path instead.

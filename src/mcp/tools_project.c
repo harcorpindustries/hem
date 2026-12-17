@@ -154,6 +154,10 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
     pr.scene = json;
     pr.settings = settings ? cJSON_Parse(settings) : NULL;
     pr.layout = layout ? cJSON_Parse(layout) : NULL;
+    {
+        const char *mm = mcp_arg_str(args, "meshes");
+        pr.reference_meshes = mm && strcmp(mm, "reference") == 0;
+    }
     HemScene s;
     char err[1024] = "";
     cJSON *run_info = NULL;
@@ -191,6 +195,16 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
         }
         if (rc == 0 && with_job) {
             rc = hem_project_put_em(w, run_info, &em_state, backend, step, steps, err, sizeof err);
+        }
+        if (rc == 0 && with_job &&
+            !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(args, "recording"))) {
+            /* the run's recording (run's record argument), unless recording is false */
+            int wrote = 0;
+            if (mcp_job_put_recording(c, args, w, &wrote, r) != 0) {
+                rc = -1;
+                snprintf(err, sizeof err, "%.900s", r->error);
+            }
+            pr.info.has_recording = wrote;
         }
         if (rc == 0 && with_world) {
             double t = 0.0, e = 0.0;
