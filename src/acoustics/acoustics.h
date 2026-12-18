@@ -31,6 +31,7 @@
 
 #include "hem/scene.h"
 #include "hem/world.h"
+#include "numerics/signal.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -66,17 +67,17 @@ typedef enum AcSourceKind {
     AC_SRC_PRESSURE
 } AcSourceKind;
 
-typedef enum AcSignal {
-    AC_SIG_GAUSSIAN = 0,
-    AC_SIG_GAUSSIAN_DERIVATIVE,
-    AC_SIG_RICKER,
-    AC_SIG_SINE,
-    AC_SIG_TONE_BURST,
-    AC_SIG_CHIRP,
-    AC_SIG_IMPULSE,
-    AC_SIG_NOISE,
-    AC_SIG_WAV
-} AcSignal;
+/* The signals are the shared ones (numerics/signal.h). */
+typedef HemSignalKind AcSignal;
+#define AC_SIG_GAUSSIAN            HEM_SIG_GAUSSIAN
+#define AC_SIG_GAUSSIAN_DERIVATIVE HEM_SIG_GAUSSIAN_DERIVATIVE
+#define AC_SIG_RICKER              HEM_SIG_RICKER
+#define AC_SIG_SINE                HEM_SIG_SINE
+#define AC_SIG_TONE_BURST          HEM_SIG_TONE_BURST
+#define AC_SIG_CHIRP               HEM_SIG_CHIRP
+#define AC_SIG_IMPULSE             HEM_SIG_IMPULSE
+#define AC_SIG_NOISE               HEM_SIG_NOISE
+#define AC_SIG_WAV                 HEM_SIG_WAV
 
 /* One boundary condition, resolved. */
 typedef struct AcBoundary {
@@ -102,17 +103,7 @@ typedef struct AcMaterial {
     double absorption; /* of its surfaces, when it is a wall */
 } AcMaterial;
 
-/* A signal, resolved (times in s). */
-typedef struct AcSignalDef {
-    AcSignal kind;
-    double f, f_end, duration, cycles, ramp, phase, delay, gain;
-    double t0, tau; /* pulses: centre and width */
-    uint32_t seed;
-    /* wav: samples of the channel, at rate */
-    float *samples;
-    size_t nsamples;
-    double rate;
-} AcSignalDef;
+typedef HemSignal AcSignalDef;
 
 typedef struct AcSourceDef {
     char name[HEM_NAME_MAX];
@@ -304,21 +295,26 @@ void ac_model_properties(AcModel *m, const AcConfig *cfg, const double *temp);
 int ac_model_retime(AcModel *m, const AcConfig *cfg, double dt, double c_ref, char *err,
                     size_t err_size);
 
-/* ------------------------------------------------------------------ signals (acoustics_signal.c)
+/* ------------------------------------------------------------------ signals (numerics/signal.h)
  */
 
-/* Resolve a signal's automatic parts (pulse centre and width). */
-void ac_signal_prepare(AcSignalDef *s);
-/* The signal at time t (s); peak about 1 (times gain for wav). dt: the solver's step (impulse). */
-double ac_signal_value(const AcSignalDef *s, double t, double dt);
-void ac_signal_free(AcSignalDef *s);
-
-/* WAV files: read one channel as floats in [-1, 1] (PCM 8/16/24/32, float 32/64), write mono
- * or multi-channel float or 16-bit PCM. 0, or -1 with a message. */
-int ac_wav_read(const char *path, int channel, float **samples, size_t *count, double *rate,
-                char *err, size_t err_size);
-int ac_wav_write(const char *path, const float *samples, size_t frames, int channels, double rate,
-                 int pcm16, char *err, size_t err_size);
+static inline void ac_signal_prepare(AcSignalDef *s) {
+    hem_signal_prepare(s);
+}
+static inline double ac_signal_value(const AcSignalDef *s, double t, double dt) {
+    return hem_signal_value(s, t, dt);
+}
+static inline void ac_signal_free(AcSignalDef *s) {
+    hem_signal_free(s);
+}
+static inline int ac_wav_read(const char *path, int channel, float **samples, size_t *count,
+                              double *rate, char *err, size_t err_size) {
+    return hem_wav_read(path, channel, samples, count, rate, err, err_size);
+}
+static inline int ac_wav_write(const char *path, const float *samples, size_t frames, int channels,
+                               double rate, int pcm16, char *err, size_t err_size) {
+    return hem_wav_write(path, samples, frames, channels, rate, pcm16, err, err_size);
+}
 
 /* ------------------------------------------------------------------ steppers */
 
