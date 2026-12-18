@@ -43,6 +43,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   time and a y or z slice in about 1/100 of it; the data is the same bits
   ([docs/architecture.md](docs/architecture.md#gpu-and-deployment-view)).
 - `HEM_FIELD_WG` takes shapes up to the GPU's own workgroup limits (was 256 threads).
+- GPU reductions use subgroup operations where the GPU has them (the WebGPU subgroups feature:
+  Apple GPUs through Metal, most Vulkan GPUs): the FDTD field and kinetic energy, the sums,
+  sums of squares and dot products of the shared numerics (the conjugate gradients' scalars)
+  and the compressible solver's fastest wave. Each subgroup adds its values in registers and
+  one thread adds the subgroups' sums in a fixed order, instead of a tree through workgroup
+  memory. Results stay within the existing tolerances (tested on both paths);
+  `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. On an Apple M3 Pro (Metal):
+  the FDTD field energy of a 3.3 M-node grid 43 % faster (352 to 502 sums per second), a sum
+  of 16 M floats read back 1.8x faster (10.6 to 5.9 ms) and Poisson conjugate gradients on
+  128^3 nodes 4 % faster (349 to 362 iterations per second); `bench_numerics` (new, label
+  `bench`) measures both paths.
 
 ## [1.11.0] - 2026-12-18
 

@@ -25,6 +25,8 @@ typedef struct HemGpuOptions {
     int validation;        /* enable backend validation layers */
     int tiling;            /* FDTD field updates through workgroup memory (HEM_GPU_TILING=1) */
     int no_direct_read;    /* HEM_GPU_DIRECT_READ=0: always read back through a staging copy */
+
+    int no_subgroups;      /* never ask for subgroup operations (HEM_GPU_SUBGROUPS=0) */
 } HemGpuOptions;
 
 /* Errors the device reported through its callbacks (shared by every user of the device). */
@@ -57,10 +59,15 @@ typedef struct HemGpu {
                            * built-in (fdtd_tune.c) */
     int tuning;           /* the tuner is timing on this device: no nested tuning */
     int no_auto_tune;     /* never tune while a solver starts (the app tunes on a worker) */
+
+    int subgroups; /* subgroup operations for the reductions: 0 none, 1 wgpu-native's feature,
+                    * 2 the WebGPU feature */
+    uint32_t subgroup_min, subgroup_max; /* the adapter's subgroup sizes (0: unknown) */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,
- *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1, HEM_GPU_TILING=1 */
+ *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1, HEM_GPU_TILING=1,
+ *  HEM_GPU_SUBGROUPS=0 (reductions through workgroup memory only) */
 void hem_gpu_options_from_env(HemGpuOptions *opt);
 
 int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt);
@@ -83,7 +90,17 @@ const char *hem_gpu_error_since(const HemGpu *gpu, unsigned long mark);
 /** Block until all submitted GPU work has completed. */
 void hem_gpu_wait_idle(HemGpu *gpu);
 
+/** Compile `wgsl` (reductions written with the markers below get their subgroup variant on a
+ *  device with subgroups). */
 WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const char *wgsl);
+
+/** `wgsl` made for this device (malloc'd; NULL when out of memory): with subgroups, the text
+ *  between the lines "// @reduce-workgroup-begin" and "// @reduce-workgroup-end" is replaced
+ *  by the text between "// @reduce-subgroup-begin" and "// @reduce-subgroup-end" (written
+ *  in comment lines that start with "//| "), and with the WebGPU feature (subgroups == 2)
+ *  "enable subgroups;" is put first. Without
+ *  subgroups the text is returned as it is. */
+char *hem_gpu_reduce_variant(const HemGpu *gpu, const char *wgsl);
 
 /** Map `buffer` (MapRead usage) and copy `size` bytes from `offset` into `dst`. 0 on success. */
 int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst);

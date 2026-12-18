@@ -268,6 +268,12 @@ set_tests_properties(unit.pic_threads PROPERTIES LABELS "unit" TIMEOUT 900
 hem_test_exe(bench_cpu bench/bench_cpu.c)
 add_test(NAME bench.cpu COMMAND bench_cpu)
 set_tests_properties(bench.cpu PROPERTIES LABELS "bench" TIMEOUT 1800)
+# timings of the GPU reductions and the conjugate gradients, with and without subgroups
+hem_test_exe(bench_numerics bench/bench_numerics.c)
+add_test(NAME bench.numerics COMMAND bench_numerics)
+add_test(NAME bench.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:bench_numerics>)
+set_tests_properties(bench.numerics bench.numerics_workgroup PROPERTIES LABELS "bench" TIMEOUT 1800)
 # timings of the GPU solver (label "bench"; .github/workflows/bench.yml compares two refs)
 hem_test_exe(bench_gpu bench/bench_gpu.c)
 add_test(NAME bench.gpu COMMAND bench_gpu)
@@ -600,10 +606,17 @@ add_test(NAME unit.gpu_tune_cache COMMAND test_gpu_tune --cache ${CMAKE_BINARY_D
 set_tests_properties(unit.gpu_tune_cache PROPERTIES LABELS "unit" TIMEOUT 60)
 add_test(NAME gpu.tune COMMAND test_gpu_tune --gpu ${CMAKE_BINARY_DIR}/tune-gpu)
 set_tests_properties(gpu.tune PROPERTIES LABELS "gpu" TIMEOUT 900)
-# kinetic and field energy summed on the GPU against host sums and the CPU reference
+# kinetic and field energy summed on the GPU against host sums and the CPU reference; the
+# _workgroup runs take the workgroup-memory path on a GPU that has subgroups
 hem_test_exe(test_reduce gpu/test_reduce.c)
 add_test(NAME gpu.reduce COMMAND test_reduce)
-set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
+add_test(NAME gpu.reduce_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:test_reduce>)
+set_tests_properties(gpu.reduce gpu.reduce_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
+# the subgroup variant of the reduction shaders
+hem_test_exe(test_reduce_variant unit/test_reduce_variant.c)
+add_test(NAME unit.reduce_variant COMMAND test_reduce_variant)
+set_tests_properties(unit.reduce_variant PROPERTIES LABELS "unit" TIMEOUT 60)
 # shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
@@ -612,6 +625,10 @@ set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 hem_test_exe(test_gpu_readback gpu/test_gpu_readback.c)
 add_test(NAME gpu.readback COMMAND test_gpu_readback)
 set_tests_properties(gpu.readback PROPERTIES LABELS "gpu" TIMEOUT 900)
+
+add_test(NAME gpu.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:test_gpu_numerics>)
+set_tests_properties(gpu.numerics gpu.numerics_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)

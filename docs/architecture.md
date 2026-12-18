@@ -406,6 +406,11 @@ stand-alone Yee update of 7.1 M and 16.8 M nodes: the best brick ran at 91.5 ste
 93.3 for the x-fastest order with a 32 x 8 x 1 workgroup at 16.8 M nodes, and within 2 % at
 7.1 M nodes, so it was not adopted.
 
+The device asks for the subgroups feature where the adapter offers it (wgpu-native names it
+as its own feature on Metal). Reduction shaders then compile with subgroup operations in place
+of their workgroup-memory trees (`hem_gpu_shader_module`; docs/numerics.md "Subgroup
+reductions"); `HEM_GPU_SUBGROUPS=0` keeps the trees.
+
 ### Interface view
 
 | Interface | Audience | Stability | Defined in | Parity check |

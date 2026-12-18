@@ -313,7 +313,9 @@ region's cells: on the CPU in double precision (`src/fluid/fluid_comp.c`, the re
 the GPU in single precision (`src/fluid/fluid_comp_gpu.c`, `shaders/fluid_comp.wgsl`, kernel for
 kernel the CPU's, in the same dimensionless units so every value stays near one), chosen by
 `device` (`auto`: the GPU from 32768 cells). The GPU reads back one number per 256 cells each
-step, the fastest wave, to choose the step as the CPU does.
+step, the fastest wave, to choose the step as the CPU does; each workgroup finds its largest
+value through subgroup operations where the GPU has them (a maximum does not depend on the
+order, so both paths give the same step; [numerics.md](../numerics.md#subgroup-reductions)).
 
 - **Unknowns**: each cell's density, momentum and total energy `E = p / (gamma - 1) + rho
   |u|^2 / 2`, and `rho phi` of each passive scalar. Each face's flux leaves one cell and enters
