@@ -218,6 +218,28 @@ static int parse_pml(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
+/* "solver": {"precision": "full" | "preview"} */
+static int parse_solver(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(root, "solver");
+    if (!o) {
+        return 0;
+    }
+    if (!cJSON_IsObject(o)) {
+        return fail(c, "'solver' must be an object");
+    }
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(o, "precision");
+    if (p) {
+        if (cJSON_IsString(p) && strcmp(p->valuestring, "full") == 0) {
+            s->field_precision = HEM_PRECISION_FULL;
+        } else if (cJSON_IsString(p) && strcmp(p->valuestring, "preview") == 0) {
+            s->field_precision = HEM_PRECISION_PREVIEW;
+        } else {
+            return fail(c, "solver: 'precision' must be \"full\" or \"preview\"");
+        }
+    }
+    return 0;
+}
+
 static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "materials");
     if (!arr) {
@@ -1007,12 +1029,13 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
     }
     if (parse_domain(&c, root, s) < 0 || parse_time(&c, root, s) < 0 ||
         parse_boundaries(&c, root, s) < 0 || parse_pml(&c, root, s) < 0 ||
-        parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
-        parse_sources(&c, root, s) < 0 || parse_plane_wave(&c, root, s) < 0 ||
-        parse_probes(&c, root, s) < 0 || parse_monitors(&c, root, s) < 0 ||
-        parse_far_field(&c, root, s) < 0 || parse_ports(&c, root, s) < 0 ||
-        parse_species(&c, root, s) < 0 || parse_particle_sources(&c, root, s) < 0 ||
-        parse_particle_settings(&c, root, s) < 0 || c.type_error) {
+        parse_solver(&c, root, s) < 0 || parse_materials(&c, root, s) < 0 ||
+        parse_objects(&c, root, s) < 0 || parse_sources(&c, root, s) < 0 ||
+        parse_plane_wave(&c, root, s) < 0 || parse_probes(&c, root, s) < 0 ||
+        parse_monitors(&c, root, s) < 0 || parse_far_field(&c, root, s) < 0 ||
+        parse_ports(&c, root, s) < 0 || parse_species(&c, root, s) < 0 ||
+        parse_particle_sources(&c, root, s) < 0 || parse_particle_settings(&c, root, s) < 0 ||
+        c.type_error) {
         goto done;
     }
     if (c.schema >= 2 && hem_scene_world_parse(root, s, err, err_size) != 0) {
