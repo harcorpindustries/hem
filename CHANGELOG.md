@@ -84,6 +84,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   128^3 nodes 4 % faster (349 to 362 iterations per second); `bench_numerics` (new, label
   `bench`) measures both paths.
 
+### Fixed
+
+- Windows: a path with characters outside the legacy code page (a Chinese folder name, an
+  emoji) given on the command line, as Explorer does for a double-clicked `.hem` file, arrived
+  as question marks and did not open. `hem`, `hem-cli` and `hem-mcp` now read the command line
+  in UTF-16 ([RFC 2781](docs/standards.md#utf-16)) and convert it to UTF-8, carry a manifest
+  that makes UTF-8 their process code page ([Microsoft UTF-8 code page](docs/standards.md#utf8-code-page);
+  Windows 10 version 1903 or later), and a second launch hands its path to the running HEM in
+  UTF-16. Tests `unit.cmdline_utf8` and non-ASCII paths in `gui.open_document`.
+
 ## [1.11.0] - 2026-12-18
 
 ### Added

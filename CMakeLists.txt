@@ -201,13 +201,20 @@ endif()
 # ---------------------------------------------------------------- cli
 # the CLI is a client of the public API only (no access to src/)
 # Windows: version resource (company, product, copyright) in each executable
+# and the command line read as UTF-16 and converted to UTF-8 (src/platform/cmdline_utf8.c),
+# with a manifest that makes UTF-8 the process code page, so paths with any characters open
 function(hem_version_resource target name description)
+  target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/cmdline_utf8.c)
   if(WIN32)
     set(HEM_RC_NAME "${name}")
     set(HEM_RC_DESCRIPTION "${description}")
     configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/version.rc.in
                    ${CMAKE_BINARY_DIR}/${name}_version.rc @ONLY)
     target_sources(${target} PRIVATE ${CMAKE_BINARY_DIR}/${name}_version.rc)
+    if(MSVC)
+      target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/packaging/windows/utf8.manifest)
+    endif()
+    target_link_libraries(${target} PRIVATE shell32)
   endif()
 endfunction()
 

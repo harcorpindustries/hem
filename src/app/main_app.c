@@ -31,6 +31,7 @@
 #include "platform/gestures.h"
 #include "platform/modal_tick.h"
 #include "platform/open_docs.h"
+#include "platform/cmdline_utf8.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
 #include "io/run_state.h"
@@ -7324,6 +7325,10 @@ static int resize_test_parse(const char *spec) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
+    hem_cmdline_utf8(&argc, &argv);
+#endif
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
         return 2;

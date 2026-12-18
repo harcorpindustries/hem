@@ -45,6 +45,10 @@ Most MCP clients take a configuration like this one:
 | `--no-token` | With `--http`: accept requests without a token. Any program on this computer can then use the server and its files. |
 | `--max-…`, `--page-size`, `--http-…` | Safety limits: see [below](#safety-limits-paging-and-subscriptions). |
 
+Folder names in any script work in `--out-dir` and `--root`, on Windows too: `hem-mcp` reads
+its command line in UTF-16 and converts it to UTF-8, the encoding of every path it handles
+([docs/hem-format.md](hem-format.md#how-the-operating-system-recognises-a-hem-file)).
+
 In practice the limit is the GPU's memory: `device_info` reports it, and `scene_check`
 estimates what a scene needs. The scene format has its own limits (up to 1,048,576 cells along
 an axis and 700 million in the grid, 10⁹ time steps). `particle_trace` runs its own solver and
