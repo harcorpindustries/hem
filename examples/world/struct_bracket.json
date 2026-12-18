@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "name": "Steel cantilever bracket with a hole under a tip load",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "world": { "window": 1, "end_time": 1 },
+  "materials": [ { "name": "steel", "library": "structural_steel" },
+                 { "name": "void", "eps_r": 1 } ],
+  "objects": [
+    { "name": "bracket", "type": "box", "material": "steel",
+      "min": [0, 0, 0], "max": [0.2, 0.02, 0.03] },
+    { "name": "hole", "type": "cylinder", "material": "void",
+      "center": [0.06, 0, 0.015], "radius": 0.007, "height": 0.02, "axis": "y" }
+  ],
+  "regions": [ { "name": "part", "min": [0, 0, 0], "max": [0.2, 0.02, 0.03],
+                 "cell": 0.0025 } ],
+  "physics": [
+    { "name": "bracket", "kind": "struct", "region": "part", "background": "none",
+      "analysis": "static",
+      "boundaries": [ { "where": "xmin", "type": "fixed" } ],
+      "loads": [ { "kind": "force", "position": [0.199, 0.01, 0.015],
+                   "direction": [0, 0, -1], "amount": 2500 } ] }
+  ]
+}

@@ -622,6 +622,16 @@ fn st7_precond(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     }
 }
 
+// B = C * A (a diagonal preconditioner: C holds the inverse diagonal)
+@compute @workgroup_size(256)
+fn vmul(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+        @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        B[q] = C[q] * A[q];
+    }
+}
+
 // A = B - C (a residual from b and A x)
 @compute @workgroup_size(256)
 fn vsub(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,

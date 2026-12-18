@@ -1,5 +1,5 @@
 /*
- * Fuzz target: WAV files (ac_wav_read, src/acoustics/acoustics_signal.c): RIFF chunks, PCM 8 to
+ * Fuzz target: WAV files (ac_wav_read, src/numerics/signal.c): RIFF chunks, PCM 8 to
  * 32 bit, float 32 and 64 bit, WAVE_FORMAT_EXTENSIBLE. The reader takes a path, so the input
  * goes through a temporary file; channels 0 and 1 are read.
  */

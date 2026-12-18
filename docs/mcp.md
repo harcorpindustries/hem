@@ -169,7 +169,12 @@ monitor's density, the capital height in minutes of arc, whether a floor applied
 layout class), `speed`,
 `focus`, `fullscreen`, `edits_pending`). The Flow view (view mode `flow`) takes
 `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
-`view.flow` in the state.
+`view.flow` in the state. The Structures view (view mode `structures`) takes `struct_quantity`,
+`struct_axis`, `struct_position`, `struct_range`, `struct_deformed`, `struct_magnification` (0
+automatic) and `struct_mode`, the mode a modal analysis shows: it sets the scene's `mode_shown`,
+an edit that `undo` takes back. The state reports them under `view.structures` with the module,
+its analysis, its report, the natural frequencies and the mode shown
+(docs/physics/structures.md, "In the app").
 
 Glass and motion follow the system's accessibility settings unless the user overrides them
 (Settings > Appearance; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
@@ -197,7 +202,7 @@ the menu item runs:
 | `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane); the loop and markers: `loop_in` and `loop_out` (a solver step, snapped to the recorded frame at or before it; −1 clears that point), `clear_loop`, `add_marker`, `remove_marker` (solver steps), `clear_markers`, `marker` (`next` or `previous` from the frame on screen); the state's `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers` (steps, ascending) | Simulation > Replay from the start, Back to live, Loop and markers, Go to marker, the timeline's Go to, Speed and Loop and markers |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
-| `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
+| `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d`, `photons`, `sound`, `flow` or `structures`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
 | `window_close` | the window at `index`, or `all` true | the window's close button, View > Put everything back |
 | `window_list` | the app's state; `windows` lists the open ones (index, kind, mode) | View > Open windows |
 | `panel_set` | `panel` `scene`, `simulation` or `log` to `state` `open`, `collapsed` or `hidden` | View > Collapse, Scene panel, Simulation panel, Log |
@@ -356,7 +361,11 @@ acoustics_map, acoustics_room            DFT and Leq maps, paged; RT60, EDT, C80
 acoustics_auralise                       a listener's WAV (optionally a dry recording convolved)
 fluid_setup                              flow on an object or region (conjugate_with a heat module)
 fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
+rigid_report, rigid_series               bodies, joints, contacts, energy budget; a body's motion, paged
 fluid_slice                              any flow quantity on a plane of cells, paged
+struct_setup                             structures on an object or region (temperature_from heat.T)
+struct_report, struct_series             displacement, stress, energy, solver, modes; probe series, paged
+struct_slice, struct_modes               displacement, stress or yield ratio on a plane, paged; modes, mode shown
 thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 validation_list, validation_run          the validation report's cases (docs/validation.md): run, results as JSON
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
@@ -616,6 +625,30 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   pressure, density, vorticity, Lighthill's source, temperature, wall heat, the Mach number of a
   compressible run or a scalar on a
   plane of cells, a page at a time).
+- Structures (docs/physics/structures.md): `struct_setup` gives an object (a bracket, a beam,
+  a block of ground) or a region a structures module with its options (analysis `dynamic`,
+  `static` or `modal`, background, boundaries and supports on objects, loads, gravity, sources,
+  probes, modes, device; `world_schema` id `module.struct`) as one undo step: the operator
+  `struct.setup`. With `temperature_from` it couples another module's temperature (`heat.T`)
+  into the module's `temperature` and makes the analysis static with the coupled temperature:
+  thermal stress in one step. Options stay editable with `prop_set`
+  (`physics/struct/loads/0/amount`). After `world_open` and `world_run`: `struct_report` (the
+  largest displacement, von Mises stress and yield ratio; waves: steps, time step, the fastest
+  P and slowest S speed and the energy budget; statics: solves, conjugate-gradient iterations
+  and residual and the energy bookkeeping; modes: each mode's frequency, participation factors,
+  effective masses and mass fractions), `struct_series` (a probe's velocity and displacement
+  every step, a page at a time), `struct_slice` (displacement, velocity, a stress component,
+  von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
+  (the modes; `show` puts a mode's shape in the fields at once and sets the scene's
+  `mode_shown`, one undo step, so worlds built later show it too).
+- Rigid bodies (docs/physics/rigid.md): a physics entry of kind `rigid` (`world_schema` ids
+  `module.rigid`, `rigid.body`, `rigid.joint`) added with `item_add` and edited with `prop_set`
+  (`physics/rb/bodies/0/restitution`, `physics/rb/joints/0/axis`) like any other property.
+  After `world_open` and `world_run`: `rigid_report` (time step, steps, contacts, the largest
+  joint error, the energy budget with the scheme's residual, total momentum and angular
+  momentum, and each body's mass, principal moments, position, orientation, velocities,
+  energies and coupled force and torque, and each joint) and `rigid_series` (a body's time,
+  centre of mass, orientation, velocities and energies sample by sample, a page at a time).
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
   IAPWS-IF97 ([IAPWS R7-97(2012)](standards.md#iapws-if97)), ISO 3382, IEC 61260-1; V&V terms as in
