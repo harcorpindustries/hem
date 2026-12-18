@@ -9,12 +9,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
-- The view switch over the viewport (Slice, 3D, Far field, S-parameters, Photons, Sound, Flow,
-  Structures) no longer shortens its names to "Far", "S-par.", "Phot." and "Struct." when the
-  view is narrow: each tab is as wide as its name, the eight fit one row at the default window
-  size (1x and Retina), and a narrower view wraps them into two rows of four (DESIGN.md,
-  "Results views"). Test `gui.view_tabs`; `hidpi_layout.py` and `hidpi_mac.py` check the
-  names too.
+- The view switch over the viewport (Slice, 3D, Far field ([IEEE Std
+  145-2025](docs/standards.md#far-field)), S-parameters ([Kurokawa
+  1965](docs/standards.md#s-parameters)), Photons, Sound, Flow, Structures) no longer shortens
+  its names to "Far", "S-par.", "Phot." and "Struct." when the view is narrow: each tab is as
+  wide as its name, the eight fit one row at the default window size (1x and Retina), and a
+  narrower view wraps them into two rows of four (DESIGN.md, "Results views"). Test
+  `gui.view_tabs`; `hidpi_layout.py` and `hidpi_mac.py` check the names too.
 
 ## [1.11.0] - 2026-12-18
 
