@@ -23,6 +23,65 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | Multigrid-preconditioned conjugate gradients for the same operators: coarse levels by Galerkin aggregation of 2 x 2 x 2 cells, one V-cycle of damped Jacobi; masked cells and singular (pure Neumann) operators | `stencil_mg.c` (double) | `hem_gpu_stencil_multigrid`, `hem_gpu_stencil_mgpcg` (float; the cycle, the means and every scalar on the GPU, one readback per four iterations) |
 | Matrix-free conjugate gradients for any symmetric positive definite operator a module supplies (an apply callback and a diagonal or own preconditioner): the voxel finite elements of structural statics | `krylov.c` (double) | `hem_gpu_pcg_*` (float; the operator recorded by the module's own kernels, scalars on the GPU, one readback per ten iterations, true-residual confirmation) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
+| Far-field ([IEEE Std 145-2025](standards.md#far-field)) (near-to-far-field) sums over the six faces for many directions at once (`hem_nf2ff_rcs_many`) | `src/fdtd/nf2ff.c`: complex matrix products, `cblas_zgemm` from Accelerate on macOS, a plain loop elsewhere (see "Far-field transform" below) | — |
+| Complex FFT of 2^k points (`hem_fft`: source spectra for DFT decimation, auralisation) | `fft.c`: vDSP from Apple's Accelerate framework on macOS, a portable radix-2 transform elsewhere (see "FFT" below) | — |
+
+## FFT
+
+`hem_fft` (`src/numerics/fft.c`) transforms 2^k complex points in place, in split form (real and
+imaginary parts in two arrays), forward with `exp(-2 pi i j k / n)` or inverse without scaling.
+Two places use it: the spectrum of each source and of the plane wave that picks the DFT
+decimation (`dft_decimation: "auto"` in [docs/scene-format.md](scene-format.md); one transform
+of twice the run's length per source when a solver is made) and the convolution of a response
+with a dry recording in auralisation ([docs/physics/acoustics.md](physics/acoustics.md); three
+transforms).
+
+- **macOS**: vDSP (`vDSP_fft_zipD`) from Apple's Accelerate framework, a system framework, so
+  nothing is added to what HEM ships. Its plans are made on first use of each length and kept.
+  The CMake option `HEM_ACCELERATE` (on by default) turns it off.
+- **Everywhere else, and with `HEM_ACCELERATE=OFF`**: the portable iterative radix-2 transform
+  with each stage's twiddle factors computed once from the angle. It gives the same bits as the
+  transforms HEM used before (the auralisation's then computed its twiddles inside the
+  butterfly loop, which made it several times slower but not different).
+
+The two agree to rounding, not bit for bit. `unit.fft` checks the portable transform against a
+direct DFT (to 1e-12), against the previous transform (bit for bit), and `hem_fft` against the
+portable transform for every length from 1 to 2^20 (to 1e-12 of the largest value), with a
+round trip. Timings on an Apple M3 Pro (`test_fft bench`, label `bench`; best of five, ms per
+forward transform):
+
+| Points | Portable | Accelerate | Speed-up |
+| --- | --- | --- | --- |
+| 2^10 | 0.106 | 0.014 | 7.5x |
+| 2^14 | 3.87 | 0.269 | 14x |
+| 2^18 | 147 | 9.9 | 15x |
+| 2^20 | 834 | 44 | 19x |
+| 2^22 | 3851 | 186 | 21x |
+
+The first transform of a length also makes its plan (2^20: 119 ms instead of 44). Auralising a
+2 s response with a 30 s dry recording at 48 kHz (three transforms of 2^21 points) went from
+2146 ms to 418 ms; with a 5 s recording from 575 ms to 191 ms. What remains is the resampling.
+
+## Far-field transform
+
+The radar cross-section ([IEEE Std 686-2024](standards.md#rcs)) in a direction sums, over each face of the far-field box
+([docs/scene-format.md](scene-format.md#far_field)),
+the face's tangential E and H times the phase `exp(i k r . r')`. The phase separates over the
+three axes, so for many directions at once the sum along a face's first axis is a complex matrix
+product: the weighted fields (2 h x w: E over H) times the phases (w x directions).
+`hem_nf2ff_rcs_many` does that in batches of 256 directions, with `cblas_zgemm` from Apple's
+Accelerate framework on macOS and a plain loop elsewhere; the second axis and the face factor
+follow per direction. The far-field CSV ([RFC 4180](standards.md#csv)) export (`hem_solver_write_far_field_csv`: `farfield.csv` of
+`hem-cli run`, the MCP ([MCP 2026-07-28](standards.md#mcp)) `far_field` tool's `file`) runs each frequency's two cuts (362
+directions) as one batch; the app and single directions (`hem_solver_rcs`) keep the
+one-direction transform.
+
+`unit.nf2ff` checks the batched transform against the one-direction transform on a sphere
+scene's box with random face data: the largest relative difference is about 1e-13 (limit
+1e-9). Apple M3 Pro, 85 x 85 x 85 box, 362 directions at one frequency (`test_nf2ff bench`, best
+of five): one at a time 315 ms; batched 28 ms with Accelerate (11x), 207 ms with the plain loop
+(1.5x). Writing the CSV of the eight-frequency sphere scene of the GPU benchmark went from
+2549 ms to 461 ms.
 
 ## Subgroup reductions
 

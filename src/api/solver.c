@@ -1105,24 +1105,25 @@ int hem_solver_write_far_field_csv(HemSolver *sv, const char *path) {
     fprintf(f, "freq_hz,phi_deg,theta_deg,rcs_m2,rcs_dbsm,rcs_theta_m2,rcs_phi_m2\n");
     const HemFdtdMonitor *m = &s->mon[s->ff_mon[0]];
     int rc = 0;
+    /* both cuts of a frequency in one batch: theta 0..180 deg at phi 0, then at phi 90 */
+    double th[362], ph[362], out[362][3];
+    for (int q = 0; q < 362; ++q) {
+        th[q] = (q % 181) * API_PI / 180.0;
+        ph[q] = (q / 181) * API_PI / 2.0;
+    }
     for (uint32_t fi = 0; fi < m->nfreq && rc == 0; ++fi) {
-        for (int pc = 0; pc < 2 && rc == 0; ++pc) {
-            for (int t = 0; t <= 180; ++t) {
-                double out[3];
-                const int r = hem_nf2ff_rcs(s, dft, fi, t * API_PI / 180.0, pc * API_PI / 2.0, out);
-                if (r == -2) { /* no incident energy there: leave the frequency out */
-                    HEM_WARN("far field: skipping %.6g Hz, outside the plane wave's spectrum",
-                             m->freq[fi]);
-                    pc = 2; /* both cuts */
-                    break;
-                }
-                if (r != 0) {
-                    rc = FAIL(sv, "far-field transform failed");
-                    break;
-                }
-                fprintf(f, "%.6e,%d,%d,%.6e,%.3f,%.6e,%.6e\n", m->freq[fi], pc * 90, t, out[0],
-                        10.0 * log10(out[0] + 1e-300), out[1], out[2]);
-            }
+        const int r = hem_nf2ff_rcs_many(s, dft, fi, 362, th, ph, out);
+        if (r == -2) { /* no incident energy there: leave the frequency out */
+            HEM_WARN("far field: skipping %.6g Hz, outside the plane wave's spectrum", m->freq[fi]);
+            continue;
+        }
+        if (r != 0) {
+            rc = FAIL(sv, "far-field transform failed");
+            break;
+        }
+        for (int q = 0; q < 362; ++q) {
+            fprintf(f, "%.6e,%d,%d,%.6e,%.3f,%.6e,%.6e\n", m->freq[fi], (q / 181) * 90, q % 181,
+                    out[q][0], 10.0 * log10(out[q][0] + 1e-300), out[q][1], out[q][2]);
         }
     }
     if (fclose(f) != 0 && rc == 0) {
