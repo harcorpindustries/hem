@@ -13,6 +13,7 @@
 #include "app/photons_view.h"
 #include "app/flow_view.h"
 #include "app/sound_view.h"
+#include "app/struct_view.h"
 #include "app/world_run.h"
 #include "app/prefs.h"
 #include "app/sim.h"
@@ -166,6 +167,8 @@ typedef struct App {
     int request_export_sound; /* 1 the probe's series (CSV), 2 WAV, 3 room acoustics */
     HemFlowView fv;           /* Flow view (flow_view.c) */
     int request_export_flow;  /* the Flow view's plane (CSV) */
+    HemStructView stv;        /* Structures view (struct_view.c) */
+    int request_export_stv;   /* the Structures view's plane (CSV) */
     HemParticleView part;     /* charged particles read back from the solver */
     int show_particles;       /* draw them on the slice and in 3D */
     int particle_color;       /* HemParticleColor */
