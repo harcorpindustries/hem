@@ -176,10 +176,16 @@ on the same document, with everything editable by people and by AI agents throug
 Download a package from the [releases](https://github.com/harcorpindustries/hem/releases)
 page:
 
-- **macOS:** open the `.dmg` and drag HEM to Applications.
-- **Windows:** run the `-setup.exe`. It installs for the current user and adds HEM to the
-  Start menu.
-- **Linux:** `chmod +x` the `.AppImage` and run it.
+- **macOS:** open the `.dmg` and drag HEM to Applications. Finder then opens `.hem`
+  projects in HEM.
+- **Windows:** run the `-setup.exe`. It installs for the current user, adds HEM to the
+  Start menu and opens `.hem` projects in HEM (the uninstaller removes that again).
+- **Linux:** `chmod +x` the `.AppImage` and run it. For the menu entry and `.hem` files in
+  the file manager, let your AppImage integration tool add it, or unpack the `.tar.gz` and
+  run `./install-desktop.sh` in it.
+
+A double click on a `.hem` file opens it in HEM, in the HEM that runs on macOS and Windows
+([docs/hem-format.md](docs/hem-format.md#how-the-operating-system-recognises-a-hem-file)).
 
 Each package also includes `hem-cli`, `hem-mcp` and the example scenes. See `packaging/README.md` for
 the unsigned-build prompts.

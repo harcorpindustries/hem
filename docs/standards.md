@@ -1011,6 +1011,58 @@ Rules:
 - **Terms:** RFC 6838
 - **Cite as:** RFC 6838
 
+<a id="shared-mime-info"></a>
+
+### Shared MIME-info Database
+
+- **Standard:** no formal standard. freedesktop.org, *Shared MIME-info Database* specification
+- **Edition:** version 0.21 (2018-10-02)
+- **Status:** no formal standard (freedesktop.org specification)
+- **Last checked:** 2026-12-18
+- **Clause:** "Adding MIME data" (the XML source files), "Recommended checking order" (globs and magic)
+- **Definition:** How Linux desktops learn a file type: an XML file in `mime/packages` gives its media type, globs, magic bytes and icon; `update-mime-database` builds the database.
+- **Terms:** Shared MIME-info
+- **Cite as:** Shared MIME-info 0.21
+
+<a id="desktop-entry"></a>
+
+### Desktop Entry Specification
+
+- **Standard:** no formal standard. freedesktop.org, *Desktop Entry Specification*
+- **Edition:** version 1.5 (2020-04-27)
+- **Status:** no formal standard (freedesktop.org specification)
+- **Last checked:** 2026-12-18
+- **Clause:** "Recognized desktop entry keys" (`Exec`, `MimeType`), "The Exec key" (field codes such as `%f`, quoting)
+- **Definition:** The `.desktop` file that puts an application in the menu, says how to start it on a file and which media types it opens.
+- **Terms:** Desktop Entry Specification
+- **Cite as:** Desktop Entry Specification 1.5
+
+<a id="uti"></a>
+
+### Uniform Type Identifiers (macOS)
+
+- **Standard:** no formal standard. Apple, *Uniform Type Identifiers* (developer documentation) and the Information Property List keys `UTExportedTypeDeclarations` and `CFBundleDocumentTypes`
+- **Edition:** the current developer documentation
+- **Status:** no formal standard (vendor specification)
+- **Last checked:** 2026-12-18
+- **Clause:** —
+- **Definition:** A reverse-DNS name for a file type, conforming to broader types (`public.data`), with its extensions and media types; an app exports the types it defines and lists the ones it opens with a handler rank.
+- **Terms:** Uniform Type Identifier, UTI
+- **Cite as:** Apple Uniform Type Identifiers
+
+<a id="progid"></a>
+
+### File types and programmatic identifiers (Windows)
+
+- **Standard:** no formal standard. Microsoft, *File Types and URI Associations* and *Programmatic Identifiers* (Win32 developer documentation)
+- **Edition:** the current developer documentation
+- **Status:** no formal standard (vendor specification)
+- **Last checked:** 2026-12-18
+- **Clause:** —
+- **Definition:** A file name extension's key in `Software\Classes` names a programmatic identifier (ProgID), whose keys give the type's name, icon and verbs (`shell\open\command`).
+- **Terms:** ProgID
+- **Cite as:** Microsoft File Types and ProgIDs
+
 <a id="gltf"></a>
 
 ### glTF 2.0

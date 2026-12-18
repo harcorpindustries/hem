@@ -37,6 +37,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   MCP job's `solver.precision` report what ran; saved runs keep 32-bit fields either way. Full
   precision is bit-identical to before. `bench_gpu` has a new case `pw` and
   `HEM_BENCH_PRECISION=preview`; the `bench` workflow reports it.
+- Opening from the file manager: the operating system knows `.hem` project files
+  ([docs/hem-format.md](docs/hem-format.md#how-the-operating-system-recognises-a-hem-file)), so a
+  double click in Finder, Explorer or a Linux file manager, Open With > HEM, or a file dropped
+  on HEM's Dock icon opens it in HEM, through File > Open's code (the "Save changes?" question
+  first, the same checks of untrusted files). macOS: `HEM.app` exports the Uniform Type
+  Identifier ([Apple Uniform Type Identifiers](docs/standards.md#uti)) `com.harcorpindustries.hem.project`
+  and owns it (JSON ([RFC 8259](docs/standards.md#json)) scenes only as an alternate handler), with a document icon; the
+  open-documents event is taken at launch and while HEM runs. Windows: the installer registers
+  the ProgID ([Microsoft File Types and ProgIDs](docs/standards.md#progid)) `HEM.Project` with
+  its icon and Open verb and removes it on uninstall; a second launch with a file hands it to
+  the HEM that runs. Linux: the Shared MIME-info ([Shared MIME-info 0.21](docs/standards.md#shared-mime-info))
+  type `application/vnd.harcorp.hem` (an unregistered vendor-tree name after
+  [RFC 6838](docs/standards.md#media-types)) and `MimeType` in the desktop entry
+  ([Desktop Entry Specification 1.5](docs/standards.md#desktop-entry)); the `.tar.gz` gains
+  `install-desktop.sh`, and the AppImage carries the type for integration tools. Tests
+  `unit.open_docs` and `gui.open_document`, and package checks in the release workflow.
 
 ### Changed
 

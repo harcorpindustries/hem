@@ -24,6 +24,11 @@ cp "$build/hem" "$build/hem-cli" "$build/hem-mcp" "$appdir/usr/bin/"
 cp -R "$root/examples" "$appdir/usr/share/hem/examples"
 cp "$root/README.md" "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$appdir/usr/share/hem/"
 cp "$icons/icon_256.png" "$work/hem.png"
+# the .hem file type, for the user's AppImage integration tool to register (the AppImage
+# itself registers nothing; docs/hem-format.md)
+mkdir -p "$appdir/usr/share/mime/packages" "$appdir/usr/share/icons/hicolor/256x256/mimetypes"
+cp "$here/harcorp-hem.xml" "$appdir/usr/share/mime/packages/"
+cp "$icons/doc_256.png" "$appdir/usr/share/icons/hicolor/256x256/mimetypes/application-vnd.harcorp.hem.png"
 
 # the screen-reader library (AccessKit) goes in with hem's other libraries
 extra=()

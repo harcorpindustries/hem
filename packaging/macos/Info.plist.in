@@ -13,6 +13,45 @@
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleGetInfoString</key><string>HEM @VERSION@, Harcorp Industries</string>
+  <!-- .hem project files (docs/hem-format.md): HEM exports the type and owns it, so Finder
+       opens a .hem file in HEM and shows the document icon. The media type is an unregistered
+       vendor-tree name (RFC 6838). JSON scenes open in HEM too, but only as an alternate:
+       HEM never takes .json files from the user's default editor. -->
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.harcorpindustries.hem.project</string>
+      <key>UTTypeDescription</key><string>HEM project</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+        <string>public.content</string>
+      </array>
+      <key>UTTypeIconFile</key><string>hem-doc</string>
+      <key>UTTypeReferenceURL</key><string>https://github.com/harcorpindustries/hem/blob/main/docs/hem-format.md</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>hem</string></array>
+        <key>public.mime-type</key><array><string>application/vnd.harcorp.hem</string></array>
+      </dict>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>HEM project</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>CFBundleTypeIconFile</key><string>hem-doc</string>
+      <key>LSItemContentTypes</key><array><string>com.harcorpindustries.hem.project</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>HEM scene (JSON)</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.json</string></array>
+    </dict>
+  </array>
   <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 Harcorp Industries. All rights reserved.</string>
 </dict>
 </plist>

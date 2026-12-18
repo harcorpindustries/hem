@@ -396,6 +396,10 @@ set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_live_resize unit/test_live_resize.c ${CMAKE_SOURCE_DIR}/src/app/live_resize.c)
 add_test(NAME unit.live_resize COMMAND test_live_resize)
 set_tests_properties(unit.live_resize PROPERTIES LABELS "unit" TIMEOUT 60)
+# files the system asks to open (a file manager's launch, the open queue): docs/hem-format.md
+hem_test_exe(test_open_docs unit/test_open_docs.c ${CMAKE_SOURCE_DIR}/src/platform/open_docs.c)
+add_test(NAME unit.open_docs COMMAND test_open_docs)
+set_tests_properties(unit.open_docs PROPERTIES LABELS "unit" TIMEOUT 60)
 # the timeline's loop and markers: points, markers and playback over recorded frames
 hem_test_exe(test_timeline_marks unit/test_timeline_marks.c ${CMAKE_SOURCE_DIR}/src/app/timeline_marks.c)
 add_test(NAME unit.timeline_marks COMMAND test_timeline_marks)
@@ -1369,6 +1373,14 @@ if(HEM_BUILD_APP)
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/hidpi_layout.py
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/hidpi-display)
     set_tests_properties(gui.hidpi_layout PROPERTIES LABELS "gui" TIMEOUT 900)
+    # a .hem file opened from the file manager: `hem <path>` loads it, a damaged one is
+    # refused; on Windows a second launch hands its path to the HEM that runs, on macOS the
+    # open-documents event at launch and while running (CI runs it there as steps;
+    # docs/hem-format.md "How the operating system recognises a .hem file")
+    add_test(NAME gui.open_document
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/open_document.py
+                     $<TARGET_FILE:hem> $<TARGET_FILE:hem-cli> ${CMAKE_BINARY_DIR}/open-document)
+    set_tests_properties(gui.open_document PROPERTIES LABELS "gui" TIMEOUT 1800)
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4

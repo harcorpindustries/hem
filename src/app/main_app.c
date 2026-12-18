@@ -30,6 +30,7 @@
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
 #include "platform/modal_tick.h"
+#include "platform/open_docs.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
 #include "io/run_state.h"
@@ -1946,6 +1947,38 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
         }
         hem_live_handler_end(&app->live);
     }
+}
+
+/* A file the system asked to open (a double click in the file manager, Open With, the Dock;
+ * src/platform/open_docs.h): to the front, then as File > Open does, asking first about
+ * unsaved changes. Waits while a question is up. */
+static void open_from_system(App *app) {
+    if (app->confirm_open || !hem_open_docs_pending()) {
+        return;
+    }
+    char p[HEM_OPEN_DOCS_PATH_MAX];
+    int skipped = 0;
+    if (!hem_open_docs_take(p, sizeof p, &skipped)) {
+        return;
+    }
+    if (skipped > 0) {
+        HEM_WARN("%d file%s opened at the same time not opened: HEM holds one project, the last "
+                 "one asked for",
+                 skipped, skipped == 1 ? "" : "s");
+    }
+    HEM_INFO("opened by the system: %s", p);
+    if (glfwGetWindowAttrib(app->w->window, GLFW_ICONIFIED)) {
+        glfwRestoreWindow(app->w->window);
+    }
+    glfwFocusWindow(app->w->window);
+    if (may_discard(app, HEM_PENDING_LOAD, p)) {
+        load_path(app, p);
+    }
+}
+
+/* wakes the frame loop's wait for events when the system asks to open a file */
+static void wake_for_open(void) {
+    glfwPostEmptyEvent();
 }
 
 /* Tab, Shift+Tab, Space and Enter while a sheet or a dialog is up: they move and use the
@@ -6895,6 +6928,10 @@ static int write_layout(const App *app, const char *path) {
     }
     fprintf(f, "{\n  \"platform\": \"%s\",\n  \"window\": [%d, %d],\n", platform_name, win_w,
             win_h);
+    /* the file the scene came from ("" for none): what the open-document tests check */
+    fprintf(f, "  \"document\": \"");
+    json_name(f, app->current_path);
+    fprintf(f, "\",\n");
     fprintf(f, "  \"workarea\": [%d, %d, %d, %d],\n", wa_x, wa_y, wa_w, wa_h);
     fprintf(f, "  \"content_scale\": [%.3f, %.3f],\n", (double)cx, (double)cy);
     if (have_layer) {
@@ -7291,6 +7328,14 @@ int main(int argc, char **argv) {
     if (parse_args(argc, argv, &args) != 0) {
         return 2;
     }
+    {
+        /* Windows: a file opened from Explorer while a HEM runs goes to that HEM */
+        const char *lone = hem_open_docs_lone_path(argc, argv);
+        if (lone && hem_open_docs_forward(lone)) {
+            HEM_INFO("handed %s to the HEM that is running", lone);
+            return 0;
+        }
+    }
     if (args.resize_test &&
         (resize_test_parse(args.resize_test) != 0 || args.smoke_frames <= HEM_RESIZE_FRAME)) {
         fprintf(stderr,
@@ -7326,9 +7371,19 @@ int main(int argc, char **argv) {
     if (native_menu) {
         glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE); /* ours replaces GLFW's default one */
     }
+    /* macOS: the "open documents" event of a launch to open a file arrives inside glfwInit */
+    hem_open_docs_install();
     if (!glfwInit()) {
         HEM_FAIL("glfw: init failed");
+        hem_open_docs_shutdown();
         return 1;
+    }
+    hem_open_docs_set_wake(wake_for_open);
+    /* a file the system launched HEM to open (macOS passes it as an event, not an argument) */
+    static char s_system_doc[HEM_OPEN_DOCS_PATH_MAX];
+    if (!args.scene && hem_open_docs_take(s_system_doc, sizeof s_system_doc, NULL)) {
+        HEM_INFO("opened by the system: %s", s_system_doc);
+        args.scene = s_system_doc;
     }
     if (args.a11y_adapter_test) {
         const int r =
@@ -7619,6 +7674,11 @@ int main(int argc, char **argv) {
         HEM_WARN("the system menu bar is not available: the menus stay in the window");
     }
     glfwShowWindow(app.w->window);
+    /* files opened from the file manager from now on come to this window (and, on Windows,
+     * other launches waiting for this one to start go on) */
+    if (hem_open_docs_listen() == 0) {
+        HEM_INFO("taking files opened from the system");
+    }
     rc = 0;
     app.t_start = glfwGetTime();
     /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */
@@ -7646,6 +7706,7 @@ int main(int argc, char **argv) {
                 load_path(&app, app.path_edit);
             }
         }
+        open_from_system(&app);
         if (app.request_load_direct) { /* the path prompt, after any question was answered */
             app.request_load_direct = 0;
             load_path(&app, app.path_edit);
@@ -8186,6 +8247,7 @@ int main(int argc, char **argv) {
     }
 
 done:
+    hem_open_docs_shutdown();
     if (g_a11y.on && (g_a11y.fails > 0 || !g_a11y.done)) {
         rc = 1; /* the accessibility check found problems, or did not finish */
     }
