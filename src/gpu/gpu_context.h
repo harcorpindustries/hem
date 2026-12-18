@@ -25,7 +25,6 @@ typedef struct HemGpuOptions {
     int validation;        /* enable backend validation layers */
     int tiling;            /* FDTD field updates through workgroup memory (HEM_GPU_TILING=1) */
     int no_direct_read;    /* HEM_GPU_DIRECT_READ=0: always read back through a staging copy */
-
     int no_subgroups;      /* never ask for subgroup operations (HEM_GPU_SUBGROUPS=0) */
 } HemGpuOptions;
 
