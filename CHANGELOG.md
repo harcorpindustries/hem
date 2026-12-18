@@ -57,6 +57,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   submission, the UI build, the wait for the solver, `prepare_frame`, encoding, submit,
   present, occluded frames); `--frame-profile-sync` also times each frame's own GPU work. A
   measuring flag, not a setting ([DESIGN.md](DESIGN.md#motion), "Where a frame's time goes").
+- Benchmark `bench_metal` (macOS, ctest `bench.metal`): the FDTD field updates in hand-written
+  Metal Shading Language against the WGSL solver on the same Metal device, with every result
+  compared bit for bit. On an Apple M3 Pro the MSL kernels gave the same results and were no
+  faster on grids up to 6 M nodes (under 3%); wgpu-native v29 does not expose a buffer's
+  `MTLBuffer`, so HEM keeps WGSL as its only GPU path. Findings and options in
+  [docs/metal-kernels.md](docs/metal-kernels.md).
 
 ### Changed
 
