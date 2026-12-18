@@ -1321,11 +1321,18 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json --view structures
                    --a11y-test --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_struct.png)
+  # ... and in a narrow window, where the view tabs wrap into two rows: the Tab order still
+  # reads the focus button and both rows of tabs before the view's own controls (2.4.3)
+  add_test(NAME gui.a11y_struct_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json --view structures
+                   --a11y-test --size 900x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_struct_narrow.png)
   # with a 3D view in a window of its own: that window's tree (4.1.2) and its 3D in words
   add_test(NAME gui.a11y_window
            COMMAND hem --a11y-test --smoke-steps 2 --size 1600x900 --window view:3d
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_window.png)
-  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow gui.a11y_struct gui.a11y_window PROPERTIES LABELS "gui" TIMEOUT 900
+  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow gui.a11y_struct gui.a11y_struct_narrow
+                       gui.a11y_window PROPERTIES LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
@@ -1425,6 +1432,13 @@ if(HEM_BUILD_APP)
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/open_document.py
                      $<TARGET_FILE:hem> $<TARGET_FILE:hem-cli> ${CMAKE_BINARY_DIR}/open-document)
     set_tests_properties(gui.open_document PROPERTIES LABELS "gui" TIMEOUT 1800)
+
+    # the view tabs show their whole names: one row at the default size (1x and 2x), two rows
+    # of four in a narrow view, never a shortened name (DESIGN.md, "Results views")
+    add_test(NAME gui.view_tabs
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/view_tabs.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/view-tabs)
+    set_tests_properties(gui.view_tabs PROPERTIES LABELS "gui" TIMEOUT 900)
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4

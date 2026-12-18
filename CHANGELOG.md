@@ -141,6 +141,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   once cut are reported as duplicates on load, and a scene file that is not UTF-8 is refused
   with the offset of the first bad byte instead of being read and written back damaged
   (docs/scene-format.md). Test `unit.scene` (`test_utf8`) and `unit.review`.
+- The view switch over the viewport (Slice, 3D, Far field ([IEEE Std
+  145-2025](docs/standards.md#far-field)), S-parameters ([Kurokawa
+  1965](docs/standards.md#s-parameters)), Photons, Sound, Flow, Structures) no longer shortens
+  its names to "Far", "S-par.", "Phot." and "Struct." when the view is narrow: each tab is as
+  wide as its name, the eight fit one row at the default window size (1x and Retina), and a
+  narrower view wraps them into two rows of four (DESIGN.md, "Results views"). Test
+  `gui.view_tabs`; `hidpi_layout.py` and `hidpi_mac.py` check the names too.
 
 ## [1.11.0] - 2026-12-18
 

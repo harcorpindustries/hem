@@ -17,7 +17,8 @@ welcome screen, the Settings sheet), each with --layout-out and --screenshot, an
    frame at twice its size, cropped at the top left);
 6. every area of the layout and every UI window built in the frame (the welcome screen and the
    Settings sheet included) lies inside the framebuffer;
-7. the screenshot has the framebuffer's size.
+7. the screenshot has the framebuffer's size;
+8. the main window's view tabs show every name whole (view_tabs.py has the details).
 
 usage: hidpi_layout.py HEM_EXE OUT_DIR [--expect-scale S] [--platform NAME] [--size WxH]
 Standard library only. Needs a display (CI: a headless Wayland compositor at scale 2, Xvfb
@@ -135,6 +136,48 @@ def check_layout(c, lay, tag, size, expect_scale=None, platform=None, need_windo
         c.check(need_window in names, "%s: UI window %r is shown (%s)" % (tag, need_window, names))
 
 
+# the view tabs' names, never shortened (DESIGN.md, "Results views")
+TAB_NAMES = ["Slice", "3D", "Far field", "S-parameters", "Photons", "Sound", "Flow",
+             "Structures"]
+
+
+def check_view_tabs(c, lay, tag, want_rows=None):
+    """The view tabs in a --layout-out file: all eight with their whole names, each name no
+    wider than its segment, the segments side by side inside the tabs, the tabs inside the
+    view, in one row or wrapped to two (and `want_rows` when given)."""
+    vt = lay.get("view_tabs")
+    if not c.check(vt is not None, "%s: the layout has the view tabs" % tag):
+        return
+    tabs = vt["tabs"]
+    names = [t["name"] for t in tabs]
+    c.check(names == TAB_NAMES, "%s: the view tabs are %s" % (tag, names))
+    rows = vt["rows"]
+    c.check(rows in (1, 2), "%s: the view tabs take %d row(s)" % (tag, rows))
+    if want_rows is not None:
+        c.check(rows == want_rows, "%s: the view tabs take %d row(s) (want %d)"
+                % (tag, rows, want_rows))
+    b = vt["bounds"]
+    view = lay["rects"]["view"]
+    c.check(b[0] >= view[0] - TOL and b[1] >= view[1] - TOL and
+            b[0] + b[2] <= view[0] + view[2] + TOL and b[1] + b[3] <= view[1] + view[3] + TOL,
+            "%s: the view tabs %s lie inside the view %s" % (tag, b, view))
+    cut = [t["name"] for t in tabs if t["text_w"] > t["bounds"][2] + TOL]
+    c.check(not cut, "%s: every tab's name fits its segment (cut: %s)" % (tag, cut))
+    outside = [t["name"] for t in tabs
+               if not (t["bounds"][0] >= b[0] - TOL and t["bounds"][1] >= b[1] - TOL and
+                       t["bounds"][0] + t["bounds"][2] <= b[0] + b[2] + TOL and
+                       t["bounds"][1] + t["bounds"][3] <= b[1] + b[3] + TOL)]
+    c.check(not outside, "%s: every tab lies inside the tab bar (outside: %s)" % (tag, outside))
+    over = []
+    for i in range(len(tabs)):
+        for j in range(i + 1, len(tabs)):
+            p, q = tabs[i]["bounds"], tabs[j]["bounds"]
+            if (p[0] < q[0] + q[2] - TOL and q[0] < p[0] + p[2] - TOL and
+                    p[1] < q[1] + q[3] - TOL and q[1] < p[1] + p[3] - TOL):
+                over.append((tabs[i]["name"], tabs[j]["name"]))
+    c.check(not over, "%s: no two tabs overlap (%s)" % (tag, over))
+
+
 def run_screens(c, exe, out, size, expect_scale=None, platform=None, env_extra=None):
     """Launch hem once per screen in SCREENS and check each layout."""
     os.makedirs(out, exist_ok=True)
@@ -162,6 +205,8 @@ def run_screens(c, exe, out, size, expect_scale=None, platform=None, env_extra=N
         with open(lay_path) as f:
             lay = json.load(f)
         check_layout(c, lay, name, size, expect_scale, platform, need)
+        if name == "main":
+            check_view_tabs(c, lay, name)
         if c.check(os.path.exists(shot), "%s: the screenshot was written" % name):
             c.check(png_size(shot) == lay["framebuffer"], "%s: screenshot %s == framebuffer %s"
                     % (name, png_size(shot), lay["framebuffer"]))

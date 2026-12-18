@@ -2852,7 +2852,7 @@ static void log_strip(App *app) {
 static void focus_button(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemRect tabs = hem_results_tabs_rect(app);
-    const float bs = tabs.h;
+    const float bs = S(HEM_UI_VIEW_TABS_H); /* one row of the tabs, wrapped or not */
     const struct nk_rect r = nk_rect(tabs.x - S(HEM_UI_GAP) - bs, tabs.y, bs, bs);
     if (r.x < app->w->r_view.x + S(HEM_UI_INSET)) {
         return;
@@ -3299,13 +3299,14 @@ static void viewport_overlay(App *app) {
              * fits beside them, else under them; the dim hint line only when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
             /* the focus button sits left of the tabs */
-            const float beside =
-                tabs.x - S(HEM_UI_GAP) - tabs.h - S(HEM_UI_INSET) - (v.x + S(HEM_UI_INSET));
+            const float beside = tabs.x - S(HEM_UI_GAP) - S(HEM_UI_VIEW_TABS_H) - S(HEM_UI_INSET) -
+                                 (v.x + S(HEM_UI_INSET));
             const float head_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
             const int below = app->w->narrow_head || head_w > beside;
             const float hx = v.x + S(HEM_UI_INSET);
             const float hy =
-                below ? tabs.y + tabs.h + S(HEM_UI_GAP) : tabs.y + (tabs.h - f->height) * 0.5f;
+                below ? tabs.y + tabs.h + S(HEM_UI_GAP)
+                      : tabs.y + (S(HEM_UI_VIEW_TABS_H) - f->height) * 0.5f; /* the first row */
             const float room = below ? v.w - 2 * S(HEM_UI_INSET) : beside;
             if (head_w <= room) {
                 overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
@@ -3510,6 +3511,7 @@ static void view3d_overlay(App *app) {
      * (their names stay their accessible names and tooltips). Never wider than the view: the
      * window is clipped to it. Beside the view tabs when both fit, else under them. */
     const HemRect tabs = hem_results_tabs_rect(app);
+    const float row_h = S(HEM_UI_VIEW_TABS_H); /* one row of the tabs (they may wrap to two) */
     const float gap = S(HEM_UI_GAP);
     const float avail = v.w - 2 * S(HEM_UI_INSET);
     const float full_w = S(HEM_UI_TOOL_W + HEM_UI_TOOL_W2 + HEM_UI_TOOL_W_SEG + HEM_UI_TOOL_W_SM +
@@ -3523,11 +3525,11 @@ static void view3d_overlay(App *app) {
         : level == 1 ? more_w
                      : S(2 * HEM_UI_TOOL_W_NARROW + HEM_UI_TOOL_W_SEG + HEM_UI_TOOL_ICON) + 3 * gap;
     const float bar_y =
-        v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x - tabs.h - S(HEM_UI_GAP)
+        v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x - row_h - S(HEM_UI_GAP)
             ? tabs.y
             : tabs.y + tabs.h + S(HEM_UI_GAP);
     const struct nk_rect bar =
-        nk_rect(v.x + S(HEM_UI_INSET), bar_y, fminf(bar_w, fmaxf(avail, 0.0f)), tabs.h);
+        nk_rect(v.x + S(HEM_UI_INSET), bar_y, fminf(bar_w, fmaxf(avail, 0.0f)), row_h);
     app->w->r_toolbar = (HemRect){bar.x, bar.y, bar.w, bar.h};
     struct nk_rect more_b = {0, 0, 0, 0};
     if (nk_begin(ctx, "view3dbar", bar, NK_WINDOW_NO_SCROLLBAR)) {
@@ -3536,7 +3538,7 @@ static void view3d_overlay(App *app) {
         hem_ui_glass(nk_window_get_canvas(ctx), bar, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      0);
         hem_ui_glass_text(1);
-        nk_layout_row_begin(ctx, NK_STATIC, tabs.h, 8);
+        nk_layout_row_begin(ctx, NK_STATIC, row_h, 8);
         int xr = v3->xray, sl = v3->show_slice;
         /* a switch on glass sits on a solid patch (rule (a)) */
         nk_layout_row_push(ctx, level == 2 ? S(HEM_UI_TOOL_W_NARROW) : S(HEM_UI_TOOL_W));
@@ -4287,11 +4289,12 @@ static void build_panels(App *app) {
         focus_button(app);
         view3d_overlay(app);
     } else {
-        /* the results views fill a window kept behind the others, so their tabs (at the top)
-         * come first in the Tab order and still draw on top */
+        /* the results views fill a window kept behind the others, so the row at their top
+         * (the focus button, then the tabs to its right) comes first in the Tab order and
+         * still draws on top; the view's own controls follow, below it (WCAG 2.2 SC 2.4.3) */
+        focus_button(app);
         hem_results_tabs(app);
         hem_results_view(app);
-        focus_button(app);
     }
     if (app->w->view_mode == 0 || app->w->view_mode == 3) {
         timeline_bar(app);

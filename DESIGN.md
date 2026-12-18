@@ -1787,7 +1787,10 @@ A recessed `WELL` track (on a glass panel, the glass itself) with a white indica
 3 px that slides to the selected segment on Harc's spring. The selected label is black on
 white, so the selection is a fill change of 13.71:1 against the track, not a colour alone; a
 hovered one is text colour, and the rest are dim. Use it for small exclusive sets such as the
-X / Y / Z plane picker.
+X / Y / Z plane picker. Its segments are equal; the content-sized variant
+(`hem_ui_segmented_fit`, the view switch) gives each segment its label's width plus
+`HEM_UI_SEG_PAD_X` (12 px) on each side and can wrap into rows, so a long set of choices
+never shortens a label.
 
 ### Toggle switch (`hem_ui_toggle`)
 
@@ -2359,9 +2362,15 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 
 - **View switch:** a segmented control in the viewport's top-right corner switches between
   **Slice**, **3D**, **Far field**, **S-parameters**, **Photons**, **Sound**, **Flow** and
-  **Structures** (`src/app/results.c`). It is 680 px wide, narrower in a narrow viewport;
-  below 640 px the labels shorten to Slice / 3D / Far / S-par. / Phot. / Sound / Flow /
-  Struct. The other views replace the field slice and keep the same rounded card behind them.
+  **Structures** (`src/app/results.c`). Its names are never shortened: each segment is as
+  wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so the eight take one
+  row (about 520 px at 1x) while the view has room for them. In a narrower view the switch
+  wraps into two rows of four (Slice to S-parameters, then Photons to Structures), 56 px
+  high, as the S-parameter legend wraps; the indicator slides between the rows, and the
+  overlays beside the switch (the focus button, the field header, the 3D toolbar) keep to its
+  first row while the ones under it (the agent card, the header in a narrow view, the slice)
+  move down with it. The other views replace the field slice and keep the same rounded card
+  behind them.
 - **Flow view** (`src/app/flow_view.c`): its quantity list holds only what the module publishes,
   so a compressible run adds **Mach number** (viridis, like every magnitude) and its side bar
   swaps the lattice Boltzmann solver's relaxation time for the density range (kg/m³), the sound
