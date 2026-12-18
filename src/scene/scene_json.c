@@ -6,6 +6,8 @@
 #include "scene/scene_json.h"
 #include "scene/scene_world.h"
 
+#include "io/text_safe.h"
+
 #include <cJSON.h>
 
 #include <float.h>
@@ -29,6 +31,11 @@ static int fail(Ctx *c, const char *fmt, ...) {
         va_start(ap, fmt);
         vsnprintf(c->err, c->err_size, fmt, ap);
         va_end(ap);
+        /* a message cut at the end of the buffer ends on a whole character */
+        size_t bad = 0;
+        if (!hem_utf8_valid(c->err, strlen(c->err), &bad)) {
+            c->err[bad] = '\0';
+        }
     }
     return -1;
 }
@@ -228,10 +235,14 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
     }
     const cJSON *it;
     cJSON_ArrayForEach(it, arr) {
-        const char *name = get_string(c, it, "name");
-        if (!name || !name[0]) {
+        const char *full = get_string(c, it, "name");
+        if (!full || !full[0]) {
             return fail(c, "material: missing 'name'");
         }
+        /* names are cut to HEM_NAME_MAX - 1 bytes between characters; two names that are the
+         * same after the cut are duplicates (otherwise the written file would not load) */
+        char name[HEM_NAME_MAX];
+        hem_utf8_copy(name, sizeof name, full);
         if (hem_scene_find_material(s, name) >= 0) {
             return fail(c, "material '%s': duplicate name", name);
         }
@@ -244,7 +255,7 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
         if (lib && hem_material_library_get(lib, &m, NULL, c->err, c->err_size) != 0) {
             return -1;
         }
-        snprintf(m.name, sizeof m.name, "%s", name);
+        memcpy(m.name, name, sizeof m.name);
         if (get_number(c, it, "eps_r", &m.eps_r, 0, name) < 0 ||
             get_number(c, it, "mu_r", &m.mu_r, 0, name) < 0 ||
             get_number(c, it, "sigma", &m.sigma, 0, name) < 0 ||
@@ -314,7 +325,7 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
         HemShape sh;
         memset(&sh, 0, sizeof sh);
         const char *name = get_string(c, it, "name");
-        snprintf(sh.name, sizeof sh.name, "%s", name ? name : "");
+        hem_utf8_copy(sh.name, sizeof sh.name, name ? name : "");
         if (!name) {
             snprintf(sh.name, sizeof sh.name, "object%d", n);
         }
@@ -328,7 +339,9 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
         if (!type || !mat) {
             return fail(c, "object '%s': needs 'type' and 'material'", sh.name);
         }
-        sh.material = hem_scene_find_material(s, mat);
+        char mat_name[HEM_NAME_MAX]; /* cut as the material's own name was */
+        hem_utf8_copy(mat_name, sizeof mat_name, mat);
+        sh.material = hem_scene_find_material(s, mat_name);
         if (sh.material < 0) {
             return fail(c, "object '%s': unknown material '%s'", sh.name, mat);
         }
@@ -466,7 +479,7 @@ static int parse_sources(Ctx *c, const cJSON *root, HemScene *s) {
         memset(&src, 0, sizeof src);
         const char *name = get_string(c, it, "name");
         if (name) {
-            snprintf(src.name, sizeof src.name, "%s", name);
+            hem_utf8_copy(src.name, sizeof src.name, name);
         } else {
             snprintf(src.name, sizeof src.name, "source%d", n);
         }
@@ -583,7 +596,7 @@ static int parse_ports(Ctx *c, const cJSON *root, HemScene *s) {
             memset(&p, 0, sizeof p);
             const char *name = get_string(c, it, "name");
             if (name) {
-                snprintf(p.name, sizeof p.name, "%s", name);
+                hem_utf8_copy(p.name, sizeof p.name, name);
             } else {
                 snprintf(p.name, sizeof p.name, "P%d", n + 1);
             }
@@ -710,7 +723,7 @@ static int parse_monitors(Ctx *c, const cJSON *root, HemScene *s) {
         memset(&m, 0, sizeof m);
         const char *name = get_string(c, it, "name");
         if (name) {
-            snprintf(m.name, sizeof m.name, "%s", name);
+            hem_utf8_copy(m.name, sizeof m.name, name);
         } else {
             snprintf(m.name, sizeof m.name, "monitor%d", n);
         }
@@ -774,7 +787,7 @@ static int parse_probes(Ctx *c, const cJSON *root, HemScene *s) {
         memset(&p, 0, sizeof p);
         const char *name = get_string(c, it, "name");
         if (name) {
-            snprintf(p.name, sizeof p.name, "%s", name);
+            hem_utf8_copy(p.name, sizeof p.name, name);
         } else {
             snprintf(p.name, sizeof p.name, "probe%d", n);
         }
@@ -808,7 +821,8 @@ static int parse_species(Ctx *c, const cJSON *root, HemScene *s) {
         sp.weight = 1.0;
         const char *name = get_string(c, it, "name");
         char where[HEM_NAME_MAX + 16];
-        snprintf(where, sizeof where, "species '%s'", name ? name : "?");
+        snprintf(where, sizeof where, "species '%.*s'",
+                 name ? (int)hem_utf8_fit(name, HEM_NAME_MAX - 1) : 1, name ? name : "?");
         const char *preset = get_string(c, it, "preset");
         if (preset) {
             double cs = 1.0, amu = 0.0;
@@ -830,7 +844,7 @@ static int parse_species(Ctx *c, const cJSON *root, HemScene *s) {
             return -1;
         }
         if (name) {
-            snprintf(sp.name, sizeof sp.name, "%s", name);
+            hem_utf8_copy(sp.name, sizeof sp.name, name);
         } else {
             snprintf(sp.name, sizeof sp.name, "species%d", n);
         }
@@ -860,14 +874,16 @@ static int parse_particle_sources(Ctx *c, const cJSON *root, HemScene *s) {
         memset(&ps, 0, sizeof ps);
         const char *name = get_string(c, it, "name");
         if (name) {
-            snprintf(ps.name, sizeof ps.name, "%s", name);
+            hem_utf8_copy(ps.name, sizeof ps.name, name);
         } else {
             snprintf(ps.name, sizeof ps.name, "particles%d", n);
         }
         ++n;
         const char *type = get_string(c, it, "type");
         const char *species = get_string(c, it, "species");
-        ps.species = hem_scene_find_species(s, species);
+        char sp_name[HEM_NAME_MAX]; /* cut as the species' own name was */
+        hem_utf8_copy(sp_name, sizeof sp_name, species);
+        ps.species = species ? hem_scene_find_species(s, sp_name) : -1;
         if (ps.species < 0) {
             return fail(c, "particle source '%s': 'species' must name one of the species", ps.name);
         }
@@ -980,6 +996,13 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
                        size_t err_size) {
     Ctx c = {err, err_size, base, 0, 0};
     hem_scene_init(s);
+    size_t bad = 0;
+    if (!hem_utf8_valid(text, strlen(text), &bad)) {
+        fail(&c, "the scene is not UTF-8 text: byte %zu is not part of a valid UTF-8 character",
+             bad);
+        hem_scene_free(s);
+        return -1;
+    }
     cJSON *root = cJSON_Parse(text);
     if (!root) {
         const char *at = cJSON_GetErrorPtr();
@@ -1003,7 +1026,7 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
     c.schema = (int)schema;
     const char *name = get_string(&c, root, "name");
     if (name) {
-        snprintf(s->name, sizeof s->name, "%s", name);
+        hem_utf8_copy(s->name, sizeof s->name, name);
     }
     if (parse_domain(&c, root, s) < 0 || parse_time(&c, root, s) < 0 ||
         parse_boundaries(&c, root, s) < 0 || parse_pml(&c, root, s) < 0 ||

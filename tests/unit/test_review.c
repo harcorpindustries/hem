@@ -26,6 +26,40 @@ static void test_utf8(void) {
     CHECK(strcmp(out, "a\xc3\xa9") == 0);
     hem_utf8_copy(out, 1, s);
     CHECK(out[0] == '\0');
+    /* well-formed UTF-8 (RFC 3629) and the first byte that is not */
+    size_t bad = 99;
+    CHECK(hem_utf8_valid(s, strlen(s), &bad) && bad == 99);
+    CHECK(hem_utf8_valid("", 0, NULL));
+    CHECK(hem_utf8_valid("\xf0\x9f\xa7\xaa \xe7\x8e\xbb\xef\xbf\xbd", 11,
+                         NULL));                        /* U+1F9EA, U+73BB, U+FFFD */
+    CHECK(hem_utf8_valid("\xf4\x8f\xbf\xbf", 4, NULL)); /* U+10FFFF */
+    static const struct {
+        const char *text;
+        size_t at;
+    } k_bad[] = {
+        {"ab\x80", 2},           /* continuation byte without a lead */
+        {"a\xc0\x80", 1},        /* overlong NUL */
+        {"\xc1\xbf", 0},         /* overlong */
+        {"\xe0\x80\xaf", 0},     /* overlong slash */
+        {"x\xed\xa0\x80", 1},    /* surrogate U+D800 */
+        {"\xf4\x90\x80\x80", 0}, /* above U+10FFFF */
+        {"\xf5\x80\x80\x80", 0}, /* no such lead byte */
+        {"\xff", 0},             /* no such byte */
+        {"ok\xe2\x82", 2},       /* the text ends inside a character */
+        {"\xc3\xa9\xc3(", 2},    /* a lead byte followed by ASCII */
+        {"\xf0\x9f\xa7(", 0},    /* the fourth byte is missing */
+    };
+    for (size_t i = 0; i < sizeof k_bad / sizeof k_bad[0]; ++i) {
+        bad = 99;
+        CHECK(!hem_utf8_valid(k_bad[i].text, strlen(k_bad[i].text), &bad));
+        CHECK(bad == k_bad[i].at);
+        if (bad != k_bad[i].at) {
+            fprintf(stderr, "  case %zu: bad at %zu, expected %zu\n", i, bad, k_bad[i].at);
+        }
+    }
+    /* the length is honoured: a NUL inside is a character like any other */
+    CHECK(hem_utf8_valid("a\0b", 3, NULL));
+    CHECK(!hem_utf8_valid("\xc3\xa9", 1, NULL));
 }
 
 static void cell_text(const char *in, char *out, size_t size) {

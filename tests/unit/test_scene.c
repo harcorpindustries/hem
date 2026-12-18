@@ -3,6 +3,7 @@
 #include "hem_test.h"
 
 #include "fdtd/fdtd.h"
+#include "io/text_safe.h"
 #include "validation/mie.h"
 
 #include <math.h>
@@ -922,6 +923,155 @@ static void test_mesh_sphere(void) {
 
 static const char *g_examples_dir;
 
+/* Names hold any Unicode text as UTF-8 and survive save and load byte for byte; names are cut
+ * to HEM_NAME_MAX - 1 bytes between characters, never inside one; text that is not UTF-8 is
+ * refused with a clear message instead of being written back damaged. */
+#define UHEAD                                                                                      \
+    "{\"schema_version\":2,\"name\":\"" SCENE_NAME "\",\"domain\":{\"min\":[0,0,0],"               \
+    "\"max\":[0.1,0.1,0.1],\"cell\":0.01},\"time\":{\"steps\":10},"
+#define SCENE_NAME                                                                                 \
+    "Pr\xc3\xbc"                                                                                   \
+    "fstand \xe8\xa9\xa6\xe9\xa8\x93"
+/* 24 x U+00E9 = 48 bytes: one byte more than a name holds */
+#define E8  "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9"
+#define E24 E8 E8 E8
+
+static int utf8_ok(const char *s) {
+    return hem_utf8_valid(s, strlen(s), NULL);
+}
+
+static void test_utf8_names(const char *examples_dir) {
+    static const char *const names[] = {
+        "Gl\xc3\xa4s",                                      /* Latin: Gläs */
+        "\xe7\x8e\xbb\xe7\x92\x83",                         /* CJK: glass */
+        "\xd1\x81\xd1\x82\xd0\xb5\xd0\xba\xd0\xbb\xd0\xbe", /* Cyrillic */
+        "\xf0\x9f\xa7\xaa tube",                            /* outside the BMP: U+1F9EA */
+        "\xd8\xb2\xd8\xac\xd8\xa7\xd8\xac",                 /* Arabic, right to left */
+    };
+    char err[512] = "";
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
+        char doc[2048];
+        snprintf(doc, sizeof doc,
+                 UHEAD "\"materials\":[{\"name\":\"%s\",\"eps_r\":2.5,"
+                       "\"thermal\":{\"conductivity\":1.5}}],\"objects\":[{\"name\":\"%s\","
+                       "\"type\":\"sphere\",\"material\":\"%s\",\"center\":[0.05,0.05,0.05],"
+                       "\"radius\":0.01}],\"probes\":[{\"name\":\"%s\",\"component\":\"Ez\","
+                       "\"position\":[0.02,0.02,0.02]}]}",
+                 names[i], names[i], names[i], names[i]);
+        HemScene s;
+        const int rc = hem_scene_parse_json(doc, &s, err, sizeof err);
+        CHECK(rc == 0);
+        if (rc != 0) {
+            fprintf(stderr, "%s: %s\n", names[i], err);
+            continue;
+        }
+        const int mi = hem_scene_find_material(&s, names[i]);
+        CHECK(mi >= 0 && s.shapes[0].material == mi);
+        CHECK(strcmp(s.shapes[0].name, names[i]) == 0 && strcmp(s.probes[0].name, names[i]) == 0);
+        CHECK(strcmp(s.name, "Pr\xc3\xbc"
+                             "fstand \xe8\xa9\xa6\xe9\xa8\x93") == 0);
+        CHECK(hem_scene_material_physics(&s, names[i]) != NULL);
+        check_round_trip(&s, names[i]);
+        /* through a file and back */
+        if (examples_dir) {
+            char out[1024];
+            snprintf(out, sizeof out, "%s/_utf8_by_test_scene.json", examples_dir);
+            CHECK(hem_scene_save_json(&s, out, err, sizeof err) == 0);
+            HemScene b;
+            CHECK(hem_scene_load_json(out, &b, err, sizeof err) == 0);
+            CHECK(b.n_materials == s.n_materials && strcmp(b.materials[mi].name, names[i]) == 0 &&
+                  b.shapes[0].material == mi && hem_scene_material_physics(&b, names[i]));
+            hem_scene_free(&b);
+            remove(out);
+        }
+        hem_scene_free(&s);
+    }
+    /* a JSON escape gives the same name as the raw bytes */
+    HemScene s;
+    CHECK(hem_scene_parse_json(UHEAD "\"materials\":[{\"name\":\"Gl\\u00e4s \\ud83e\\uddea\"}]}",
+                               &s, err, sizeof err) == 0);
+    CHECK(hem_scene_find_material(&s, "Gl\xc3\xa4s \xf0\x9f\xa7\xaa") >= 0);
+    check_round_trip(&s, "escaped");
+    hem_scene_free(&s);
+
+    /* a name longer than a name holds is cut between characters; references to it (objects,
+     * material physics) are cut the same way, so the scene loads and writes back as it was */
+    CHECK(hem_scene_parse_json(UHEAD "\"materials\":[{\"name\":\"" E24 "\",\"eps_r\":3,"
+                                     "\"thermal\":{\"conductivity\":2}}],\"objects\":[{\"name\":"
+                                     "\"" E24 "\",\"type\":\"sphere\",\"material\":\"" E24 "\","
+                                     "\"center\":[0.05,0.05,0.05],\"radius\":0.01}]}",
+                               &s, err, sizeof err) == 0);
+    const int last = s.n_materials - 1;
+    CHECK(strlen(s.materials[last].name) == 46 && utf8_ok(s.materials[last].name));
+    CHECK(strlen(s.shapes[0].name) == 46 && utf8_ok(s.shapes[0].name));
+    CHECK(s.shapes[0].material == last);
+    CHECK(hem_scene_material_physics(&s, s.materials[last].name) != NULL);
+    char *text = hem_scene_to_json(&s);
+    CHECK(text && utf8_ok(text));
+    free(text);
+    check_round_trip(&s, "long name");
+    hem_scene_free(&s);
+
+    /* two names that are the same once cut are duplicates, reported on load (they used to load,
+     * and the file written from them did not) */
+    CHECK(hem_scene_parse_json(UHEAD "\"materials\":[{\"name\":\"" E24 "\"},{\"name\":\"" E8 E8 E8
+                                     "x\"}]}",
+                               &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "duplicate name") != NULL && utf8_ok(err));
+
+    /* text that is not UTF-8 is refused, wherever it is */
+    static const char *const broken[] = {
+        UHEAD "\"materials\":[{\"name\":\"bad\xff\"}]}",      /* not a UTF-8 byte */
+        UHEAD "\"materials\":[{\"name\":\"Gl\xe4s\"}]}",      /* Latin-1, not UTF-8 */
+        UHEAD "\"materials\":[{\"name\":\"\xc3\"}]}",         /* the character is cut */
+        UHEAD "\"materials\":[{\"name\":\"\xed\xa0\x80\"}]}", /* a surrogate */
+        UHEAD "\"materials\":[{\"name\":\"\xc0\xaf\"}]}",     /* overlong */
+        UHEAD "\"materials\":[{\"name\":\"g\"}],\"objects\":[{\"name\":\"o\xfe\",\"type\":"
+              "\"sphere\",\"material\":\"g\",\"center\":[0.05,0.05,0.05],\"radius\":0.01}]}",
+    };
+    for (size_t i = 0; i < sizeof broken / sizeof broken[0]; ++i) {
+        err[0] = '\0';
+        CHECK(hem_scene_parse_json(broken[i], &s, err, sizeof err) != 0);
+        CHECK(strstr(err, "not UTF-8") != NULL);
+    }
+    /* a lone surrogate escape is a JSON error too */
+    CHECK(hem_scene_parse_json(UHEAD "\"materials\":[{\"name\":\"\\ud800\"}]}", &s, err,
+                               sizeof err) != 0);
+
+    /* a name set through the C API that is not UTF-8 is not saved */
+    CHECK(hem_scene_parse_json(UHEAD "\"materials\":[{\"name\":\"g\"}]}", &s, err, sizeof err) ==
+          0);
+    snprintf(s.materials[s.n_materials - 1].name, HEM_NAME_MAX, "Gl\xe4s");
+    if (examples_dir) {
+        char out[1024];
+        snprintf(out, sizeof out, "%s/_utf8_bad_by_test_scene.json", examples_dir);
+        CHECK(hem_scene_save_json(&s, out, err, sizeof err) != 0);
+        CHECK(strstr(err, "not UTF-8") != NULL);
+        FILE *f = fopen(out, "rb");
+        CHECK(f == NULL); /* nothing was written */
+        if (f) {
+            fclose(f);
+            remove(out);
+        }
+    }
+    /* duplicating an item with a long name keeps whole characters */
+    snprintf(s.materials[s.n_materials - 1].name, HEM_NAME_MAX, "%s", E24);
+    s.materials[s.n_materials - 1].name[46] = '\0';
+    CHECK(hem_scene_duplicate_item(&s, HEM_ITEM_MATERIAL, s.n_materials - 1) >= 0);
+    CHECK(utf8_ok(s.materials[s.n_materials - 1].name));
+    CHECK(hem_scene_duplicate_item(&s, HEM_ITEM_MATERIAL, s.n_materials - 1) >= 0);
+    CHECK(utf8_ok(s.materials[s.n_materials - 1].name));
+    hem_scene_free(&s);
+}
+#undef UHEAD
+#undef SCENE_NAME
+#undef E8
+#undef E24
+
+static void test_utf8(void) {
+    test_utf8_names(g_examples_dir);
+}
+
 static void test_format(void) {
     test_format_rules(g_examples_dir);
 }
@@ -934,6 +1084,7 @@ int main(int argc, char **argv) {
     g_examples_dir = argc > 1 ? argv[1] : NULL;
     RUN_TEST(test_round_trip);
     RUN_TEST(test_format);
+    RUN_TEST(test_utf8);
     RUN_TEST(test_scene_editing);
     RUN_TEST(test_mesh_sphere);
     RUN_TEST(test_parse_scene);
