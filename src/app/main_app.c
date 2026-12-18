@@ -3158,27 +3158,67 @@ static WGPURenderPassEncoder begin_pass(WGPUCommandEncoder enc, WGPUTextureView 
     return wgpuCommandEncoderBeginRenderPass(enc, &rp);
 }
 
+static int rects_meet(const float a[4], const float b[4]) {
+    return a[2] > 0.0f && a[3] > 0.0f && b[2] > 0.0f && b[3] > 0.0f && a[0] < b[0] + b[2] &&
+           b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+}
+
+/* The glass containers after `first` that can be blurred with it, from the same frame: the
+ * end of the run. Container j joins when nothing drawn after the frame was taken (the
+ * containers first .. j - 1 and what is drawn on them) is where j's blur reads, so its blur
+ * is the one it would get on its own (DESIGN.md, "How HEM draws glass"). */
+static int glass_run_end(const App *app, int first) {
+    const HemUiRenderer *ui = &app->w->ui;
+    const HemGlass *g = &app->w->glass;
+    if (g->whole || !g->blur[first]) {
+        return first + 1; /* --glass-check compares against one at a time */
+    }
+    int end = first + 1;
+    for (; end < g->n; ++end) {
+        float reads[4];
+        hem_glass_reads(g, end, reads);
+        int ok = g->blur[end];
+        for (int k = first; ok && k < end; ++k) {
+            float covers[4];
+            hem_glass_covers(g, k, covers);
+            ok = hem_glass_can_share(g, k, end) && !rects_meet(covers, reads) &&
+                 !hem_ui_renderer_range_hits(ui, ui->glass[k].elem, ui->glass[k + 1].elem, reads);
+        }
+        if (!ok) {
+            break;
+        }
+    }
+    return end;
+}
+
 /* The UI on top of the views, in segments split at its glass containers: before each one, the
  * frame so far is blurred (when glass isn't drawn solid), then the container is drawn, then
- * what the window draws on it (DESIGN.md, "Glass"). */
+ * what the window draws on it (DESIGN.md, "Glass"). Containers whose blurs read nothing the
+ * ones before them draw share one split and one set of blur passes. */
 static WGPURenderPassEncoder encode_ui(App *app, WGPUCommandEncoder enc, WGPUTextureView dst,
                                        WGPURenderPassEncoder pass) {
     const uint32_t fw = (uint32_t)app->w->fb_w, fh = (uint32_t)app->w->fb_h;
     HemUiRenderer *ui = &app->w->ui;
     HemGlass *g = &app->w->glass;
     uint32_t done = 0;
-    for (int i = 0; i < g->n; ++i) {
+    for (int i = 0; i < g->n;) {
         hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, ui->glass[i].elem);
         done = ui->glass[i].elem;
+        const int end = glass_run_end(app, i);
         if (g->blur[i]) {
             wgpuRenderPassEncoderEnd(pass);
             wgpuRenderPassEncoderRelease(pass);
             hem_prof_begin(HEM_PROF_ENC_BLUR);
-            hem_glass_blur(g, enc, i);
+            hem_glass_blur_group(g, enc, i, end - i);
             pass = begin_pass(enc, dst, 0);
             hem_prof_end(HEM_PROF_ENC_BLUR);
         }
-        hem_glass_draw(g, pass, i);
+        for (int k = i; k < end; ++k) {
+            hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, ui->glass[k].elem);
+            done = ui->glass[k].elem;
+            hem_glass_draw(g, pass, k);
+        }
+        i = end;
     }
     hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, UINT32_MAX);
     return pass;
