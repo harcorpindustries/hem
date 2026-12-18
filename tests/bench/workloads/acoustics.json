@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "name": "Bench: room acoustics (120 x 100 x 60 cells on the GPU)",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "materials": [
+    { "name": "carpet", "eps_r": 2, "acoustic": { "absorption": 0.35 } },
+    { "name": "cabinet", "eps_r": 3 }
+  ],
+  "objects": [
+    { "name": "floor", "type": "box", "material": "carpet", "min": [0, 0, -0.1], "max": [6, 5, 0] },
+    { "name": "speaker", "type": "box", "material": "cabinet", "min": [2.8, 0.05, 0.6], "max": [3.2, 0.35, 1.2] }
+  ],
+  "world": { "window": 0.005, "end_time": 0.05 },
+  "regions": [ { "name": "room", "min": [0, 0, -0.1], "max": [6, 5, 2.9], "cell": 0.05 } ],
+  "physics": [
+    { "name": "room_ac", "kind": "acoustics", "region": "room", "device": "gpu",
+      "boundaries": [ { "where": "all", "type": "absorption", "absorption": 0.05 },
+                      { "where": "surface", "material": "carpet", "type": "absorption", "absorption": 0.35 } ],
+      "sources": [ { "name": "woofer", "kind": "piston", "entity": "speaker", "axis": "y",
+                     "position": [0, 0.15, 0], "radius": 0.1, "velocity": 0.02,
+                     "signal": "ricker", "frequency": 300 } ],
+      "probes": [ { "name": "listener", "position": [3, 3.5, 1.1] } ] }
+  ]
+}
