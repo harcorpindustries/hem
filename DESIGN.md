@@ -2577,6 +2577,39 @@ A cap of 60 changed nothing (the frames there take longer than 1/60 s), so the r
 `gui.run_pacing` runs the demo and fails if more frames than the rate allows were drawn while
 it ran, or if the solver did not step.
 
+**Where a frame's time goes.** `hem --perf-run S --frame-profile` also logs the wall-clock
+time of each part of a drawn frame, in milliseconds a frame (and the longest): input, the
+solver's submission, the slice, the UI build (Nuklear layout, text and shapes), the wait for
+the solver (`hem_sim_settle`), `prepare_frame` (the view's uniforms, `nk_convert` and the
+vertex upload, the glass regions and tints), acquiring the drawable, encoding (and of it the
+glass blurs and `wgpuCommandEncoderFinish`), submit, present, the view windows and the agent
+link, and how many frames the system refused as occluded. `--frame-profile-sync` also waits
+for each frame's own GPU work after its submit, to time it (this serialises the GPU, so its
+steps a second are not the app's). The window floats above others while profiling, since the
+system stops drawing a covered window. A frame of the demo scene running unpaced on an Apple
+M3 Pro (120 Hz, window 1600 x 900 points at Retina, Release, machine otherwise idle):
+
+| Part of the frame | ms a frame |
+| --- | --- |
+| frame, start to start | 16.8 |
+| input events, requests | 0.2 |
+| solver steps submitted | 0.2 |
+| slice colour map recorded, timeline | 0.3 |
+| UI build (panels) | 1.0 |
+| wait for the solver and the GPU (settle) | 9.7 |
+| `prepare_frame`: uniforms 0.15, `nk_convert` and upload 0.5, glass 0.3 | 0.9 |
+| encode (of it `wgpuCommandEncoderFinish` 3.5) | 3.7 |
+| queue submit | 0.8 |
+| acquire and present | 0.1 |
+| GPU: the frame's own work (`-sync`) | 9.7 to 10.7 |
+| GPU: the same with glass drawn solid | 3.1 |
+
+The frame was GPU-bound: its own GPU work (mostly the glass passes: eight panels made 65
+passes, and each split of the frame's pass loads and stores the 3200 x 1800 target) left the
+solver about 2 ms a frame, and auto speed held one step a frame. With the window covered by
+another app every frame was refused as occluded and 19 of its 25 ms were the loop's wait for
+events. `gui.frame_profile` runs the profile for 2 s and checks the report is logged.
+
 ## Keyboard
 
 | Key | Action |

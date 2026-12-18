@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([Desktop Entry Specification 1.5](docs/standards.md#desktop-entry)); the `.tar.gz` gains
   `install-desktop.sh`, and the AppImage carries the type for integration tools. Tests
   `unit.open_docs` and `gui.open_document`, and package checks in the release workflow.
+- `hem --perf-run S --frame-profile` logs where a drawn frame's time goes (input, the solver's
+  submission, the UI build, the wait for the solver, `prepare_frame`, encoding, submit,
+  present, occluded frames); `--frame-profile-sync` also times each frame's own GPU work. A
+  measuring flag, not a setting ([DESIGN.md](DESIGN.md#motion), "Where a frame's time goes").
 
 ### Changed
 

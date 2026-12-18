@@ -1322,7 +1322,13 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.run_pacing
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 4
                    --size 1600x900)
-  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle gui.run_pacing PROPERTIES LABELS "gui"
+  # where a drawn frame's time goes: the profile is logged (DESIGN.md "Where a frame's time goes")
+  add_test(NAME gui.frame_profile
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 2
+                   --size 1600x900 --frame-profile)
+  set_tests_properties(gui.frame_profile PROPERTIES PASS_REGULAR_EXPRESSION
+                       "frame profile: +frame \\(start to start\\)")
+  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle gui.run_pacing gui.frame_profile PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
