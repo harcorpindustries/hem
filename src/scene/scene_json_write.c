@@ -12,6 +12,8 @@
 
 #include "scene/scene_world.h"
 
+#include "io/text_safe.h"
+
 #include <cJSON.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -483,6 +485,14 @@ int hem_scene_save_json(const HemScene *s, const char *path, char *err, size_t e
     char *text = to_json(s, folder_of(path, base, sizeof base) == 0 ? base : NULL);
     if (!text) {
         snprintf(err, err_size, "out of memory");
+        return -1;
+    }
+    size_t bad = 0;
+    if (!hem_utf8_valid(text, strlen(text), &bad)) {
+        /* names set through the C API are not checked: refuse a file the loader would reject */
+        snprintf(err, err_size, "a name in the scene is not UTF-8 text (byte %zu of the file)",
+                 bad);
+        free(text);
         return -1;
     }
     FILE *f = fopen(path, "wb");

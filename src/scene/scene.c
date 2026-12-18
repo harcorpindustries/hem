@@ -2,6 +2,8 @@
 
 #include "scene/scene_world.h"
 
+#include "io/text_safe.h"
+
 #include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
@@ -25,7 +27,7 @@ static void set_err(char *err, size_t n, const char *fmt, ...) {
 }
 
 static void copy_name(char dst[HEM_NAME_MAX], const char *src) {
-    snprintf(dst, HEM_NAME_MAX, "%s", src ? src : "");
+    hem_utf8_copy(dst, HEM_NAME_MAX, src); /* never inside a character */
 }
 
 void hem_scene_init(HemScene *s) {
@@ -344,7 +346,7 @@ static int name_used(const HemScene *s, HemSceneItem kind, const char *name) {
 void hem_scene_unique_name(const HemScene *s, HemSceneItem kind, const char *base,
                            char out[HEM_NAME_MAX]) {
     char stem[HEM_NAME_MAX];
-    snprintf(stem, sizeof stem, "%.*s", HEM_NAME_MAX - 12, base[0] ? base : "item");
+    hem_utf8_copy(stem, HEM_NAME_MAX - 11, base[0] ? base : "item"); /* whole characters */
     if (!name_used(s, kind, stem)) {
         memcpy(out, stem, HEM_NAME_MAX);
         return;

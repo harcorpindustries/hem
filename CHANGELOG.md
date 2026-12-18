@@ -131,6 +131,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   that makes UTF-8 their process code page ([Microsoft UTF-8 code page](docs/standards.md#utf8-code-page);
   Windows 10 version 1903 or later), and a second launch hands its path to the running HEM in
   UTF-16. Tests `unit.cmdline_utf8` and non-ASCII paths in `gui.open_document`.
+- Scenes: a material name in a script of two to four bytes per character (Chinese, Cyrillic,
+  an emoji) that was longer than a name holds was cut inside a character, so the scene was
+  saved with bytes that are not UTF-8 ([RFC 3629](docs/standards.md#utf-8)), objects could no
+  longer find their material, and two long names that differ only at their ends were saved as
+  the same name and the file did not load again. Names are now cut between characters (also
+  object, source, probe, monitor, port, species and scene names, and the names of duplicated
+  items), references to a material or a species are cut the same way, names that are equal
+  once cut are reported as duplicates on load, and a scene file that is not UTF-8 is refused
+  with the offset of the first bad byte instead of being read and written back damaged
+  (docs/scene-format.md). Test `unit.scene` (`test_utf8`) and `unit.review`.
 
 ## [1.11.0] - 2026-12-18
 

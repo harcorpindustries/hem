@@ -959,6 +959,19 @@ Rules:
 - **Terms:** JSON
 - **Cite as:** RFC 8259
 
+<a id="utf-8"></a>
+
+### UTF-8
+
+- **Standard:** IETF RFC 3629 (STD 63), *UTF-8, a transformation format of ISO 10646*
+- **Edition:** RFC 3629 (2003)
+- **Status:** current
+- **Last checked:** 2026-12-18
+- **Clause:** section 3 (the encoding, shortest form only, no surrogates U+D800..U+DFFF, nothing above U+10FFFF), section 4 (the byte-sequence syntax), section 10 (security: decoders reject invalid sequences rather than interpret them)
+- **Definition:** Unicode text as sequences of 1 to 4 bytes per character, ASCII unchanged; the encoding RFC 8259 requires of JSON exchanged between systems.
+- **Terms:** RFC 3629
+- **Cite as:** RFC 3629
+
 <a id="zstd"></a>
 
 ### Zstandard
