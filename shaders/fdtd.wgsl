@@ -63,9 +63,32 @@ struct Monitor {
 
 const H_FLAG: u32 = 0x80000000u;
 
+fn ldE(i: u32) -> f32 {
+    return f32(E[i]);
+}
+
+fn stE(i: u32, v: f32) {
+    E[i] = FT(v);
+}
+
+fn ldH(i: u32) -> f32 {
+    return f32(H[i]) * (1.0 / H_STORE);
+}
+
+fn stH(i: u32, v: f32) {
+    H[i] = FT(v * H_STORE);
+}
+
 @group(0) @binding(0) var<uniform> P: Params;
-@group(0) @binding(1) var<storage, read_write> E: array<f32>;
-@group(0) @binding(2) var<storage, read_write> H: array<f32>;
+// Field storage: 32-bit floats; the preview precision (fdtd_gpu.c field_shader) makes FT f16
+// and H_STORE 256, so H is kept as 256 H and sits in half precision's range next to E (the
+// factor is a power of two: scaling by it is exact). Kernels read and write E and H through
+// ldE / stE / ldH / stH and compute in f32 either way; at full precision these are plain loads
+// and stores, so the results are those of direct array access.
+alias FT = f32; // @field-type
+const H_STORE: f32 = 1.0; // @field-h-store
+@group(0) @binding(1) var<storage, read_write> E: array<FT>;
+@group(0) @binding(2) var<storage, read_write> H: array<FT>;
 @group(0) @binding(3) var<storage, read> mat_e: array<u32>;
 @group(0) @binding(4) var<storage, read> mat_h: array<u32>;
 @group(0) @binding(5) var<storage, read> coef: array<vec4<f32>>;
@@ -191,21 +214,21 @@ fn update_h(@builtin(global_invocation_id) g: vec3<u32>) {
 
     if (j + 1u < ny && k + 1u < P.nz) {
         let cf = coef[m & 0xFFu];
-        let ty = cpml_h((E[2u * n + c + nx] - E[2u * n + c]) * P.inv_dy, py, sj, o2 + iy);
-        let tz = cpml_h((E[n + c + sxy] - E[n + c]) * P.inv_dz, pz, sk, o4 + iz);
-        H[c] = cf.z * H[c] - cf.w * (ty - tz);
+        let ty = cpml_h((ldE(2u * n + c + nx) - ldE(2u * n + c)) * P.inv_dy, py, sj, o2 + iy);
+        let tz = cpml_h((ldE(n + c + sxy) - ldE(n + c)) * P.inv_dz, pz, sk, o4 + iz);
+        stH(c, cf.z * ldH(c) - cf.w * (ty - tz));
     }
     if (i + 1u < nx && k + 1u < P.nz) {
         let cf = coef[(m >> 8u) & 0xFFu];
-        let tz = cpml_h((E[c + sxy] - E[c]) * P.inv_dz, pz, sk, o5 + iz);
-        let tx = cpml_h((E[2u * n + c + 1u] - E[2u * n + c]) * P.inv_dx, px, si, o0 + ix);
-        H[n + c] = cf.z * H[n + c] - cf.w * (tz - tx);
+        let tz = cpml_h((ldE(c + sxy) - ldE(c)) * P.inv_dz, pz, sk, o5 + iz);
+        let tx = cpml_h((ldE(2u * n + c + 1u) - ldE(2u * n + c)) * P.inv_dx, px, si, o0 + ix);
+        stH(n + c, cf.z * ldH(n + c) - cf.w * (tz - tx));
     }
     if (i + 1u < nx && j + 1u < ny) {
         let cf = coef[(m >> 16u) & 0xFFu];
-        let tx = cpml_h((E[n + c + 1u] - E[n + c]) * P.inv_dx, px, si, o1 + ix);
-        let ty = cpml_h((E[c + nx] - E[c]) * P.inv_dy, py, sj, o3 + iy);
-        H[2u * n + c] = cf.z * H[2u * n + c] - cf.w * (tx - ty);
+        let tx = cpml_h((ldE(n + c + 1u) - ldE(n + c)) * P.inv_dx, px, si, o1 + ix);
+        let ty = cpml_h((ldE(c + nx) - ldE(c)) * P.inv_dy, py, sj, o3 + iy);
+        stH(2u * n + c, cf.z * ldH(2u * n + c) - cf.w * (tx - ty));
     }
 }
 
@@ -244,21 +267,21 @@ fn e_node(i: u32, j: u32, k: u32, j3: vec3<f32>) {
 
     if (i + 1u < nx && ij && ik) {
         let cf = coef[m & 0xFFu];
-        let ty = cpml_e((H[2u * n + c] - H[2u * n + cjm]) * P.inv_dy, py, sj, o2 + iy);
-        let tz = cpml_e((H[n + c] - H[n + ckm]) * P.inv_dz, pz, sk, o4 + iz);
-        E[c] = cf.x * E[c] + cf.y * (ty - tz - j3.x);
+        let ty = cpml_e((ldH(2u * n + c) - ldH(2u * n + cjm)) * P.inv_dy, py, sj, o2 + iy);
+        let tz = cpml_e((ldH(n + c) - ldH(n + ckm)) * P.inv_dz, pz, sk, o4 + iz);
+        stE(c, cf.x * ldE(c) + cf.y * (ty - tz - j3.x));
     }
     if (j + 1u < ny && ii && ik) {
         let cf = coef[(m >> 8u) & 0xFFu];
-        let tz = cpml_e((H[c] - H[ckm]) * P.inv_dz, pz, sk, o5 + iz);
-        let tx = cpml_e((H[2u * n + c] - H[2u * n + cim]) * P.inv_dx, px, si, o0 + ix);
-        E[n + c] = cf.x * E[n + c] + cf.y * (tz - tx - j3.y);
+        let tz = cpml_e((ldH(c) - ldH(ckm)) * P.inv_dz, pz, sk, o5 + iz);
+        let tx = cpml_e((ldH(2u * n + c) - ldH(2u * n + cim)) * P.inv_dx, px, si, o0 + ix);
+        stE(n + c, cf.x * ldE(n + c) + cf.y * (tz - tx - j3.y));
     }
     if (k + 1u < P.nz && ii && ij) {
         let cf = coef[(m >> 16u) & 0xFFu];
-        let tx = cpml_e((H[n + c] - H[n + cim]) * P.inv_dx, px, si, o1 + ix);
-        let ty = cpml_e((H[c] - H[cjm]) * P.inv_dy, py, sj, o3 + iy);
-        E[2u * n + c] = cf.x * E[2u * n + c] + cf.y * (tx - ty - j3.z);
+        let tx = cpml_e((ldH(n + c) - ldH(n + cim)) * P.inv_dx, px, si, o1 + ix);
+        let ty = cpml_e((ldH(c) - ldH(cjm)) * P.inv_dy, py, sj, o3 + iy);
+        stE(2u * n + c, cf.x * ldE(2u * n + c) + cf.y * (tx - ty - j3.z));
     }
 }
 
@@ -338,9 +361,9 @@ fn update_h_tiled(@builtin(global_invocation_id) g: vec3<u32>,
         var ez = 0.0;
         if (q.x < P.nx && q.y < P.ny && q.z < P.nz) {
             let c = q.x + P.nx * (q.y + P.ny * q.z);
-            ex = E[c];
-            ey = E[n + c];
-            ez = E[2u * n + c];
+            ex = ldE(c);
+            ey = ldE(n + c);
+            ez = ldE(2u * n + c);
         }
         tile_x[t] = ex;
         tile_y[t] = ey;
@@ -384,19 +407,19 @@ fn update_h_tiled(@builtin(global_invocation_id) g: vec3<u32>,
         let cf = coef[m & 0xFFu];
         let ty = cpml_h((tile_z[tj] - tile_z[t0]) * P.inv_dy, py, sj, o2 + iy);
         let tz = cpml_h((tile_y[tk] - tile_y[t0]) * P.inv_dz, pz, sk, o4 + iz);
-        H[c] = cf.z * H[c] - cf.w * (ty - tz);
+        stH(c, cf.z * ldH(c) - cf.w * (ty - tz));
     }
     if (i + 1u < nx && k + 1u < P.nz) {
         let cf = coef[(m >> 8u) & 0xFFu];
         let tz = cpml_h((tile_x[tk] - tile_x[t0]) * P.inv_dz, pz, sk, o5 + iz);
         let tx = cpml_h((tile_z[ti] - tile_z[t0]) * P.inv_dx, px, si, o0 + ix);
-        H[n + c] = cf.z * H[n + c] - cf.w * (tz - tx);
+        stH(n + c, cf.z * ldH(n + c) - cf.w * (tz - tx));
     }
     if (i + 1u < nx && j + 1u < ny) {
         let cf = coef[(m >> 16u) & 0xFFu];
         let tx = cpml_h((tile_y[ti] - tile_y[t0]) * P.inv_dx, px, si, o1 + ix);
         let ty = cpml_h((tile_x[tj] - tile_x[t0]) * P.inv_dy, py, sj, o3 + iy);
-        H[2u * n + c] = cf.z * H[2u * n + c] - cf.w * (tx - ty);
+        stH(2u * n + c, cf.z * ldH(2u * n + c) - cf.w * (tx - ty));
     }
 }
 
@@ -417,9 +440,9 @@ fn update_e_tiled(@builtin(global_invocation_id) g: vec3<u32>,
         var hz = 0.0;
         if (qx >= 0 && qy >= 0 && qz >= 0) {
             let c = u32(qx) + P.nx * (u32(qy) + P.ny * u32(qz));
-            hx = H[c];
-            hy = H[n + c];
-            hz = H[2u * n + c];
+            hx = ldH(c);
+            hy = ldH(n + c);
+            hz = ldH(2u * n + c);
         }
         tile_x[t] = hx;
         tile_y[t] = hy;
@@ -465,19 +488,19 @@ fn update_e_tiled(@builtin(global_invocation_id) g: vec3<u32>,
         let cf = coef[m & 0xFFu];
         let ty = cpml_e((tile_z[t0] - tile_z[tjm]) * P.inv_dy, py, sj, o2 + iy);
         let tz = cpml_e((tile_y[t0] - tile_y[tkm]) * P.inv_dz, pz, sk, o4 + iz);
-        E[c] = cf.x * E[c] + cf.y * (ty - tz - 0.0);
+        stE(c, cf.x * ldE(c) + cf.y * (ty - tz - 0.0));
     }
     if (j + 1u < ny && ii && ik) {
         let cf = coef[(m >> 8u) & 0xFFu];
         let tz = cpml_e((tile_x[t0] - tile_x[tkm]) * P.inv_dz, pz, sk, o5 + iz);
         let tx = cpml_e((tile_z[t0] - tile_z[tim]) * P.inv_dx, px, si, o0 + ix);
-        E[n + c] = cf.x * E[n + c] + cf.y * (tz - tx - 0.0);
+        stE(n + c, cf.x * ldE(n + c) + cf.y * (tz - tx - 0.0));
     }
     if (k + 1u < P.nz && ii && ij) {
         let cf = coef[(m >> 16u) & 0xFFu];
         let tx = cpml_e((tile_y[t0] - tile_y[tim]) * P.inv_dx, px, si, o1 + ix);
         let ty = cpml_e((tile_x[t0] - tile_x[tjm]) * P.inv_dy, py, sj, o3 + iy);
-        E[2u * n + c] = cf.x * E[2u * n + c] + cf.y * (tx - ty - 0.0);
+        stE(2u * n + c, cf.x * ldE(2u * n + c) + cf.y * (tx - ty - 0.0));
     }
 }
 
@@ -496,7 +519,7 @@ fn apply_sources(@builtin(global_invocation_id) g: vec3<u32>,
     }
     let step = counter[0] - 1u; // update_h has moved the counter on
     let idx = src_idx[s];
-    E[idx] = E[idx] + src_wave[step * P.nsrc + s];
+    stE(idx, ldE(idx) + src_wave[step * P.nsrc + s]);
 }
 
 // Probes and lumped-port voltages in one dispatch (both only read the fields): workgroups
@@ -515,7 +538,7 @@ fn record(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec
     if (is_port) {
         t = port_tab[w];
         for (var i = li; i < t.y; i = i + 64u) {
-            acc = acc + E[port_edge[t.x + i]];
+            acc = acc + ldE(port_edge[t.x + i]);
         }
     }
     port_red[li] = acc;
@@ -539,9 +562,9 @@ fn record(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec
     let code = probe_idx[p];
     var v: f32;
     if ((code & H_FLAG) != 0u) {
-        v = H[code & ~H_FLAG];
+        v = ldH(code & ~H_FLAG);
     } else {
-        v = E[code];
+        v = ldE(code);
     }
     probe_out[step * P.nprobe + p] = v;
 }
@@ -595,9 +618,9 @@ fn sync_e(@builtin(global_invocation_id) g: vec3<u32>) {
     }
     let c = lin3(q);
     let c0 = lin3(sync_source(q));
-    E[c] = E[c0];
-    E[P.n + c] = E[P.n + c0];
-    E[2u * P.n + c] = E[2u * P.n + c0];
+    stE(c, ldE(c0));
+    stE(P.n + c, ldE(P.n + c0));
+    stE(2u * P.n + c, ldE(2u * P.n + c0));
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -612,9 +635,9 @@ fn sync_h(@builtin(global_invocation_id) g: vec3<u32>) {
     }
     let c = lin3(q);
     let c0 = lin3(sync_source(q));
-    H[c] = H[c0];
-    H[P.n + c] = H[P.n + c0];
-    H[2u * P.n + c] = H[2u * P.n + c0];
+    stH(c, ldH(c0));
+    stH(P.n + c, ldH(P.n + c0));
+    stH(2u * P.n + c, ldH(2u * P.n + c0));
 }
 
 // ------------------------------------------------------------------ TFSF plane wave
@@ -770,7 +793,7 @@ fn tfsf_h(@builtin(global_invocation_id) g: vec3<u32>) {
         let acc = tf_sum(a, x2, false);
         if (acc != 0.0) {
             let cf = coef[(m >> (8u * a)) & 0xFFu];
-            H[a * P.n + c] = H[a * P.n + c] - cf.w * acc;
+            stH(a * P.n + c, ldH(a * P.n + c) - cf.w * acc);
         }
     }
 }
@@ -791,7 +814,7 @@ fn tfsf_e(@builtin(global_invocation_id) g: vec3<u32>) {
         let acc = tf_sum(a, x2, true);
         if (acc != 0.0) {
             let cf = coef[(m >> (8u * a)) & 0xFFu];
-            E[a * P.n + c] = E[a * P.n + c] + cf.y * acc;
+            stE(a * P.n + c, ldE(a * P.n + c) + cf.y * acc);
         }
     }
 }
@@ -858,9 +881,9 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>,
         let c = lin3(qq);
         var val: f32;
         if (comp < 3u) {
-            val = E[comp * P.n + c];
+            val = ldE(comp * P.n + c);
         } else {
-            val = H[(comp - 3u) * P.n + c];
+            val = ldH((comp - 3u) * P.n + c);
         }
         for (var f = 0u; f < mons[mi].nfreq; f = f + 1u) {
             let ph = phasor[row + mons[mi].fslot[f / 4u][f % 4u]];
@@ -885,9 +908,9 @@ fn halo_pack(@builtin(global_invocation_id) g: vec3<u32>,
     let e = halo_idx[t];
     var v = 0.0;
     if (e.x == 0u) {
-        v = E[e.y];
+        v = ldE(e.y);
     } else if (e.x == 1u) {
-        v = H[e.y];
+        v = ldH(e.y);
     } else if (e.x == 2u) {
         v = psi_e[e.y];
     } else if (e.x == 3u) {
@@ -908,9 +931,9 @@ fn halo_unpack(@builtin(global_invocation_id) g: vec3<u32>,
     let e = halo_idx[t];
     let v = halo_buf[halo_arg.y + t];
     if (e.x == 0u) {
-        E[e.y] = v;
+        stE(e.y, v);
     } else if (e.x == 1u) {
-        H[e.y] = v;
+        stH(e.y, v);
     } else if (e.x == 2u) {
         psi_e[e.y] = v;
     } else if (e.x == 3u) {
@@ -920,22 +943,33 @@ fn halo_unpack(@builtin(global_invocation_id) g: vec3<u32>,
     }
 }
 
-// x-normal planes are strided by nx in memory: pack one into `pack` (j + ny k) so a slice
-// read copies ny nz floats instead of the whole component.
+// Pack one plane of a component into `pack` as floats, at u + w v (u, v: the other two axes
+// in x, y, z order): x-normal planes are strided by nx in memory, so a slice read then copies
+// ny nz floats instead of the whole component; in the preview precision every slice comes
+// through here, widened from 16 bits. pack_args: component, index, axis.
 @compute @workgroup_size(8, 8, 1)
-fn pack_plane_x(@builtin(global_invocation_id) g: vec3<u32>) {
-    if (g.x >= P.ny || g.y >= P.nz) {
+fn pack_plane(@builtin(global_invocation_id) g: vec3<u32>) {
+    let axis = pack_args[2];
+    let w = select(P.nx, P.ny, axis == 0u);
+    let h = select(P.nz, P.ny, axis == 2u);
+    if (g.x >= w || g.y >= h) {
         return;
     }
     let comp = pack_args[0];
-    let c = pack_args[1] + P.nx * (g.x + P.ny * g.y);
+    let at = pack_args[1];
+    var c = at + P.nx * (g.x + P.ny * g.y);
+    if (axis == 1u) {
+        c = g.x + P.nx * (at + P.ny * g.y);
+    } else if (axis == 2u) {
+        c = g.x + P.nx * (g.y + P.ny * at);
+    }
     var v: f32;
     if (comp < 3u) {
-        v = E[comp * P.n + c];
+        v = ldE(comp * P.n + c);
     } else {
-        v = H[(comp - 3u) * P.n + c];
+        v = ldH((comp - 3u) * P.n + c);
     }
-    pack[g.x + P.ny * g.y] = v;
+    pack[g.x + w * g.y] = v;
 }
 
 // ------------------------------------------------------------------ dispersive media (ADE)
@@ -947,7 +981,7 @@ fn disp_pre(@builtin(global_invocation_id) g: vec3<u32>,
     if (k >= P.ndisp) {
         return;
     }
-    let e = E[disp_idx[k]];
+    let e = ldE(disp_idx[k]);
     let base = disp_mat[k] * 4u;
     var d = 0.0;
     for (var p = 0u; p < 4u; p = p + 1u) {
@@ -972,7 +1006,7 @@ fn disp_post(@builtin(global_invocation_id) g: vec3<u32>,
     }
     let idx = disp_idx[k];
     let cb = coef[disp_mat[k]].y;
-    E[idx] = E[idx] - cb * disp_dp[k] * P.inv_dt;
+    stE(idx, ldE(idx) - cb * disp_dp[k] * P.inv_dt);
 }
 
 // Conformal PEC: H += sum coef * E on faces cut by a curved PEC surface (after update_h).
@@ -986,9 +1020,9 @@ fn conformal_h(@builtin(global_invocation_id) g: vec3<u32>,
     let b = f * 9u;
     var acc = 0.0;
     for (var t = 0u; t < 4u; t = t + 1u) {
-        acc = acc + bitcast<f32>(conf[b + 5u + t]) * E[conf[b + 1u + t]];
+        acc = acc + bitcast<f32>(conf[b + 5u + t]) * ldE(conf[b + 1u + t]);
     }
-    H[conf[b]] = H[conf[b]] + acc;
+    stH(conf[b], ldH(conf[b]) + acc);
 }
 
 // ------------------------------------------------------------------ charged particles (PIC)
@@ -1119,9 +1153,9 @@ fn pic_interp(h: bool, a: u32, x: vec3<f32>) -> f32 {
         if (w != 0.0) {
             let idx = base + pic_lin(q);
             if (h) {
-                acc = acc + w * H[idx];
+                acc = acc + w * ldH(idx);
             } else {
-                acc = acc + w * E[idx];
+                acc = acc + w * ldE(idx);
             }
         }
     }
@@ -1549,7 +1583,7 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
     for (var k = 0u; k < 4u; k = k + 1u) {
         q = pic_set_u(q, b, u32(pic_map(b, ib + i32(k & 1u))));
         q = pic_set_u(q, c, u32(pic_map(c, ic + i32(k >> 1u))));
-        en = en + 0.25 * E[a * Q.grid.w + pic_lin(q)];
+        en = en + 0.25 * ldE(a * Q.grid.w + pic_lin(q));
     }
     en = en + Q.static_e[a];
     let qsign = select(1.0, -1.0, Q.sp[s].w < 0.0);

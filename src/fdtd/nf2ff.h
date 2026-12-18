@@ -21,4 +21,11 @@
 int hem_nf2ff_rcs(const HemFdtdSetup *s, const float *dft, uint32_t fi, double theta, double phi,
                   double out[3]);
 
+/** The same for `count` directions (theta[i], phi[i]) at once, into out[i]: the fields are
+ *  weighted once and the sums over each face run as complex matrix products (cblas_zgemm from
+ *  Apple's Accelerate on macOS, a plain loop elsewhere). Agrees with hem_nf2ff_rcs to rounding
+ *  (unit.nf2ff). Same return values; -2 sets every out[i] to 0. */
+int hem_nf2ff_rcs_many(const HemFdtdSetup *s, const float *dft, uint32_t fi, size_t count,
+                       const double *theta, const double *phi, double (*out)[3]);
+
 #endif

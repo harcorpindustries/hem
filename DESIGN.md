@@ -1422,6 +1422,18 @@ running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second du
 macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
 was drawn.
 
+### Runs in the background (`src/platform/activity.c`)
+
+A run keeps its speed when the window is hidden, covered or minimised, or the user walks away.
+While a run, an S-parameter sweep, a world or the quick checks go, the app holds a
+user-initiated activity: on macOS an `NSProcessInfo` activity
+(`NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled`), so the app is not put into App
+Nap and the Mac does not fall asleep while idle (the display still may); on Windows a power
+request that keeps the system awake. It ends on the frame the run is paused or stops, so an
+idle app never keeps the machine awake. Nothing is shown for it: it is how a run should
+behave, not a choice. `gui.run_activity` (`hem --activity-test`) checks that the activity
+follows the run: held while it goes, released when it is paused, held again when it goes on.
+
 ### Editors and workspaces (structure for later)
 
 HEM's scope grows towards one document that is modelled, wired, shaded, animated, rendered
@@ -1678,7 +1690,11 @@ outside, or the click that opened the sheet, never closes one.
   left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
   `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
   right, each a toggle or a labelled combo with a dim note under it. Every setting here also
-  has its menu item; the card gathers them in one place.
+  has its menu item; the card gathers them in one place. Device also shows the workgroup
+  shape the field updates use on this GPU ("32 x 8 x 1 (tuned (cached))") with a secondary
+  **Tune again** button, which forgets the GPU's entry and times the shapes again on a worker
+  thread. HEM tunes each new GPU the same way when it starts, so a first start never waits;
+  runs started meanwhile use the built-in 8 x 8 x 4 and later ones the tuned shape.
 - **Validation report** (Help menu, `--sheet validation`): a 900 px card listing every
   validation case (docs/validation.md) in 26 px rows: the case id in mono title colour, its
   status (PASS in accent, FAIL or ERROR in alert, "not run" dim) and, dim, the standard's
@@ -1872,7 +1888,7 @@ options (each with
 
 | Selection | Editors |
 | --- | --- |
-| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, cell size, domain |
+| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, field precision (Full, or Preview speed with a warn-colour note that the results are approximate), cell size, domain |
 | Boundaries | Each face: absorbing (PML), metal (PEC) or periodic; PML thickness, grading order, σ factor, κ max, α max while a face absorbs |
 | Material | Name, perfect conductor, εr, μr, σ, σm, dispersion terms (Lorentz / Drude / Debye, up to four, each removable) |
 | Object | Name, material, the shape's geometry |
@@ -2076,6 +2092,19 @@ layout, preferences and which objects are hidden in the 3D view.
   `HEM_COL_BG` at 67 % opacity. Title in the title font, one dim line, then right-aligned
   **Cancel** (secondary), **Don't save** (danger) and **Save** (primary). Esc cancels. The
   panels behind it get no input.
+- **Opening from the file manager.** A `.hem` project (or a JSON scene through Open With)
+  opened from Finder, Explorer or a Linux file manager, or dropped on HEM's Dock icon, opens
+  as File > Open does (docs/hem-format.md, "How the operating system recognises a .hem
+  file"). When HEM runs, its main window comes to the front (restored if minimised) and the
+  file replaces the scene, after **Save changes?** when there are unsaved changes; Cancel
+  keeps the open scene and drops the request. While a question is up, the request waits until
+  it is answered. A file that cannot be opened gives the same notice as File > Open ("Could
+  not open ..."). macOS and Windows keep one HEM: the file goes to the HEM that runs, never
+  to a second window; Linux opens a new window. When HEM starts for the file, the welcome
+  screen is skipped, as for a file on the command line. HEM holds one project, so of several
+  files opened together the last one is opened, and the log says how many were left. A path
+  in any script opens, on Windows too (the command line is read in UTF-16 and converted to
+  UTF-8; docs/hem-format.md).
 - **Discard the run?** Reset, R, Run on a finished run, and Run or Step with pending edits
   throw the fields, probe traces and recording away. Once the solver has taken a step, the
   same card asks first ("Discard the run at step 1250?") with **Cancel** and one danger
@@ -2550,6 +2579,74 @@ same cell (the slider moves a whole cell at a time). `gui.slice_drag` times a sc
 during a run against the same run undisturbed and fails when the drag's 95th-percentile
 frame time is over 33 ms and 1.5 times the undisturbed one; `gui.slice_drag_before` reports
 the same without the budget, for comparison.
+
+**Frame pacing during a run.** While a solver runs, the picture changes only because the
+run moves on, and drawing it costs time the steps could use (measured below: with one step a frame, a frame
+still took 25 to 30 ms on an M3 Pro at Retina resolution). So while a run goes on and
+nothing else changes, the loop draws at most 30 frames a second (`HEM_RUN_FPS` in
+`src/app/main_app.c`) on a display that refreshes faster; the loop's turns in between only
+step the solver (and keep the timeline and particle totals with every step), and the agent
+link is served as usual. The rules:
+
+- Any input draws the frame at once: a key, a typed character, a click, a scroll, a gesture,
+  the pointer moving, focus, a dropped file, or an event in a view window. Hover, typing and
+  dragging therefore keep the display's own rate, and the response to input does not wait.
+- Anything else that moves draws every frame as before: a drag during a run (which has its
+  own budget, above), orbiting or panning, timeline playback, the tour, a sweep, the far-field
+  transform, a fading notice, a click still to hand to the UI.
+- It applies only while the electromagnetic solver runs. A world run alone (Sound, Flow)
+  draws as before, since its views read the world as they draw.
+- It adds no animation and removes none: transitions use frame time, so they look the same,
+  and Reduce Motion behaves as before ("Motion" above). A lower frame rate shows the field
+  change in larger steps, never faster, so it adds no flashing ([WCAG 2.2](docs/standards.md#wcag)
+  2.3.1) and nothing moves that did not move before (2.3.3, 2.2.2).
+- `HEM_RUN_FPS=0` in the environment turns it off, another value sets the rate (to measure
+  against); it is not a setting.
+
+Measured on an Apple M3 Pro (120 Hz built-in display, window 1600 x 900 points, Release
+build, `hem --perf-run 6`, three runs alternating with the pacing off): the demo scene ran
+75.6, 56.9 and 73.9 steps a second unpaced and 141.2, 152.6 and 115.9 paced; a 3.3-million-node
+box 37.7, 37.3 and 24.6 against 71.2, 73.3 and 71.8 (slice view) and 36.8, 37.5 and 37.6
+against 75.3, 44.0 and 72.1 (3D view); a 0.5-million-node box 337 and 378 against 601 and 600 (a third pair, 31
+against 85, ran while the machine was busy). Frames drawn fell from 30 to 38 a second to 25 to
+29. While paced, auto speed learns its steps per frame only from the turns that just step
+(`HemSim.hold_speed`): the drawn frames' time is mostly drawing.
+A cap of 60 changed nothing (the frames there take longer than 1/60 s), so the rate is 30.
+`gui.run_pacing` runs the demo and fails if more frames than the rate allows were drawn while
+it ran, or if the solver did not step.
+
+**Where a frame's time goes.** `hem --perf-run S --frame-profile` also logs the wall-clock
+time of each part of a drawn frame, in milliseconds a frame (and the longest): input, the
+solver's submission, the slice, the UI build (Nuklear layout, text and shapes), the wait for
+the solver (`hem_sim_settle`), `prepare_frame` (the view's uniforms, `nk_convert` and the
+vertex upload, the glass regions and tints), acquiring the drawable, encoding (and of it the
+glass blurs and `wgpuCommandEncoderFinish`), submit, present, the view windows and the agent
+link, and how many frames the system refused as occluded. `--frame-profile-sync` also waits
+for each frame's own GPU work after its submit, to time it (this serialises the GPU, so its
+steps a second are not the app's). The window floats above others while profiling, since the
+system stops drawing a covered window. A frame of the demo scene running unpaced on an Apple
+M3 Pro (120 Hz, window 1600 x 900 points at Retina, Release, machine otherwise idle):
+
+| Part of the frame | ms a frame |
+| --- | --- |
+| frame, start to start | 16.8 |
+| input events, requests | 0.2 |
+| solver steps submitted | 0.2 |
+| slice colour map recorded, timeline | 0.3 |
+| UI build (panels) | 1.0 |
+| wait for the solver and the GPU (settle) | 9.7 |
+| `prepare_frame`: uniforms 0.15, `nk_convert` and upload 0.5, glass 0.3 | 0.9 |
+| encode (of it `wgpuCommandEncoderFinish` 3.5) | 3.7 |
+| queue submit | 0.8 |
+| acquire and present | 0.1 |
+| GPU: the frame's own work (`-sync`) | 9.7 to 10.7 |
+| GPU: the same with glass drawn solid | 3.1 |
+
+The frame was GPU-bound: its own GPU work (mostly the glass passes: eight panels made 65
+passes, and each split of the frame's pass loads and stores the 3200 x 1800 target) left the
+solver about 2 ms a frame, and auto speed held one step a frame. With the window covered by
+another app every frame was refused as occluded and 19 of its 25 ms were the loop's wait for
+events. `gui.frame_profile` runs the profile for 2 s and checks the report is logged.
 
 ## Keyboard
 

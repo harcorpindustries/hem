@@ -287,6 +287,27 @@ display settings (`os_prefs.c`: Reduce Transparency, Increase Contrast and Reduc
 from `NSWorkspace`, the registry and `SystemParametersInfo`, or `gsettings`), which decide
 whether the app's glass is drawn solid and whether it moves (DESIGN.md, "OS preferences").
 
+One part of it is in `hem_core`, since every front end runs solvers:
+
+- **The run activity** (`activity.c`). While a run goes, HEM tells the operating system that
+  the user is waiting for the work. On macOS this is an `NSProcessInfo` activity
+  (`NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled`): the process is not put into
+  App Nap, its timers are not coalesced and the system does not fall asleep while idle (the
+  display still may). On Windows it is a power request (`PowerRequestSystemRequired`); elsewhere
+  nothing. The activity is counted, so overlapping runs share it, and it ends when the last run
+  stops. It is held by the app while a run, a sweep, a world or the quick checks go; by `hem-cli`
+  `run`, `world`, `sparams` and `validate`; by MCP jobs and `world_run` / `world_step`; and by
+  `hem_solver_run`.
+
+HEM's worker threads (the CPU solvers' pool, MCP jobs, the quick checks, the recorder) keep the
+default scheduling class. Raising them to `QOS_CLASS_USER_INITIATED` on macOS was measured on an
+Apple M3 Pro (Release build) and left out, since a speed change is kept only if it is faster.
+With HEM in front, QoS on and off showed no difference. With HEM in the background at nice 10
+and all 12 cores busy with a competing load (12 `yes` processes at nice 0), three alternating
+runs each gave: the GPU demo, minimised, 96.7 steps/s with the raise and 96.3 without (+0.4 %,
+within the run-to-run spread); the CPU reference solver 81.5 million cell updates per second
+with the raise and 82.6 without (1.3 % slower with it).
+
 ### Runtime and coupling view
 
 One world step, with modules on different time steps (sub-cycling). Every exchange goes
@@ -344,6 +365,51 @@ Shaders are WGSL, compiled by wgpu-native for each backend; they must also compi
 D3D's FXC, so they never write a vector component at a run-time index. Every GPU solver has
 a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter where the
 runner has no GPU.
+
+**Readbacks on unified memory.** Where CPU and GPU share one memory (Apple Silicon, other
+integrated GPUs, software adapters) and wgpu-native offers mappable storage buffers
+(`WGPUNativeFeature_MappablePrimaryBuffers`), the device asks for that feature
+(`HemGpu.direct_read`, `src/gpu/gpu_context.c`) and the buffers the CPU reads (the FDTD
+fields, probes, ports, DFT sums and packed slices, and the shared numerics' buffers that
+heat, acoustics and the fluid solvers read) are created mappable. A synchronous read then
+maps the buffer itself once the GPU is done with it, instead of copying into a staging
+buffer first: field and slice reads, checkpoints and `.hem` saves. Reads the app makes while
+the solver keeps running (probes, view statistics) still go through a staging buffer, since
+a mapped buffer cannot be used by the next steps. Elsewhere (a discrete GPU, where mapping
+would read over the bus) nothing changes. `HEM_GPU_DIRECT_READ=0` keeps the staging copy
+everywhere, to compare. The data is the same bits either way (`gpu.readback`).
+
+Measured on an Apple M3 Pro (Metal; Release build; `bench_gpu readback` on the 3.3-million-node
+box after 20 steps, medians of repeated reads, three runs each way, alternating): reading all
+of E and H (79 MB) took 15.1, 24.5 and 17.1 ms through the staging copy and 7.0, 19.8 and 8.5 ms
+in place; a z or y slice 1.3 to 1.8 ms and 0.007 to 0.020 ms; an x slice (packed by a kernel
+first) about 1.5 ms either way. The run state for a `.hem` save (`hem-cli run --save-project` with the state read timed,
+the box) was read in 67, 70 and 74 ms and in 48, 56 and 63 ms; the whole save is dominated by
+compression and did not change measurably. The field kernels kept their speed on the mappable
+buffers (`bench_gpu box`: 211 steps/s both ways), and every digest was the same.
+
+Workgroup shapes are tuned per GPU (`src/gpu/gpu_tune.c`, `src/fdtd/fdtd_tune.c`). The first
+FDTD run on a hardware GPU (in the app: a worker thread at start, so nothing waits) times the
+field updates in each candidate shape on a throw-away box and keeps the fastest when it beats
+the built-in 8 x 8 x 4 by 3 % or more. The result
+goes to `gpu-tuning.json` in the settings folder, under a key naming the adapter, vendor,
+backend, driver and HEM version, so a new driver or a new HEM is timed again. The shapes only
+regroup threads that each update their own node, so every shape gives bit-identical fields
+(`gpu.vs_cpu`, `gpu.tune`). Software adapters keep the built-in shape. `HEM_GPU_TUNE=0` turns
+tuning off, `force` tunes again on each start, and `HEM_FIELD_WG=x,y,z` sets a shape for
+benchmarks. `hem-cli gpu-tune`, the MCP tool `gpu_tune` and Settings > Device show the shape
+in use and tune again.
+
+The fields stay in x-fastest order (`i + nx (j + ny k)`). A bricked layout (bricks of 4 x 4 x 4
+to 32 x 4 x 4 nodes, each brick contiguous) was measured against it on an Apple M3 Pro with a
+stand-alone Yee update of 7.1 M and 16.8 M nodes: the best brick ran at 91.5 steps/s against
+93.3 for the x-fastest order with a 32 x 8 x 1 workgroup at 16.8 M nodes, and within 2 % at
+7.1 M nodes, so it was not adopted.
+
+The device asks for the subgroups feature where the adapter offers it (wgpu-native names it
+as its own feature on Metal). Reduction shaders then compile with subgroup operations in place
+of their workgroup-memory trees (`hem_gpu_shader_module`; docs/numerics.md "Subgroup
+reductions"); `HEM_GPU_SUBGROUPS=0` keeps the trees.
 
 ### Interface view
 

@@ -643,6 +643,7 @@ static void test_bound_sets(McpServer *srv, Cap *c) {
         {"far_field", &s.far_field, "far_field"},
         {"boundaries", &s, "boundaries"},
         {"pml", &s.pml, "pml"},
+        {"solver", &s, "solver"},
         {"material", &s.materials[mi], "materials/0"},
         {"pole", &s.materials[mi].poles[0], "materials/0/poles/0"},
     };

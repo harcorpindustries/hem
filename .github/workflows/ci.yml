@@ -278,6 +278,19 @@ jobs:
         if: env.RUN == 'true' && matrix.name == 'macos-arm64'
         run: python3 tests/gui/hidpi_mac.py build/hem build/hidpi/mac
 
+      # a .hem file opened from the system (docs/hem-format.md): the command line everywhere
+      # (gui.open_document under xvfb on Linux), here Explorer's second launch handed to the
+      # HEM that runs, and macOS's open-documents event through LaunchServices
+      - name: Open a .hem from the system, Windows (command line, second launch forwarded)
+        if: env.RUN == 'true' && runner.os == 'Windows'
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: python tests/gui/open_document.py build/Release/hem.exe build/Release/hem-cli.exe build/open-document
+
+      - name: Open a .hem from the system, macOS (command line, LaunchServices at launch and while running)
+        if: env.RUN == 'true' && matrix.name == 'macos-arm64'
+        run: python3 tests/gui/open_document.py build/hem build/hem-cli build/open-document
+
       - name: Upload HiDPI screenshots
         if: always() && env.RUN == 'true' && (matrix.gui || runner.os == 'Windows' || matrix.name == 'macos-arm64')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -289,6 +302,8 @@ jobs:
             build/hidpi/**/*.log
             build/hidpi-display/*.png
             build/hidpi-display/*.json
+            build/open-document/*.log
+            build/open-document/*.json
           if-no-files-found: warn
 
       # what the glass blur costs on the software rasterizers (lavapipe, WARP), with one solver
