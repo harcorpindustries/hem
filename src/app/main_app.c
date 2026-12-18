@@ -19,6 +19,7 @@
 #include "app/ui_widgets.h"
 #include "app/welcome_bg.h"
 #include "app/windows.h"
+#include "fdtd/fdtd_tune.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
 #include "io/out_csv.h"
@@ -26,9 +27,12 @@
 #include "io/parse_num.h"
 #include "io/scroll_input.h"
 #include "io/text_safe.h"
+#include "platform/activity.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
 #include "platform/modal_tick.h"
+#include "platform/open_docs.h"
+#include "platform/cmdline_utf8.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
 #include "io/run_state.h"
@@ -100,6 +104,7 @@ typedef struct AppArgs {
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
+    int activity_test;         /* --activity-test: the run activity held and released (CI) */
 } AppArgs;
 
 static void usage(void) {
@@ -181,6 +186,9 @@ static void usage(void) {
         "  --modal-run-test      with --smoke-test: at frame 30, hold the frame loop for a\n"
         "                        second as a menu of the menu bar does (on macOS a real one);\n"
         "                        fail if the solver did not go on (CI)\n"
+        "  --activity-test       with --smoke-test: check the run activity (no App Nap or\n"
+        "                        idle sleep) is held while the run goes, released when it is\n"
+        "                        paused, and held again when it goes on\n"
         "  --resize-test WxH,... with --smoke-test: at frame 20, resize the window through\n"
         "                        these sizes as a drag on its edge does, with frames drawn\n"
         "                        only by the resize callbacks; fail if a frame was drawn at\n"
@@ -342,6 +350,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--modal-run-test") == 0) {
             a->modal_run_test = 1;
+        } else if (strcmp(s, "--activity-test") == 0) {
+            a->activity_test = 1;
         } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
             a->resize_test = argv[++i];
         } else if (strcmp(s, "--resize-screenshot") == 0 && i + 1 < argc) {
@@ -1959,6 +1969,38 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
         }
         hem_live_handler_end(&app->live);
     }
+}
+
+/* A file the system asked to open (a double click in the file manager, Open With, the Dock;
+ * src/platform/open_docs.h): to the front, then as File > Open does, asking first about
+ * unsaved changes. Waits while a question is up. */
+static void open_from_system(App *app) {
+    if (app->confirm_open || !hem_open_docs_pending()) {
+        return;
+    }
+    char p[HEM_OPEN_DOCS_PATH_MAX];
+    int skipped = 0;
+    if (!hem_open_docs_take(p, sizeof p, &skipped)) {
+        return;
+    }
+    if (skipped > 0) {
+        HEM_WARN("%d file%s opened at the same time not opened: HEM holds one project, the last "
+                 "one asked for",
+                 skipped, skipped == 1 ? "" : "s");
+    }
+    HEM_INFO("opened by the system: %s", p);
+    if (glfwGetWindowAttrib(app->w->window, GLFW_ICONIFIED)) {
+        glfwRestoreWindow(app->w->window);
+    }
+    glfwFocusWindow(app->w->window);
+    if (may_discard(app, HEM_PENDING_LOAD, p)) {
+        load_path(app, p);
+    }
+}
+
+/* wakes the frame loop's wait for events when the system asks to open a file */
+static void wake_for_open(void) {
+    glfwPostEmptyEvent();
 }
 
 /* Tab, Shift+Tab, Space and Enter while a sheet or a dialog is up: they move and use the
@@ -7028,6 +7070,10 @@ static int write_layout(const App *app, const char *path) {
     }
     fprintf(f, "{\n  \"platform\": \"%s\",\n  \"window\": [%d, %d],\n", platform_name, win_w,
             win_h);
+    /* the file the scene came from ("" for none): what the open-document tests check */
+    fprintf(f, "  \"document\": \"");
+    json_name(f, app->current_path);
+    fprintf(f, "\",\n");
     fprintf(f, "  \"workarea\": [%d, %d, %d, %d],\n", wa_x, wa_y, wa_w, wa_h);
     fprintf(f, "  \"content_scale\": [%.3f, %.3f],\n", (double)cx, (double)cy);
     if (have_layer) {
@@ -7232,6 +7278,38 @@ static int modal_run_test(App *app) {
     return 0;
 }
 
+/* hem --activity-test (gui.run_activity): the run activity (platform/activity.h) is held while
+ * the run goes, released once it is paused and held again when it goes on. Called each frame;
+ * 1 when a check failed. */
+static int activity_test(App *app) {
+#if defined(__APPLE__) || defined(_WIN32)
+    const int os = 1;
+#else
+    const int os = 0;
+#endif
+    const int held = hem_activity_count() > 0, os_held = hem_activity_os_held();
+    int bad = 0;
+    if (app->frame == 20) {
+        bad = !(app->sim.state == HEM_SIM_RUNNING && held && os_held == os);
+        HEM_INFO("activity test: running, activity %s (system: %s)", held ? "held" : "NOT held",
+                 os_held ? "held" : "none");
+        hem_sim_toggle_run(&app->sim); /* pause */
+    } else if (app->frame == 23) {
+        bad = !(app->sim.state != HEM_SIM_RUNNING && !held && !os_held);
+        HEM_INFO("activity test: paused, activity %s (system: %s)",
+                 held ? "STILL held" : "released", os_held ? "STILL held" : "released");
+        hem_sim_toggle_run(&app->sim); /* go on */
+    } else if (app->frame == 26) {
+        bad = !(app->sim.state == HEM_SIM_RUNNING && held && os_held == os);
+        HEM_INFO("activity test: running again, activity %s", held ? "held" : "NOT held");
+    }
+    if (bad) {
+        HEM_FAIL("activity test: the run activity does not follow the run at frame %ld",
+                 (long)app->frame);
+    }
+    return bad;
+}
+
 static void on_fb_size(GLFWwindow *w, int width, int height) {
     (void)width;
     (void)height;
@@ -7388,9 +7466,21 @@ static int resize_test_parse(const char *spec) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
+    hem_cmdline_utf8(&argc, &argv);
+#endif
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
         return 2;
+    }
+    {
+        /* Windows: a file opened from Explorer while a HEM runs goes to that HEM */
+        const char *lone = hem_open_docs_lone_path(argc, argv);
+        if (lone && hem_open_docs_forward(lone)) {
+            HEM_INFO("handed %s to the HEM that is running", lone);
+            return 0;
+        }
     }
     if (args.resize_test &&
         (resize_test_parse(args.resize_test) != 0 || args.smoke_frames <= HEM_RESIZE_FRAME)) {
@@ -7427,9 +7517,19 @@ int main(int argc, char **argv) {
     if (native_menu) {
         glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE); /* ours replaces GLFW's default one */
     }
+    /* macOS: the "open documents" event of a launch to open a file arrives inside glfwInit */
+    hem_open_docs_install();
     if (!glfwInit()) {
         HEM_FAIL("glfw: init failed");
+        hem_open_docs_shutdown();
         return 1;
+    }
+    hem_open_docs_set_wake(wake_for_open);
+    /* a file the system launched HEM to open (macOS passes it as an event, not an argument) */
+    static char s_system_doc[HEM_OPEN_DOCS_PATH_MAX];
+    if (!args.scene && hem_open_docs_take(s_system_doc, sizeof s_system_doc, NULL)) {
+        HEM_INFO("opened by the system: %s", s_system_doc);
+        args.scene = s_system_doc;
     }
     if (args.a11y_adapter_test) {
         const int r =
@@ -7518,6 +7618,12 @@ int main(int argc, char **argv) {
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0 ||
                          args.perf_run > 0;
     app.prefs.read_only = scripted;
+    /* the field update shape is tuned once per GPU on a worker (fdtd_tune.h), so a first
+     * start never waits for it; scripted runs keep the built-in shape */
+    app.gpu.no_auto_tune = 1;
+    if (!scripted) {
+        hem_fdtd_tune_background_start(&app.gpu);
+    }
     app.recover_in_scripted = args.offer_recovery;
     if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
         hem_prefs_defaults(&app.prefs);
@@ -7725,6 +7831,11 @@ int main(int argc, char **argv) {
         glfwSetWindowAttrib(app.w->window, GLFW_FLOATING, GLFW_TRUE);
     }
     glfwShowWindow(app.w->window);
+    /* files opened from the file manager from now on come to this window (and, on Windows,
+     * other launches waiting for this one to start go on) */
+    if (hem_open_docs_listen() == 0) {
+        HEM_INFO("taking files opened from the system");
+    }
     rc = 0;
     app.t_start = glfwGetTime();
     /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */
@@ -7742,6 +7853,9 @@ int main(int argc, char **argv) {
             modal_run_test(&app) != 0) {
             rc = 1;
         }
+        if (args.activity_test && args.smoke_frames > 0 && activity_test(&app) != 0) {
+            rc = 1;
+        }
         int fw, fh;
         glfwGetFramebufferSize(app.w->window, &fw, &fh);
         if (fw != app.w->fb_w || fh != app.w->fb_h) {
@@ -7754,6 +7868,7 @@ int main(int argc, char **argv) {
                 load_path(&app, app.path_edit);
             }
         }
+        open_from_system(&app);
         if (app.request_load_direct) { /* the path prompt, after any question was answered */
             app.request_load_direct = 0;
             load_path(&app, app.path_edit);
@@ -8066,6 +8181,10 @@ int main(int argc, char **argv) {
         hem_prof_begin(HEM_PROF_WORLD);
         hem_world_run_frame(&app.world);
         hem_prof_end(HEM_PROF_WORLD);
+        /* no App Nap or idle sleep while a run goes (platform/activity.h) */
+        hem_activity_hold(&app.run_activity, app.sim.state == HEM_SIM_RUNNING ||
+                                                 app.sim.sweep_active ||
+                                                 app.world.state == HEM_WR_RUNNING);
         hem_prof_begin(HEM_PROF_PARTICLES);
         /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
         hem_particles_update(&app.part, &app.sim,
@@ -8377,6 +8496,7 @@ int main(int argc, char **argv) {
     }
 
 done:
+    hem_open_docs_shutdown();
     if (g_a11y.on && (g_a11y.fails > 0 || !g_a11y.done)) {
         rc = 1; /* the accessibility check found problems, or did not finish */
     }
@@ -8432,6 +8552,7 @@ done:
         }
         wgpuSurfaceRelease(app.w->surface);
     }
+    hem_fdtd_tune_background_stop();
     hem_gpu_destroy(&app.gpu);
     hem_modal_tick_stop();
     if (app.w->window) {

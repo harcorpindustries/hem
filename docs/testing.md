@@ -56,14 +56,54 @@ cases, the test oracle (how a result is judged right) and the tests.
 | Acoustics (`src/acoustics`) | Wave propagation, impedance walls, room acoustics, auralisation | Analytic reference (room modes, Helmholtz resonator), standard procedures (ISO 3382-1, IEC 61260-1) | Analytic modes and standard-procedure values | `unit.acoustics`, `unit.acoustics_room`, `gpu.acoustics` |
 | Thermodynamics (`src/thermo`) | Water and steam properties, moist air | Published verification values | IAPWS verification tables | `unit.thermo` |
 | World runtime (`src/world`) | Regions, fields, couplings, sub-cycling, frames, checkpoints | Scenario, metamorphic (restart equals continuous run) | Restarted run equals the continuous run; units match | `unit.world`, `unit.frames`, `unit.checkpoint`, `unit.cli_world_resume` |
-| GPU numerics and context (`src/numerics`, `src/gpu`) | Reductions, stencils, Poisson, random numbers, self-test | Metamorphic (GPU equals CPU), boundary values (sizes) | CPU result | `gpu.numerics`, `gpu.reduce`, `gpu.selftest`, `unit.numerics` |
+| GPU numerics and context (`src/numerics`, `src/gpu`) | Reductions, stencils, Poisson, random numbers, self-test; readbacks in place on unified memory | Metamorphic (GPU equals CPU; in place equals staged), boundary values (sizes, offsets not a multiple of 8 bytes) | CPU result; the staged readback | `gpu.numerics`, `gpu.reduce`, `gpu.selftest`, `gpu.readback`, `unit.numerics` |
 | I/O and units (`src/io`) | CSV ([RFC 4180](standards.md#csv)), VTK ([Kitware VTK file formats](standards.md#vtk)), PNG ([PNG 3rd ed. (W3C 2025)](standards.md#png)), SI formatting, input queues | Equivalence partitioning, boundary values | Expected bytes or strings | `unit.si_units`, `unit.slice_image`, `unit.volume_map`, `unit.click_queue`, `unit.scroll_input` |
 | C API and SDK (`include/hem`, `src/api`) | Exported functions, struct layouts | Interface testing, ABI snapshots | Declared exports; recorded layouts | `unit.api`, `unit.abi`, `gpu.api`, SDK step |
 | CLI (`src/cli`) | Flags, outputs, refused inputs | Equivalence partitioning (valid and refused runs), scenario | Exit codes and output files | `unit.cli_*`, `gpu.cli_*` |
 | MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages, fuzzing) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke`, `unit.mcp_ui`, `fuzz.mcp` |
 | App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.design_tokens`, `unit.no_rims`, `unit.brand_fit`, `unit.menubar`, `unit.logbuf`, `unit.a11y_json`, `unit.ui_drawdata` |
 | High-density displays (`src/app/main_app.c` `display_scale`, `src/platform/surface_glfw.c`) | Framebuffer, window size and UI scale on 2x, 1.75x and 1.5x displays; the macOS layer's `contentsScale` | Equivalence partitioning (platform: Cocoa, Win32, Wayland, X11; scale 1, 1.5, 1.75, 2), boundary values (the smallest window, 1024 x 640), scenario (main window, welcome screen, Settings sheet) | `--layout-out`: framebuffer == window x pixels per coordinate == requested size x scale; UI scale == the display's; every area and UI window inside the framebuffer; `contentsScale == backingScaleFactor`; screenshots the framebuffer's size | `gui.hidpi_layout`, CI steps "HiDPI displays", `tests/gui/hidpi_mac.py` ([HiDPI displays](#hidpi-displays)) |
+| Files opened from the system (`src/platform/open_docs*.c`, the packages' file types) | The command line a file manager uses, the open queue, the Windows hand-over to the running HEM, macOS's open-documents event, the installers' registration | Equivalence partitioning (one path, options, several paths; a good and a damaged project), boundary values (the longest path taken, a full queue), scenario (launch to open a file; a file opened while HEM runs) | The project opened is the file given (the layout's `document`); a damaged file is refused; the second Windows launch exits after the hand-over; one HEM from the bundle on macOS; registry keys present after install and gone after uninstall | `unit.open_docs`, `gui.open_document`, CI steps "Open a .hem from the system", release check `packaging/windows/check_assoc.ps1` |
 | Window resizing (`src/app/live_resize.c`, `src/platform/surface_glfw.c`) | Frames drawn from the resize callbacks: never nested, only in the loop's wait for events, not at 0 x 0, one frame per size | State transition (wait, frame, input handler), boundary values (0 x 0, the same size again), scenario (a scripted drag through four sizes) | Every presented frame has the framebuffer's size; no nested frame; the last frame's layout equals a fresh launch's at that size; screenshots `smoke_resize_<W>x<H>.png` at the first and last sizes | `unit.live_resize`, `gui.live_resize` |
+
+## Reference workloads (speed)
+
+Every speed change is measured on the same scenes, run the same way (PLAN.md Phase 12e item 1
+and Phase 12f). `tests/bench/bench_workloads.c` runs them through the public API on the GPU and
+prints, per workload, steps per second and million cell updates per second (Mcell/s: cells
+times steps over the timed seconds), then a digest of every field value at the end: two builds
+with the same digest computed bit-identical results.
+
+| Workload | Scene | Grid | Solver |
+| --- | --- | --- | --- |
+| `fdtd_demo` | `examples/demo_tactical.json` (the app's demo) | 121 x 121 x 61 nodes | FDTD, 300 steps |
+| `fdtd_large` | `tests/bench/workloads/fdtd_large.json` | 193³ nodes | FDTD, 100 steps |
+| `heat` | `tests/bench/workloads/heat.json` | 64 x 64 x 16 cells | heat, backward Euler (the default scheme), 100 steps |
+| `heat_explicit` | `tests/bench/workloads/heat_explicit.json` | 128 x 128 x 32 cells | heat, explicit, one stable step per window, 50 windows |
+| `acoustics` | `tests/bench/workloads/acoustics.json` | 120 x 100 x 60 cells | acoustics, 10 windows |
+| `fluid_cavity` | `tests/bench/workloads/fluid_cavity.json` | 64³ cells | lattice Boltzmann, 10 windows |
+
+Each workload first runs untimed (shader compilation, first uploads), then the timed run is
+repeated and the median printed. FDTD timing is bracketed by a slice read that waits for the
+GPU; world timing covers whole synchronisation windows.
+
+```sh
+cmake --build build --target bench_workloads
+HEM_CONFIG_DIR=/tmp/hem-bench build/tests/bench_workloads            # all, 3 runs each
+build/tests/bench_workloads --repeat 5 fdtd_large heat               # some, 5 runs each
+build/tests/bench_workloads --scale 0.1                               # a quick look
+build/tests/bench_workloads --list
+```
+
+Against an installed SDK, from `tests/bench` (as `bench.yml` does), give the source tree with
+`--root DIR` (or `HEM_BENCH_ROOT`). `.github/workflows/bench.yml` runs the workloads on this
+ref and its base on the same runner, alternating, and lists steps/s, Mcell/s and whether the
+digests match in the job summary (`gh workflow run bench.yml --ref <branch>`); `gpu.bench_workloads`
+runs a few steps of each in every GPU job so the scenes keep loading.
+
+A speed pull request states the machine, the workloads, the median before and after, and the
+command; a change is kept only where it is faster. Other work on the same machine makes the
+numbers noisy: compare runs made back to back, alternating the two builds, as `bench.yml` does.
 
 ## Coverage
 

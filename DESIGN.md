@@ -1384,6 +1384,18 @@ running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second du
 macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
 was drawn.
 
+### Runs in the background (`src/platform/activity.c`)
+
+A run keeps its speed when the window is hidden, covered or minimised, or the user walks away.
+While a run, an S-parameter sweep, a world or the quick checks go, the app holds a
+user-initiated activity: on macOS an `NSProcessInfo` activity
+(`NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled`), so the app is not put into App
+Nap and the Mac does not fall asleep while idle (the display still may); on Windows a power
+request that keeps the system awake. It ends on the frame the run is paused or stops, so an
+idle app never keeps the machine awake. Nothing is shown for it: it is how a run should
+behave, not a choice. `gui.run_activity` (`hem --activity-test`) checks that the activity
+follows the run: held while it goes, released when it is paused, held again when it goes on.
+
 ### Editors and workspaces (structure for later)
 
 HEM's scope grows towards one document that is modelled, wired, shaded, animated, rendered
@@ -1640,7 +1652,11 @@ outside, or the click that opened the sheet, never closes one.
   left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
   `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
   right, each a toggle or a labelled combo with a dim note under it. Every setting here also
-  has its menu item; the card gathers them in one place.
+  has its menu item; the card gathers them in one place. Device also shows the workgroup
+  shape the field updates use on this GPU ("32 x 8 x 1 (tuned (cached))") with a secondary
+  **Tune again** button, which forgets the GPU's entry and times the shapes again on a worker
+  thread. HEM tunes each new GPU the same way when it starts, so a first start never waits;
+  runs started meanwhile use the built-in 8 x 8 x 4 and later ones the tuned shape.
 - **Validation report** (Help menu, `--sheet validation`): a 900 px card listing every
   validation case (docs/validation.md) in 26 px rows: the case id in mono title colour, its
   status (PASS in accent, FAIL or ERROR in alert, "not run" dim) and, dim, the standard's
@@ -1834,7 +1850,7 @@ options (each with
 
 | Selection | Editors |
 | --- | --- |
-| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, cell size, domain |
+| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, field precision (Full, or Preview speed with a warn-colour note that the results are approximate), cell size, domain |
 | Boundaries | Each face: absorbing (PML), metal (PEC) or periodic; PML thickness, grading order, σ factor, κ max, α max while a face absorbs |
 | Material | Name, perfect conductor, εr, μr, σ, σm, dispersion terms (Lorentz / Drude / Debye, up to four, each removable) |
 | Object | Name, material, the shape's geometry |
@@ -2038,6 +2054,19 @@ layout, preferences and which objects are hidden in the 3D view.
   `HEM_COL_BG` at 67 % opacity. Title in the title font, one dim line, then right-aligned
   **Cancel** (secondary), **Don't save** (danger) and **Save** (primary). Esc cancels. The
   panels behind it get no input.
+- **Opening from the file manager.** A `.hem` project (or a JSON scene through Open With)
+  opened from Finder, Explorer or a Linux file manager, or dropped on HEM's Dock icon, opens
+  as File > Open does (docs/hem-format.md, "How the operating system recognises a .hem
+  file"). When HEM runs, its main window comes to the front (restored if minimised) and the
+  file replaces the scene, after **Save changes?** when there are unsaved changes; Cancel
+  keeps the open scene and drops the request. While a question is up, the request waits until
+  it is answered. A file that cannot be opened gives the same notice as File > Open ("Could
+  not open ..."). macOS and Windows keep one HEM: the file goes to the HEM that runs, never
+  to a second window; Linux opens a new window. When HEM starts for the file, the welcome
+  screen is skipped, as for a file on the command line. HEM holds one project, so of several
+  files opened together the last one is opened, and the log says how many were left. A path
+  in any script opens, on Windows too (the command line is read in UTF-16 and converted to
+  UTF-8; docs/hem-format.md).
 - **Discard the run?** Reset, R, Run on a finished run, and Run or Step with pending edits
   throw the fields, probe traces and recording away. Once the solver has taken a step, the
   same card asks first ("Discard the run at step 1250?") with **Cancel** and one danger

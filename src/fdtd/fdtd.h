@@ -115,6 +115,7 @@ typedef struct HemFdtdSetup {
     HemFdtdMonitor *mon;
     uint64_t dft_count; /* floats */
     uint32_t dft_every; /* accumulate every N steps, ending on the last (dft_decim.h); >= 1 */
+    int preview;        /* the scene asks for 16-bit field storage (HEM_PRECISION_PREVIEW) */
 
     /* packed material indices per node: byte 0/1/2 = x/y/z component */
     uint32_t *mat_e;
