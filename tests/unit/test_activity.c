@@ -1,17 +1,13 @@
 /*
- * The run activity (platform/activity.h) and the worker threads' scheduling class
- * (hem_thread_qos_worker, platform/thread.h):
+ * The run activity (platform/activity.h):
  *   - the activity is counted, works from any thread, and is held exactly while a holder has it;
  *   - on macOS the system sees it (a "PreventUserIdleSystemSleep" power assertion named after
  *     the run, from IOPMCopyAssertionsByProcess) while held, and no longer once released;
- *   - a run through the API (hem_solver_run) holds it while it goes and releases it at the end;
- *   - on macOS the threads HEM starts, and so the CPU solver's pool, run at
- *     QOS_CLASS_USER_INITIATED or above.
+ *   - a run through the API (hem_solver_run) holds it while it goes and releases it at the end.
  */
 #include "hem_test.h"
 
 #include "platform/activity.h"
-#include "platform/pool.h"
 #include "platform/thread.h"
 
 #include <hem/hem.h>
@@ -21,7 +17,6 @@
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
-#include <pthread/qos.h>
 #include <unistd.h>
 
 /* 1 when this process holds a power assertion named after the run, 0 when not, -1 when the
@@ -173,52 +168,12 @@ static void test_run_holds_it(void) {
     hem_scene_free(&scene);
 }
 
-#if defined(__APPLE__)
-static volatile int g_thread_qos;
-
-static void record_qos(void *arg) {
-    (void)arg;
-    g_thread_qos = (int)qos_class_self();
-}
-
-static int g_part_qos[8];
-
-static void record_part_qos(void *ctx, int part, int parts) {
-    (void)ctx;
-    (void)parts;
-    if (part >= 0 && part < 8) {
-        g_part_qos[part] = (int)qos_class_self();
-    }
-}
-
-static void test_worker_qos(void) {
-    HemThread t;
-    CHECK(hem_thread_start(&t, record_qos, NULL) == 0);
-    hem_thread_join(t);
-    CHECK(g_thread_qos >= (int)QOS_CLASS_USER_INITIATED);
-    HemPool *p = hem_pool_create(4);
-    CHECK(p != NULL);
-    if (p) {
-        hem_pool_run(p, record_part_qos, NULL);
-        for (int i = 1; i < 4; ++i) {
-            CHECK(g_part_qos[i] >= (int)QOS_CLASS_USER_INITIATED);
-        }
-        hem_pool_destroy(p);
-    }
-    /* never lowered: a thread already above user-initiated keeps its class */
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-    hem_thread_qos_worker();
-    CHECK(qos_class_self() == QOS_CLASS_USER_INTERACTIVE);
-}
-#endif
-
 int main(void) {
     RUN_TEST(test_counted);
     RUN_TEST(test_hold);
     RUN_TEST(test_threads);
 #if defined(__APPLE__)
     RUN_TEST(test_system_sees_it);
-    RUN_TEST(test_worker_qos);
 #endif
     RUN_TEST(test_run_holds_it);
     return TEST_EXIT();

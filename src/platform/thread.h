@@ -31,11 +31,6 @@ int hem_thread_start(HemThread *t, HemThreadFn fn, void *arg);
 int hem_thread_start_detached(HemThreadFn fn, void *arg);
 void hem_thread_join(HemThread t);
 
-/** Ask the scheduler to treat the calling thread as work the user is waiting for: on macOS,
- *  QOS_CLASS_USER_INITIATED (raised to it, never lowered), so it runs on performance cores;
- *  elsewhere nothing. Every thread hem_thread_start starts does this first. */
-void hem_thread_qos_worker(void);
-
 void hem_mutex_init(HemMutex *m);
 void hem_mutex_destroy(HemMutex *m);
 void hem_mutex_lock(HemMutex *m);

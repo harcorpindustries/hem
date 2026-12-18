@@ -83,9 +83,7 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
 While `hem_solver_run` runs, it keeps the machine awake: on macOS the process holds a
 user-initiated `NSProcessInfo` activity (no App Nap, no idle system sleep), on Windows a power
 request; both end when the run returns. A program that steps with `hem_solver_step` itself
-decides how to keep its machine awake. The CPU solver's worker threads ask for
-`QOS_CLASS_USER_INITIATED` on macOS, so they run on the performance cores of Apple silicon
-([architecture](architecture.md)).
+decides how to keep its machine awake ([architecture](architecture.md)).
 
 ## Conventions
 

@@ -254,8 +254,7 @@ hem_test_exe(test_pic unit/test_pic.c)
 add_test(NAME unit.pic COMMAND test_pic)
 # the CPU solver on several threads: same fields as one thread; the particle checks again with
 # the push and deposit split over threads
-# the run activity (no App Nap or idle sleep while a run goes) and the worker threads'
-# scheduling class (performance cores on Apple silicon)
+# the run activity (no App Nap or idle sleep while a run goes)
 hem_test_exe(test_activity unit/test_activity.c)
 add_test(NAME unit.activity COMMAND test_activity)
 set_tests_properties(unit.activity PROPERTIES LABELS "unit" TIMEOUT 120)
