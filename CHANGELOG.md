@@ -113,6 +113,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   explicit steps are queued on the GPU without waiting for each other; the source power and
   the explicit stable step are no longer worked out again in every step. Results are the same
   bits ([docs/physics/heat.md](docs/physics/heat.md#cpu-and-gpu)).
+- A run goes on at full speed while HEM's window is covered, on another Space or minimised:
+  the loop no longer waits 16 ms each turn while the solver runs at auto speed. On an M3 Pro
+  with the window minimised the demo scene ran 3.7 times as many steps a second
+  ([DESIGN.md](DESIGN.md#motion), "A hidden window").
 
 ### Fixed
 

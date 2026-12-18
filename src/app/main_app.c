@@ -3301,12 +3301,15 @@ static int present_frame(App *app) {
         if ((int)st.status == (int)WGPUSurfaceGetCurrentTextureStatus_Occluded) {
             /* window hidden (behind other windows, another Space, minimised): skip drawing,
              * keep the simulation running, and avoid spinning (the main window waits; a
-             * hidden view window just skips) */
+             * hidden view window just skips). While the solver runs at auto speed the loop
+             * does not wait: its steps (about 12 ms of solver time a turn) set its pace, and
+             * the wait would cost the run most of its speed (1 step a turn of 16 ms) */
             if (st.texture) {
                 wgpuTextureRelease(st.texture);
             }
             hem_prof_begin(HEM_PROF_OCCLUDED);
-            if (app->win_index == 0 && !app->live_callback) {
+            const int stepping = app->sim.state == HEM_SIM_RUNNING && app->sim.auto_speed;
+            if (app->win_index == 0 && !app->live_callback && !stepping) {
                 glfwWaitEventsTimeout(0.016); /* never inside a resize callback's frame */
             }
             hem_prof_end(HEM_PROF_OCCLUDED);
