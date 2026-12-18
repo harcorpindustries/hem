@@ -19,7 +19,9 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
+| Source signals (pulses, tones, sweeps, noise, WAV ([RIFF WAVE 1991](standards.md#wav)) recordings) shared by the wave modules | `signal.c` | — |
 | Multigrid-preconditioned conjugate gradients for the same operators: coarse levels by Galerkin aggregation of 2 x 2 x 2 cells, one V-cycle of damped Jacobi; masked cells and singular (pure Neumann) operators | `stencil_mg.c` (double) | `hem_gpu_stencil_multigrid`, `hem_gpu_stencil_mgpcg` (float; the cycle, the means and every scalar on the GPU, one readback per four iterations) |
+| Matrix-free conjugate gradients for any symmetric positive definite operator a module supplies (an apply callback and a diagonal or own preconditioner): the voxel finite elements of structural statics | `krylov.c` (double) | `hem_gpu_pcg_*` (float; the operator recorded by the module's own kernels, scalars on the GPU, one readback per ten iterations, true-residual confirmation) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
 
 ## Poisson solves

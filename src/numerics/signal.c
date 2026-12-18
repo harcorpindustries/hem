@@ -1,9 +1,10 @@
 /*
- * Source signals of the acoustics module, and WAV files (imported signals, auralisation).
- * Every signal is a pure function of time, so a restored run and a repeated one give the same
- * values; noise comes from counter-based random numbers (numerics/philox.h) indexed by step.
+ * Source signals of the wave modules, and WAV files (imported signals, auralisation): see
+ * numerics/signal.h.
  */
-#include "acoustics/acoustics.h"
+#include "numerics/signal.h"
+
+#include "hem/hem.h"
 
 #include "numerics/philox.h"
 
@@ -15,19 +16,19 @@
 
 static const double k_pi = 3.14159265358979323846;
 
-void ac_signal_prepare(AcSignalDef *s) {
+void hem_signal_prepare(HemSignal *s) {
     s->tau = 0.0;
     s->t0 = 0.0;
-    if (s->kind == AC_SIG_GAUSSIAN || s->kind == AC_SIG_GAUSSIAN_DERIVATIVE) {
+    if (s->kind == HEM_SIG_GAUSSIAN || s->kind == HEM_SIG_GAUSSIAN_DERIVATIVE) {
         /* exp(-(t / tau)^2) has the spectrum exp(-(pi f tau)^2): 60 dB down at f */
         s->tau = sqrt(log(1000.0)) / (k_pi * s->f);
         s->t0 = 4.0 * s->tau;
-    } else if (s->kind == AC_SIG_RICKER) {
+    } else if (s->kind == HEM_SIG_RICKER) {
         s->t0 = 1.5 / s->f;
     }
 }
 
-void ac_signal_free(AcSignalDef *s) {
+void hem_signal_free(HemSignal *s) {
     free(s->samples);
     s->samples = NULL;
     s->nsamples = 0;
@@ -46,23 +47,23 @@ static double hann_taper(double s, double len, double edge) {
     return 1.0;
 }
 
-double ac_signal_value(const AcSignalDef *s, double t, double dt) {
+double hem_signal_value(const HemSignal *s, double t, double dt) {
     const double u = t - s->delay;
     switch (s->kind) {
-    case AC_SIG_GAUSSIAN: {
+    case HEM_SIG_GAUSSIAN: {
         const double x = (u - s->t0) / s->tau;
         return exp(-x * x);
     }
-    case AC_SIG_GAUSSIAN_DERIVATIVE: {
+    case HEM_SIG_GAUSSIAN_DERIVATIVE: {
         /* -d/dt of the gaussian, scaled to a peak of 1 */
         const double x = (u - s->t0) / s->tau;
         return -x * sqrt(2.0 * exp(1.0)) * exp(-x * x);
     }
-    case AC_SIG_RICKER: {
+    case HEM_SIG_RICKER: {
         const double a = k_pi * s->f * (u - s->t0);
         return (1.0 - 2.0 * a * a) * exp(-a * a);
     }
-    case AC_SIG_SINE: {
+    case HEM_SIG_SINE: {
         if (u < 0.0) {
             return 0.0;
         }
@@ -70,24 +71,24 @@ double ac_signal_value(const AcSignalDef *s, double t, double dt) {
         const double w = ramp > 0.0 && u < ramp ? 0.5 * (1.0 - cos(k_pi * u / ramp)) : 1.0;
         return w * sin(2.0 * k_pi * s->f * u + s->phase * k_pi / 180.0);
     }
-    case AC_SIG_TONE_BURST: {
+    case HEM_SIG_TONE_BURST: {
         const double len = s->cycles / s->f;
         if (u < 0.0 || u > len) {
             return 0.0;
         }
         return 0.5 * (1.0 - cos(2.0 * k_pi * u / len)) * sin(2.0 * k_pi * s->f * u);
     }
-    case AC_SIG_CHIRP: {
+    case HEM_SIG_CHIRP: {
         if (u < 0.0 || u > s->duration) {
             return 0.0;
         }
         const double ph = s->f * u + 0.5 * (s->f_end - s->f) * u * u / s->duration;
         return hann_taper(u, s->duration, 0.05 * s->duration) * sin(2.0 * k_pi * ph);
     }
-    case AC_SIG_IMPULSE:
+    case HEM_SIG_IMPULSE:
         /* one step: the first time the signal is evaluated at or after the delay */
         return u >= 0.0 && u < dt ? 1.0 : 0.0;
-    case AC_SIG_NOISE: {
+    case HEM_SIG_NOISE: {
         if (u < 0.0 || u > s->duration || !(dt > 0.0)) {
             return 0.0;
         }
@@ -99,7 +100,7 @@ double ac_signal_value(const AcSignalDef *s, double t, double dt) {
         const double u2 = (double)(r.v[1] >> 8) / 16777216.0;
         return sqrt(-2.0 * log(u1)) * cos(2.0 * k_pi * u2) / 3.0;
     }
-    case AC_SIG_WAV: {
+    case HEM_SIG_WAV: {
         if (!s->samples || s->nsamples == 0 || u < 0.0) {
             return 0.0;
         }
@@ -129,8 +130,8 @@ static uint16_t rd16(const unsigned char *p) {
 #define WAV_MAX_BYTES ((uint64_t)1 << 32) /* 4 GiB: the format's own limit */
 #define WAV_READ_STEP ((size_t)1 << 20)   /* first read of the data chunk: 1 MiB */
 
-int ac_wav_read(const char *path, int channel, float **samples, size_t *count, double *rate,
-                char *err, size_t n) {
+int hem_wav_read(const char *path, int channel, float **samples, size_t *count, double *rate,
+                 char *err, size_t n) {
     *samples = NULL;
     *count = 0;
     *rate = 0.0;
@@ -281,8 +282,8 @@ static void wr16(unsigned char *p, uint16_t v) {
     p[1] = (unsigned char)(v >> 8);
 }
 
-int ac_wav_write(const char *path, const float *samples, size_t frames, int channels, double rate,
-                 int pcm16, char *err, size_t n) {
+int hem_wav_write(const char *path, const float *samples, size_t frames, int channels, double rate,
+                  int pcm16, char *err, size_t n) {
     if (channels < 1 || channels > 64 || !(rate >= 1.0) || rate > 4294967295.0) {
         snprintf(err, n, "WAV: bad channel count or sample rate");
         return -1;
