@@ -3,7 +3,9 @@
 #include "acoustics/acoustics.h"
 #include "fluid/fluid.h"
 #include "heat/heat.h"
+#include "rigid/rigid.h"
 #include "schema/options.h"
+#include "struct/struct.h"
 #include "world/module_em.h"
 #include "world/module_particles.h"
 
@@ -346,6 +348,10 @@ static const HemModuleKind k_kinds[] = {
      hem_acoustics_release_config},
     {"fluid", &hem_fluid_module, "module.fluid", hem_fluid_prepare_config,
      hem_fluid_release_config},
+    {"struct", &hem_struct_module, "module.struct", hem_struct_prepare_config,
+     hem_struct_release_config},
+    {"rigid", &hem_rigid_module, "module.rigid", hem_rigid_prepare_config,
+     hem_rigid_release_config},
 };
 
 int hem_module_kind_count(void) {
