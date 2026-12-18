@@ -19,6 +19,7 @@
 #include "io/out_vti.h"
 #include "io/parse_num.h"
 #include "io/run_state.h"
+#include "platform/activity.h"
 #include "api/solver_state.h"
 
 #include <math.h>
@@ -363,6 +364,9 @@ void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
     info->dft_decimation = (int)(s->dft_every ? s->dft_every : 1u);
     info->gpu_tiling =
         sv->multi ? sv->multi->g[0].tiling : sv->backend == HEM_BACKEND_GPU && sv->g.tiling;
+    const int half =
+        sv->multi ? sv->multi->g[0].half : sv->backend == HEM_BACKEND_GPU && sv->g.half;
+    info->field_precision = half ? HEM_PRECISION_PREVIEW : HEM_PRECISION_FULL;
 }
 
 const char *hem_solver_error(const HemSolver *sv) {
@@ -461,15 +465,19 @@ int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user) {
     if (chunk < 1) {
         chunk = 1;
     }
+    int rc = 0;
+    hem_activity_begin(); /* no App Nap or idle sleep while the run goes */
     while (hem_solver_steps_done(sv) < total) {
         if (hem_solver_step(sv, chunk) < 0) {
-            return -1;
+            rc = -1;
+            break;
         }
         if (progress && progress(hem_solver_steps_done(sv), total, user) != 0) {
             break;
         }
     }
-    return 0;
+    hem_activity_end();
+    return rc;
 }
 
 int hem_solver_accumulate_e2(HemSolver *sv, int on) {

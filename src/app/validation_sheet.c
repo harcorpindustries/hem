@@ -9,6 +9,7 @@
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "hem/hem.h"
+#include "platform/activity.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
 #include "validation/vv.h"
@@ -56,6 +57,7 @@ static void sheet_init(void) {
 
 static void worker(void *arg) {
     (void)arg;
+    hem_activity_begin(); /* no App Nap or idle sleep while the checks run */
     const VvContext ctx = {.level = VV_QUICK};
     const VvCase **cases = (const VvCase **)calloc((size_t)g_vv.n + 1, sizeof *cases);
     VvResult *res = (VvResult *)calloc((size_t)g_vv.n + 1, sizeof *res);
@@ -119,6 +121,7 @@ static void worker(void *arg) {
     g_vv.running = 0;
     g_vv.ran = 1;
     hem_mutex_unlock(&g_vv.lock);
+    hem_activity_end();
 }
 
 static void start_run(void) {

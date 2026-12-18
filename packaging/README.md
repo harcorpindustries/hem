@@ -16,6 +16,20 @@ folder.
 social card (see `assets/brand/README.md`). The packages carry no Harcorp image; they name the company
 in text.
 
+## The .hem file type
+
+Every package tells the operating system about `.hem` project files, so they open in HEM
+from the file manager ([docs/hem-format.md](../docs/hem-format.md#how-the-operating-system-recognises-a-hem-file)):
+
+| Platform | Files |
+| --- | --- |
+| macOS | `macos/Info.plist.in`: the exported type `com.harcorpindustries.hem.project` and the document types; `make_app.sh` adds `hem-doc.icns` |
+| Windows | `windows/hem.iss`: the ProgID ([Microsoft File Types and ProgIDs](../docs/standards.md#progid)) `HEM.Project`, `.hem` and Open With, removed by the uninstaller; `hem-doc.ico` is installed beside `hem.exe`. `windows/check_assoc.ps1` checks both in the release workflow |
+| Linux | `linux/hem.desktop` (`MimeType`), `linux/harcorp-hem.xml` (the type), `linux/install-desktop.sh` (installs both from the `.tar.gz`); the AppImage carries them for integration tools |
+
+`make_icons.py` draws the document icon (`doc_256.png`, `hem-doc.ico`, `hem-doc.iconset/`)
+from the app icon's design.
+
 ## Signing (optional)
 
 Without the secrets below, packages are unsigned: the macOS app gets an ad-hoc signature.
