@@ -65,6 +65,11 @@ While `hem-cli` `run`, `world`, `sparams` or `validate` goes, the Mac stays awak
 App Nap and Windows stays out of idle sleep, so a long run in a terminal left alone keeps its
 speed ([architecture](docs/architecture.md)).
 
+`hem-cli world` runs a scene's multiphysics world and takes each module's options on the
+command line: `--heat`, `--acoustics`, `--fluid` and `--struct KEY=VALUE`, checked against the
+module's options, with `--st-device` and `--st-probes FILE.csv` for structures (a report of each
+module is printed after the run; `hem-cli --help` lists every flag).
+
 ## C API
 
 `#include <hem/hem.h>` gives the whole API: the scene model (`hem/scene.h`) and the solver

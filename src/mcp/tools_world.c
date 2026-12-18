@@ -496,6 +496,10 @@ int mcp_world_id(const void *handle) {
     return handle ? ((const McpWorld *)handle)->id : 0;
 }
 
+const char *mcp_world_scene(const void *handle) {
+    return handle ? ((const McpWorld *)handle)->scene_id : NULL;
+}
+
 static double total_stored(HemWorld *w) {
     double s = 0.0;
     for (int m = 0; m < HEM_WORLD_MAX_MODULES; ++m) {
