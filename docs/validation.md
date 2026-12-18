@@ -92,6 +92,10 @@ tolerance comes from**. That source is the reference's own precision (for exampl
 significant digits of the IF97 tables), a stated discretisation error bound, or the matching
 ctest tolerance.
 
+Every case runs at full precision: the cases build their own scenes, whose
+`solver.precision` is always `"full"`, and the preview precision
+([scene-format.md](scene-format.md#solver)) is never used for validation.
+
 ### Feature Selective Validation (FSV)
 
 FSV compares two curves (computed and reference) the way an engineer would by eye. The method

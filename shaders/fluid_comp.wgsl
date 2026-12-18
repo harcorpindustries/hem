@@ -30,6 +30,50 @@ struct Params {
 
 var<workgroup> red: array<vec2<f32>, 256>;
 
+// The largest v over the workgroup, in thread 0; every thread calls it. Through workgroup
+// memory by default, through subgroup operations where the device has them
+// (gpu_context.c hem_gpu_reduce_variant). A maximum does not depend on the order.
+// @reduce-workgroup-begin
+struct RedIn {
+    @builtin(local_invocation_index) li: u32,
+};
+
+fn group_max(r: RedIn, v: vec2<f32>) -> vec2<f32> {
+    red[r.li] = v;
+    for (var st = 128u; st > 0u; st = st >> 1u) {
+        workgroupBarrier();
+        if (r.li < st) {
+            red[r.li] = max(red[r.li], red[r.li + st]);
+        }
+    }
+    workgroupBarrier();
+    return red[0];
+}
+// @reduce-workgroup-end
+// @reduce-subgroup-begin
+//| struct RedIn {
+//|     @builtin(local_invocation_index) li: u32,
+//|     @builtin(subgroup_invocation_id) lane: u32,
+//|     @builtin(subgroup_id) sg: u32,
+//|     @builtin(num_subgroups) nsg: u32,
+//| };
+//|
+//| fn group_max(r: RedIn, v: vec2<f32>) -> vec2<f32> {
+//|     let m = subgroupMax(v);
+//|     if (r.lane == 0u) {
+//|         red[r.sg] = m;
+//|     }
+//|     workgroupBarrier();
+//|     var t = red[0];
+//|     if (r.li == 0u) {
+//|         for (var k = 1u; k < r.nsg; k = k + 1u) {
+//|             t = max(t, red[k]);
+//|         }
+//|     }
+//|     return t;
+//| }
+// @reduce-subgroup-end
+
 alias I3 = array<i32, 3>;
 alias SV = array<f32, 13>; // NV_MAX: 5 + 8 scalars
 
@@ -858,8 +902,8 @@ fn cp_save(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
 // S[u3 + 2 g], S[u3 + 2 g + 1] (from the primitive values; non-physical cells give a NaN)
 @compute @workgroup_size(256)
 fn cp_waves(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
-            @builtin(local_invocation_index) li: u32) {
-    let q = flat(wg, nw, li);
+            rin: RedIn) {
+    let q = flat(wg, nw, rin.li);
     var r = vec2<f32>(0.0, 0.0);
     if (q < h(H_NC) && !solid(q)) {
         let w = wprim(q);
@@ -885,17 +929,10 @@ fn cp_waves(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             r = vec2<f32>(s, dmax);
         }
     }
-    red[li] = r;
-    for (var st = 128u; st > 0u; st = st >> 1u) {
-        workgroupBarrier();
-        if (li < st) {
-            red[li] = max(red[li], red[li + st]);
-        }
-    }
-    workgroupBarrier();
-    if (li == 0u) {
+    let m = group_max(rin, r);
+    if (rin.li == 0u) {
         let g = wg.x + wg.y * nw.x;
-        S[P.u3 + 2u * g] = red[0].x;
-        S[P.u3 + 2u * g + 1u] = red[0].y;
+        S[P.u3 + 2u * g] = m.x;
+        S[P.u3 + 2u * g + 1u] = m.y;
     }
 }

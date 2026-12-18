@@ -5,6 +5,7 @@
  * / item_remove (tools_scene.c), and world settings through scene_patch.
  */
 #include "mcp/internal.h"
+#include "platform/activity.h"
 #include "project/project.h"
 
 #include "doc/doc.h"
@@ -495,6 +496,10 @@ int mcp_world_id(const void *handle) {
     return handle ? ((const McpWorld *)handle)->id : 0;
 }
 
+const char *mcp_world_scene(const void *handle) {
+    return handle ? ((const McpWorld *)handle)->scene_id : NULL;
+}
+
 static double total_stored(HemWorld *w) {
     double s = 0.0;
     for (int m = 0; m < HEM_WORLD_MAX_MODULES; ++m) {
@@ -782,6 +787,7 @@ static int t_world_step(McpCall *c, const cJSON *args, McpResult *r) {
         rc = mcp_fail(r, "windows must be a whole number 1 .. %lld", c->srv->limits.max_windows);
     }
     long done = 0;
+    hem_activity_begin(); /* no App Nap or idle sleep while the world runs */
     for (long i = 0; rc == 0 && i < (long)nw; ++i) {
         if (c->cancelled) {
             rc = mcp_fail(r, "cancelled after %ld windows", done);
@@ -793,6 +799,7 @@ static int t_world_step(McpCall *c, const cJSON *args, McpResult *r) {
         }
         ++done;
     }
+    hem_activity_end();
     if (rc == 0) {
         cJSON_AddNumberToObject(r->data, "windows", (double)done);
         status_into(r->data, mw);
@@ -829,6 +836,7 @@ static int t_world_run(McpCall *c, const cJSON *args, McpResult *r) {
     }
     const long n = (long)windows;
     long last_report = -1;
+    hem_activity_begin(); /* no App Nap or idle sleep while the world runs */
     for (long i = 0; rc == 0 && i < n; ++i) {
         if (c->cancelled) {
             rc = mcp_fail(r, "cancelled at t = %g s", hem_world_time(mw->w));
@@ -845,6 +853,7 @@ static int t_world_run(McpCall *c, const cJSON *args, McpResult *r) {
             last_report = pct;
         }
     }
+    hem_activity_end();
     if (rc == 0) {
         cJSON_AddNumberToObject(r->data, "windows", (double)n);
         status_into(r->data, mw);

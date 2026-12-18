@@ -81,7 +81,13 @@ static HemGpuReduce *reduce_get(HemFdtdGpu *g) {
         return NULL;
     }
     g->red = r;
-    WGPUShaderModule mod = hem_gpu_shader_module(g->gpu, "reduce", hem_embed_reduce_wgsl);
+    /* the fields' storage: 16-bit floats in the preview precision */
+    char *half = g->half ? hem_fdtd_half_variant(hem_embed_reduce_wgsl) : NULL;
+    WGPUShaderModule mod =
+        (g->half && !half)
+            ? NULL
+            : hem_gpu_shader_module(g->gpu, "reduce", half ? half : hem_embed_reduce_wgsl);
+    free(half);
     if (!mod) {
         hem_fdtd_gpu_fail(g, "the reduction shader did not compile");
         hem_fdtd_gpu_reduce_destroy(g);

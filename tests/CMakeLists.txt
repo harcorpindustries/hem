@@ -119,6 +119,33 @@ hem_test_exe(test_fluid_thermal unit/test_fluid_thermal.c)
 target_link_libraries(test_fluid_thermal PRIVATE hem_cjson)
 add_test(NAME unit.fluid_thermal COMMAND test_fluid_thermal ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.fluid_thermal PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# elastodynamics on the CPU reference: constant Q, plane P waves, Lamb's problem against the
+# wavenumber integral, energy conservation and budget, checkpoints, refusals
+hem_test_exe(test_struct_wave unit/test_struct_wave.c)
+target_link_libraries(test_struct_wave PRIVATE hem_cjson)
+add_test(NAME unit.struct_wave COMMAND test_struct_wave ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.struct_wave PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# statics, thermal stress and modes on the CPU reference: the element, uniaxial stress, a
+# cantilever (Timoshenko), self-weight, thermal expansion of a bar, heat -> struct, the energy
+# bookkeeping, clamped plate modes (Leissa), free-body modes, checkpoints
+hem_test_exe(test_struct_static unit/test_struct_static.c)
+target_link_libraries(test_struct_static PRIVATE hem_cjson)
+add_test(NAME unit.struct_static COMMAND test_struct_static ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.struct_static PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the app's Structures view: its model (quantities, plane, magnification, the mode shown
+# through the document and the undo history) on the example scenes it is shown with
+hem_test_exe(test_struct_view unit/test_struct_view.c ${CMAKE_SOURCE_DIR}/src/app/struct_model.c
+             ${CMAKE_SOURCE_DIR}/src/app/inspect.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
+target_link_libraries(test_struct_view PRIVATE hem_cjson)
+add_test(NAME unit.struct_view COMMAND test_struct_view ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.struct_view PROPERTIES LABELS "unit" TIMEOUT 600)
+# rigid bodies: mass properties, a projectile, hinged and ball-jointed pendulums against the
+# elliptic integral, a double pendulum, free tops (Dzhanibekov), bounces, friction, a resting
+# stack, colliding spheres, a coupled force density, checkpoints, refusals
+hem_test_exe(test_rigid unit/test_rigid.c)
+target_link_libraries(test_rigid PRIVATE hem_cjson)
+add_test(NAME unit.rigid COMMAND test_rigid ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.rigid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -227,6 +254,10 @@ hem_test_exe(test_pic unit/test_pic.c)
 add_test(NAME unit.pic COMMAND test_pic)
 # the CPU solver on several threads: same fields as one thread; the particle checks again with
 # the push and deposit split over threads
+# the run activity (no App Nap or idle sleep while a run goes)
+hem_test_exe(test_activity unit/test_activity.c)
+add_test(NAME unit.activity COMMAND test_activity)
+set_tests_properties(unit.activity PROPERTIES LABELS "unit" TIMEOUT 120)
 hem_test_exe(test_cpu_threads unit/test_cpu_threads.c)
 add_test(NAME unit.cpu_threads COMMAND test_cpu_threads)
 add_test(NAME unit.pic_threads COMMAND test_pic)
@@ -237,10 +268,24 @@ set_tests_properties(unit.pic_threads PROPERTIES LABELS "unit" TIMEOUT 900
 hem_test_exe(bench_cpu bench/bench_cpu.c)
 add_test(NAME bench.cpu COMMAND bench_cpu)
 set_tests_properties(bench.cpu PROPERTIES LABELS "bench" TIMEOUT 1800)
+# timings of the GPU reductions and the conjugate gradients, with and without subgroups
+hem_test_exe(bench_numerics bench/bench_numerics.c)
+add_test(NAME bench.numerics COMMAND bench_numerics)
+add_test(NAME bench.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:bench_numerics>)
+set_tests_properties(bench.numerics bench.numerics_workgroup PROPERTIES LABELS "bench" TIMEOUT 1800)
 # timings of the GPU solver (label "bench"; .github/workflows/bench.yml compares two refs)
 hem_test_exe(bench_gpu bench/bench_gpu.c)
 add_test(NAME bench.gpu COMMAND bench_gpu)
 set_tests_properties(bench.gpu PROPERTIES LABELS "bench" TIMEOUT 1800)
+# reference workloads (PLAN.md Phase 12e item 1, Phase 12f): steps/s and Mcell/s per scene
+hem_test_exe(bench_workloads bench/bench_workloads.c)
+target_compile_definitions(bench_workloads PRIVATE HEM_BENCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME bench.workloads COMMAND bench_workloads --repeat 1)
+set_tests_properties(bench.workloads PROPERTIES LABELS "bench" TIMEOUT 1800)
+# ... and a few steps of each on every GPU job, so the workloads keep loading and running
+add_test(NAME gpu.bench_workloads COMMAND bench_workloads --repeat 1 --scale 0.05)
+set_tests_properties(gpu.bench_workloads PROPERTIES LABELS "gpu" TIMEOUT 900)
 hem_test_exe(test_mcp unit/test_mcp.c)
 target_link_libraries(test_mcp PRIVATE hem_mcp)
 add_test(NAME unit.mcp COMMAND test_mcp ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR}/mcp-out)
@@ -259,10 +304,18 @@ hem_test_exe(test_mcp_acoustics unit/test_mcp_acoustics.c)
 target_link_libraries(test_mcp_acoustics PRIVATE hem_mcp)
 add_test(NAME unit.mcp_acoustics COMMAND test_mcp_acoustics ${CMAKE_BINARY_DIR}/mcp-acoustics-out)
 set_tests_properties(unit.mcp_acoustics PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_rigid unit/test_mcp_rigid.c)
+target_link_libraries(test_mcp_rigid PRIVATE hem_mcp)
+add_test(NAME unit.mcp_rigid COMMAND test_mcp_rigid ${CMAKE_BINARY_DIR}/mcp-rigid-out)
+set_tests_properties(unit.mcp_rigid PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_fluid unit/test_mcp_fluid.c)
 target_link_libraries(test_mcp_fluid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_fluid COMMAND test_mcp_fluid ${CMAKE_BINARY_DIR}/mcp-fluid-out)
 set_tests_properties(unit.mcp_fluid PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_struct unit/test_mcp_struct.c)
+target_link_libraries(test_mcp_struct PRIVATE hem_mcp)
+add_test(NAME unit.mcp_struct COMMAND test_mcp_struct ${CMAKE_BINARY_DIR}/mcp-struct-out)
+set_tests_properties(unit.mcp_struct PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_limits unit/test_mcp_limits.c)
 target_link_libraries(test_mcp_limits PRIVATE hem_mcp)
 add_test(NAME unit.mcp_limits COMMAND test_mcp_limits ${CMAKE_BINARY_DIR}/mcp-limits-out)
@@ -417,6 +470,17 @@ add_test(NAME unit.cli_acoustics_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --acoustics courant=2)
 set_tests_properties(unit.cli_acoustics PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_acoustics_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with rigid bodies: options from the command line, a field probe and a
+# checkpoint; a refused option
+add_test(NAME unit.cli_rigid COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/rigid_playground.json --until 0.5
+         --set physics/bodies/bodies/3/restitution=0.9 --probe bodies.body_id@1.2,0.6,1.2
+         -o ${CMAKE_BINARY_DIR}/cli_rigid.csv --save-checkpoint ${CMAKE_BINARY_DIR}/cli_rigid.ckpt)
+add_test(NAME unit.cli_rigid_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/rigid_playground.json
+         --set physics/bodies/time_step=0)
+set_tests_properties(unit.cli_rigid PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_rigid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world
@@ -438,6 +502,18 @@ set_tests_properties(unit.cli_fluid_shock_tube unit.cli_fluid_blast PROPERTIES L
                                                                     TIMEOUT 300)
 set_tests_properties(unit.cli_fluid PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_fluid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with structures: options from the command line, the probe series, the report
+# (waves, and statics of the bracket example); a refused option
+add_test(NAME unit.cli_struct COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/struct_seismic.json --until 0.02 --window 0.01
+         --st-device cpu --struct mechanisms=2 --st-probes ${CMAKE_BINARY_DIR}/cli_st.csv)
+add_test(NAME unit.cli_struct_static COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/struct_bracket_cli.json --st-device cpu
+         --struct tolerance=1e-9)
+add_test(NAME unit.cli_struct_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/struct_seismic.json --struct courant=2)
+set_tests_properties(unit.cli_struct unit.cli_struct_static PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_struct_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -535,14 +611,43 @@ add_test(NAME unit.pic_backends COMMAND test_pic_backends --cpu)
 set_tests_properties(unit.pic_backends PROPERTIES LABELS "unit" TIMEOUT 1800)
 add_test(NAME gpu.pic COMMAND test_pic_backends --gpu)
 set_tests_properties(gpu.pic PROPERTIES LABELS "gpu" TIMEOUT 1800)
-# kinetic and field energy summed on the GPU against host sums and the CPU reference
+# workgroup shape tuning: the per-adapter cache (unit) and the tuner on a small box (gpu)
+hem_test_exe(test_gpu_tune gpu/test_gpu_tune.c)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/tune-cache ${CMAKE_BINARY_DIR}/tune-gpu)
+add_test(NAME unit.gpu_tune_cache COMMAND test_gpu_tune --cache ${CMAKE_BINARY_DIR}/tune-cache)
+set_tests_properties(unit.gpu_tune_cache PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.tune COMMAND test_gpu_tune --gpu ${CMAKE_BINARY_DIR}/tune-gpu)
+set_tests_properties(gpu.tune PROPERTIES LABELS "gpu" TIMEOUT 900)
+# kinetic and field energy summed on the GPU against host sums and the CPU reference; the
+# _workgroup runs take the workgroup-memory path on a GPU that has subgroups
 hem_test_exe(test_reduce gpu/test_reduce.c)
 add_test(NAME gpu.reduce COMMAND test_reduce)
-set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
+add_test(NAME gpu.reduce_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:test_reduce>)
+set_tests_properties(gpu.reduce gpu.reduce_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
+# the subgroup variant of the reduction shaders
+hem_test_exe(test_reduce_variant unit/test_reduce_variant.c)
+add_test(NAME unit.reduce_variant COMMAND test_reduce_variant)
+set_tests_properties(unit.reduce_variant PROPERTIES LABELS "unit" TIMEOUT 60)
+# the FDTD preview precision (16-bit field storage): conversions (unit), accuracy against full
+# precision, slices and saved runs (gpu)
+hem_test_exe(test_gpu_f16 gpu/test_gpu_f16.c)
+add_test(NAME unit.half_convert COMMAND test_gpu_f16 --convert)
+set_tests_properties(unit.half_convert PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.f16_preview COMMAND test_gpu_f16 --gpu)
+set_tests_properties(gpu.f16_preview PROPERTIES LABELS "gpu" TIMEOUT 900)
 # shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
 set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
+# readbacks in place on unified memory against readbacks through a staging copy: same bits
+hem_test_exe(test_gpu_readback gpu/test_gpu_readback.c)
+add_test(NAME gpu.readback COMMAND test_gpu_readback)
+set_tests_properties(gpu.readback PROPERTIES LABELS "gpu" TIMEOUT 900)
+
+add_test(NAME gpu.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:test_gpu_numerics>)
+set_tests_properties(gpu.numerics gpu.numerics_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
@@ -556,6 +661,11 @@ hem_test_exe(test_gpu_acoustics gpu/test_gpu_acoustics.c)
 target_link_libraries(test_gpu_acoustics PRIVATE hem_cjson)
 add_test(NAME gpu.acoustics COMMAND test_gpu_acoustics)
 set_tests_properties(gpu.acoustics PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+# elastodynamics on the GPU against the CPU reference; Lamb's problem; checkpoints bit for bit
+hem_test_exe(test_gpu_struct gpu/test_gpu_struct.c)
+target_link_libraries(test_gpu_struct PRIVATE hem_cjson)
+add_test(NAME gpu.struct COMMAND test_gpu_struct)
+set_tests_properties(gpu.struct PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 # fluid flow on the GPU against the CPU reference; Poiseuille in f32 and f16 storage; flow past
 # a cylinder (Strouhal number and drag); checkpoints bit for bit
 hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)
@@ -581,6 +691,10 @@ hem_test_exe(test_gpu_fluid_comp gpu/test_gpu_fluid_comp.c)
 target_link_libraries(test_gpu_fluid_comp PRIVATE hem_cjson)
 add_test(NAME gpu.fluid_comp COMMAND test_gpu_fluid_comp)
 set_tests_properties(gpu.fluid_comp PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+# the device gets the adapter's own buffer and workgroup limits
+hem_test_exe(test_gpu_limits gpu/test_gpu_limits.c)
+add_test(NAME gpu.limits COMMAND test_gpu_limits)
+set_tests_properties(gpu.limits PROPERTIES LABELS "gpu" TIMEOUT 300)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -761,6 +875,19 @@ if(HEM_BUILD_APP)
                    --smoke-test 90 --size 1024x640
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_flow_narrow.png)
   set_tests_properties(gui.smoke_flow gui.smoke_flow_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # structures: the bracket's statics on its deformed shape with the report; the plate's
+  # modes (the frequency list and the mode picker) in the smallest window
+  add_test(NAME gui.smoke_struct
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_bracket.json --view structures
+                   --smoke-test 60 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_struct.png)
+  add_test(NAME gui.smoke_struct_modes_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json --view structures
+                   --smoke-test 60 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_struct_modes_narrow.png)
+  set_tests_properties(gui.smoke_struct gui.smoke_struct_modes_narrow PROPERTIES LABELS "gui"
                        TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
@@ -1164,11 +1291,16 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
                    --a11y-test --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_flow.png)
+  # ... over the Structures view's controls (a modal analysis: the mode picker too)
+  add_test(NAME gui.a11y_struct
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json --view structures
+                   --a11y-test --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_struct.png)
   # with a 3D view in a window of its own: that window's tree (4.1.2) and its 3D in words
   add_test(NAME gui.a11y_window
            COMMAND hem --a11y-test --smoke-steps 2 --size 1600x900 --window view:3d
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_window.png)
-  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow gui.a11y_window PROPERTIES LABELS "gui" TIMEOUT 900
+  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow gui.a11y_struct gui.a11y_window PROPERTIES LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
@@ -1194,6 +1326,15 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/smoke_agent.png)
     set_tests_properties(gui.smoke_agent PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the Structures view over the agent link (UI and MCP parity): its settings and the mode
+    # shown through app_control (the mode an undoable edit of the scene), its controls in the
+    # UI tree, a control used through app_ui_act
+    add_test(NAME gui.agent_struct
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_struct.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json
+                     ${CMAKE_BINARY_DIR}/smoke_agent_struct.png)
+    set_tests_properties(gui.agent_struct PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the UI tree over MCP with screen-reader support off (the flag, then the environment
     # variable): read it, act on a switch and a value field, open and close Settings
     add_test(NAME gui.agent_ui_tree
@@ -1216,6 +1357,13 @@ if(HEM_BUILD_APP)
     add_test(NAME gui.modal_run
              COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --modal-run-test)
     set_tests_properties(gui.modal_run PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the run activity (no App Nap or idle sleep) is held while the run goes, released when it
+    # is paused and held again when it goes on: hem --activity-test (DESIGN.md, "Runs in the
+    # background")
+    add_test(NAME gui.run_activity
+             COMMAND hem --smoke-test 32 --smoke-steps 2 --size 1280x800 --activity-test)
+    set_tests_properties(gui.run_activity PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the window resized as a drag on its edge does: frames drawn only by the resize
     # callbacks, each at the framebuffer's size, none inside another, the last one laid out
@@ -1264,5 +1412,10 @@ foreach(_t IN LISTS _hem_tests)
   if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench|nightly)(;|$)")
     message(FATAL_ERROR "test '${_t}' has no 'unit', 'gpu', 'gui', 'bench' or 'nightly' label: "
                         "CI would never run it")
+  endif()
+  # tests run with the built-in workgroup shapes, so none of them spends seconds tuning a GPU
+  # first (gpu.tune and gpu.vs_cpu check the tuning and the other shapes; benchmarks tune)
+  if(NOT _labels MATCHES "(^|;)bench(;|$)")
+    set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT HEM_GPU_TUNE=0)
   endif()
 endforeach()

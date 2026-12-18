@@ -8,14 +8,17 @@
 #include "acoustics/acoustics.h"
 #include "acoustics/acoustics_room.h"
 #include "cli/cli_validate.h"
+#include "fdtd/fdtd_tune.h"
 #include "platform/cmdline_utf8.h"
 #include "fluid/fluid.h"
 #include "io/image_png.h"
+#include "struct/struct.h"
 #include "io/parse_num.h"
 #include "io/slice_image.h"
 #include "io/text_safe.h"
 #include "api/solver_state.h"
 #include "io/run_state.h"
+#include "platform/activity.h"
 #include "project/project.h"
 #include "project/recorder.h"
 #include "scene/scene_json.h"
@@ -51,6 +54,7 @@ static void usage(void) {
            "                   [--record-error-e V/m] [--record-error-h A/m]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
+           "                   [--precision full|preview]\n"
            "                   [--gpus N|all|same:N] [--halo K]\n"
            "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n"
            "       hem-cli world <scene.json> [--until S] [--window S] [--every S]\n"
@@ -60,6 +64,7 @@ static void usage(void) {
            "                   [--ac-probes FILE.csv] [--ac-room PROBE] [--ac-fraction 1|3]\n"
            "                   [--ac-wav PROBE=FILE.wav]... [--ac-dry FILE.wav] [--ac-rate HZ]\n"
            "                   [--fluid KEY=VALUE]... [--fl-device D] [--fl-series FILE.csv]\n"
+           "                   [--struct KEY=VALUE]... [--st-device D] [--st-probes FILE.csv]\n"
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
            "                   [--load-checkpoint F] [--save-checkpoint F]\n"
            "                   [--save-project F.hem] [--resume]\n"
@@ -72,7 +77,10 @@ static void usage(void) {
            "       hem-cli project export-recording <project.hem> [--out-dir DIR]\n"
            "                   [--component Ex|Ey|Ez|Hx|Hy|Hz|E|H] [--format png|csv]\n"
            "                   (.hem project files, docs/hem-format.md; run, sparams and world\n"
-           "                   also take a project in place of a scene)\n\n"
+           "                   also take a project in place of a scene)\n"
+           "       hem-cli gpu-tune [--show|--forget] [--json]\n"
+           "                   (time the field update workgroup shapes on this GPU and\n"
+           "                   cache the fastest; runs once by itself on each new GPU)\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -97,6 +105,9 @@ static void usage(void) {
            "                   that saved it)\n"
            "  --autosave MIN   also save the project every MIN minutes while running, so a\n"
            "                   crash loses at most that much (with --save-project)\n"
+           "  --precision full|preview  field storage on the GPU: full (32-bit, for results)\n"
+           "                   or preview (16-bit where the GPU has it: faster, approximate;\n"
+           "                   never for results); default: the scene's solver.precision\n"
            "  --gpu-tiling on|off  field updates through workgroup memory (default off;\n"
            "                   same results, speed depends on the GPU)\n"
            "  --gpus N|all|same:N  cut the grid into slabs over N GPUs (all: every GPU;\n"
@@ -131,6 +142,13 @@ static void usage(void) {
            "                   force, at each sample, to F (CSV); a report of each fluid\n"
            "                   module (forces, Cd, Cl, Strouhal number, flow rates, budgets)\n"
            "                   is printed after every run\n"
+           "  --struct KEY=VALUE  set an option on every structures module (module.struct\n"
+           "                   keys), e.g. --struct analysis=\"static\"\n"
+           "  --st-device D    auto | cpu | gpu for every structures module\n"
+           "  --st-probes F    write every structures probe's velocity and displacement, every\n"
+           "                   step, to F (CSV); a report of each structures module\n"
+           "                   (displacement, stress, energy, solver, natural frequencies) is\n"
+           "                   printed after every run\n"
            "  --probe F@X,Y,Z  write field F at a point every --every seconds (default: every\n"
            "                   window) to -o FILE (default world_probes.csv)\n"
            "  --load-checkpoint F / --save-checkpoint F  resume from / save the whole state\n"
@@ -142,7 +160,10 @@ static void usage(void) {
            "  HEM_GPU_VALIDATION=1           enable backend validation\n"
            "  HEM_GPU_TILING=1               tiled field updates (as --gpu-tiling on)\n"
            "  HEM_GPUS=N|all|same:N|i,j,...  several GPUs (as --gpus; i,j: adapter numbers)\n"
-           "  HEM_HALO=K                     ghost layers (as --halo)\n",
+           "  HEM_HALO=K                     ghost layers (as --halo)\n"
+           "  HEM_GPU_TUNE=auto|0|force      workgroup tuning: once per GPU (default), never\n"
+           "                                 (built-in shapes), or again on every start\n"
+           "  HEM_FIELD_WG=X,Y,Z             field update workgroup shape (benchmarks)\n",
            hem_version_string());
 }
 
@@ -459,6 +480,7 @@ static int cmd_run(int argc, char **argv) {
     long particle_dump = 0;
     long dft_decimation = -1; /* -1: as the scene says */
     int tiling = 0;           /* 0: HEM_GPU_TILING, 1: on, 2: off */
+    int precision = -1;       /* -1: the scene's solver.precision */
     int gpus = 0, halo = 0;   /* 0: HEM_GPUS / HEM_HALO */
     long stop_at = 0;         /* stop after this step (the scene keeps its length) */
     const char *save_project = NULL;
@@ -556,6 +578,16 @@ static int cmd_run(int argc, char **argv) {
                 fprintf(stderr, "run: --gpu-tiling needs on or off\n");
                 return 2;
             }
+        } else if (strcmp(argv[i], "--precision") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            if (strcmp(v, "full") == 0) {
+                precision = HEM_PRECISION_FULL;
+            } else if (strcmp(v, "preview") == 0) {
+                precision = HEM_PRECISION_PREVIEW;
+            } else {
+                fprintf(stderr, "run: --precision needs full or preview\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--dft-decimation") == 0 && i + 1 < argc) {
             const char *v = argv[++i];
             dft_decimation = 0;
@@ -590,6 +622,9 @@ static int cmd_run(int argc, char **argv) {
     }
     if (dft_decimation >= 0) {
         scene.dft_decimation = (int)dft_decimation;
+    }
+    if (precision >= 0) {
+        scene.field_precision = precision;
     }
     HemSolverOptions opt;
     cli_options(&opt, use_cpu);
@@ -1032,6 +1067,133 @@ static int set_fluid(char **json, const char *kv) {
     return rc;
 }
 
+/* key=value on every structures module of the scene. */
+static int set_struct(char **json, const char *kv) {
+    const char *eq = strchr(kv, '=');
+    if (!eq || eq == kv) {
+        fprintf(stderr, "world: --struct needs KEY=VALUE\n");
+        return -1;
+    }
+    char key[128];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - kv), kv);
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(*json, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "world: %s\n", err);
+        return -1;
+    }
+    int n = 0, rc = 0;
+    for (int i = 0; s.world && rc == 0 && i < s.world->n_physics; ++i) {
+        if (strcmp(s.world->physics[i].kind, "struct") == 0) {
+            char path[256];
+            snprintf(path, sizeof path, "physics/%s/%s", s.world->physics[i].name, key);
+            rc = set_path(json, path, eq + 1);
+            ++n;
+        }
+    }
+    hem_scene_free(&s);
+    if (rc == 0 && n == 0) {
+        fprintf(stderr, "world: --struct: the scene has no structures module\n");
+        rc = -1;
+    }
+    return rc;
+}
+
+/* A report of every structures module, and with probes_csv their probes' series. */
+static int struct_outputs(HemWorld *w, const char *probes_csv) {
+    static const char *const analysis[] = {"dynamic", "static", "modal"};
+    int nmods = 0;
+    for (int m = 0; m < hem_world_module_count(w); ++m) {
+        const char *name = NULL;
+        void *st = sm_world_module(w, m, &name);
+        SmReport rep;
+        memset(&rep, 0, sizeof rep);
+        if (!st || sm_module_report(st, &rep) != 0) {
+            continue;
+        }
+        ++nmods;
+        const SmConfig *cfg = sm_module_config(st);
+        printf("struct %s: %s analysis on the %s, %d solid cells; largest displacement %.5g m, "
+               "von Mises %.5g Pa\n",
+               name, analysis[rep.analysis], rep.on_gpu ? "GPU" : "CPU", rep.active, rep.u_max,
+               rep.vm_max);
+        if (rep.analysis == SM_DYNAMIC) {
+            printf("  %ld steps of %.4g s; P waves up to %.6g m/s, S waves from %.6g m/s; "
+                   "energy stored %.4g J, put in %.4g J, lost %.4g J\n",
+                   rep.steps, rep.dt, rep.cp_max, rep.cs_min, rep.energy_stored, rep.energy_in,
+                   rep.energy_lost);
+        } else if (rep.analysis == SM_STATIC) {
+            printf("  %ld solves, the last %d conjugate-gradient iterations to a residual of "
+                   "%.3g\n",
+                   rep.steps, rep.iterations, rep.residual);
+        }
+        if (rep.analysis == SM_STATIC) {
+            printf("  energy stored %.6g J, work in %.6g J, difference %.3g J\n", rep.energy_stored,
+                   rep.energy_in, rep.energy_lost);
+        }
+        const SmModes *md = rep.analysis == SM_MODAL ? sm_module_modes(st) : NULL;
+        if (md) {
+            printf("  %d modes after %d subspace iterations (%s), %ld conjugate-gradient "
+                   "iterations\n",
+                   md->count, md->iterations, md->converged ? "converged" : "not converged",
+                   md->cg_iterations);
+        }
+        for (int i = 0; md && i < md->count; ++i) {
+            const double *em = md->effective_mass + 3 * i;
+            printf("  mode %2d: %12.6g Hz; effective mass x %.4g, y %.4g, z %.4g kg\n", i + 1,
+                   md->freq[i], em[0], em[1], em[2]);
+        }
+        if (!probes_csv || !cfg || cfg->nprobe == 0 || rep.analysis != SM_DYNAMIC) {
+            continue;
+        }
+        char path[1024];
+        if (nmods == 1) {
+            snprintf(path, sizeof path, "%s", probes_csv);
+        } else {
+            snprintf(path, sizeof path, "%s_%s", name, probes_csv);
+        }
+        FILE *f = fopen(path, "w");
+        if (!f) {
+            HEM_FAIL("world: cannot write %s", path);
+            return -1;
+        }
+        static const char *const col[6] = {"vx_m_s", "vy_m_s", "vz_m_s", "ux_m", "uy_m", "uz_m"};
+        fprintf(f, "time_s");
+        size_t len = 0;
+        double dt = 0.0;
+        for (int i = 0; i < cfg->nprobe; ++i) {
+            size_t n = 0;
+            sm_module_probe_series(st, i, &n, &dt);
+            len = n > len ? n : len;
+            for (int k = 0; k < 6; ++k) {
+                fprintf(f, ",%s.%s_%s", name, cfg->probe[i].name, col[k]);
+            }
+        }
+        fprintf(f, "\n");
+        for (size_t k = 0; k < len; ++k) {
+            fprintf(f, "%.9g", (double)(k + 1) * dt);
+            for (int i = 0; i < cfg->nprobe; ++i) {
+                size_t n = 0;
+                const double *s = sm_module_probe_series(st, i, &n, NULL);
+                for (int c = 0; c < 6; ++c) {
+                    if (k < n) {
+                        fprintf(f, ",%.9g", s[6 * k + (size_t)c]);
+                    } else {
+                        fprintf(f, ",");
+                    }
+                }
+            }
+            fprintf(f, "\n");
+        }
+        if (fclose(f) != 0) {
+            HEM_FAIL("world: could not finish writing %s", path);
+            return -1;
+        }
+        HEM_INFO("world: wrote %s", path);
+    }
+    return 0;
+}
+
 /* A report of every fluid module, and with series_csv their probes and forces. */
 static int fluid_outputs(HemWorld *w, const char *series_csv) {
     int nmods = 0;
@@ -1329,7 +1491,7 @@ static int cmd_world(int argc, char **argv) {
     int nedits = 0;
     CliAcoustics ac;
     memset(&ac, 0, sizeof ac);
-    const char *fl_series = NULL;
+    const char *fl_series = NULL, *st_probes = NULL;
     ac.fraction = 1;
     ac.rate = 48000.0;
     for (int i = 0; i < argc; ++i) {
@@ -1365,6 +1527,8 @@ static int cmd_world(int argc, char **argv) {
             ++nprobes;
         } else if (strcmp(a, "--fl-series") == 0 && more) {
             fl_series = argv[++i];
+        } else if (strcmp(a, "--st-probes") == 0 && more) {
+            st_probes = argv[++i];
         } else if (strcmp(a, "--ac-probes") == 0 && more) {
             ac.probes_csv = argv[++i];
         } else if (strcmp(a, "--ac-room") == 0 && more) {
@@ -1395,7 +1559,8 @@ static int cmd_world(int argc, char **argv) {
                     strcmp(a, "--heat-scheme") == 0 || strcmp(a, "--heat-device") == 0 ||
                     strcmp(a, "--ambient") == 0 || strcmp(a, "--acoustics") == 0 ||
                     strcmp(a, "--ac-device") == 0 || strcmp(a, "--fluid") == 0 ||
-                    strcmp(a, "--fl-device") == 0) &&
+                    strcmp(a, "--fl-device") == 0 || strcmp(a, "--struct") == 0 ||
+                    strcmp(a, "--st-device") == 0) &&
                    more && nedits < 256) {
             edits[nedits][0] = a;
             edits[nedits][1] = argv[++i];
@@ -1438,6 +1603,11 @@ static int cmd_world(int argc, char **argv) {
         } else if (strcmp(flag, "--fl-device") == 0) {
             snprintf(buf, sizeof buf, "device=\"%s\"", arg);
             rc = set_fluid(&json, buf);
+        } else if (strcmp(flag, "--struct") == 0) {
+            rc = set_struct(&json, arg);
+        } else if (strcmp(flag, "--st-device") == 0) {
+            snprintf(buf, sizeof buf, "device=\"%s\"", arg);
+            rc = set_struct(&json, buf);
         } else if (strcmp(flag, "--ac-device") == 0) {
             snprintf(buf, sizeof buf, "device=\"%s\"", arg);
             rc = set_acoustics(&json, buf);
@@ -1598,6 +1768,9 @@ static int cmd_world(int argc, char **argv) {
         rc = acoustics_outputs(w, &ac);
         if (rc == 0) {
             rc = fluid_outputs(w, fl_series);
+        }
+        if (rc == 0) {
+            rc = struct_outputs(w, st_probes);
         }
     }
     if (rc == 0 && save && hem_world_save(w, save) != 0) {
@@ -1974,22 +2147,107 @@ static int cmd_project(int argc, char **argv) {
     return 2;
 }
 
+/* A command that runs solvers, holding the run activity (no App Nap, no idle sleep) while it
+ * goes. */
+static int run_command(int (*cmd)(int, char **), int argc, char **argv) {
+    hem_activity_begin();
+    const int rc = cmd(argc, argv);
+    hem_activity_end();
+    return rc;
+}
+
+/* hem-cli gpu-tune [--show|--forget] [--json] */
+static int cmd_gpu_tune(int argc, char **argv) {
+    HemTuneAction action = HEM_TUNE_RUN;
+    int json = 0;
+    for (int i = 0; i < argc; ++i) {
+        if (strcmp(argv[i], "--show") == 0) {
+            action = HEM_TUNE_SHOW;
+        } else if (strcmp(argv[i], "--forget") == 0) {
+            action = HEM_TUNE_FORGET;
+        } else if (strcmp(argv[i], "--json") == 0) {
+            json = 1;
+        } else {
+            fprintf(stderr, "gpu-tune: unknown option '%s' (--show, --forget, --json)\n", argv[i]);
+            return 2;
+        }
+    }
+    HemTuneStatus st;
+    HemFdtdTune t;
+    memset(&t, 0, sizeof t);
+    char err[256] = "";
+    if (hem_fdtd_tune_command(NULL, action, &st, &t, err, sizeof err) != 0) {
+        fprintf(stderr, "gpu-tune: %s\n", err);
+        return 1;
+    }
+    if (json) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "adapter", st.adapter);
+        cJSON_AddStringToObject(o, "backend", st.backend);
+        cJSON_AddStringToObject(o, "key", st.key);
+        cJSON_AddStringToObject(o, "cache", st.path);
+        cJSON_AddBoolToObject(o, "cached", st.cached);
+        cJSON_AddBoolToObject(o, "hardware", st.hardware);
+        const int wg[3] = {(int)st.wg[0], (int)st.wg[1], (int)st.wg[2]};
+        cJSON_AddItemToObject(o, "field_workgroup", cJSON_CreateIntArray(wg, 3));
+        cJSON_AddStringToObject(o, "from", st.from);
+        if (action == HEM_TUNE_RUN) {
+            cJSON_AddNumberToObject(o, "speedup", t.speedup);
+            cJSON_AddNumberToObject(o, "seconds", t.seconds);
+            cJSON *c = cJSON_AddArrayToObject(o, "candidates");
+            for (int i = 0; i < t.n; ++i) {
+                cJSON *e = cJSON_CreateObject();
+                const int w[3] = {(int)t.cand[i].wg[0], (int)t.cand[i].wg[1], (int)t.cand[i].wg[2]};
+                cJSON_AddItemToObject(e, "workgroup", cJSON_CreateIntArray(w, 3));
+                cJSON_AddNumberToObject(e, "steps_per_s", t.cand[i].steps_per_s);
+                cJSON_AddItemToArray(c, e);
+            }
+        }
+        char *txt = cJSON_Print(o);
+        if (txt) {
+            printf("%s\n", txt);
+            cJSON_free(txt);
+        }
+        cJSON_Delete(o);
+        return 0;
+    }
+    printf("adapter        : %s [%s]\n", st.adapter, st.backend);
+    if (action == HEM_TUNE_RUN) {
+        printf("tuning box     : %llu nodes, %.1f s\n", (unsigned long long)t.nodes, t.seconds);
+        for (int i = 0; i < t.n; ++i) {
+            printf("  %3ux%-3ux%-3u %9.1f steps/s  %+6.1f %%\n", t.cand[i].wg[0], t.cand[i].wg[1],
+                   t.cand[i].wg[2], t.cand[i].steps_per_s,
+                   100.0 * (t.cand[i].steps_per_s / t.base_steps_per_s - 1.0));
+        }
+        printf("kept           : %ux%ux%u (%.2fx the built-in 8x8x4)\n", t.best[0], t.best[1],
+               t.best[2], t.speedup);
+    } else if (action == HEM_TUNE_FORGET) {
+        printf("forgot         : this GPU is tuned again on its next run\n");
+    }
+    printf("field updates  : %ux%ux%u (%s)\n", st.wg[0], st.wg[1], st.wg[2], st.from);
+    printf("cache          : %s\n", st.path[0] ? st.path : "(no settings folder)");
+    return 0;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
     hem_cmdline_utf8(&argc, &argv);
 #endif
+    if (argc >= 2 && strcmp(argv[1], "gpu-tune") == 0) {
+        return cmd_gpu_tune(argc - 2, argv + 2);
+    }
     if (argc >= 2 && strcmp(argv[1], "world") == 0) {
-        return cmd_world(argc - 2, argv + 2);
+        return run_command(cmd_world, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
-        return cmd_run(argc - 2, argv + 2);
+        return run_command(cmd_run, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "sparams") == 0) {
-        return cmd_sparams(argc - 2, argv + 2);
+        return run_command(cmd_sparams, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "validate") == 0) {
-        return cli_validate(argc - 2, argv + 2);
+        return run_command(cli_validate, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "project") == 0) {
         return cmd_project(argc - 2, argv + 2);

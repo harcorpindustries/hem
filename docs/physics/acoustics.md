@@ -98,7 +98,8 @@ entries override earlier ones. Faces not listed are rigid; a wall whose material
 | `plane` | a sheet normal to `axis` sending plane waves of velocity `u(t)` both ways | `velocity` (m/s) | `p += dt K0 (2 u / h)` on its layer of cells |
 | `pressure` | a point held at `p(t)` | `pressure` (Pa) | the cell's pressure is set |
 
-Each source has a signal of peak 1 times its amplitude: `gaussian` (60 dB down at `frequency`),
+Each source has a signal of peak 1 times its amplitude (the shared signals of
+`src/numerics/signal.c`, which the structures module uses too): `gaussian` (60 dB down at `frequency`),
 `gaussian_derivative`, `ricker`, `sine` (ramped on over `ramp_cycles`), `tone_burst`
 (`cycles` in a Hann window), `chirp` (a linear sweep from `frequency` to `frequency_end` over
 `duration`, with 5 % tapers), `impulse` (one step: impulse responses), `noise` (white

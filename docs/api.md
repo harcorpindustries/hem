@@ -80,6 +80,11 @@ Scenes can also be built in code: `hem_scene_init`, set the domain fields, then
 filling it in (`memset` or `= {0}`). The JSON format is described in
 [scene-format.md](scene-format.md).
 
+While `hem_solver_run` runs, it keeps the machine awake: on macOS the process holds a
+user-initiated `NSProcessInfo` activity (no App Nap, no idle system sleep), on Windows a power
+request; both end when the run returns. A program that steps with `hem_solver_step` itself
+decides how to keep its machine awake ([architecture](architecture.md)).
+
 ## Conventions
 
 - **Units.** SI throughout: metres, seconds, hertz, siemens per metre, ohms.
@@ -127,6 +132,20 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   workgroup loads the other field over its tile and one layer of neighbours once, then
   updates from there. The results are bit-identical either way; whether it is faster depends
   on the GPU (`hem-cli run --gpu-tiling on|off` to compare).
+- **Workgroup tuning.** The first GPU run on each GPU and driver times the field updates
+  in up to 14 workgroup shapes (two to five seconds on a hardware GPU) and caches the fastest in
+  `gpu-tuning.json` in the settings folder; later runs read it. Every shape gives
+  bit-identical results. `HEM_GPU_TUNE=0` keeps the built-in 8 x 8 x 4, `HEM_GPU_TUNE=force`
+  tunes again on each start, and `HEM_FIELD_WG="x,y,z"` sets a shape (benchmarks). Software
+  adapters are not tuned. On an Apple M3 Pro (Metal) the tuner keeps 32 x 8 x 1, and
+  `bench_gpu` runs `box` (3.3 M nodes) 28 % and `rcs` 21 % faster than with 8 x 8 x 4, with
+  bit-identical results.
+
+- **Preview precision.** `HemScene.field_precision` (`HEM_PRECISION_FULL`, the default, or
+  `HEM_PRECISION_PREVIEW`; the scene's `solver.precision`) stores the GPU solver's E and H in
+  16-bit floats where the GPU has them: faster, approximate, never for results or validation
+  ([numerics.md](numerics.md#preview-precision)). `HemSolverInfo.field_precision` says which
+  ran (full on a GPU without 16-bit floats and on the CPU).
 - **Several GPUs.** `HemSolverOptions.gpu_count` (or `HEM_GPUS`) cuts the grid into slabs
   along its longest axis that is not periodic, one per GPU: N (the first N GPUs),
   `HEM_GPUS_ALL` / `all` (every GPU), or adapter numbers `i,j,...` in `HEM_GPUS`. Each slab
@@ -199,6 +218,9 @@ A run's state can be saved in a project file and resumed bit for bit with `hem-c
 Not covered: the contents of log messages, the exact numerical results (they can improve
 between releases; the validation suite bounds the error), file output layout beyond the
 documented columns, the GUI, and command-line output formatting.
+
+Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
+in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
 
 Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
 `HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8), `HEM_MAX_PHOTONS` (10,000,000

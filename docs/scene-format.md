@@ -48,6 +48,7 @@ The loader reads the top-level keys in this order, so errors are reported in thi
 | `time` | object | required | Run length and time step. See [time](#time). |
 | `boundaries` | string or object | all faces `pec` | See [boundaries](#boundaries). |
 | `pml` | object | defaults below | CPML ([Roden and Gedney 2000](standards.md#cpml)) settings. See [pml](#pml). |
+| `solver` | object | full precision | How the GPU solver stores the fields. See [solver](#solver). |
 | `materials` | array | none | User materials. See [materials](#materials). |
 | `objects` | array | none | Geometry. See [objects](#objects). |
 | `sources` | array | none | Current sources. See [sources](#sources). |
@@ -151,6 +152,28 @@ block is accepted even when no face uses CPML.
 | `sigma_factor` | number | `1` | Scales `sigma_max = factor * 0.8 (m + 1) / (eta0 d)`. | `>= 0`. |
 | `kappa_max` | number | `1` | Maximum coordinate stretching. | `>= 1`. |
 | `alpha_max` | number | `0.05` | Maximum CFS alpha, S/m. | `>= 0`. |
+
+## solver
+
+| Key | Type | Default | Meaning | Constraints |
+| --- | --- | --- | --- | --- |
+| `precision` | string | `"full"` | `"full"`: the fields are 32-bit floats, binary32 of [IEEE 754-2019](standards.md#ieee-754). `"preview"`: **preview speed**, the GPU keeps E and H in 16-bit floats (binary16) and computes in 32-bit; faster, less accurate (see below). For a quick look only: never for results or validation. | `"full"` or `"preview"`. |
+
+The preview precision needs a GPU with 16-bit floats in shaders (the WebGPU `shader-f16`
+feature: Apple GPUs, most Vulkan GPUs; not D3D12 with FXC). Elsewhere, and on the CPU
+reference solver, it runs at full precision and says so in the log;
+`HemSolverInfo.field_precision` and the MCP ([MCP 2026-07-28](standards.md#mcp)) job's `solver.precision` report what ran. It is
+only used for fields driven by plane waves: a scene with current sources, lumped ports or
+charged particles runs at full precision (a test showed 16-bit storage loses the near field of
+a current source). H is
+stored as 256 H, so both fields sit in the range of binary16 (6.1e-5 to 65504 at full
+relative precision): a field above 65504 V/m overflows, so the preview is for scenes whose
+fields stay below that. Everything else (the CPML auxiliary fields, sources, probes, ports,
+DFT monitors and the far field) stays in 32-bit floats, and saved runs and projects keep the
+fields as 32-bit floats either way, so they open at either precision.
+
+How far the preview is from a full-precision run, and how much faster it is, is measured in
+[numerics.md](numerics.md#preview-precision).
 
 ## materials
 
@@ -614,7 +637,7 @@ held constant beyond the ends). A `"source"` key beside a value is allowed and i
 | --- | --- |
 | `thermal` | `density` (kg/m³), `conductivity` (W/(m K)), `heat_capacity` (J/(kg K)), `emissivity` (0–1): properties |
 | `fluid` | `eos` (`"incompressible"` or `"ideal_gas"`), `viscosity` (Pa s, property), `density` (property), `molar_mass` (kg/mol), `gamma`, `surface_tension` (N/m), `expansion` (1/K: volumetric thermal expansion of a liquid, for buoyancy) |
-| `mechanical` | `density`, `youngs_modulus` (Pa), `poisson_ratio`, `thermal_expansion` (1/K, linear), `yield_strength` (Pa): properties |
+| `mechanical` | `density`, `youngs_modulus` (Pa), `poisson_ratio`, `thermal_expansion` (1/K, linear), `yield_strength` (Pa): properties; `loss_factor` and `shear_loss_factor` (1: damping `1/Q` of compressional and shear deformation) |
 | `acoustic` | `density`, `sound_speed` (m/s), `attenuation` (Np/m): properties; `relaxation_frequency` (Hz) and `relaxation_strength` (1): up to four relaxation processes; `absorption` (1): of the material's surfaces where it is a wall to sound |
 | `phase_change` | `melting_point` (K), `latent_fusion` (J/kg), `boiling_point` (K), `latent_vaporization` (J/kg): numbers |
 
@@ -693,7 +716,10 @@ and `heat` (heat conduction: `scheme`, `initial_temperature`, `background`, `bou
 acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `sources`,
 `probes`, `monitors`, ...; docs/physics/acoustics.md) and `fluid` (fluid flow: `background`,
 `lattice`, `collision`, `turbulence`, `velocity_scale`, `mach`, `body_force`, `boundaries`,
-`forces`, `probes`, `planes`, ...; docs/physics/fluids.md). `world_schema` (MCP) lists
+`forces`, `probes`, `planes`, ...; docs/physics/fluids.md) and `struct` (structural mechanics:
+`analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
+docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
+`bodies`, `joints`, ...; docs/physics/rigid.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
 ### couplings
