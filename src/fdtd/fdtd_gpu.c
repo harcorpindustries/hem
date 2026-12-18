@@ -1,8 +1,8 @@
 #include "fdtd/fdtd_gpu.h"
 
 #include "fdtd/dft_decim.h"
+#include "fdtd/fdtd_tune.h"
 #include "hem/hem.h"
-#include "io/parse_num.h"
 #include "io/run_state.h"
 
 #include <math.h>
@@ -40,22 +40,6 @@ typedef struct GpuMonitor {
     uint32_t code[8];
     uint32_t fslot[8]; /* column of each frequency in the phasor table */
 } GpuMonitor;
-
-/* "8,8,4"-style shape from HEM_FIELD_WG, else the default; at most 256 threads (the WebGPU
- * minimum every device allows). */
-static void field_wg(uint32_t wg[3]) {
-    wg[0] = HEM_FIELD_WG_X;
-    wg[1] = HEM_FIELD_WG_Y;
-    wg[2] = HEM_FIELD_WG_Z;
-    const char *env = getenv("HEM_FIELD_WG");
-    int v[3];
-    if (env && hem_parse_ints(env, ',', 1, 256, v, 3) == 0 && v[2] <= 64 &&
-        v[0] * v[1] * v[2] <= 256) {
-        wg[0] = (uint32_t)v[0];
-        wg[1] = (uint32_t)v[1];
-        wg[2] = (uint32_t)v[2];
-    }
-}
 
 /* The solver shader with the field updates' workgroup shape filled in (malloc'd). */
 /* Floats a packed plane holds: the largest of the three plane sizes. */
@@ -263,6 +247,9 @@ static WGPUBuffer make_buffer(HemGpu *gpu, const char *label, uint64_t size, WGP
     bd.label = hem_sv(label);
     bd.size = size;
     bd.usage = usage | WGPUBufferUsage_CopyDst;
+    if ((usage & WGPUBufferUsage_Storage) && (usage & WGPUBufferUsage_CopySrc)) {
+        bd.usage |= hem_gpu_readable_usage(gpu); /* read back: in place on unified memory */
+    }
     WGPUBuffer b = wgpuDeviceCreateBuffer(gpu->device, &bd);
     if (b && data) {
         wgpuQueueWriteBuffer(gpu->queue, b, 0, data, (size_t)size);
@@ -394,7 +381,11 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->max_groups = gpu->limits.maxComputeWorkgroupsPerDimension
                         ? gpu->limits.maxComputeWorkgroupsPerDimension
                         : 65535u;
-    field_wg(g->wg);
+    const HemFieldShapeSource shape = hem_fdtd_field_shape(gpu, g->wg);
+    if (shape != HEM_SHAPE_BUILTIN && shape != HEM_SHAPE_SET) {
+        HEM_INFO("fdtd: field updates in %ux%ux%u workgroups (%s)", g->wg[0], g->wg[1], g->wg[2],
+                 hem_fdtd_shape_source_name(shape));
+    }
     g->tiling = gpu->tiling;
     const char *no_half = hem_fdtd_preview_refusal(s);
     g->half = s->preview && gpu->shader_f16 && !no_half;
@@ -995,6 +986,35 @@ static void staging_drop(HemFdtdGpu *g) {
     g->staging_size = 0;
 }
 
+/* Unified memory: map `bytes` at `off` of `src` in place (from the 8-byte boundary below it, as
+ * mapping requires). NULL when the buffer cannot be read that way; *skip is where the bytes
+ * start in what was mapped. hem_gpu_map_end(src) unmaps. */
+static const unsigned char *map_direct(HemFdtdGpu *g, WGPUBuffer src, uint64_t off, uint64_t bytes,
+                                       size_t *skip) {
+    const uint64_t at = off & ~(uint64_t)7u, span = (off - at + bytes + 3u) & ~(uint64_t)3u;
+    if (!hem_gpu_can_read_direct(g->gpu, src, at, span)) {
+        return NULL;
+    }
+    *skip = (size_t)(off - at);
+    return (const unsigned char *)hem_gpu_map_begin(g->gpu, src, (size_t)at, (size_t)span);
+}
+
+static int can_direct(const HemFdtdGpu *g, WGPUBuffer src, uint64_t off, uint64_t bytes) {
+    const uint64_t at = off & ~(uint64_t)7u, span = (off - at + bytes + 3u) & ~(uint64_t)3u;
+    return hem_gpu_can_read_direct(g->gpu, src, at, span);
+}
+
+static int read_direct(HemFdtdGpu *g, WGPUBuffer src, uint64_t off, uint64_t bytes, void *dst) {
+    size_t skip = 0;
+    const unsigned char *m = map_direct(g, src, off, bytes, &skip);
+    if (!m) {
+        return -1;
+    }
+    memcpy(dst, m + skip, (size_t)bytes);
+    hem_gpu_map_end(src);
+    return 0;
+}
+
 /* Copy up to two regions (src, offset, bytes) into dst0 / dst1 with one submit and one map. */
 static int read_regions(HemFdtdGpu *g, WGPUBuffer src0, uint64_t off0, uint64_t bytes0, void *dst0,
                         WGPUBuffer src1, uint64_t off1, uint64_t bytes1, void *dst1) {
@@ -1003,6 +1023,21 @@ static int read_regions(HemFdtdGpu *g, WGPUBuffer src0, uint64_t off0, uint64_t 
     }
     if (begin_ops(g) != 0) {
         return -1;
+    }
+    if ((!bytes0 || can_direct(g, src0, off0, bytes0)) &&
+        (!bytes1 || can_direct(g, src1, off1, bytes1))) {
+        /* unified memory: read the buffers in place, no staging copy */
+        int rc = bytes0 ? read_direct(g, src0, off0, bytes0, dst0) : 0;
+        if (rc == 0 && bytes1) {
+            rc = read_direct(g, src1, off1, bytes1, dst1);
+        }
+        if (check_device(g) != 0) {
+            return -1;
+        }
+        if (rc != 0) {
+            snprintf(g->error, sizeof g->error, "GPU readback failed");
+        }
+        return rc;
     }
     const uint64_t pad0 = (bytes0 + 3u) & ~(uint64_t)3u, pad1 = (bytes1 + 3u) & ~(uint64_t)3u;
     WGPUBuffer staging = staging_for(g, pad0 + pad1);
@@ -1146,6 +1181,24 @@ int hem_fdtd_gpu_read_slice(HemFdtdGpu *g, int comp, int axis, uint32_t index, f
             return -1;
         }
         const uint64_t row = (uint64_t)s->nx * sizeof(float);
+        const uint64_t first = (base + (uint64_t)index * s->nx) * sizeof(float);
+        const uint64_t span = (uint64_t)(s->nz - 1u) * nxy * sizeof(float) + row;
+        if (can_direct(g, src, first, span)) {
+            /* unified memory: the rows straight from the mapped field, no copies on the GPU */
+            size_t skip = 0;
+            const unsigned char *m = map_direct(g, src, first, span, &skip);
+            if (m) {
+                for (uint32_t k = 0; k < s->nz; ++k) {
+                    memcpy((unsigned char *)out + (size_t)k * row,
+                           m + skip + (size_t)k * nxy * sizeof(float), (size_t)row);
+                }
+                hem_gpu_map_end(src);
+            }
+            if (check_device(g) != 0) {
+                return -1;
+            }
+            return m ? 0 : -1;
+        }
         WGPUBuffer staging = staging_for(g, row * s->nz);
         if (!staging) {
             return -1;

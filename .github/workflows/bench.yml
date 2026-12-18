@@ -1,7 +1,8 @@
 name: Bench
 
 # GPU benchmark of this ref against a base ref, on the same runner: both are built as SDKs and
-# tests/bench/bench_gpu.c (from this ref) is built against each. It runs on pull requests that
+# tests/bench/bench_gpu.c and bench_workloads.c (the reference workloads, docs/testing.md;
+# from this ref) are built against each. It runs on pull requests that
 # touch the solver, and by hand:  gh workflow run bench.yml --ref <branch> [-f base=main]
 # Results go to the job summary; nothing is checked. (The CPU solver's benchmark, bench_cpu,
 # runs in ci.yml's bench job.)
@@ -12,6 +13,15 @@ on:
       - shaders/fdtd.wgsl
       - src/fdtd/**
       - src/gpu/**
+      - shaders/**
+      - src/heat/**
+      - src/acoustics/**
+      - src/fluid/**
+      - src/numerics/**
+      - src/world/**
+      - src/platform/**
+      - CMakeLists.txt
+      - cmake/**
       - tests/bench/**
       - .github/workflows/bench.yml
   workflow_dispatch:
@@ -38,9 +48,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-lavapipe, os: ubuntu-24.04,   fallback: "1", scale: "1" }
-          - { name: windows-warp,   os: windows-latest, fallback: "1", scale: "1" }
-          - { name: macos-metal,    os: macos-15,       fallback: "",  scale: "5" }
+          - { name: linux-lavapipe, os: ubuntu-24.04,   fallback: "1", scale: "1", repeat: "1" }
+          - { name: windows-warp,   os: windows-latest, fallback: "1", scale: "1", repeat: "1" }
+          - { name: macos-metal,    os: macos-15,       fallback: "",  scale: "5", repeat: "3" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,7 +76,7 @@ jobs:
             if [ "${{ runner.os }}" = "Windows" ]; then prefix=$(cygpath -m "$prefix"); fi
             cmake --install build-$t --config Release --prefix "$prefix"
             cmake -S head/tests/bench -B bench-$t -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
-            cmake --build bench-$t --config Release --target bench_gpu
+            cmake --build bench-$t --config Release --target bench_gpu bench_workloads
           done
 
       - name: Run
@@ -76,6 +86,7 @@ jobs:
           HEM_BENCH_STEPS: ${{ matrix.scale }}
         run: |
           exe() { f=bench-$1/bench_gpu; [ -f bench-$1/Release/bench_gpu.exe ] && f=bench-$1/Release/bench_gpu.exe; echo $f; }
+          wl() { f=bench-$1/bench_workloads; [ -f bench-$1/Release/bench_workloads.exe ] && f=bench-$1/Release/bench_workloads.exe; echo $f; }
           {
             echo "### ${{ matrix.name }}"
             echo '```'
@@ -124,6 +135,24 @@ jobs:
               done
             }
             cmp_digest base.txt head.txt base head
+            # the reference workloads (scenes from this ref's tree), base and head alternating
+            echo '```'
+            for r in 1 2; do
+              echo "workloads, base, round $r:"
+              "$(wl base)" --root head --repeat ${{ matrix.repeat }} | tee -a wl-base.txt || true
+              echo "workloads, head, round $r:"
+              "$(wl head)" --root head --repeat ${{ matrix.repeat }} | tee -a wl-head.txt || true
+            done
+            echo '```'
+            wbest() { awk -v c=$1 '$1=="WORKLOAD" && $2==c && $3>m {m=$3} END {print m}' $2; }
+            wmc() { awk -v c=$1 '$1=="WORKLOAD" && $2==c && $5>m {m=$5} END {print m}' $2; }
+            for c in $(awk '$1=="WORKLOAD" {print $2}' wl-head.txt | sort -u); do
+              b=$(wbest $c wl-base.txt); h=$(wbest $c wl-head.txt); bm=$(wmc $c wl-base.txt); hm=$(wmc $c wl-head.txt)
+              awk -v c=$c -v b="$b" -v h="$h" -v bm="$bm" -v hm="$hm" 'BEGIN { if (b > 0) printf "- workload %s: base %.2f, head %.2f steps/s (%+.1f %%); base %.1f, head %.1f Mcell/s\n", c, b, h, 100 * (h / b - 1), bm, hm; else if (h > 0) printf "- workload %s: head %.2f steps/s, %.1f Mcell/s\n", c, h, hm }'
+              bd=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' wl-base.txt | sort -u)
+              hd=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' wl-head.txt | sort -u)
+              if [ -n "$bd" ] && [ "$bd" = "$hd" ]; then echo "  - $c: bit-identical to base"; elif [ -n "$bd" ]; then echo "  - $c: DIFFERENT from base"; fi
+            done
             cmp_digest head.txt tiled.txt "head (plain)" "head tiled"
             cmp_digest head.txt multi.txt "head (1 device)" "head on 2 devices"
           } | tee -a "$GITHUB_STEP_SUMMARY"

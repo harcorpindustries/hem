@@ -1384,6 +1384,18 @@ running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second du
 macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
 was drawn.
 
+### Runs in the background (`src/platform/activity.c`)
+
+A run keeps its speed when the window is hidden, covered or minimised, or the user walks away.
+While a run, an S-parameter sweep, a world or the quick checks go, the app holds a
+user-initiated activity: on macOS an `NSProcessInfo` activity
+(`NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled`), so the app is not put into App
+Nap and the Mac does not fall asleep while idle (the display still may); on Windows a power
+request that keeps the system awake. It ends on the frame the run is paused or stops, so an
+idle app never keeps the machine awake. Nothing is shown for it: it is how a run should
+behave, not a choice. `gui.run_activity` (`hem --activity-test`) checks that the activity
+follows the run: held while it goes, released when it is paused, held again when it goes on.
+
 ### Editors and workspaces (structure for later)
 
 HEM's scope grows towards one document that is modelled, wired, shaded, animated, rendered
@@ -1640,7 +1652,11 @@ outside, or the click that opened the sheet, never closes one.
   left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
   `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
   right, each a toggle or a labelled combo with a dim note under it. Every setting here also
-  has its menu item; the card gathers them in one place.
+  has its menu item; the card gathers them in one place. Device also shows the workgroup
+  shape the field updates use on this GPU ("32 x 8 x 1 (tuned (cached))") with a secondary
+  **Tune again** button, which forgets the GPU's entry and times the shapes again on a worker
+  thread. HEM tunes each new GPU the same way when it starts, so a first start never waits;
+  runs started meanwhile use the built-in 8 x 8 x 4 and later ones the tuned shape.
 - **Validation report** (Help menu, `--sheet validation`): a 900 px card listing every
   validation case (docs/validation.md) in 26 px rows: the case id in mono title colour, its
   status (PASS in accent, FAIL or ERROR in alert, "not run" dim) and, dim, the standard's

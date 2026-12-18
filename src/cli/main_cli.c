@@ -8,6 +8,7 @@
 #include "acoustics/acoustics.h"
 #include "acoustics/acoustics_room.h"
 #include "cli/cli_validate.h"
+#include "fdtd/fdtd_tune.h"
 #include "fluid/fluid.h"
 #include "io/image_png.h"
 #include "struct/struct.h"
@@ -16,6 +17,7 @@
 #include "io/text_safe.h"
 #include "api/solver_state.h"
 #include "io/run_state.h"
+#include "platform/activity.h"
 #include "project/project.h"
 #include "project/recorder.h"
 #include "scene/scene_json.h"
@@ -74,7 +76,10 @@ static void usage(void) {
            "       hem-cli project export-recording <project.hem> [--out-dir DIR]\n"
            "                   [--component Ex|Ey|Ez|Hx|Hy|Hz|E|H] [--format png|csv]\n"
            "                   (.hem project files, docs/hem-format.md; run, sparams and world\n"
-           "                   also take a project in place of a scene)\n\n"
+           "                   also take a project in place of a scene)\n"
+           "       hem-cli gpu-tune [--show|--forget] [--json]\n"
+           "                   (time the field update workgroup shapes on this GPU and\n"
+           "                   cache the fastest; runs once by itself on each new GPU)\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -154,7 +159,10 @@ static void usage(void) {
            "  HEM_GPU_VALIDATION=1           enable backend validation\n"
            "  HEM_GPU_TILING=1               tiled field updates (as --gpu-tiling on)\n"
            "  HEM_GPUS=N|all|same:N|i,j,...  several GPUs (as --gpus; i,j: adapter numbers)\n"
-           "  HEM_HALO=K                     ghost layers (as --halo)\n",
+           "  HEM_HALO=K                     ghost layers (as --halo)\n"
+           "  HEM_GPU_TUNE=auto|0|force      workgroup tuning: once per GPU (default), never\n"
+           "                                 (built-in shapes), or again on every start\n"
+           "  HEM_FIELD_WG=X,Y,Z             field update workgroup shape (benchmarks)\n",
            hem_version_string());
 }
 
@@ -2138,18 +2146,103 @@ static int cmd_project(int argc, char **argv) {
     return 2;
 }
 
+/* A command that runs solvers, holding the run activity (no App Nap, no idle sleep) while it
+ * goes. */
+static int run_command(int (*cmd)(int, char **), int argc, char **argv) {
+    hem_activity_begin();
+    const int rc = cmd(argc, argv);
+    hem_activity_end();
+    return rc;
+}
+
+/* hem-cli gpu-tune [--show|--forget] [--json] */
+static int cmd_gpu_tune(int argc, char **argv) {
+    HemTuneAction action = HEM_TUNE_RUN;
+    int json = 0;
+    for (int i = 0; i < argc; ++i) {
+        if (strcmp(argv[i], "--show") == 0) {
+            action = HEM_TUNE_SHOW;
+        } else if (strcmp(argv[i], "--forget") == 0) {
+            action = HEM_TUNE_FORGET;
+        } else if (strcmp(argv[i], "--json") == 0) {
+            json = 1;
+        } else {
+            fprintf(stderr, "gpu-tune: unknown option '%s' (--show, --forget, --json)\n", argv[i]);
+            return 2;
+        }
+    }
+    HemTuneStatus st;
+    HemFdtdTune t;
+    memset(&t, 0, sizeof t);
+    char err[256] = "";
+    if (hem_fdtd_tune_command(NULL, action, &st, &t, err, sizeof err) != 0) {
+        fprintf(stderr, "gpu-tune: %s\n", err);
+        return 1;
+    }
+    if (json) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "adapter", st.adapter);
+        cJSON_AddStringToObject(o, "backend", st.backend);
+        cJSON_AddStringToObject(o, "key", st.key);
+        cJSON_AddStringToObject(o, "cache", st.path);
+        cJSON_AddBoolToObject(o, "cached", st.cached);
+        cJSON_AddBoolToObject(o, "hardware", st.hardware);
+        const int wg[3] = {(int)st.wg[0], (int)st.wg[1], (int)st.wg[2]};
+        cJSON_AddItemToObject(o, "field_workgroup", cJSON_CreateIntArray(wg, 3));
+        cJSON_AddStringToObject(o, "from", st.from);
+        if (action == HEM_TUNE_RUN) {
+            cJSON_AddNumberToObject(o, "speedup", t.speedup);
+            cJSON_AddNumberToObject(o, "seconds", t.seconds);
+            cJSON *c = cJSON_AddArrayToObject(o, "candidates");
+            for (int i = 0; i < t.n; ++i) {
+                cJSON *e = cJSON_CreateObject();
+                const int w[3] = {(int)t.cand[i].wg[0], (int)t.cand[i].wg[1], (int)t.cand[i].wg[2]};
+                cJSON_AddItemToObject(e, "workgroup", cJSON_CreateIntArray(w, 3));
+                cJSON_AddNumberToObject(e, "steps_per_s", t.cand[i].steps_per_s);
+                cJSON_AddItemToArray(c, e);
+            }
+        }
+        char *txt = cJSON_Print(o);
+        if (txt) {
+            printf("%s\n", txt);
+            cJSON_free(txt);
+        }
+        cJSON_Delete(o);
+        return 0;
+    }
+    printf("adapter        : %s [%s]\n", st.adapter, st.backend);
+    if (action == HEM_TUNE_RUN) {
+        printf("tuning box     : %llu nodes, %.1f s\n", (unsigned long long)t.nodes, t.seconds);
+        for (int i = 0; i < t.n; ++i) {
+            printf("  %3ux%-3ux%-3u %9.1f steps/s  %+6.1f %%\n", t.cand[i].wg[0], t.cand[i].wg[1],
+                   t.cand[i].wg[2], t.cand[i].steps_per_s,
+                   100.0 * (t.cand[i].steps_per_s / t.base_steps_per_s - 1.0));
+        }
+        printf("kept           : %ux%ux%u (%.2fx the built-in 8x8x4)\n", t.best[0], t.best[1],
+               t.best[2], t.speedup);
+    } else if (action == HEM_TUNE_FORGET) {
+        printf("forgot         : this GPU is tuned again on its next run\n");
+    }
+    printf("field updates  : %ux%ux%u (%s)\n", st.wg[0], st.wg[1], st.wg[2], st.from);
+    printf("cache          : %s\n", st.path[0] ? st.path : "(no settings folder)");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "gpu-tune") == 0) {
+        return cmd_gpu_tune(argc - 2, argv + 2);
+    }
     if (argc >= 2 && strcmp(argv[1], "world") == 0) {
-        return cmd_world(argc - 2, argv + 2);
+        return run_command(cmd_world, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
-        return cmd_run(argc - 2, argv + 2);
+        return run_command(cmd_run, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "sparams") == 0) {
-        return cmd_sparams(argc - 2, argv + 2);
+        return run_command(cmd_sparams, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "validate") == 0) {
-        return cli_validate(argc - 2, argv + 2);
+        return run_command(cli_validate, argc - 2, argv + 2);
     }
     if (argc >= 2 && strcmp(argv[1], "project") == 0) {
         return cmd_project(argc - 2, argv + 2);

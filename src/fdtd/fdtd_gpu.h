@@ -30,8 +30,9 @@ enum {
     HEM_K_COUNT
 };
 
-/* Workgroup shape of the field updates (update_h, update_e): x is the unit-stride axis, so a
- * wide x reads whole rows at once. HEM_FIELD_WG="x,y,z" overrides it (benchmarks). */
+/* Built-in workgroup shape of the field updates (update_h, update_e): x is the unit-stride
+ * axis, so a wide x reads whole rows at once. Each GPU is tuned once for a faster shape
+ * (fdtd_tune.h); HEM_FIELD_WG="x,y,z" overrides it (benchmarks). */
 #define HEM_FIELD_WG_X 8u
 #define HEM_FIELD_WG_Y 8u
 #define HEM_FIELD_WG_Z 4u

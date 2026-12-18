@@ -3,9 +3,11 @@
  * pausing at a step, continuing, cancelling and waiting; GPU device queries.
  */
 #include "api/solver_state.h"
+#include "fdtd/fdtd_tune.h"
 #include "io/parse_num.h"
 #include "io/run_state.h"
 #include "mcp/internal.h"
+#include "platform/activity.h"
 #include "project/project.h"
 #include "project/recorder.h"
 
@@ -317,7 +319,7 @@ static void finish(McpJob *job, int state) {
             mcp_job_state_name(state), error[0] ? ": " : "", error);
 }
 
-static void job_thread(void *arg) {
+static void job_run(void *arg) {
     McpJob *job = (McpJob *)arg;
     McpServer *srv = job->srv;
     /* wait for a run slot under srv->lock alone, so results calls (job->lock) are not held
@@ -460,6 +462,13 @@ static void job_thread(void *arg) {
     } else {
         finish(job, MCP_JOB_PAUSED);
     }
+}
+
+/* A job's worker: the run activity (no App Nap or idle sleep) is held while it goes. */
+static void job_thread(void *arg) {
+    hem_activity_begin();
+    job_run(arg);
+    hem_activity_end();
 }
 
 static int start_worker(McpJob *job, McpResult *r) {
@@ -1064,6 +1073,60 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
+/* gpu_tune: the workgroup shape tuning of this GPU (fdtd/fdtd_tune.h). */
+static int t_gpu_tune(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)c;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(args, "action");
+    HemTuneAction action = HEM_TUNE_SHOW;
+    if (a) {
+        if (!cJSON_IsString(a)) {
+            return mcp_fail(r, "action must be show, run or forget");
+        }
+        if (strcmp(a->valuestring, "run") == 0) {
+            action = HEM_TUNE_RUN;
+        } else if (strcmp(a->valuestring, "forget") == 0) {
+            action = HEM_TUNE_FORGET;
+        } else if (strcmp(a->valuestring, "show") != 0) {
+            return mcp_fail(r, "action must be show, run or forget");
+        }
+    }
+    HemTuneStatus st;
+    HemFdtdTune *t = (HemFdtdTune *)calloc(1, sizeof *t);
+    char err[256] = "";
+    if (!t) {
+        return mcp_fail(r, "out of memory");
+    }
+    if (hem_fdtd_tune_command(NULL, action, &st, t, err, sizeof err) != 0) {
+        free(t);
+        return mcp_fail(r, "GPU tuning failed: %s", err);
+    }
+    cJSON_AddStringToObject(r->data, "adapter", st.adapter);
+    cJSON_AddStringToObject(r->data, "backend", st.backend);
+    cJSON_AddStringToObject(r->data, "key", st.key);
+    cJSON_AddBoolToObject(r->data, "hardware", st.hardware);
+    cJSON_AddBoolToObject(r->data, "cached", st.cached);
+    static const char *const modes[] = {"off", "auto", "force"};
+    cJSON_AddStringToObject(r->data, "mode", modes[st.mode < 0 || st.mode > 2 ? 1 : st.mode]);
+    const int wg[3] = {(int)st.wg[0], (int)st.wg[1], (int)st.wg[2]};
+    cJSON_AddItemToObject(r->data, "field_workgroup", cJSON_CreateIntArray(wg, 3));
+    cJSON_AddStringToObject(r->data, "from", st.from);
+    if (action == HEM_TUNE_RUN) {
+        cJSON_AddNumberToObject(r->data, "speedup", t->speedup);
+        cJSON_AddNumberToObject(r->data, "seconds", t->seconds);
+        cJSON_AddNumberToObject(r->data, "tuning_nodes", (double)t->nodes);
+        cJSON *list = cJSON_AddArrayToObject(r->data, "candidates");
+        for (int i = 0; i < t->n; ++i) {
+            cJSON *e = cJSON_CreateObject();
+            const int w[3] = {(int)t->cand[i].wg[0], (int)t->cand[i].wg[1], (int)t->cand[i].wg[2]};
+            cJSON_AddItemToObject(e, "workgroup", cJSON_CreateIntArray(w, 3));
+            cJSON_AddNumberToObject(e, "steps_per_s", t->cand[i].steps_per_s);
+            cJSON_AddItemToArray(list, e);
+        }
+    }
+    free(t);
+    return 0;
+}
+
 /* ------------------------------------------------------------------ table */
 
 #define GPU_PROPS                                                                                  \
@@ -1142,6 +1205,15 @@ const McpTool mcp_tools_run[] = {
      "The GPU a run would use, its limits and the largest grid it can hold.",
      "{'type':'object','properties':{" GPU_PROPS "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_device_info},
+    {"gpu_tune", "GPU tuning",
+     "Workgroup shape of the FDTD field updates on this GPU. HEM times the candidate shapes "
+     "once per GPU and driver (on the first run) and caches the fastest in the settings "
+     "folder; every shape gives bit-identical results. show: the shape runs use; run: time "
+     "the shapes again now (a few seconds) and report each one's speed; forget: drop this "
+     "GPU's entry so the next run tunes again.",
+     "{'type':'object','properties':{'action':{'type':'string','enum':['show','run','forget'],"
+     "'description':'Default show'}}}",
+     0, t_gpu_tune},
     {"selftest", "GPU self-test", "Run a small compute test on the GPU and check the result.",
      "{'type':'object','properties':{" GPU_PROPS "}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_selftest},
 };

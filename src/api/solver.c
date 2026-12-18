@@ -19,6 +19,7 @@
 #include "io/out_vti.h"
 #include "io/parse_num.h"
 #include "io/run_state.h"
+#include "platform/activity.h"
 #include "api/solver_state.h"
 
 #include <math.h>
@@ -464,15 +465,19 @@ int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user) {
     if (chunk < 1) {
         chunk = 1;
     }
+    int rc = 0;
+    hem_activity_begin(); /* no App Nap or idle sleep while the run goes */
     while (hem_solver_steps_done(sv) < total) {
         if (hem_solver_step(sv, chunk) < 0) {
-            return -1;
+            rc = -1;
+            break;
         }
         if (progress && progress(hem_solver_steps_done(sv), total, user) != 0) {
             break;
         }
     }
-    return 0;
+    hem_activity_end();
+    return rc;
 }
 
 int hem_solver_accumulate_e2(HemSolver *sv, int on) {

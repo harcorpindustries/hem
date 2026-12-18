@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Reference benchmark workloads (PLAN.md Phase 12e item 1, used by the Phase 12f speed work):
+  `bench_workloads` runs the demo scene, a large FDTD grid, heat (implicit and explicit),
+  room acoustics and a lid-driven fluid cavity on the GPU and prints steps/s, Mcell/s and a
+  digest of the results; the bench workflow compares them with the base branch
+  (docs/testing.md, "Reference workloads").
+- GPU workgroup tuning: the first FDTD run on each GPU and driver (in the app, a worker thread
+  at start, so nothing waits) times the field updates in up to 14 workgroup shapes on a
+  throw-away box (two to five seconds) and keeps the fastest in `gpu-tuning.json` in the
+  settings folder; later runs read it. Every shape gives bit-identical results (tested).
+  Software adapters keep the built-in 8 x 8 x 4. `HEM_GPU_TUNE=0|auto|force` controls it;
+  `hem-cli gpu-tune [--show|--forget] [--json]`, the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) tool `gpu_tune` and Settings > Device show the
+  shape in use and tune again. On an Apple M3 Pro (Metal) tuning takes 2.6 s and keeps
+  32 x 8 x 1: `bench_gpu` runs `box` 28 % and `rcs` 21 % faster (best of three rounds each,
+  bit-identical digests); `plasma`, which the particles dominate, is unchanged.
 - Preview precision (opt-in; full 32-bit precision stays the default): `solver.precision:
   "preview"` in the scene (the app's Grid and time page, MCP
   ([MCP 2026-07-28](docs/standards.md#mcp)) `scene_patch` / `prop_set`, `hem-cli run
@@ -25,6 +40,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Speed on Apple silicon (PLAN.md Phase 12f items 7 and 8). While a run goes (in the app, a
+  `hem-cli` `run`, `world`, `sparams` or `validate`, an MCP ([MCP 2026-07-28](docs/standards.md#mcp)) job, `world_run` or
+  `world_step`, or `hem_solver_run`), HEM holds a user-initiated `NSProcessInfo` activity on
+  macOS, so the process is not put into App Nap and the Mac does not sleep while idle, and a
+  power request on Windows; it ends when the run stops. The GPU device also gets the adapter's uniform-buffer and workgroup-size
+  limits, as it already got its buffer limits. Results do not change. Raising the worker
+  threads to `QOS_CLASS_USER_INITIATED` (item 9) was measured and left out, since it was not
+  faster ([architecture](docs/architecture.md)). Tests `unit.activity`, `gpu.limits` and
+  `gui.run_activity`.
+- GPU readbacks on unified memory (Apple Silicon, other integrated GPUs, software adapters):
+  results the CPU reads synchronously (fields, slices, checkpoints, `.hem` saves, the world
+  modules' downloads) are read in place instead of through a staging copy, where wgpu-native
+  offers mappable storage buffers. On an M3 Pro all of E and H come back in about half the
+  time and a y or z slice in about 1/100 of it; the data is the same bits
+  ([docs/architecture.md](docs/architecture.md#gpu-and-deployment-view)).
+- `HEM_FIELD_WG` takes shapes up to the GPU's own workgroup limits (was 256 threads).
 - GPU reductions use subgroup operations where the GPU has them (the WebGPU subgroups feature:
   Apple GPUs through Metal, most Vulkan GPUs): the FDTD field and kinetic energy, the sums,
   sums of squares and dot products of the shared numerics (the conjugate gradients' scalars)

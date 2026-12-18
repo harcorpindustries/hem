@@ -5,11 +5,14 @@
  *   rcs     a plane wave on a dielectric sphere with a far-field box and a DFT plane monitor,
  *           8 frequencies each
  *   plasma  one million macro-particles in a periodic 64 mm box
+ *   readback  the box's readbacks after the steps are done: all of E and H, and a slice
+ *           across each axis (HEM_GPU_DIRECT_READ=0 reads through a staging copy even on
+ *           unified memory, to compare)
  *   pw      a plane wave on a dielectric sphere in a 128 mm CPML box with one probe (3.3 M
  *           nodes): a field-update-bound run without current sources, where the preview
  *           precision applies
  *
- * usage: bench_gpu [box|rcs|plasma|pw ...]   (all by default)
+ * usage: bench_gpu [box|rcs|plasma|readback|pw ...]   (all by default)
  * HEM_BENCH_PRECISION=preview runs the scenes in the preview precision (solver.precision:
  * 16-bit field storage where the GPU has it); its digests differ from full precision.
  * Prints "BENCH <case> <steps/s> <Mnode-steps/s>" lines, then "DIGEST <case> <hash>": a hash of
@@ -197,14 +200,80 @@ static int run_case(const char *name, const char *txt, long warm, long steps) {
     return rc;
 }
 
+static int cmp_d(const void *a, const void *b) {
+    const double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* Median time (ms) of `reps` calls of one readback; -1 when one fails. */
+static double time_reads(HemSolver *sv, int what, int axis, int index, float *buf, size_t cap,
+                         int reps) {
+    double t[64] = {0.0};
+    reps = reps < 1 ? 1 : (reps > 64 ? 64 : reps);
+    for (int r = 0; r < reps; ++r) {
+        const double t0 = now_s();
+        const int rc = what == 0 ? hem_solver_read_field(sv, HEM_EZ, buf, cap)
+                                 : hem_solver_read_slice(sv, HEM_EZ, axis, index, buf, cap);
+        t[r] = (now_s() - t0) * 1e3;
+        if (rc != 0) {
+            return -1.0;
+        }
+    }
+    qsort(t, (size_t)reps, sizeof t[0], cmp_d);
+    return t[reps / 2];
+}
+
+static int run_readback(void) {
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(box_scene, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "readback: scene: %s\n", err);
+        return 1;
+    }
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    opt.backend = HEM_BACKEND_GPU;
+    HemSolver *sv = hem_solver_create(&s, &opt, err, sizeof err);
+    if (!sv) {
+        fprintf(stderr, "readback: solver: %s\n", err);
+        hem_scene_free(&s);
+        return 1;
+    }
+    HemSolverInfo in;
+    hem_solver_get_info(sv, &in);
+    const size_t n = (size_t)in.nodes[0] * in.nodes[1] * in.nodes[2];
+    float *buf = (float *)malloc(n * sizeof(float));
+    int rc = buf && hem_solver_step(sv, 20) >= 0 ? 0 : 1;
+    double ms[4] = {-1.0, -1.0, -1.0, -1.0};
+    if (rc == 0) {
+        ms[0] = time_reads(sv, 0, 0, 0, buf, n, 9); /* E and H, 6 n floats */
+        for (int a = 0; a < 3; ++a) {
+            ms[1 + a] = time_reads(sv, 1, a, in.nodes[a] / 2 + 1, buf, n, 31);
+        }
+        rc = ms[0] < 0.0 || ms[1] < 0.0 || ms[2] < 0.0 || ms[3] < 0.0;
+    }
+    if (rc != 0) {
+        fprintf(stderr, "readback: failed: %s\n", hem_solver_error(sv));
+    } else {
+        printf("BENCH readback  fields %.2f ms (%.0f MB)  slice x %.3f ms  y %.3f ms  z %.3f ms"
+               "  (medians)\n",
+               ms[0], 24.0 * (double)n / 1e6, ms[1], ms[2], ms[3]);
+        printf("DIGEST readback %016llx\n", digest(sv, &in));
+    }
+    free(buf);
+    hem_solver_destroy(sv);
+    hem_scene_free(&s);
+    return rc;
+}
+
 int main(int argc, char **argv) {
     const char *only = getenv("HEM_BENCH_STEPS");
     const long scale = only && atol(only) > 0 ? atol(only) : 1;
     int fails = 0;
     const char *wg = getenv("HEM_FIELD_WG");
     printf("hem %s, field workgroup %s\n", hem_version_string(), wg && wg[0] ? wg : "default");
-    for (int c = 0; c < 4; ++c) {
-        static const char *const names[4] = {"box", "rcs", "plasma", "pw"};
+    for (int c = 0; c < 5; ++c) {
+        static const char *const names[5] = {"box", "rcs", "plasma", "readback", "pw"};
         int want = argc < 2;
         for (int i = 1; i < argc; ++i) {
             want |= strcmp(argv[i], names[c]) == 0;
@@ -219,7 +288,11 @@ int main(int argc, char **argv) {
         } else if (c == 2) {
             fails += run_case("plasma", plasma_scene, 3, 10 * scale);
         } else {
-            fails += run_case("pw", pw_scene, 10, 100 * scale);
+            if (c == 3) {
+                fails += run_readback();
+            } else {
+                fails += run_case("pw", pw_scene, 10, 100 * scale);
+            }
         }
     }
     return fails ? 1 : 0;

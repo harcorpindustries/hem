@@ -52,6 +52,10 @@ takes a run slot like a job, so at most `--jobs` solvers run at once and further
 their turn. In the app, `app_control` `open` with a `path` follows the same path rules as the
 other tools.
 
+While a job, `world_run` or `world_step` goes, the server keeps the machine awake and out of
+App Nap on macOS (an `NSProcessInfo` user-initiated activity) and out of idle sleep on Windows,
+and lets it sleep again when the last one stops ([architecture](architecture.md)).
+
 ### Safety limits, paging and subscriptions
 
 There is **no rate limiting** of tool calls. A few **safety limits** keep a malformed or runaway
@@ -340,7 +344,8 @@ field_box, monitor, material_slice,
 far_field, sparams, photons
 particles, particle_trace                 charged particles: totals, energies, tracks
 export                                   files: CSV, VTI (ParaView), Touchstone
-device_info, selftest, mesh_info         system and files
+device_info, selftest, gpu_tune,         system and files
+mesh_info
 app_control, app_screenshot              the app's own run and window (app link only)
 world_schema                             every setting of the world model: type, unit, range
 material_physics, material_library       material properties beyond EM; the material library
@@ -520,6 +525,12 @@ its GPU memory until `job_close`.
   speed depends on the GPU), `gpus` (a count, `"all"` or `"same:N"`: cut the grid into
   slabs over several GPUs, same results, particles need one GPU) and `halo` (ghost layers
   between slabs). The job's `solver` object reports `gpu_tiling`, `gpus` and `halo`.
+- `gpu_tune` reports the workgroup shape the FDTD field updates use on this GPU and where it
+  comes from (`action: "show"`, the default), times every candidate shape again and caches
+  the fastest (`"run"`, a few seconds; each shape's steps per second come back), or forgets
+  this GPU's entry so the next run tunes again (`"forget"`). Every shape gives bit-identical
+  results; `hem-cli gpu-tune` and the app's Settings > Device do the same.
+
 - The preview precision is a scene setting (`solver.precision`, `"full"` or `"preview"`):
   `scene_patch {solver: {precision: "preview"}}` or `prop_set` at `solver/precision`. The
   job's `solver` object reports the `precision` that ran (`"full"` on a GPU without 16-bit

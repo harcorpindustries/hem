@@ -55,12 +55,15 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 | --- | --- |
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
 | `hem` | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
-| `hem-cli` | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`); saves, inspects and exports `.hem` projects with their mesh files embedded (`hem-cli project`), stops a run to resume it later bit for bit (`--stop-at`, `--save-project`, `--resume`, `--autosave`), records a field plane while it runs (`--record`), runs a quick look at 16-bit field precision (`--precision preview`), and exports a project's recording as pictures or values (`project export-recording`) |
+| `hem-cli` | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`); tunes the GPU's workgroup shapes (`hem-cli gpu-tune`), saves, inspects and exports `.hem` projects with their mesh files embedded (`hem-cli project`), stops a run to resume it later bit for bit (`--stop-at`, `--save-project`, `--resume`, `--autosave`), records a field plane while it runs (`--record`), runs a quick look at 16-bit field precision (`--precision preview`), and exports a project's recording as pictures or values (`project export-recording`) |
 | `hem-mcp` | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
 `hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
 with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when
 it is closed, so a full disk is reported. The same holds for `hem-cli validate`.
+While `hem-cli` `run`, `world`, `sparams` or `validate` goes, the Mac stays awake and out of
+App Nap and Windows stays out of idle sleep, so a long run in a terminal left alone keeps its
+speed ([architecture](docs/architecture.md)).
 
 `hem-cli world` runs a scene's multiphysics world and takes each module's options on the
 command line: `--heat`, `--acoustics`, `--fluid` and `--struct KEY=VALUE`, checked against the
