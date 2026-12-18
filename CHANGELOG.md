@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-19
+
 ### Added
 
 - Reference benchmark workloads (PLAN.md Phase 12e item 1, used by the Phase 12f speed work):
@@ -2252,7 +2254,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/harcorpindustries/hem/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/harcorpindustries/hem/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/harcorpindustries/hem/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/harcorpindustries/hem/compare/v1.8.4...v1.9.0

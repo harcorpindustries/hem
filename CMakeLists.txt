@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.11.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.12.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 # macOS: Objective-C for the Metal benchmark (tests/bench/bench_metal.m); enabled here because
 # a language enabled only in a subdirectory is not set up everywhere CMake needs it
 if(APPLE)
