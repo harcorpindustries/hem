@@ -2542,6 +2542,41 @@ during a run against the same run undisturbed and fails when the drag's 95th-per
 frame time is over 33 ms and 1.5 times the undisturbed one; `gui.slice_drag_before` reports
 the same without the budget, for comparison.
 
+**Frame pacing during a run.** While a solver runs, the picture changes only because the
+run moves on, and drawing it costs time the steps could use (measured below: with one step a frame, a frame
+still took 25 to 30 ms on an M3 Pro at Retina resolution). So while a run goes on and
+nothing else changes, the loop draws at most 30 frames a second (`HEM_RUN_FPS` in
+`src/app/main_app.c`) on a display that refreshes faster; the loop's turns in between only
+step the solver (and keep the timeline and particle totals with every step), and the agent
+link is served as usual. The rules:
+
+- Any input draws the frame at once: a key, a typed character, a click, a scroll, a gesture,
+  the pointer moving, focus, a dropped file, or an event in a view window. Hover, typing and
+  dragging therefore keep the display's own rate, and the response to input does not wait.
+- Anything else that moves draws every frame as before: a drag during a run (which has its
+  own budget, above), orbiting or panning, timeline playback, the tour, a sweep, the far-field
+  transform, a fading notice, a click still to hand to the UI.
+- It applies only while the electromagnetic solver runs. A world run alone (Sound, Flow)
+  draws as before, since its views read the world as they draw.
+- It adds no animation and removes none: transitions use frame time, so they look the same,
+  and Reduce Motion behaves as before ("Motion" above). A lower frame rate shows the field
+  change in larger steps, never faster, so it adds no flashing ([WCAG 2.2](docs/standards.md#wcag)
+  2.3.1) and nothing moves that did not move before (2.3.3, 2.2.2).
+- `HEM_RUN_FPS=0` in the environment turns it off, another value sets the rate (to measure
+  against); it is not a setting.
+
+Measured on an Apple M3 Pro (120 Hz built-in display, window 1600 x 900 points, Release
+build, `hem --perf-run 6`, three runs alternating with the pacing off): the demo scene ran
+75.6, 56.9 and 73.9 steps a second unpaced and 141.2, 152.6 and 115.9 paced; a 3.3-million-node
+box 37.7, 37.3 and 24.6 against 71.2, 73.3 and 71.8 (slice view) and 36.8, 37.5 and 37.6
+against 75.3, 44.0 and 72.1 (3D view); a 0.5-million-node box 337 and 378 against 601 and 600 (a third pair, 31
+against 85, ran while the machine was busy). Frames drawn fell from 30 to 38 a second to 25 to
+29. While paced, auto speed learns its steps per frame only from the turns that just step
+(`HemSim.hold_speed`): the drawn frames' time is mostly drawing.
+A cap of 60 changed nothing (the frames there take longer than 1/60 s), so the rate is 30.
+`gui.run_pacing` runs the demo and fails if more frames than the rate allows were drawn while
+it ran, or if the solver did not step.
+
 ## Keyboard
 
 | Key | Action |

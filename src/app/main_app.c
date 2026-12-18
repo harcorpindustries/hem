@@ -74,6 +74,7 @@ typedef struct AppArgs {
     int volume;         /* > 0: volume display 1 + HEM_VOLUME_* (screenshots) */
     int xray;           /* 3D view in x-ray mode (screenshots) */
     double idle_test;   /* > 0: count the frames drawn in this many idle seconds, then exit */
+    double perf_run;    /* > 0: run at the app's own pace this many seconds, log the speed, exit */
     int gesture;        /* --gesture trackpad: scripted trackpad navigation (screenshots) */
     const char *select; /* --select KIND[:INDEX] or --insert KIND: an item for Properties */
     const char *window; /* --window KIND[:VIEW]: open a view window (screenshots) */
@@ -141,6 +142,8 @@ static void usage(void) {
         "                        session that did not close (the dialog only; CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
+        "  --perf-run S          run the scene at the app's own pace for S s, log frames,\n"
+        "                        view refreshes and steps per second, then exit (speed)\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
         "  --select KIND[:I]     select an item for Properties (grid, boundaries, port...)\n"
         "  --insert KIND         insert an item and select it (plane_wave, port, monitor...)\n"
@@ -235,6 +238,11 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
             if (hem_parse_int(argv[++i], 0, 1000000, &a->smoke_steps) != 0) {
                 fprintf(stderr, "bad --smoke-steps\n");
+                return -1;
+            }
+        } else if (strcmp(s, "--perf-run") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 3600.0, &a->perf_run) != 0) {
+                fprintf(stderr, "bad --perf-run (seconds)\n");
                 return -1;
             }
         } else if (strcmp(s, "--idle-test") == 0 && i + 1 < argc) {
@@ -1612,6 +1620,7 @@ static App *app_from(GLFWwindow *w) {
 }
 
 static void on_char(GLFWwindow *w, unsigned int cp) {
+    app_from(w)->input_serial++;
     nk_input_unicode(app_from(w)->w->nk, cp);
 }
 
@@ -1768,12 +1777,14 @@ static void scroll_input(App *app, double dx, double dy, HemScrollInfo info) {
 }
 
 static void on_scroll(GLFWwindow *w, double dx, double dy) {
+    app_from(w)->input_serial++;
     scroll_input(app_from(w), dx, dy, hem_gestures_scroll_info());
 }
 
 /* macOS pinch: zoom about the pointer. */
 static void on_magnify(void *user, double magnification) {
     App *app = (App *)user;
+    app->input_serial++;
     if (view_navigable(app) && mouse_in_view(app)) {
         nav_zoom(app, hem_pinch_zoom_factor(magnification), app->w->mouse_x, app->w->mouse_y);
     }
@@ -1782,6 +1793,7 @@ static void on_magnify(void *user, double magnification) {
 /* macOS two-finger rotation: turn the 3D view about its vertical axis. */
 static void on_rotate(void *user, double degrees) {
     App *app = (App *)user;
+    app->input_serial++;
     if (app->w->view_mode == 3 && mouse_in_view(app)) {
         hem_view3d_orbit(&app->w->v3d, -degrees * (3.14159265358979323846 / 180.0) / 0.008, 0.0);
         nav_touch(app);
@@ -1791,6 +1803,7 @@ static void on_rotate(void *user, double degrees) {
 /* macOS smart zoom (two-finger double tap): fit the view, like F. */
 static void on_smart_zoom(void *user) {
     App *app = (App *)user;
+    app->input_serial++;
     if (!view_navigable(app) || !mouse_in_view(app)) {
         return;
     }
@@ -1897,6 +1910,7 @@ static void button_input(App *app, int button, int action, int mods) {
  * next frame, not by a callback in the middle of the handler (live_resize.h). */
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     App *app = app_from(w);
+    app->input_serial++;
     hem_live_handler_begin(&app->live);
     button_input(app, button, action, mods);
     hem_live_handler_end(&app->live);
@@ -1904,6 +1918,7 @@ static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
 
 static void on_focus(GLFWwindow *w, int focused) {
     App *app = app_from(w);
+    app->input_serial++;
     if (app->main_w.a11y && w == app->main_w.window) {
         hem_a11y_adapter_window_focus(app->main_w.a11y, focused);
     }
@@ -1940,6 +1955,7 @@ static void on_close(GLFWwindow *w) {
 
 static void on_drop(GLFWwindow *w, int count, const char **paths) {
     App *app = app_from(w);
+    app->input_serial++;
     if (count > 0) {
         HEM_INFO("scene dropped: %s", paths[0]);
         hem_live_handler_begin(&app->live);
@@ -2353,6 +2369,7 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
 
 static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     App *app = app_from(w);
+    app->input_serial++;
     hem_live_handler_begin(&app->live);
     key_input(app, key, scancode, action, mods);
     hem_live_handler_end(&app->live);
@@ -2481,6 +2498,98 @@ static int animating(const App *app) {
         return 1; /* photons building up */
     }
     return 0;
+}
+
+/* Frame pacing during a run (DESIGN.md "Frame pacing during a run"). While a solver runs and
+ * nothing but its progress changes on screen, the loop draws at most HEM_RUN_FPS frames a
+ * second on a display that refreshes faster; the frames in between only step the solver, so
+ * the GPU time the drawing took goes to steps. Any input (a key, a click, a scroll, the pointer
+ * moving), anything animating and every view window's event draws the frame at once, so hover,
+ * typing and dragging keep the display's own rate. HEM_RUN_FPS=0 in the environment turns the
+ * pacing off (to measure against); another value sets the rate. */
+#define HEM_RUN_FPS 30.0
+
+static double run_fps(void) {
+    static double fps = -1.0;
+    if (fps < 0.0) {
+        const char *v = getenv("HEM_RUN_FPS");
+        double f = HEM_RUN_FPS;
+        if (v && v[0] && hem_parse_double(v, 0.0, 1000.0, &f) != 0) {
+            f = HEM_RUN_FPS;
+        }
+        fps = f;
+    }
+    return fps;
+}
+
+/* The refresh rate of the display the main window is on (read once a second). */
+static double display_hz(App *app) {
+    const double now = glfwGetTime();
+    if (app->t_display_hz > 0.0 && now - app->t_display_hz < 1.0) {
+        return app->display_hz;
+    }
+    app->t_display_hz = now;
+    int wx = 0, wy = 0, ww = 0, wh = 0, count = 0;
+    glfwGetWindowPos(app->main_w.window, &wx, &wy);
+    glfwGetWindowSize(app->main_w.window, &ww, &wh);
+    GLFWmonitor **mons = glfwGetMonitors(&count);
+    GLFWmonitor *on = glfwGetPrimaryMonitor();
+    for (int i = 0; mons && i < count; ++i) {
+        int mx = 0, my = 0, mw = 0, mh = 0;
+        glfwGetMonitorWorkarea(mons[i], &mx, &my, &mw, &mh);
+        const int cx = wx + ww / 2, cy = wy + wh / 2;
+        if (cx >= mx && cx < mx + mw && cy >= my && cy < my + mh) {
+            on = mons[i];
+            break;
+        }
+    }
+    const GLFWvidmode *mode = on ? glfwGetVideoMode(on) : NULL;
+    app->display_hz = mode ? (double)mode->refreshRate : 0.0;
+    return app->display_hz;
+}
+
+/* 1: the pacing applies to this run on this display (input or animation may still draw). */
+static int run_paced(App *app) {
+    const double fps = run_fps();
+    return fps > 0.0 && app->sim.state == HEM_SIM_RUNNING && !app->sim.throttle &&
+           display_hz(app) > fps * 1.05;
+}
+
+/* 1: this loop frame may leave the drawing out (a run goes on, nothing else changes and the
+ * last frame drawn is younger than the pacing interval). */
+static int frame_can_wait(App *app, int scripted) {
+    const double fps = run_fps();
+    if (scripted || fps <= 0.0 || !app->w->configured || app->w != &app->main_w) {
+        return 0;
+    }
+    const int running = (app->sim.state == HEM_SIM_RUNNING && !app->sim.throttle) ||
+                        app->world.state == HEM_WR_RUNNING;
+    if (!running || display_hz(app) <= fps * 1.05) {
+        return 0; /* nothing to gain on a display at or below the pacing rate */
+    }
+    if (app->input_serial != app->input_drawn || app->w->mouse_x != app->mouse_drawn[0] ||
+        app->w->mouse_y != app->mouse_drawn[1]) {
+        return 0; /* input: drawn now, at the display's rate */
+    }
+    for (int i = 0; i < app->n_wins; ++i) {
+        if (app->wins[i]->n_ev > 0 || app->wins[i]->closing) {
+            return 0;
+        }
+    }
+    const HemSim *sim = &app->sim;
+    if (windows_animating(app) || sim->sweep_active || sim->ff_busy || app->tl.playing ||
+        app->tour.active || app->w->orbiting || app->w->panning ||
+        (app->notice[0] && hem_clock_seconds() < app->notice_until) ||
+        sim->state != HEM_SIM_RUNNING) {
+        /* something else moves; or only the world runs, whose views draw as they read */
+        return 0;
+    }
+    for (int b = 0; b < 3; ++b) {
+        if (hem_click_queue_pending(&app->w->clicks[b])) {
+            return 0;
+        }
+    }
+    return glfwGetTime() - app->t_drawn < 1.0 / fps;
 }
 
 static void wait_or_poll(App *app) {
@@ -7474,7 +7583,8 @@ int main(int argc, char **argv) {
     hem_sim_init(&app.sim, &app.gpu);
     init_view_settings(&app);
     app.log_follow = 1;
-    const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
+    const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0 ||
+                         args.perf_run > 0;
     app.prefs.read_only = scripted;
     /* the field update shape is tuned once per GPU on a worker (fdtd_tune.h), so a first
      * start never waits for it; scripted runs keep the built-in shape */
@@ -7658,7 +7768,12 @@ int main(int argc, char **argv) {
         app.sim.ff_budget = 0.5; /* video time does not depend on wall time */
     }
 
-    if (args.smoke_frames > 0 && args.drag_slice) {
+    if (args.perf_run > 0.0) {
+        app.sim.auto_speed = 1; /* the app's own pace, as a user's run */
+        if (app.sim.state == HEM_SIM_READY) {
+            hem_sim_toggle_run(&app.sim);
+        }
+    } else if (args.smoke_frames > 0 && args.drag_slice) {
         app.sim.auto_speed = 1; /* the drag test runs at the app's own pace */
         if (app.sim.state == HEM_SIM_READY) {
             hem_sim_toggle_run(&app.sim);
@@ -7987,6 +8102,20 @@ int main(int argc, char **argv) {
             glfwWaitEventsTimeout(0.05);
             continue;
         }
+        if (frame_can_wait(&app, args.smoke_frames > 0 || args.tour || args.record)) {
+            /* a paced frame: the solver steps, the picture waits for the next drawn frame
+             * (the timeline and particle totals still follow every step) */
+            hem_sim_frame(&app.sim);
+            hem_world_run_frame(&app.world);
+            hem_particles_update(&app.part, &app.sim,
+                                 app.show_particles &&
+                                     (app.w->view_mode == 0 || app.w->view_mode == 3));
+            hem_timeline_capture(&app.tl, &app.sim, app.w->view.axis, app.w->view.index);
+            hem_sim_settle(&app.sim);
+            hem_agent_frame(&app);
+            continue;
+        }
+        const double t_frame_begin = glfwGetTime(); /* pacing counts from frame start to start */
 
         /* while recording, time advances by exactly one video frame per frame */
         const double frame_dt = args.record ? 1.0 / 30.0 : 0.0;
@@ -8118,7 +8247,10 @@ int main(int argc, char **argv) {
             draw_failed = 1;
         }
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
+        app.sim.hold_speed =
+            run_paced(&app) && !(args.smoke_frames > 0 || args.tour || args.record);
         hem_sim_settle(&app.sim);
+        app.sim.hold_speed = 0;
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
         live_transaction(&app, 0); /* the loop's frames present as usual */
         if (present_frame(&app) != 0) {
@@ -8128,6 +8260,11 @@ int main(int argc, char **argv) {
             break;
         }
         ++app.frame;
+        app.view_frames++;
+        app.t_drawn = t_frame_begin;
+        app.input_drawn = app.input_serial;
+        app.mouse_drawn[0] = app.w->mouse_x;
+        app.mouse_drawn[1] = app.w->mouse_y;
         {
             /* the view windows, each with its state in App while it is drawn */
             const int final = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
@@ -8169,6 +8306,42 @@ int main(int argc, char **argv) {
         if (args.tour && tour_done) {
             nk_clear(app.w->nk);
             break;
+        }
+        if (args.perf_run > 0.0) {
+            /* after 2 s for start-up and the speed to settle: frames, view refreshes and steps
+             * per second over perf_run seconds */
+            static double t_p = -1.0;
+            static long v_p = 0;
+            static uint32_t s_p = 0;
+            const double t = glfwGetTime() - app.t_start;
+            if (t_p < 0.0 && t >= 2.0) {
+                t_p = t;
+                v_p = app.view_frames;
+                s_p = hem_sim_step_index(&app.sim);
+            } else if (t_p >= 0.0 &&
+                       (t >= t_p + args.perf_run || app.sim.state != HEM_SIM_RUNNING)) {
+                const double span = t - t_p;
+                const double steps = (double)(hem_sim_step_index(&app.sim) - s_p);
+                HEM_INFO(
+                    "perf run: %.2f s, %.1f frames drawn/s, %.1f steps/s, %.1f Mcell/s, %d steps "
+                    "per frame (display %.0f Hz, paced at %.0f frames/s while running)",
+                    span, (double)(app.view_frames - v_p) / span, steps / span,
+                    steps * (double)app.sim.setup.n / span * 1e-6, app.sim.steps_per_frame,
+                    display_hz(&app), run_fps());
+                const double fps = run_fps();
+                const double drawn = (double)(app.view_frames - v_p) / span;
+                if (fps > 0.0 && display_hz(&app) > fps * 1.05 && drawn > fps * 1.2) {
+                    HEM_FAIL("perf run: %.1f frames drawn a second while running, paced at %.0f",
+                             drawn, fps);
+                    rc = 1;
+                }
+                if (steps <= 0.0) {
+                    HEM_FAIL("perf run: the solver did not step");
+                    rc = 1;
+                }
+                nk_clear(app.w->nk);
+                break;
+            }
         }
         if (args.idle_test > 0.0) {
             /* nothing runs: after 2 s for start-up, count the frames drawn in the window */
