@@ -44,6 +44,7 @@ enum {
     K_MG_RESTRICT,
     K_MG_PROLONG,
     K_MG_DEMEAN,
+    K_VMUL,
     K_COUNT
 };
 
@@ -53,7 +54,7 @@ static const char *const k_entry[K_COUNT] = {
     "axpy",          "xpby",     "scopy",    "scan_block",   "scan_add",      "scan_total",
     "scatter_index", "rng_fill", "flag01",   "transfer_tri", "transfer_cons", "st7_apply",
     "st7_precond",   "vsub",     "mg_apply", "mg_jacobi",    "mg_restrict",   "mg_prolong",
-    "mg_demean"};
+    "mg_demean",     "vmul"};
 
 #define GROUP        256u
 #define SLOTS        2048u /* parameter slots per submit */
@@ -1605,6 +1606,196 @@ int hem_gpu_stencil_mgpcg(HemGpuStencil *st, int zero_x, double rel_tol, int max
     }
     if (rc >= 0 && mg_demean(st, 0, st->x) != 0) {
         rc = -1;
+    }
+    if (rc >= 0 && hem_gpu_num_flush(num) != 0) {
+        rc = -1;
+    }
+    sv.converged = rc == 0;
+    if (stats) {
+        *stats = sv;
+    }
+    return rc;
+}
+
+/* ------------------------------------------------------------------ matrix-free PCG */
+
+struct HemGpuPcg {
+    HemGpuNum *num;
+    uint32_t n;
+    WGPUBuffer x, b, r, z, p, q;
+};
+
+HemGpuPcg *hem_gpu_pcg_create(HemGpuNum *num, uint32_t n, char *err, size_t err_size) {
+    if (n == 0 || (uint64_t)n > (uint64_t)S_PARTIALS * GROUP) {
+        snprintf(err, err_size, "pcg: %u unknowns is out of range", n);
+        return NULL;
+    }
+    HemGpuPcg *s = (HemGpuPcg *)calloc(1, sizeof *s);
+    if (!s) {
+        snprintf(err, err_size, "out of memory");
+        return NULL;
+    }
+    s->num = num;
+    s->n = n;
+    const uint64_t bytes = (uint64_t)n * 4u;
+    s->x = hem_gpu_num_buffer(num, "pcg-x", bytes);
+    s->b = hem_gpu_num_buffer(num, "pcg-b", bytes);
+    s->r = hem_gpu_num_buffer(num, "pcg-r", bytes);
+    s->z = hem_gpu_num_buffer(num, "pcg-z", bytes);
+    s->p = hem_gpu_num_buffer(num, "pcg-p", bytes);
+    s->q = hem_gpu_num_buffer(num, "pcg-q", bytes);
+    if (!s->x || !s->b || !s->r || !s->z || !s->p || !s->q) {
+        snprintf(err, err_size, "pcg: buffer allocation failed");
+        hem_gpu_pcg_destroy(s);
+        return NULL;
+    }
+    return s;
+}
+
+void hem_gpu_pcg_destroy(HemGpuPcg *s) {
+    if (!s) {
+        return;
+    }
+    WGPUBuffer bs[6] = {s->x, s->b, s->r, s->z, s->p, s->q};
+    for (int i = 0; i < 6; ++i) {
+        if (bs[i]) {
+            hem_gpu_num_forget(s->num, bs[i]);
+            wgpuBufferRelease(bs[i]);
+        }
+    }
+    free(s);
+}
+
+WGPUBuffer hem_gpu_pcg_x(const HemGpuPcg *s) {
+    return s->x;
+}
+
+WGPUBuffer hem_gpu_pcg_b(const HemGpuPcg *s) {
+    return s->b;
+}
+
+int hem_gpu_num_vmul(HemGpuNum *num, WGPUBuffer a, WGPUBuffer diag, WGPUBuffer out, uint32_t n) {
+    Params v = params_n(n);
+    return dispatch(num, K_VMUL, a, out, diag, &v, n);
+}
+
+/* z = M^-1 r (the identity without a preconditioner) */
+static int pcg_precond(HemGpuPcg *s, const HemGpuOp *op) {
+    if (op->precond) {
+        return op->precond(op->ctx, s->r, s->z);
+    }
+    if (op->inv_diag) {
+        return hem_gpu_num_vmul(s->num, s->r, op->inv_diag, s->z, s->n);
+    }
+    return hem_gpu_num_copy(s->num, s->r, s->z, s->n);
+}
+
+/* r = b - A x */
+static int pcg_residual(HemGpuPcg *s, const HemGpuOp *op) {
+    Params v = params_n(s->n);
+    if (op->apply(op->ctx, s->x, s->q) != 0) {
+        return -1;
+    }
+    return dispatch(s->num, K_VSUB, s->r, s->b, s->q, &v, s->n);
+}
+
+static int pcg_restart(HemGpuPcg *s, const HemGpuOp *op) {
+    if (pcg_precond(s, op) != 0 || hem_gpu_num_copy(s->num, s->z, s->p, s->n) != 0) {
+        return -1;
+    }
+    return dot_to_slot(s->num, s->r, s->z, s->n, SL_RZ);
+}
+
+static int pcg_iteration(HemGpuPcg *s, const HemGpuOp *op) {
+    HemGpuNum *num = s->num;
+    const uint32_t n = s->n;
+    Params v = params_n(n), cp = params_n(0);
+    Params ax = v, xp = v;
+    ax.u0 = SL_RZ;
+    ax.u1 = SL_PQ;
+    xp.u0 = SL_RZN;
+    xp.u1 = SL_RZ;
+    cp.u0 = SL_RZ;
+    cp.u1 = SL_RZN;
+    if (op->apply(op->ctx, s->p, s->q) != 0 || dot_to_slot(num, s->p, s->q, n, SL_PQ) != 0) {
+        return -1;
+    }
+    ax.omega = 1.0f;
+    if (dispatch(num, K_AXPY, s->x, s->p, NULL, &ax, n) != 0) {
+        return -1;
+    }
+    ax.omega = -1.0f;
+    if (dispatch(num, K_AXPY, s->r, s->q, NULL, &ax, n) != 0 || pcg_precond(s, op) != 0 ||
+        dot_to_slot(num, s->r, s->z, n, SL_RZN) != 0 ||
+        dispatch(num, K_XPBY, s->p, s->z, NULL, &xp, n) != 0 ||
+        dispatch(num, K_SCOPY, NULL, NULL, NULL, &cp, 1) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int hem_gpu_pcg_solve(HemGpuPcg *s, const HemGpuOp *op, int zero_x, double rel_tol, int max_iter,
+                      HemSolveStats *stats) {
+    HemGpuNum *num = s->num;
+    HemSolveStats sv = {0, 0.0, 0};
+    const uint32_t n = s->n;
+    int rc = num->failed || max_iter < 0 || !op || !op->apply ? -1 : 1;
+    double bb = 0.0;
+    if (rc == 1 && zero_x && hem_gpu_num_zero(num, s->x, n) != 0) {
+        rc = -1;
+    }
+    if (rc == 1 && hem_gpu_num_sumsq(num, s->b, n, &bb) != 0) {
+        rc = -1;
+    }
+    const double bnorm = sqrt(bb);
+    if (rc == 1 && bnorm == 0.0) {
+        rc = hem_gpu_num_zero(num, s->x, n) != 0 ? -1 : 0;
+    }
+    if (rc == 1 && (pcg_residual(s, op) != 0 || pcg_restart(s, op) != 0)) {
+        rc = -1;
+    }
+    const int check = 10;
+    for (int it = 0; rc == 1 && it < max_iter; ++it) {
+        if (pcg_iteration(s, op) != 0) {
+            rc = -1;
+            break;
+        }
+        sv.iterations = it + 1;
+        if ((it + 1) % check != 0 && it + 1 != max_iter) {
+            continue;
+        }
+        double rr = 0.0;
+        if (hem_gpu_num_sumsq(num, s->r, n, &rr) != 0) {
+            rc = -1;
+            break;
+        }
+        if (sqrt(rr) > rel_tol * bnorm) {
+            continue;
+        }
+        /* confirm with the true residual; restart from it when the recurrence has drifted */
+        double tt = 0.0;
+        if (pcg_residual(s, op) != 0 || hem_gpu_num_sumsq(num, s->r, n, &tt) != 0) {
+            rc = -1;
+            break;
+        }
+        sv.rel_residual = sqrt(tt) / bnorm;
+        if (sv.rel_residual <= rel_tol) {
+            rc = 0;
+            break;
+        }
+        if (pcg_restart(s, op) != 0) {
+            rc = -1;
+            break;
+        }
+    }
+    if (rc == 1) {
+        double tt = 0.0;
+        if (pcg_residual(s, op) != 0 || hem_gpu_num_sumsq(num, s->r, n, &tt) != 0) {
+            rc = -1;
+        } else {
+            sv.rel_residual = sqrt(tt) / bnorm;
+            rc = sv.rel_residual <= rel_tol ? 0 : 1;
+        }
     }
     if (rc >= 0 && hem_gpu_num_flush(num) != 0) {
         rc = -1;

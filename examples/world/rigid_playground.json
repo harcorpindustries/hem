@@ -1,0 +1,48 @@
+{
+  "schema_version": 2,
+  "name": "Rigid bodies: a pendulum, a double pendulum, a bouncing ball and a sliding crate",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "world": { "window": 0.02, "end_time": 5 },
+  "environment": { "gravity": { "model": "uniform", "vector": [0, 0, -9.80665] } },
+  "materials": [ { "name": "steel", "library": "structural_steel" },
+                 { "name": "rubber", "eps_r": 3, "mechanical": { "density": 1100 } },
+                 { "name": "oak", "eps_r": 2, "mechanical": { "density": 700 } } ],
+  "objects": [
+    { "name": "rod", "type": "box", "material": "steel",
+      "min": [-1.01, -0.01, 0.5], "max": [-0.99, 0.01, 1.0] },
+    { "name": "arm1", "type": "box", "material": "oak",
+      "min": [0, -0.02, 0.98], "max": [0.4, 0.02, 1.02] },
+    { "name": "arm2", "type": "box", "material": "oak",
+      "min": [0.4, -0.02, 0.98], "max": [0.7, 0.02, 1.02] },
+    { "name": "ball", "type": "sphere", "material": "rubber",
+      "center": [1.2, 0.6, 1.2], "radius": 0.06 },
+    { "name": "crate", "type": "box", "material": "oak",
+      "min": [-1.3, -0.8, 0.0], "max": [-1.0, -0.5, 0.2] },
+    { "name": "post", "type": "cylinder", "material": "steel",
+      "center": [0.9, -0.6, 0], "radius": 0.05, "height": 0.4, "axis": "z" }
+  ],
+  "regions": [ { "name": "room", "min": [-1.6, -1.2, -0.05], "max": [1.6, 1.2, 1.6],
+                 "cell": 0.05 } ],
+  "physics": [
+    { "name": "bodies", "kind": "rigid", "region": "room", "gravity": "environment",
+      "time_step": 5e-4, "ground": true, "ground_height": 0, "record_interval": 0.01,
+      "bodies": [
+        { "entity": "rod", "orientation": [0.9238795325112867, 0, 0.3826834323650898, 0],
+          "position": [-1.1767766952966369, 0, 0.8232233047033631] },
+        { "entity": "arm1" },
+        { "entity": "arm2" },
+        { "entity": "ball", "velocity": [-0.8, 0, 0], "restitution": 0.85, "friction": 0.8 },
+        { "entity": "crate", "velocity": [2.5, 1.0, 0], "friction": 0.4, "restitution": 0.2 },
+        { "entity": "post", "motion": "fixed" }
+      ],
+      "joints": [
+        { "name": "pivot", "kind": "hinge", "body": "rod", "anchor": [-1, 0, 1],
+          "axis": [0, 1, 0] },
+        { "name": "shoulder", "kind": "hinge", "body": "arm1", "anchor": [0, 0, 1],
+          "axis": [0, 1, 0] },
+        { "name": "elbow", "kind": "ball", "body": "arm2", "other": "arm1",
+          "anchor": [0.4, 0, 1] }
+      ] }
+  ]
+}
