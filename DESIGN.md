@@ -2291,10 +2291,10 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 ### Results views
 
 - **View switch:** a segmented control in the viewport's top-right corner switches between
-  **Slice**, **3D**, **Far field**, **S-parameters**, **Photons** and **Sound**
-  (`src/app/results.c`). It is 540 px wide, narrower in a narrow viewport, where the labels
-  shorten to Slice / 3D / Far / S-par. / Phot. / Sound. The other
-  views replace the field slice and keep the same rounded card behind them.
+  **Slice**, **3D**, **Far field**, **S-parameters**, **Photons**, **Sound**, **Flow** and
+  **Structures** (`src/app/results.c`). It is 680 px wide, narrower in a narrow viewport;
+  below 640 px the labels shorten to Slice / 3D / Far / S-par. / Phot. / Sound / Flow /
+  Struct. The other views replace the field slice and keep the same rounded card behind them.
 - **Flow view** (`src/app/flow_view.c`): its quantity list holds only what the module publishes,
   so a compressible run adds **Mach number** (viridis, like every magnitude) and its side bar
   swaps the lattice Boltzmann solver's relaxation time for the density range (kg/m³), the sound
@@ -2358,6 +2358,32 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     rebuilds the world.
   - Empty states: no acoustics module in the scene (the hint names
     `examples/world/acoustics_room.json`), and no sound recorded yet.
+- **Structures** (`src/app/struct_view.c`, its model in `struct_model.c`), the scene's
+  structures module (docs/physics/structures.md, "In the app"):
+  - The run bar of the Sound view, then the controls in groups that flow left to right onto
+    as many rows as the view's width needs: **Show** (a combo of the twelve quantities),
+    **Plane** (a segmented x / y / z) with its position (a value field in metres),
+    **Deformed shape** (a switch), **Scale** (a value field) with **Auto** (primary while the
+    scale is automatic, secondary once one is typed), and for a modal analysis **Mode** (a combo
+    of the modes with their frequencies). The value fields have accessible names of their
+    own ("Plane position", "Deformation scale"); the others are named by their labels.
+  - The plane in a `WELL` card, a pixel per cell in the Flow view's colour maps, void cells
+    empty. With the deformed shape the card fills the plot area, the plane keeps 12 % of its
+    size free on each side, its undeformed picture is drawn at alpha 56 and the deformed one
+    over it as one filled quad per block of cells (at most 2,500, so the draw list stays within
+    16-bit indices) whose corners move by the mean in-plane displacement of the cells around
+    them times the scale, clipped to the card.
+  - The colour bar, the axes chip and the hover readout as in the Flow view; the readout names
+    the module, the quantity, the plane and the scale when nothing is hovered.
+  - A side bar (when the view is wider than 720 px) in a `HEADER` card: the module's name in
+    title colour, then rows of dim keys and text values (analysis, solid cells and device,
+    steps or solves, energy, the largest displacement and von Mises stress) and for a modal
+    analysis **Natural frequencies**, one row per mode, the one shown in title colour and
+    marked "(shown)" in words.
+  - The mode picker edits the scene (`mode_shown`), so it is one undo step; the other controls
+    are view settings, like the Flow view's.
+  - Empty state: no structures module in the scene (the hint names
+    `examples/world/struct_bracket.json`).
 - **Plot styling:** plot wells use `#0C0F0E`, grid lines `#1C2420` with a brighter
   `#27312C` for outer rings and axes, and labels use the small font in text dim. The probe
   plot in the Simulation panel uses the same well (6 px radius, no outline), grid and
@@ -2744,8 +2770,8 @@ AT-SPI (Orca) on Linux. User instructions are in
   - the top bar's time, step and speed are plain labels, so a running simulation does not
     talk over everything.
 - **Text alternatives** (`hem_a11y_ui_plot()`, `hem_a11y_ui_image()`): the field view, the
-  3D view (objects, field and slice, volume, camera), the Flow plane and the photon detector
-  are images described in words. Every plot's description names its series, the axes with
+  3D view (objects, field and slice, volume, camera), the Flow and Structures planes and the
+  photon detector are images described in words. Every plot's description names its series, the axes with
   their units, each series' range and its peak and where; under it a table holds the data
   (12 rows spread over it; File > Export has every point). Side-bar numbers are labels.
 - **The adapters** are `src/app/a11y_adapter_macos.c`, `_windows.c` and `_linux.c`. Each is
