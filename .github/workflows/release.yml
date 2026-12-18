@@ -109,6 +109,20 @@ jobs:
             cp build/libaccesskit.* "dist/$pkg/" # screen readers (found through hem's rpath)
           fi
           cp README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md "dist/$pkg/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp build-icons/hem-doc.ico "dist/$pkg/" # the .hem document icon (hem.iss registers it)
+          fi
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            # the menu entry and the .hem file type: install-desktop.sh puts them in place
+            share="dist/$pkg/share"
+            mkdir -p "$share/applications" "$share/mime/packages" \
+              "$share/icons/hicolor/256x256/apps" "$share/icons/hicolor/256x256/mimetypes"
+            cp packaging/linux/hem.desktop "$share/applications/"
+            cp packaging/linux/harcorp-hem.xml "$share/mime/packages/"
+            cp build-icons/icon_256.png "$share/icons/hicolor/256x256/apps/hem.png"
+            cp build-icons/doc_256.png "$share/icons/hicolor/256x256/mimetypes/application-vnd.harcorp.hem.png"
+            cp packaging/linux/install-desktop.sh "dist/$pkg/"
+          fi
           cp -R examples "dist/$pkg/examples"
           cp build/_deps/fonts-*/OFL.txt "dist/$pkg/LICENSE-JetBrainsMono-OFL.txt"
           cp build/_deps/inter-*/OFL.txt "dist/$pkg/LICENSE-Inter-OFL.txt" 2>/dev/null || true
@@ -162,6 +176,12 @@ jobs:
             "$mnt/HEM.app/Contents/MacOS/hem-cli" --version
             "$mnt/HEM.app/Contents/MacOS/hem-mcp" --version
             test -f "$mnt/HEM.app/Contents/Resources/hem.icns"
+            # the .hem type: exported, owned, with its document icon (docs/hem-format.md)
+            test -f "$mnt/HEM.app/Contents/Resources/hem-doc.icns"
+            plist="$mnt/HEM.app/Contents/Info.plist"
+            plutil -extract UTExportedTypeDeclarations.0.UTTypeIdentifier raw "$plist" | grep -qx com.harcorpindustries.hem.project
+            plutil -extract CFBundleDocumentTypes.0.LSHandlerRank raw "$plist" | grep -qx Owner
+            plutil -extract CFBundleDocumentTypes.1.LSHandlerRank raw "$plist" | grep -qx Alternate
             test -d "$mnt/HEM.app/Contents/Resources/examples"
             codesign --verify --deep --strict "$mnt/HEM.app"
             # the screen-reader library: in Frameworks, named by @rpath, signed, and loaded
@@ -185,6 +205,22 @@ jobs:
             readelf -d build/hem | grep -E 'R(UN)?PATH' | grep -q 'ORIGIN'
             tar -tzf dist/hem-v*-linux-x86_64.tar.gz > tar-list.txt # (grep -q would cut tar off)
             grep -q '/libaccesskit.so$' tar-list.txt
+            # the .hem file type: in the AppImage for integration tools, and from the tarball
+            # through install-desktop.sh into a scratch data folder (docs/hem-format.md)
+            test -f "$x/squashfs-root/usr/share/mime/packages/harcorp-hem.xml"
+            grep -qx 'MimeType=application/vnd.harcorp.hem;' "$x/squashfs-root/hem.desktop"
+            sudo apt-get install -y -qq shared-mime-info desktop-file-utils libxml2-utils > /dev/null
+            xmllint --noout packaging/linux/harcorp-hem.xml
+            desktop-file-validate packaging/linux/hem.desktop
+            t=$(mktemp -d)
+            tar -xzf dist/hem-v*-linux-x86_64.tar.gz -C "$t"
+            XDG_DATA_HOME="$t/data" sh "$t"/hem-v*/install-desktop.sh
+            grep -q '^application/vnd.harcorp.hem$' "$t/data/mime/types"
+            grep -q 'application/vnd.harcorp.hem:\*\.hem' "$t/data/mime/globs2"
+            grep -q '^Exec=".*/hem" %f$' "$t/data/applications/hem.desktop"
+            XDG_DATA_HOME="$t/data" sh "$t"/hem-v*/install-desktop.sh --uninstall
+            test ! -f "$t/data/applications/hem.desktop"
+            test ! -f "$t/data/mime/packages/harcorp-hem.xml"
           else
             # the screen-reader library beside hem.exe, in the zip and the installer's files
             pkg="hem-v${{ steps.ver.outputs.version }}-${{ matrix.name }}"
@@ -192,6 +228,9 @@ jobs:
             7z l "dist/$pkg.zip" > zip-list.txt
             grep -q "$pkg[/\\]accesskit.dll" zip-list.txt
             "dist/$pkg/hem.exe" --a11y-adapter-test
+            # the installer registers .hem (ProgID HEM.Project) and the uninstaller removes it:
+            # a silent per-user install into a scratch folder, then a silent uninstall
+            pwsh -NoProfile -File packaging/windows/check_assoc.ps1 dist/*-setup.exe
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

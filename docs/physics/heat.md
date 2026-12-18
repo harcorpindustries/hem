@@ -236,6 +236,28 @@ iterations. Runs are deterministic on a given device (reductions add in a fixed 
 checkpoint restores a run bit for bit on either device. A checkpoint whose step count is not a
 whole number in range is refused.
 
+On the GPU the temperatures stay on the device between steps. They come back (one readback
+of theta, and of the enthalpy with phase change) only when something reads them: a coupling,
+a view, a probe, the energy budget, a checkpoint, a property update, the radiation exchange
+or the steady enclosure loop ([fields left on the GPU](../world.md#fields-left-on-the-gpu)).
+Explicit steps read nothing back unless a surface radiates (the stable step then follows the
+hottest cell); up to eight of them are queued on the GPU before the host waits for the oldest.
+The total source power and, without radiation, the explicit stable step are worked out once
+per model upload instead of in every step. `test_lazy_readback` in
+`tests/gpu/test_gpu_heat.c` checks that reading T after every window and only at the end
+gives the same bits, with and without radiation.
+
+Measured on an Apple M3 Pro (Metal, Release build, `hem-cli world` on a 128 x 128 x 64 aluminium
+block of 1 mm cells with a source, convection and a fixed-temperature face, device `gpu`,
+against the build before; three or four runs each, alternating; the checkpoints at the end
+were byte for byte the same): explicit, 100 windows of 20 ms, 3.51, 3.58 and 3.57 s before and
+1.45, 1.44 and 1.29 s after; explicit, 200 windows of 2 ms (one step each), 4.85, 4.86 and
+4.80 s and 0.49, 0.49 and 0.48 s; backward Euler, 40 windows of 20 ms, 4.91, 4.23, 4.88 and
+4.02 s and 3.71, 3.96, 3.76 and 3.77 s (an earlier set of 20 such windows gave 1.98, 1.98
+and 2.33 s against 2.18, 2.17 and 2.19 s: within the noise of these short runs, which is why
+the longer set was run); backward Euler, 20 windows of 2 ms, 0.90, 0.91 and
+0.70 s and 0.68, 0.67 and 0.68 s.
+
 ## Limits
 
 - Conduction only: no fluid flow (Phase 4 adds conjugate heat transfer). Convection is a

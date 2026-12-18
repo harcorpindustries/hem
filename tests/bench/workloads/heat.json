@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "name": "Bench: heat in a powered board (64 x 64 x 16 cells, backward Euler with conjugate gradients on the GPU)",
+  "domain": { "min": 0, "max": 0.128, "cell": 0.004 },
+  "time": { "steps": 1 },
+  "materials": [
+    { "name": "fr4", "eps_r": 4.4,
+      "thermal": { "density": 1850, "conductivity": 0.3, "heat_capacity": 1100, "emissivity": 0.9 } },
+    { "name": "silicon", "eps_r": 11.7,
+      "thermal": { "density": 2330, "heat_capacity": 705, "emissivity": 0.6,
+                   "conductivity": { "T": [300, 350, 400], "value": [148, 119, 99] } } },
+    { "name": "spreader", "library": "copper" }
+  ],
+  "objects": [
+    { "name": "board", "type": "box", "material": "fr4", "min": [0, 0, 0], "max": [0.128, 0.128, 0.008] },
+    { "name": "spreader", "type": "box", "material": "spreader", "min": [0.032, 0.032, 0.008], "max": [0.096, 0.096, 0.016] },
+    { "name": "chip", "type": "box", "material": "silicon", "min": [0.048, 0.048, 0.016], "max": [0.080, 0.080, 0.024] }
+  ],
+  "environment": { "ambient": { "pressure": 101325, "temperature": 298.15 },
+                   "radiation": { "background_temperature": 293.15 } },
+  "world": { "window": 0.1, "end_time": 1 },
+  "regions": [ { "name": "assembly", "min": [0, 0, 0], "max": [0.128, 0.128, 0.032], "cell": 0.002 } ],
+  "physics": [
+    { "name": "heat", "kind": "heat", "region": "assembly", "scheme": "backward_euler", "max_step": 0.01, "device": "gpu",
+      "background": "air", "initial_temperature": 298.15, "property_update": 0.5,
+      "sources": [ { "name": "die", "entity": "chip", "power": 20 } ],
+      "boundaries": [ { "where": "all", "type": "convection", "h": 12 } ] }
+  ]
+}
