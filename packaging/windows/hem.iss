@@ -36,6 +36,8 @@ OutputBaseFilename=hem-v{#AppVersion}-windows-x86_64-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; .hem project files open in HEM (docs/hem-format.md); the shell is told of the change
+ChangesAssociations=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
@@ -47,6 +49,22 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Name: "{group}\HEM"; Filename: "{app}\hem.exe"; WorkingDir: "{userdocs}"
 Name: "{group}\HEM examples"; Filename: "{app}\examples"
 Name: "{autodesktop}\HEM"; Filename: "{app}\hem.exe"; WorkingDir: "{userdocs}"; Tasks: desktopicon
+
+; .hem project files (docs/hem-format.md): the ProgID HEM.Project with its document icon and
+; an Open verb that passes the file to hem.exe, which hands it to a HEM that already runs. In
+; HKCU for a per-user install, HKLM for all users (HKA). The uninstaller removes the ProgID, the
+; extension's link to it and the Open With entry. application/vnd.harcorp.hem is a vendor-tree
+; media type name (RFC 6838) that is not registered with IANA.
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.hem"; ValueType: string; ValueName: ""; ValueData: "HEM.Project"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.hem"; ValueType: string; ValueName: "Content Type"; ValueData: "application/vnd.harcorp.hem"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.hem\OpenWithProgids"; ValueType: string; ValueName: "HEM.Project"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\HEM.Project"; ValueType: string; ValueName: ""; ValueData: "HEM project"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\HEM.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\hem-doc.ico"
+Root: HKA; Subkey: "Software\Classes\HEM.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\hem.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\hem.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "HEM"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\hem.exe\SupportedTypes"; ValueType: string; ValueName: ".hem"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\hem.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\hem.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\hem.exe"; Description: "Launch HEM"; Flags: nowait postinstall skipifsilent

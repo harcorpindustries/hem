@@ -431,7 +431,9 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         const float sigma = blur_px / (float)(2 << level);
         const float taps = ceilf(3.0f * sigma);
         g->taps[i] = (int)taps;
+        g->sigma[i] = sigma;
         set4(g->rect[i], l->x, l->y, l->w, l->h);
+        hem_glass_regions(g->rect[i], g->w, g->h, g->lw, g->lh, level, g->taps[i], &g->reg[i]);
 
         GlassU u;
         memset(&u, 0, sizeof u);
@@ -444,6 +446,7 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         set4(u.f, sh2[1] * scale, sh2[2] * scale, sh2[3] * scale, sh2[4]);
         /* the shadow's reach: its offset and 1.5 blur radii (token-lint: ok: a factor) */
         const float margin = shadow ? (sh1[1] + 1.5f * sh1[2]) * scale : 1.0f;
+        g->margin[i] = margin;
         set4(u.g, shadow ? 1.0f : 0.0f, margin, ease, solidness);
         set4(u.h, (float)g->lw[level], (float)g->lh[level], (float)(2 << level), (float)i);
         set4(u.i, grey, HEM_UI_GLASS_TINT_MIN, HEM_UI_GLASS_TINT, 0.0f);
@@ -500,8 +503,7 @@ void hem_glass_blur(HemGlass *g, WGPUCommandEncoder enc, int i) {
     const int level = g->level_of[i];
     /* only the texels the layer reaches, at every pass: on a software rasterizer a pass costs
      * its texels, and the whole frame at every level for every layer was most of a frame */
-    HemGlassRegions reg;
-    hem_glass_regions(g->rect[i], g->w, g->h, g->lw, g->lh, level, g->taps[i], &reg);
+    const HemGlassRegions reg = g->reg[i];
     if (reg.final.w == 0) {
         return; /* off the frame */
     }
@@ -536,6 +538,146 @@ void hem_glass_blur(HemGlass *g, WGPUCommandEncoder enc, int i) {
     wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
+}
+
+/* a pass over `target` drawn once for each of the layers in `idx` that `pick` takes, each over
+ * its own texels: what full_pass() draws for each, in one pass (the same texels, as the passes
+ * do not read what they write) */
+typedef struct GroupDraw {
+    WGPUBindGroup bind;
+    uint32_t slot;
+    HemGlassRect r;
+} GroupDraw;
+
+static void group_pass(HemGlass *g, WGPUCommandEncoder enc, WGPUTextureView target,
+                       WGPURenderPipeline pipe, const GroupDraw *d, int n) {
+    int any = 0;
+    for (int k = 0; k < n; ++k) {
+        any |= d[k].r.w > 0 && d[k].r.h > 0;
+    }
+    if (!any) {
+        return;
+    }
+    (void)g;
+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    ca.view = target;
+    ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+    ca.loadOp = WGPULoadOp_Load;
+    ca.storeOp = WGPUStoreOp_Store;
+    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rp.colorAttachmentCount = 1;
+    rp.colorAttachments = &ca;
+    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    wgpuRenderPassEncoderSetPipeline(pass, pipe);
+    for (int k = 0; k < n; ++k) {
+        if (d[k].r.w == 0 || d[k].r.h == 0) {
+            continue;
+        }
+        const uint32_t off = d[k].slot * SLOT;
+        wgpuRenderPassEncoderSetScissorRect(pass, d[k].r.x, d[k].r.y, d[k].r.w, d[k].r.h);
+        wgpuRenderPassEncoderSetBindGroup(pass, 0, d[k].bind, 1, &off);
+        wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+    }
+    wgpuRenderPassEncoderEnd(pass);
+    wgpuRenderPassEncoderRelease(pass);
+}
+
+void hem_glass_blur_group(HemGlass *g, WGPUCommandEncoder enc, int first, int count) {
+    int idx[HEM_GLASS_MAX], n = 0, top = -1;
+    for (int i = first; i < first + count && i < g->n; ++i) {
+        if (i >= 0 && g->blur[i] && g->reg[i].final.w > 0) {
+            idx[n++] = i;
+            top = g->level_of[i] > top ? g->level_of[i] : top;
+        }
+    }
+    if (n == 0) {
+        return;
+    }
+    if (g->whole || n == 1) {
+        for (int k = 0; k < n; ++k) { /* --glass-whole and --glass-check: one at a time */
+            hem_glass_blur(g, enc, idx[k]);
+        }
+        return;
+    }
+    GroupDraw d[HEM_GLASS_MAX];
+    /* the halvings, level by level: every layer that goes down to the level, over its texels
+     * (where two layers' texels meet they are the same numbers, from the same frame) */
+    for (int lv = 0; lv <= top; ++lv) {
+        int m = 0;
+        for (int k = 0; k < n; ++k) {
+            if (g->level_of[idx[k]] >= lv) {
+                d[m].bind = lv ? g->level_bind[lv - 1] : g->frame_bind;
+                d[m].slot = 0;
+                d[m].r = g->reg[idx[k]].down[lv];
+                ++m;
+            }
+        }
+        group_pass(g, enc, g->level_view[lv], g->down, d, m);
+    }
+    /* the Gaussian across at each level, then down: every halving is read before a second
+     * pass writes its level */
+    for (int pass_v = 0; pass_v < 2; ++pass_v) {
+        for (int lv = 0; lv <= top; ++lv) {
+            int m = 0;
+            for (int k = 0; k < n; ++k) {
+                const int i = idx[k];
+                if (g->level_of[i] == lv) {
+                    d[m].bind = pass_v ? g->temp_bind[lv] : g->level_bind[lv];
+                    d[m].slot = pass_v ? SLOT_V(i) : SLOT_H(i);
+                    d[m].r = pass_v ? g->reg[i].final : g->reg[i].across;
+                    ++m;
+                }
+            }
+            group_pass(g, enc, pass_v ? g->level_view[lv] : g->temp_view[lv], g->blur_pass, d, m);
+        }
+    }
+    /* each layer's brightest backdrop and tint, into its texel */
+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    ca.view = g->tint_view[g->tint_cur];
+    ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+    ca.loadOp = g->tint_cleared ? WGPULoadOp_Load : WGPULoadOp_Clear;
+    ca.storeOp = WGPUStoreOp_Store;
+    g->tint_cleared = 1;
+    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rp.colorAttachmentCount = 1;
+    rp.colorAttachments = &ca;
+    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    wgpuRenderPassEncoderSetPipeline(pass, g->measure);
+    wgpuRenderPassEncoderSetBindGroup(pass, 1, g->tint_bind[g->tint_cur ^ 1], 0, NULL);
+    for (int k = 0; k < n; ++k) {
+        const int i = idx[k];
+        const uint32_t off = SLOT_GLASS(i) * SLOT;
+        wgpuRenderPassEncoderSetViewport(pass, (float)i, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f);
+        wgpuRenderPassEncoderSetBindGroup(pass, 0, g->level_bind[g->level_of[i]], 1, &off);
+        wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+    }
+    wgpuRenderPassEncoderEnd(pass);
+    wgpuRenderPassEncoderRelease(pass);
+}
+
+void hem_glass_reads(const HemGlass *g, int i, float out[4]) {
+    const HemGlassRect r =
+        i >= 0 && i < g->n && g->blur[i] ? g->reg[i].frame : (HemGlassRect){0, 0, 0, 0};
+    set4(out, (float)r.x, (float)r.y, (float)r.w, (float)r.h);
+}
+
+void hem_glass_covers(const HemGlass *g, int i, float out[4]) {
+    if (i < 0 || i >= g->n) {
+        set4(out, 0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
+    /* the quad vs_glass draws, and a px for the rasterizer's rounding */
+    const float m = g->margin[i] + 1.0f;
+    set4(out, g->rect[i][0] - m, g->rect[i][1] - m, g->rect[i][2] + 2.0f * m,
+         g->rect[i][3] + 2.0f * m);
+}
+
+int hem_glass_can_share(const HemGlass *g, int i, int j) {
+    if (i < 0 || j < 0 || i >= g->n || j >= g->n || !g->blur[i] || !g->blur[j]) {
+        return 0;
+    }
+    return g->level_of[i] != g->level_of[j] ||
+           (g->taps[i] == g->taps[j] && g->sigma[i] == g->sigma[j]);
 }
 
 void hem_glass_draw(HemGlass *g, WGPURenderPassEncoder pass, int i) {

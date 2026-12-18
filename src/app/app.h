@@ -148,6 +148,15 @@ typedef struct App {
     double t_loop_frame; /* glfwGetTime the frame loop last started a frame */
     long modal_frames;   /* frames drawn by the modal tick while the loop was held */
     double t_live_drawn; /* glfwGetTime a resize callback last drew a frame */
+    /* view pacing while a run goes on (DESIGN.md "Frame pacing during a run"): frames whose
+     * picture would only show more steps are left out above the pacing rate */
+    unsigned long input_serial; /* grows with every input event of the main window */
+    unsigned long input_drawn;  /* input_serial when the last frame was drawn */
+    double mouse_drawn[2];      /* the pointer when the last frame was drawn */
+    double t_drawn;             /* glfwGetTime of the last frame drawn */
+    double display_hz;          /* refresh rate of the window's display (0: unknown) */
+    double t_display_hz;        /* when display_hz was read */
+    long view_frames;           /* frames drawn (the loop's, not the resize callbacks') */
     int request_reload, request_demo, request_load;
     int request_apply, request_revert, request_save;
     int request_export_fields, request_export_probes;
@@ -217,6 +226,7 @@ typedef struct App {
     int request_run;    /* Run / Pause (Space): applies pending edits before running */
     int request_step;   /* Step once (applies pending edits first) */
     int request_reset;  /* Reset fields (R): asks first when a run would be lost */
+    int run_activity;   /* the run activity is held (platform/activity.h) */
     float forced_scale; /* > 0: UI scale from --scale instead of the display's */
 
     char notice[192];       /* short message over the viewport (exports, warnings) */

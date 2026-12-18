@@ -30,6 +30,7 @@ typedef struct Field {
     int dims[7];
     float *data;
     int coupling; /* required fields: the coupling that fills it, else -1 */
+    int pending;  /* the module holds newer values (on its GPU): provide them before reading */
 } Field;
 
 typedef struct Couple {
@@ -79,6 +80,13 @@ uint32_t hem_crc32(uint32_t crc, const void *data, size_t n);
  * in [0, max), with max the largest value of the integer type it goes back into (LONG_MAX,
  * INT_MAX), so the conversion is defined; 0 for anything else (NaN, negative, too large). */
 int hem_ckpt_count_ok(double v, double max);
+
+/* A module's provided field is behind the module (its values are still on the GPU): the world
+ * asks the module's provide callback for them before anything reads the field. */
+void hem_world_field_pending(HemWorld *w, int field);
+/* Bring every pending field up to date (a reader outside the world is about to look, or the
+ * host waits for the GPU work queued so far). 0 or -1. */
+int hem_world_sync(HemWorld *w);
 
 /* Set the world's error message; returns -1. */
 int hem_world_fail(HemWorld *w, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);

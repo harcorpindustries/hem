@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.10.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.11.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+# macOS: Objective-C for the Metal benchmark (tests/bench/bench_metal.m); enabled here because
+# a language enabled only in a subdirectory is not set up everywhere CMake needs it
+if(APPLE)
+  enable_language(OBJC)
+endif()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -20,6 +25,9 @@ option(HEM_TSAN "Build with ThreadSanitizer (GCC/Clang; not with HEM_SANITIZE)" 
 option(HEM_ANALYZE "MSVC: run the code analyser (/analyze) on first-party code" OFF)
 option(HEM_HARDEN "Build with hardening flags (stack protector, FORTIFY_SOURCE, CFG)" ON)
 option(HEM_FUZZ "Link the fuzz targets (tests/fuzz) with a fuzzing engine (ClusterFuzzLite)" OFF)
+# macOS: CPU FFTs through the Accelerate framework's vDSP (src/numerics/fft.c); off, or on
+# other systems, they use the portable transform
+option(HEM_ACCELERATE "macOS: use the Accelerate framework for CPU FFTs" ON)
 set(HEM_FUZZ_ENGINE "-fsanitize=fuzzer" CACHE STRING "HEM_FUZZ: link flags of the fuzzing engine")
 set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (packaging)")
 
@@ -68,6 +76,8 @@ set(HEM_CORE_SOURCES
   src/gpu/gpu_context.c
   src/gpu/gpu_selftest.c
   src/gpu/readback.c
+  src/gpu/gpu_tune.c
+  src/platform/config_dir.c
   src/scene/scene.c
   src/scene/scene_json.c
   src/scene/scene_json_write.c
@@ -83,6 +93,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/pic_gpu.c
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
+  src/fdtd/fdtd_tune.c
   src/fdtd/fdtd_multi.c
   src/fdtd/nf2ff.c
   src/fdtd/dft_decim.c
@@ -100,6 +111,7 @@ set(HEM_CORE_SOURCES
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
+  src/platform/activity.c
   src/io/scroll_input.c
   src/io/click_queue.c
   src/schema/options.c
@@ -107,6 +119,7 @@ set(HEM_CORE_SOURCES
   src/schema/sets_world.c
   src/io/text_safe.c
   src/io/parse_num.c
+  src/numerics/fft.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
   src/numerics/stencil.c
@@ -187,6 +200,10 @@ target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_c
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
+if(APPLE AND HEM_ACCELERATE)
+  target_compile_definitions(hem_core PRIVATE HEM_HAVE_ACCELERATE)
+  target_link_libraries(hem_core PUBLIC "-framework Accelerate")
+endif()
 hem_set_warnings(hem_core)
 
 # ---------------------------------------------------------------- shared library (SDK)
@@ -197,13 +214,20 @@ endif()
 # ---------------------------------------------------------------- cli
 # the CLI is a client of the public API only (no access to src/)
 # Windows: version resource (company, product, copyright) in each executable
+# and the command line read as UTF-16 and converted to UTF-8 (src/platform/cmdline_utf8.c),
+# with a manifest that makes UTF-8 the process code page, so paths with any characters open
 function(hem_version_resource target name description)
+  target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/cmdline_utf8.c)
   if(WIN32)
     set(HEM_RC_NAME "${name}")
     set(HEM_RC_DESCRIPTION "${description}")
     configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/version.rc.in
                    ${CMAKE_BINARY_DIR}/${name}_version.rc @ONLY)
     target_sources(${target} PRIVATE ${CMAKE_BINARY_DIR}/${name}_version.rc)
+    if(MSVC)
+      target_sources(${target} PRIVATE ${CMAKE_SOURCE_DIR}/packaging/windows/utf8.manifest)
+    endif()
+    target_link_libraries(${target} PRIVATE shell32)
   endif()
 endfunction()
 
@@ -308,6 +332,7 @@ if(HEM_BUILD_APP)
     src/app/brand_fit.c
     src/app/commands.c
     src/app/edit.c
+    src/app/frame_prof.c
     src/app/glass.c
     src/app/glass_region.c
     src/app/glass_tint.c
@@ -349,6 +374,7 @@ if(HEM_BUILD_APP)
     src/platform/gestures.c
     src/platform/os_prefs.c
     src/platform/modal_tick.c
+    src/platform/open_docs.c
     src/platform/paths.c
     src/platform/surface_glfw.c
   )
@@ -398,10 +424,14 @@ if(HEM_BUILD_APP)
   if(WIN32)
     # the system's display settings (src/platform/os_prefs.c): registry and SystemParametersInfo
     target_link_libraries(hem PRIVATE advapi32 user32)
+    # files opened from Explorer handed to the HEM that runs (src/platform/open_docs_win32.c)
+    target_sources(hem PRIVATE src/platform/open_docs_win32.c)
   endif()
   if(APPLE)
     # the menus in the system menu bar (Objective-C runtime from C)
     target_sources(hem PRIVATE src/platform/menubar_macos.c)
+    # files opened from Finder and the Dock (src/platform/open_docs_macos.c)
+    target_sources(hem PRIVATE src/platform/open_docs_macos.c)
     target_link_libraries(hem PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework Metal" objc)
   endif()
   hem_set_warnings(hem)
