@@ -68,6 +68,8 @@ set(HEM_CORE_SOURCES
   src/gpu/gpu_context.c
   src/gpu/gpu_selftest.c
   src/gpu/readback.c
+  src/gpu/gpu_tune.c
+  src/platform/config_dir.c
   src/scene/scene.c
   src/scene/scene_json.c
   src/scene/scene_json_write.c
@@ -83,6 +85,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/pic_gpu.c
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
+  src/fdtd/fdtd_tune.c
   src/fdtd/fdtd_multi.c
   src/fdtd/nf2ff.c
   src/fdtd/dft_decim.c

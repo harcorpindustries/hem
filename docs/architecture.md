@@ -388,6 +388,24 @@ the box) was read in 67, 70 and 74 ms and in 48, 56 and 63 ms; the whole save is
 compression and did not change measurably. The field kernels kept their speed on the mappable
 buffers (`bench_gpu box`: 211 steps/s both ways), and every digest was the same.
 
+Workgroup shapes are tuned per GPU (`src/gpu/gpu_tune.c`, `src/fdtd/fdtd_tune.c`). The first
+FDTD run on a hardware GPU (in the app: a worker thread at start, so nothing waits) times the
+field updates in each candidate shape on a throw-away box and keeps the fastest when it beats
+the built-in 8 x 8 x 4 by 3 % or more. The result
+goes to `gpu-tuning.json` in the settings folder, under a key naming the adapter, vendor,
+backend, driver and HEM version, so a new driver or a new HEM is timed again. The shapes only
+regroup threads that each update their own node, so every shape gives bit-identical fields
+(`gpu.vs_cpu`, `gpu.tune`). Software adapters keep the built-in shape. `HEM_GPU_TUNE=0` turns
+tuning off, `force` tunes again on each start, and `HEM_FIELD_WG=x,y,z` sets a shape for
+benchmarks. `hem-cli gpu-tune`, the MCP tool `gpu_tune` and Settings > Device show the shape
+in use and tune again.
+
+The fields stay in x-fastest order (`i + nx (j + ny k)`). A bricked layout (bricks of 4 x 4 x 4
+to 32 x 4 x 4 nodes, each brick contiguous) was measured against it on an Apple M3 Pro with a
+stand-alone Yee update of 7.1 M and 16.8 M nodes: the best brick ran at 91.5 steps/s against
+93.3 for the x-fastest order with a 32 x 8 x 1 workgroup at 16.8 M nodes, and within 2 % at
+7.1 M nodes, so it was not adopted.
+
 ### Interface view
 
 | Interface | Audience | Stability | Defined in | Parity check |

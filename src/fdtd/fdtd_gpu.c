@@ -1,8 +1,8 @@
 #include "fdtd/fdtd_gpu.h"
 
 #include "fdtd/dft_decim.h"
+#include "fdtd/fdtd_tune.h"
 #include "hem/hem.h"
-#include "io/parse_num.h"
 #include "io/run_state.h"
 
 #include <math.h>
@@ -40,22 +40,6 @@ typedef struct GpuMonitor {
     uint32_t code[8];
     uint32_t fslot[8]; /* column of each frequency in the phasor table */
 } GpuMonitor;
-
-/* "8,8,4"-style shape from HEM_FIELD_WG, else the default; at most 256 threads (the WebGPU
- * minimum every device allows). */
-static void field_wg(uint32_t wg[3]) {
-    wg[0] = HEM_FIELD_WG_X;
-    wg[1] = HEM_FIELD_WG_Y;
-    wg[2] = HEM_FIELD_WG_Z;
-    const char *env = getenv("HEM_FIELD_WG");
-    int v[3];
-    if (env && hem_parse_ints(env, ',', 1, 256, v, 3) == 0 && v[2] <= 64 &&
-        v[0] * v[1] * v[2] <= 256) {
-        wg[0] = (uint32_t)v[0];
-        wg[1] = (uint32_t)v[1];
-        wg[2] = (uint32_t)v[2];
-    }
-}
 
 /* The solver shader with the field updates' workgroup shape filled in (malloc'd). */
 static char *field_shader(const uint32_t wg[3]) {
@@ -294,7 +278,11 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->max_groups = gpu->limits.maxComputeWorkgroupsPerDimension
                         ? gpu->limits.maxComputeWorkgroupsPerDimension
                         : 65535u;
-    field_wg(g->wg);
+    const HemFieldShapeSource shape = hem_fdtd_field_shape(gpu, g->wg);
+    if (shape != HEM_SHAPE_BUILTIN && shape != HEM_SHAPE_SET) {
+        HEM_INFO("fdtd: field updates in %ux%ux%u workgroups (%s)", g->wg[0], g->wg[1], g->wg[2],
+                 hem_fdtd_shape_source_name(shape));
+    }
     g->tiling = gpu->tiling;
     if (g->tiling) {
         /* the tiled kernels' shape is fixed: the tile is the workgroup */

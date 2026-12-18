@@ -52,6 +52,11 @@ typedef struct HemGpu {
      * copy. 0 elsewhere: the portable path copies into a staging buffer first. */
     int direct_read;
     int want_direct; /* from HemGpuOptions: ask for it when the adapter can */
+
+    uint32_t field_wg[3]; /* FDTD field update shape to use (tests, the tuner); 0: tuned or
+                           * built-in (fdtd_tune.c) */
+    int tuning;           /* the tuner is timing on this device: no nested tuning */
+    int no_auto_tune;     /* never tune while a solver starts (the app tunes on a worker) */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,

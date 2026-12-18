@@ -1652,7 +1652,11 @@ outside, or the click that opened the sheet, never closes one.
   left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
   `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
   right, each a toggle or a labelled combo with a dim note under it. Every setting here also
-  has its menu item; the card gathers them in one place.
+  has its menu item; the card gathers them in one place. Device also shows the workgroup
+  shape the field updates use on this GPU ("32 x 8 x 1 (tuned (cached))") with a secondary
+  **Tune again** button, which forgets the GPU's entry and times the shapes again on a worker
+  thread. HEM tunes each new GPU the same way when it starts, so a first start never waits;
+  runs started meanwhile use the built-in 8 x 8 x 4 and later ones the tuned shape.
 - **Validation report** (Help menu, `--sheet validation`): a 900 px card listing every
   validation case (docs/validation.md) in 26 px rows: the case id in mono title colour, its
   status (PASS in accent, FAIL or ERROR in alert, "not run" dim) and, dim, the standard's
