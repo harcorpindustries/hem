@@ -69,10 +69,11 @@
 #define HEM_UI_TITLE_BASELINE HEM_UI_S1    /* a section title's text above its row's bottom */
 
 /* ---- widgets (ui_widgets.c) --------------------------------------------------------------- */
-#define HEM_UI_ICON_SM         10.0f /* icons in buttons and combos, the chevrons */
-#define HEM_UI_ICON_LABEL_GAP  7.0f  /* an icon to its label in a button */
-#define HEM_UI_STATUS_PATCH    3.0f  /* the solid patch round a status mark on glass */
-#define HEM_UI_SEG_INSET       3.0f  /* the segmented control's track to its selected segment */
+#define HEM_UI_ICON_SM         10.0f     /* icons in buttons and combos, the chevrons */
+#define HEM_UI_ICON_LABEL_GAP  7.0f      /* an icon to its label in a button */
+#define HEM_UI_STATUS_PATCH    3.0f      /* the solid patch round a status mark on glass */
+#define HEM_UI_SEG_INSET       3.0f      /* the segmented control's track to its selected segment */
+#define HEM_UI_SEG_PAD_X       HEM_UI_S3 /* ... a content-sized segment's label to its sides */
 #define HEM_UI_SWITCH_INSET    HEM_UI_NUDGE /* a switch's track to its knob */
 #define HEM_UI_FOCUS_R_SWITCH  HEM_UI_NUDGE /* the focus ring's radius round a switch row */
 #define HEM_UI_LINK_LINE       1.0f /* a link's underline (times the scale, at least 1 px) */
@@ -232,8 +233,6 @@
 #define HEM_UI_TOAST_MARGIN       28.0f /* a notice to the view's sides, together */
 
 /* ---- result plots (results.c, sound_view.c, flow_view.c, photons_view.c, particles_view.c) */
-#define HEM_UI_RESULTS_TABS_W     680.0f /* the result tabs (eight) */
-#define HEM_UI_RESULTS_TABS_SHORT 640.0f /* ... short names under this width */
 #define HEM_UI_RESULTS_TABS_MIN   240.0f /* ... beside the view tabs only with this much room */
 #define HEM_UI_PLOT_TOOL_H        26.0f  /* a plot's tool row */
 #define HEM_UI_PLOT_TOOL_W        120.0f /* ... a combo in it */

@@ -653,6 +653,11 @@ int hem_app_selection_valid(const App *app);
 void hem_results_tabs(App *app);
 /** Where the view tabs are (top right of the viewport); other overlays keep clear of it. */
 HemRect hem_results_tabs_rect(const App *app);
+/** Rows the view tabs take: 1, or 2 when the view is too narrow for all eight names. */
+int hem_results_tabs_rows(const App *app);
+/** The view tabs' names and each one's rectangle, as hem_results_tabs draws them (the layout
+ *  checks, --layout-out); returns how many (8), or 0 before the font is there. */
+int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[8]);
 void hem_results_view(App *app);
 
 /** Default slice placement for the loaded scene (plane through the first source). */

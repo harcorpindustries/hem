@@ -1311,6 +1311,12 @@ if(HEM_BUILD_APP)
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/hidpi_layout.py
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/hidpi-display)
     set_tests_properties(gui.hidpi_layout PROPERTIES LABELS "gui" TIMEOUT 900)
+    # the view tabs show their whole names: one row at the default size (1x and 2x), two rows
+    # of four in a narrow view, never a shortened name (DESIGN.md, "Results views")
+    add_test(NAME gui.view_tabs
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/view_tabs.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/view-tabs)
+    set_tests_properties(gui.view_tabs PROPERTIES LABELS "gui" TIMEOUT 900)
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4

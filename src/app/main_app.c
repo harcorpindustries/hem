@@ -1315,11 +1315,11 @@ static void compute_layout(App *app) {
     const HemRect v = app->w->r_view;
     const float fh =
         app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
-    /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
-     * the tabs then the header under them; bottom band: the colour bar with the timeline
-     * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
-     * covers it at zoom 1. */
-    const float tabs_band = (HEM_UI_INSET_Y + HEM_UI_VIEW_TABS_H) * s;
+    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap) with the two header lines
+     * beside them, or, narrow, the tabs then the header under them; bottom band: the colour
+     * bar with the timeline beside it, or, narrow, the timeline above it. The slice fits
+     * between, so nothing covers it at zoom 1. */
+    const float tabs_band = HEM_UI_INSET_Y * s + hem_results_tabs_rect(app).h; /* 1 or 2 rows */
     const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
                                                   HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
                                             : tabs_band + fh + HEM_UI_S3 * s;
@@ -6902,7 +6902,30 @@ static int write_layout(const App *app, const char *path) {
         fprintf(f, "%s\n    \"%s\": [%.2f, %.2f, %.2f, %.2f]", k ? "," : "", rects[k].name,
                 (double)r.x, (double)r.y, (double)r.w, (double)r.h);
     }
-    fprintf(f, "\n  },\n  \"windows\": [");
+    fprintf(f, "\n  },\n");
+    /* the view tabs: their rows, and each name's width beside the segment it is drawn in, so
+     * the layout checks see that every name is shown whole (tests/gui/view_tabs.py) */
+    {
+        const char *const *names = NULL;
+        struct nk_rect seg[8];
+        const int nt = hem_results_tabs_layout(app, &names, seg);
+        const struct nk_user_font *uf = w->nk->style.font;
+        const HemRect tr = hem_results_tabs_rect(app);
+        fprintf(f,
+                "  \"view_tabs\": {\"rows\": %d, \"bounds\": [%.2f, %.2f, %.2f, %.2f], "
+                "\"tabs\": [",
+                hem_results_tabs_rows(app), (double)tr.x, (double)tr.y, (double)tr.w, (double)tr.h);
+        for (int k = 0; k < nt && uf; ++k) {
+            const float tw = uf->width(uf->userdata, uf->height, names[k], (int)strlen(names[k]));
+            fprintf(f,
+                    "%s\n    {\"name\": \"%s\", \"text_w\": %.2f, \"bounds\": [%.2f, %.2f, %.2f, "
+                    "%.2f]}",
+                    k ? "," : "", names[k], (double)tw, (double)seg[k].x, (double)seg[k].y,
+                    (double)seg[k].w, (double)seg[k].h);
+        }
+        fprintf(f, "\n  ]},\n");
+    }
+    fprintf(f, "  \"windows\": [");
     int n = 0;
     for (const struct nk_window *win = w->nk->begin; win; win = win->next) {
         if (win->seq != w->nk->seq || (win->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED))) {
