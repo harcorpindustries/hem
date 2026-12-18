@@ -5,6 +5,7 @@
  */
 #include "scene/scene_world.h"
 
+#include "io/text_safe.h"
 #include "schema/options.h"
 
 #include <math.h>
@@ -92,8 +93,8 @@ int hem_scene_frames_parse(const cJSON *root, HemScene *s, char *err, size_t n) 
                 return -1;
             }
             HemFrameSpec *f = &w->frames[w->n_frames];
-            snprintf(f->name, sizeof f->name, "%s", str_of(it, "name", ""));
-            snprintf(f->parent, sizeof f->parent, "%s", str_of(it, "parent", ""));
+            hem_utf8_copy(f->name, sizeof f->name, str_of(it, "name", ""));
+            hem_utf8_copy(f->parent, sizeof f->parent, str_of(it, "parent", ""));
             f->kind = choice(str_of(it, "kind", "fixed"), k_frame_kinds, 4);
             vec_of(it, "origin", f->origin, 0, 0, 0);
             vec_of(it, "rotation_axis", f->rotation_axis, 0, 0, 1);

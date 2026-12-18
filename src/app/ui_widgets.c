@@ -994,17 +994,71 @@ int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_colo
 
 /* ------------------------------------------------------------------ segmented control */
 
-int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count, int selected,
-                     float scale) {
+/* A segment's share of its row: the same for all, or (content-sized) its label's width plus
+ * the padding on both sides. */
+static float seg_weight(const struct nk_user_font *f, const char *label, int fit, float scale) {
+    if (!fit) {
+        return 1.0f;
+    }
+    return f->width(f->userdata, f->height, label, (int)strlen(label)) +
+           2.0f * HEM_UI_SEG_PAD_X * scale;
+}
+
+/* Segment i of `count` in b, laid out in `rows` rows of ceil(count / rows) segments, the rows
+ * splitting b's height; each row fills b's width, its segments in proportion to their
+ * weights. */
+static struct nk_rect seg_rect(struct nk_rect b, const float *wt, int count, int rows, int i) {
+    const int per = (count + rows - 1) / rows;
+    const int row = i / per, first = row * per;
+    const int last = first + per < count ? first + per : count;
+    float sum = 0.0f, before = 0.0f;
+    for (int k = first; k < last; ++k) {
+        sum += wt[k];
+        if (k < i) {
+            before += wt[k];
+        }
+    }
+    const float rh = b.h / (float)rows;
+    const float x = sum > 0.0f ? b.w * before / sum : 0.0f;
+    const float w = sum > 0.0f ? b.w * wt[i] / sum : 0.0f;
+    return nk_rect(b.x + x, b.y + rh * (float)row, w, rh);
+}
+
+static struct nk_rect rect_lerp(struct nk_rect a, struct nk_rect b, float t) {
+    return nk_rect(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t,
+                   a.h + (b.h - a.h) * t);
+}
+
+#define SEG_MAX 16 /* segments in one control */
+
+static int segmented_impl(struct nk_context *ctx, const char *const *items, int count, int selected,
+                          int rows, int fit, float scale) {
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID || count < 1) {
         hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * scale, scale);
         return selected;
     }
+    if (count > SEG_MAX) {
+        count = SEG_MAX;
+    }
+    if (rows < 1) {
+        rows = 1;
+    }
+    if (rows > count) {
+        rows = count;
+    }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_input *in = &ctx->input;
     const struct nk_user_font *f = ctx->style.font;
     const float r = hem_theme_radius(HEM_UI_R_SM) * scale;
+    float wt[SEG_MAX];
+    struct nk_rect seg[SEG_MAX];
+    for (int i = 0; i < count; ++i) {
+        wt[i] = seg_weight(f, items[i], fit, scale);
+    }
+    for (int i = 0; i < count; ++i) {
+        seg[i] = seg_rect(b, wt, count, rows, i);
+    }
     if (hem_ui_focus_widget(ctx, b, r, scale)) {
         selected = (selected + 1) % count; /* Space / Enter: the next choice */
     }
@@ -1019,10 +1073,8 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
             selected = (selected + count - 1) % count;
         }
         hem_a11y_ui_enter(ag); /* its choices go under it */
-        const float w = b.w / (float)count;
         for (int i = 0; i < count; ++i) {
-            HemA11yNode *ri = hem_a11y_ui_add(ctx, HEM_A11Y_RADIO, items[i],
-                                              nk_rect(b.x + w * (float)i, b.y, w, b.h));
+            HemA11yNode *ri = hem_a11y_ui_add(ctx, HEM_A11Y_RADIO, items[i], seg[i]);
             if (ri) {
                 ri->toggled = (signed char)(i == selected);
                 ri->selected = (unsigned char)(i == selected);
@@ -1043,13 +1095,11 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
     if (!glass) {
         nk_fill_rect(cv, b, r, hem_nk(HEM_COL_WELL, 255));
     }
-    const float sw = b.w / (float)count;
     int hovered = -1;
     for (int i = 0; i < count; ++i) {
-        const struct nk_rect sr = nk_rect(b.x + sw * (float)i, b.y, sw, b.h);
-        if (nk_input_is_mouse_hovering_rect(in, sr)) {
+        if (nk_input_is_mouse_hovering_rect(in, seg[i])) {
             hovered = i;
-            if (hem_ui_clicked(ctx, sr)) {
+            if (hem_ui_clicked(ctx, seg[i])) {
                 selected = i;
             }
         }
@@ -1059,24 +1109,66 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
         an->on_tw.t = 1.0f;
     }
     an->on = spring(an->on, &an->on_tw, (float)selected);
+    /* the indicator slides from segment to segment (through the ones between, row by row) */
+    float on = an->on < 0.0f ? 0.0f : an->on;
+    if (on > (float)(count - 1)) {
+        on = (float)(count - 1);
+    }
+    const int i0 = (int)on;
+    const int i1 = i0 + 1 < count ? i0 + 1 : i0;
+    const struct nk_rect at = rect_lerp(seg[i0], seg[i1], on - (float)i0);
     const float pad = HEM_UI_SEG_INSET * scale;
-    const struct nk_rect ind =
-        nk_rect(b.x + sw * an->on + pad, b.y + pad, sw - 2 * pad, b.h - 2 * pad);
+    const struct nk_rect ind = nk_rect(at.x + pad, at.y + pad, at.w - 2 * pad, at.h - 2 * pad);
     /* the selected segment: white with black text, a fill change, not a colour alone */
     nk_fill_rect(cv, ind, r - HEM_UI_NUDGE_SM * scale, hem_nk(HEM_COL_PRIMARY, 255));
     for (int i = 0; i < count; ++i) {
         const int n = (int)strlen(items[i]);
         const float tw = f->width(f->userdata, f->height, items[i], n);
-        audit_fit(items[i], tw, sw);
+        const struct nk_rect sr = seg[i];
+        audit_fit(items[i], tw, sr.w);
         const unsigned c = i == selected  ? HEM_COL_ON_PRIMARY
                            : i == hovered ? (glass ? HEM_COL_TITLE : HEM_COL_TEXT)
                                           : hem_ui_text_color(HEM_COL_TEXT_DIM);
-        nk_draw_text(cv,
-                     nk_rect(b.x + sw * (float)i + (sw - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f,
-                             tw + 2, f->height),
-                     items[i], n, f, hem_nk(HEM_COL_NONE, 0), hem_nk(c, 255));
+        nk_draw_text(
+            cv,
+            nk_rect(sr.x + (sr.w - tw) * 0.5f, sr.y + (sr.h - f->height) * 0.5f, tw + 2, f->height),
+            items[i], n, f, hem_nk(HEM_COL_NONE, 0), hem_nk(c, 255));
     }
     return selected;
+}
+
+int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count, int selected,
+                     float scale) {
+    return segmented_impl(ctx, items, count, selected, 1, 0, scale);
+}
+
+int hem_ui_segmented_fit(struct nk_context *ctx, const char *const *items, int count, int selected,
+                         int rows, float scale) {
+    return segmented_impl(ctx, items, count, selected, rows, 1, scale);
+}
+
+void hem_ui_segmented_fit_rects(const struct nk_user_font *f, const char *const *items, int count,
+                                int rows, struct nk_rect b, float scale, struct nk_rect *out) {
+    if (!f || count < 1 || count > SEG_MAX) {
+        return;
+    }
+    rows = rows < 1 ? 1 : (rows > count ? count : rows);
+    float wt[SEG_MAX];
+    for (int i = 0; i < count; ++i) {
+        wt[i] = seg_weight(f, items[i], 1, scale);
+    }
+    for (int i = 0; i < count; ++i) {
+        out[i] = seg_rect(b, wt, count, rows, i);
+    }
+}
+
+float hem_ui_segmented_fit_w(const struct nk_user_font *f, const char *const *items, int count,
+                             float scale) {
+    float w = 0.0f;
+    for (int i = 0; f && i < count; ++i) {
+        w += seg_weight(f, items[i], 1, scale);
+    }
+    return w;
 }
 
 /* ------------------------------------------------------------------ toggle switch */

@@ -24,6 +24,8 @@ typedef struct HemGpuOptions {
     HemGpuBackend backend; /* restrict instance backends */
     int validation;        /* enable backend validation layers */
     int tiling;            /* FDTD field updates through workgroup memory (HEM_GPU_TILING=1) */
+    int no_direct_read;    /* HEM_GPU_DIRECT_READ=0: always read back through a staging copy */
+    int no_subgroups;      /* never ask for subgroup operations (HEM_GPU_SUBGROUPS=0) */
 } HemGpuOptions;
 
 /* Errors the device reported through its callbacks (shared by every user of the device). */
@@ -46,10 +48,26 @@ typedef struct HemGpu {
     char adapter_driver[256];
     HemGpuStatus *status; /* heap: the device callbacks hold this pointer */
     int tiling;           /* from HemGpuOptions.tiling: the FDTD solver's tiled kernels */
+    /* Unified memory (an integrated or software adapter whose device allows mappable storage
+     * buffers): buffers the CPU reads are made mappable and read in place, with no staging
+     * copy. 0 elsewhere: the portable path copies into a staging buffer first. */
+    int direct_read;
+    int want_direct; /* from HemGpuOptions: ask for it when the adapter can */
+
+    uint32_t field_wg[3]; /* FDTD field update shape to use (tests, the tuner); 0: tuned or
+                           * built-in (fdtd_tune.c) */
+    int tuning;           /* the tuner is timing on this device: no nested tuning */
+    int no_auto_tune;     /* never tune while a solver starts (the app tunes on a worker) */
+
+    int subgroups; /* subgroup operations for the reductions: 0 none, 1 wgpu-native's feature,
+                    * 2 the WebGPU feature */
+    uint32_t subgroup_min, subgroup_max; /* the adapter's subgroup sizes (0: unknown) */
+    int shader_f16; /* the device has 16-bit floats in shaders (the FDTD preview precision) */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,
- *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1, HEM_GPU_TILING=1 */
+ *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1, HEM_GPU_TILING=1,
+ *  HEM_GPU_SUBGROUPS=0 (reductions through workgroup memory only) */
 void hem_gpu_options_from_env(HemGpuOptions *opt);
 
 int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt);
@@ -72,10 +90,35 @@ const char *hem_gpu_error_since(const HemGpu *gpu, unsigned long mark);
 /** Block until all submitted GPU work has completed. */
 void hem_gpu_wait_idle(HemGpu *gpu);
 
+/** Compile `wgsl` (reductions written with the markers below get their subgroup variant on a
+ *  device with subgroups). */
 WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const char *wgsl);
+
+/** `wgsl` made for this device (malloc'd; NULL when out of memory): with subgroups, the text
+ *  between the lines "// @reduce-workgroup-begin" and "// @reduce-workgroup-end" is replaced
+ *  by the text between "// @reduce-subgroup-begin" and "// @reduce-subgroup-end" (written
+ *  in comment lines that start with "//| "), and with the WebGPU feature (subgroups == 2)
+ *  "enable subgroups;" is put first. Without
+ *  subgroups the text is returned as it is. */
+char *hem_gpu_reduce_variant(const HemGpu *gpu, const char *wgsl);
+
+/** A copy of `wgsl` (malloc'd; NULL when out of memory) with `prefix` (may be NULL) put first
+ *  and every occurrence of pairs[2 i] replaced by pairs[2 i + 1], for i < npairs. */
+char *hem_gpu_wgsl_edit(const char *wgsl, const char *prefix, const char *const *pairs, int npairs);
 
 /** Map `buffer` (MapRead usage) and copy `size` bytes from `offset` into `dst`. 0 on success. */
 int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst);
+/** Map `size` bytes of `buffer` from `offset` for reading, waiting for the GPU work that writes
+ *  it; the mapped bytes or NULL. hem_gpu_map_end unmaps. */
+const void *hem_gpu_map_begin(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size);
+void hem_gpu_map_end(WGPUBuffer buffer);
+
+/** Extra usage for a storage buffer the CPU reads back: MapRead on unified memory (direct_read),
+ *  none elsewhere. */
+WGPUBufferUsage hem_gpu_readable_usage(const HemGpu *gpu);
+/** 1 when `bytes` at `offset` of `buffer` can be read in place (direct_read, a mappable buffer,
+ *  an offset of a multiple of 8 and a size of a multiple of 4), else 0. */
+int hem_gpu_can_read_direct(const HemGpu *gpu, WGPUBuffer buffer, uint64_t offset, uint64_t bytes);
 
 const char *hem_gpu_backend_name(WGPUBackendType type);
 const char *hem_gpu_adapter_type_name(WGPUAdapterType type);

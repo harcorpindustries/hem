@@ -7,6 +7,7 @@
 #include "hem/hem.h"
 
 #include "app/a11y.h"
+#include "app/frame_prof.h"
 #include "app/a11y_ak.h"
 #include "app/a11y_ui.h"
 #include "app/agent.h"
@@ -18,6 +19,7 @@
 #include "app/ui_widgets.h"
 #include "app/welcome_bg.h"
 #include "app/windows.h"
+#include "fdtd/fdtd_tune.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
 #include "io/out_csv.h"
@@ -25,9 +27,12 @@
 #include "io/parse_num.h"
 #include "io/scroll_input.h"
 #include "io/text_safe.h"
+#include "platform/activity.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
 #include "platform/modal_tick.h"
+#include "platform/open_docs.h"
+#include "platform/cmdline_utf8.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
 #include "io/run_state.h"
@@ -70,6 +75,7 @@ typedef struct AppArgs {
     int volume;         /* > 0: volume display 1 + HEM_VOLUME_* (screenshots) */
     int xray;           /* 3D view in x-ray mode (screenshots) */
     double idle_test;   /* > 0: count the frames drawn in this many idle seconds, then exit */
+    double perf_run;    /* > 0: run at the app's own pace this many seconds, log the speed, exit */
     int gesture;        /* --gesture trackpad: scripted trackpad navigation (screenshots) */
     const char *select; /* --select KIND[:INDEX] or --insert KIND: an item for Properties */
     const char *window; /* --window KIND[:VIEW]: open a view window (screenshots) */
@@ -98,6 +104,7 @@ typedef struct AppArgs {
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
+    int activity_test;         /* --activity-test: the run activity held and released (CI) */
 } AppArgs;
 
 static void usage(void) {
@@ -136,6 +143,10 @@ static void usage(void) {
         "                        session that did not close (the dialog only; CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
+        "  --perf-run S          run the scene at the app's own pace for S s, log frames,\n"
+        "                        view refreshes and steps per second, then exit (speed)\n"
+        "  --frame-profile       with --perf-run: log where a drawn frame's time goes\n"
+        "  --frame-profile-sync  the same, and wait for each frame's GPU work to time it\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
         "  --select KIND[:I]     select an item for Properties (grid, boundaries, port...)\n"
         "  --insert KIND         insert an item and select it (plane_wave, port, monitor...)\n"
@@ -175,6 +186,9 @@ static void usage(void) {
         "  --modal-run-test      with --smoke-test: at frame 30, hold the frame loop for a\n"
         "                        second as a menu of the menu bar does (on macOS a real one);\n"
         "                        fail if the solver did not go on (CI)\n"
+        "  --activity-test       with --smoke-test: check the run activity (no App Nap or\n"
+        "                        idle sleep) is held while the run goes, released when it is\n"
+        "                        paused, and held again when it goes on\n"
         "  --resize-test WxH,... with --smoke-test: at frame 20, resize the window through\n"
         "                        these sizes as a drag on its edge does, with frames drawn\n"
         "                        only by the resize callbacks; fail if a frame was drawn at\n"
@@ -227,6 +241,13 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
             if (hem_parse_int(argv[++i], 0, 1000000, &a->smoke_steps) != 0) {
                 fprintf(stderr, "bad --smoke-steps\n");
+                return -1;
+            }
+        } else if (strcmp(s, "--frame-profile") == 0 || strcmp(s, "--frame-profile-sync") == 0) {
+            hem_prof_enable(strcmp(s, "--frame-profile-sync") == 0);
+        } else if (strcmp(s, "--perf-run") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 3600.0, &a->perf_run) != 0) {
+                fprintf(stderr, "bad --perf-run (seconds)\n");
                 return -1;
             }
         } else if (strcmp(s, "--idle-test") == 0 && i + 1 < argc) {
@@ -329,6 +350,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--modal-run-test") == 0) {
             a->modal_run_test = 1;
+        } else if (strcmp(s, "--activity-test") == 0) {
+            a->activity_test = 1;
         } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
             a->resize_test = argv[++i];
         } else if (strcmp(s, "--resize-screenshot") == 0 && i + 1 < argc) {
@@ -1315,11 +1338,11 @@ static void compute_layout(App *app) {
     const HemRect v = app->w->r_view;
     const float fh =
         app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
-    /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
-     * the tabs then the header under them; bottom band: the colour bar with the timeline
-     * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
-     * covers it at zoom 1. */
-    const float tabs_band = (HEM_UI_INSET_Y + HEM_UI_VIEW_TABS_H) * s;
+    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap) with the two header lines
+     * beside them, or, narrow, the tabs then the header under them; bottom band: the colour
+     * bar with the timeline beside it, or, narrow, the timeline above it. The slice fits
+     * between, so nothing covers it at zoom 1. */
+    const float tabs_band = HEM_UI_INSET_Y * s + hem_results_tabs_rect(app).h; /* 1 or 2 rows */
     const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
                                                   HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
                                             : tabs_band + fh + HEM_UI_S3 * s;
@@ -1602,6 +1625,7 @@ static App *app_from(GLFWwindow *w) {
 }
 
 static void on_char(GLFWwindow *w, unsigned int cp) {
+    app_from(w)->input_serial++;
     nk_input_unicode(app_from(w)->w->nk, cp);
 }
 
@@ -1758,12 +1782,14 @@ static void scroll_input(App *app, double dx, double dy, HemScrollInfo info) {
 }
 
 static void on_scroll(GLFWwindow *w, double dx, double dy) {
+    app_from(w)->input_serial++;
     scroll_input(app_from(w), dx, dy, hem_gestures_scroll_info());
 }
 
 /* macOS pinch: zoom about the pointer. */
 static void on_magnify(void *user, double magnification) {
     App *app = (App *)user;
+    app->input_serial++;
     if (view_navigable(app) && mouse_in_view(app)) {
         nav_zoom(app, hem_pinch_zoom_factor(magnification), app->w->mouse_x, app->w->mouse_y);
     }
@@ -1772,6 +1798,7 @@ static void on_magnify(void *user, double magnification) {
 /* macOS two-finger rotation: turn the 3D view about its vertical axis. */
 static void on_rotate(void *user, double degrees) {
     App *app = (App *)user;
+    app->input_serial++;
     if (app->w->view_mode == 3 && mouse_in_view(app)) {
         hem_view3d_orbit(&app->w->v3d, -degrees * (3.14159265358979323846 / 180.0) / 0.008, 0.0);
         nav_touch(app);
@@ -1781,6 +1808,7 @@ static void on_rotate(void *user, double degrees) {
 /* macOS smart zoom (two-finger double tap): fit the view, like F. */
 static void on_smart_zoom(void *user) {
     App *app = (App *)user;
+    app->input_serial++;
     if (!view_navigable(app) || !mouse_in_view(app)) {
         return;
     }
@@ -1887,6 +1915,7 @@ static void button_input(App *app, int button, int action, int mods) {
  * next frame, not by a callback in the middle of the handler (live_resize.h). */
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     App *app = app_from(w);
+    app->input_serial++;
     hem_live_handler_begin(&app->live);
     button_input(app, button, action, mods);
     hem_live_handler_end(&app->live);
@@ -1894,6 +1923,7 @@ static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
 
 static void on_focus(GLFWwindow *w, int focused) {
     App *app = app_from(w);
+    app->input_serial++;
     if (app->main_w.a11y && w == app->main_w.window) {
         hem_a11y_adapter_window_focus(app->main_w.a11y, focused);
     }
@@ -1930,6 +1960,7 @@ static void on_close(GLFWwindow *w) {
 
 static void on_drop(GLFWwindow *w, int count, const char **paths) {
     App *app = app_from(w);
+    app->input_serial++;
     if (count > 0) {
         HEM_INFO("scene dropped: %s", paths[0]);
         hem_live_handler_begin(&app->live);
@@ -1938,6 +1969,38 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
         }
         hem_live_handler_end(&app->live);
     }
+}
+
+/* A file the system asked to open (a double click in the file manager, Open With, the Dock;
+ * src/platform/open_docs.h): to the front, then as File > Open does, asking first about
+ * unsaved changes. Waits while a question is up. */
+static void open_from_system(App *app) {
+    if (app->confirm_open || !hem_open_docs_pending()) {
+        return;
+    }
+    char p[HEM_OPEN_DOCS_PATH_MAX];
+    int skipped = 0;
+    if (!hem_open_docs_take(p, sizeof p, &skipped)) {
+        return;
+    }
+    if (skipped > 0) {
+        HEM_WARN("%d file%s opened at the same time not opened: HEM holds one project, the last "
+                 "one asked for",
+                 skipped, skipped == 1 ? "" : "s");
+    }
+    HEM_INFO("opened by the system: %s", p);
+    if (glfwGetWindowAttrib(app->w->window, GLFW_ICONIFIED)) {
+        glfwRestoreWindow(app->w->window);
+    }
+    glfwFocusWindow(app->w->window);
+    if (may_discard(app, HEM_PENDING_LOAD, p)) {
+        load_path(app, p);
+    }
+}
+
+/* wakes the frame loop's wait for events when the system asks to open a file */
+static void wake_for_open(void) {
+    glfwPostEmptyEvent();
 }
 
 /* Tab, Shift+Tab, Space and Enter while a sheet or a dialog is up: they move and use the
@@ -2311,6 +2374,7 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
 
 static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     App *app = app_from(w);
+    app->input_serial++;
     hem_live_handler_begin(&app->live);
     key_input(app, key, scancode, action, mods);
     hem_live_handler_end(&app->live);
@@ -2439,6 +2503,98 @@ static int animating(const App *app) {
         return 1; /* photons building up */
     }
     return 0;
+}
+
+/* Frame pacing during a run (DESIGN.md "Frame pacing during a run"). While a solver runs and
+ * nothing but its progress changes on screen, the loop draws at most HEM_RUN_FPS frames a
+ * second on a display that refreshes faster; the frames in between only step the solver, so
+ * the GPU time the drawing took goes to steps. Any input (a key, a click, a scroll, the pointer
+ * moving), anything animating and every view window's event draws the frame at once, so hover,
+ * typing and dragging keep the display's own rate. HEM_RUN_FPS=0 in the environment turns the
+ * pacing off (to measure against); another value sets the rate. */
+#define HEM_RUN_FPS 30.0
+
+static double run_fps(void) {
+    static double fps = -1.0;
+    if (fps < 0.0) {
+        const char *v = getenv("HEM_RUN_FPS");
+        double f = HEM_RUN_FPS;
+        if (v && v[0] && hem_parse_double(v, 0.0, 1000.0, &f) != 0) {
+            f = HEM_RUN_FPS;
+        }
+        fps = f;
+    }
+    return fps;
+}
+
+/* The refresh rate of the display the main window is on (read once a second). */
+static double display_hz(App *app) {
+    const double now = glfwGetTime();
+    if (app->t_display_hz > 0.0 && now - app->t_display_hz < 1.0) {
+        return app->display_hz;
+    }
+    app->t_display_hz = now;
+    int wx = 0, wy = 0, ww = 0, wh = 0, count = 0;
+    glfwGetWindowPos(app->main_w.window, &wx, &wy);
+    glfwGetWindowSize(app->main_w.window, &ww, &wh);
+    GLFWmonitor **mons = glfwGetMonitors(&count);
+    GLFWmonitor *on = glfwGetPrimaryMonitor();
+    for (int i = 0; mons && i < count; ++i) {
+        int mx = 0, my = 0, mw = 0, mh = 0;
+        glfwGetMonitorWorkarea(mons[i], &mx, &my, &mw, &mh);
+        const int cx = wx + ww / 2, cy = wy + wh / 2;
+        if (cx >= mx && cx < mx + mw && cy >= my && cy < my + mh) {
+            on = mons[i];
+            break;
+        }
+    }
+    const GLFWvidmode *mode = on ? glfwGetVideoMode(on) : NULL;
+    app->display_hz = mode ? (double)mode->refreshRate : 0.0;
+    return app->display_hz;
+}
+
+/* 1: the pacing applies to this run on this display (input or animation may still draw). */
+static int run_paced(App *app) {
+    const double fps = run_fps();
+    return fps > 0.0 && app->sim.state == HEM_SIM_RUNNING && !app->sim.throttle &&
+           display_hz(app) > fps * 1.05;
+}
+
+/* 1: this loop frame may leave the drawing out (a run goes on, nothing else changes and the
+ * last frame drawn is younger than the pacing interval). */
+static int frame_can_wait(App *app, int scripted) {
+    const double fps = run_fps();
+    if (scripted || fps <= 0.0 || !app->w->configured || app->w != &app->main_w) {
+        return 0;
+    }
+    const int running = (app->sim.state == HEM_SIM_RUNNING && !app->sim.throttle) ||
+                        app->world.state == HEM_WR_RUNNING;
+    if (!running || display_hz(app) <= fps * 1.05) {
+        return 0; /* nothing to gain on a display at or below the pacing rate */
+    }
+    if (app->input_serial != app->input_drawn || app->w->mouse_x != app->mouse_drawn[0] ||
+        app->w->mouse_y != app->mouse_drawn[1]) {
+        return 0; /* input: drawn now, at the display's rate */
+    }
+    for (int i = 0; i < app->n_wins; ++i) {
+        if (app->wins[i]->n_ev > 0 || app->wins[i]->closing) {
+            return 0;
+        }
+    }
+    const HemSim *sim = &app->sim;
+    if (windows_animating(app) || sim->sweep_active || sim->ff_busy || app->tl.playing ||
+        app->tour.active || app->w->orbiting || app->w->panning ||
+        (app->notice[0] && hem_clock_seconds() < app->notice_until) ||
+        sim->state != HEM_SIM_RUNNING) {
+        /* something else moves; or only the world runs, whose views draw as they read */
+        return 0;
+    }
+    for (int b = 0; b < 3; ++b) {
+        if (hem_click_queue_pending(&app->w->clicks[b])) {
+            return 0;
+        }
+    }
+    return glfwGetTime() - app->t_drawn < 1.0 / fps;
 }
 
 static void wait_or_poll(App *app) {
@@ -2649,6 +2805,7 @@ static void prepare_frame(App *app, float t) {
     /* the view is drawn over the whole canvas; the camera frames the safe area (r_view) */
     const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
     const HemRect safe = app->w->r_view;
+    hem_prof_begin(HEM_PROF_PREP_VIEW);
     welcome_tick(app);
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
@@ -2674,9 +2831,13 @@ static void prepare_frame(App *app, float t) {
     } else {
         app->w->v3d.ready = 0;
     }
+    hem_prof_end(HEM_PROF_PREP_VIEW);
+    hem_prof_begin(HEM_PROF_PREP_UI);
     hem_ui_set_radius_cap(HEM_UI_RADIUS_MAX * app->w->scale); /* this window's 8 px */
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
+    hem_prof_end(HEM_PROF_PREP_UI);
+    hem_prof_begin(HEM_PROF_PREP_GLASS);
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */
     const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3 ||
                           (app->w->backdrop.welcome && app->welcome_moving);
@@ -2690,6 +2851,7 @@ static void prepare_frame(App *app, float t) {
                                            app->w->scale, hem_ui_glass_solid(),
                                            hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
     app->w->glass.whole = g_glass_whole;
+    hem_prof_end(HEM_PROF_PREP_GLASS);
 }
 
 /* --drag-slice: the frames of a scripted Slice drag during a run, against a baseline of the
@@ -2996,25 +3158,73 @@ static WGPURenderPassEncoder begin_pass(WGPUCommandEncoder enc, WGPUTextureView 
     return wgpuCommandEncoderBeginRenderPass(enc, &rp);
 }
 
+static int rects_meet(const float a[4], const float b[4]) {
+    return a[2] > 0.0f && a[3] > 0.0f && b[2] > 0.0f && b[3] > 0.0f && a[0] < b[0] + b[2] &&
+           b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+}
+
+/* The glass containers after `first` that can be blurred with it, from the same frame: the
+ * end of the run (DESIGN.md, "How HEM draws glass"). A floating layer (a menu, a sheet: it
+ * has a shadow) joins when nothing drawn after the frame was taken (the containers first ..
+ * j - 1 and what is drawn on them) is where its blur reads, so it sees everything under it.
+ * A container of the window's own layer (the panels) joins when nothing drawn since is under
+ * it: glass beside it is not part of its backdrop, as glass does not sample glass. */
+static int glass_run_end(const App *app, int first) {
+    const HemUiRenderer *ui = &app->w->ui;
+    const HemGlass *g = &app->w->glass;
+    if (!g->blur[first]) {
+        return first + 1;
+    }
+    int end = first + 1;
+    for (; end < g->n; ++end) {
+        float reads[4];
+        if (ui->glass[end].flags & HEM_GLASS_SHADOW) {
+            hem_glass_reads(g, end, reads);
+        } else {
+            hem_glass_covers(g, end, reads);
+        }
+        int ok = g->blur[end];
+        for (int k = first; ok && k < end; ++k) {
+            float covers[4];
+            hem_glass_covers(g, k, covers);
+            ok = hem_glass_can_share(g, k, end) && !rects_meet(covers, reads) &&
+                 !hem_ui_renderer_range_hits(ui, ui->glass[k].elem, ui->glass[k + 1].elem, reads);
+        }
+        if (!ok) {
+            break;
+        }
+    }
+    return end;
+}
+
 /* The UI on top of the views, in segments split at its glass containers: before each one, the
  * frame so far is blurred (when glass isn't drawn solid), then the container is drawn, then
- * what the window draws on it (DESIGN.md, "Glass"). */
+ * what the window draws on it (DESIGN.md, "Glass"). Containers whose blurs read nothing the
+ * ones before them draw share one split and one set of blur passes. */
 static WGPURenderPassEncoder encode_ui(App *app, WGPUCommandEncoder enc, WGPUTextureView dst,
                                        WGPURenderPassEncoder pass) {
     const uint32_t fw = (uint32_t)app->w->fb_w, fh = (uint32_t)app->w->fb_h;
     HemUiRenderer *ui = &app->w->ui;
     HemGlass *g = &app->w->glass;
     uint32_t done = 0;
-    for (int i = 0; i < g->n; ++i) {
+    for (int i = 0; i < g->n;) {
         hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, ui->glass[i].elem);
         done = ui->glass[i].elem;
+        const int end = glass_run_end(app, i);
         if (g->blur[i]) {
             wgpuRenderPassEncoderEnd(pass);
             wgpuRenderPassEncoderRelease(pass);
-            hem_glass_blur(g, enc, i);
+            hem_prof_begin(HEM_PROF_ENC_BLUR);
+            hem_glass_blur_group(g, enc, i, end - i);
             pass = begin_pass(enc, dst, 0);
+            hem_prof_end(HEM_PROF_ENC_BLUR);
         }
-        hem_glass_draw(g, pass, i);
+        for (int k = i; k < end; ++k) {
+            hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, ui->glass[k].elem);
+            done = ui->glass[k].elem;
+            hem_glass_draw(g, pass, k);
+        }
+        i = end;
     }
     hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, UINT32_MAX);
     return pass;
@@ -3070,7 +3280,9 @@ static ResizeTest g_rt = {.step = -1};
 
 static int present_frame(App *app) {
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    hem_prof_begin(HEM_PROF_ACQUIRE);
     wgpuSurfaceGetCurrentTexture(app->w->surface, &st);
+    hem_prof_end(HEM_PROF_ACQUIRE);
     switch (st.status) {
     case WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal:
     case WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal:
@@ -3078,6 +3290,8 @@ static int present_frame(App *app) {
     case WGPUSurfaceGetCurrentTextureStatus_Timeout:
     case WGPUSurfaceGetCurrentTextureStatus_Outdated:
     case WGPUSurfaceGetCurrentTextureStatus_Lost:
+        hem_prof_begin(HEM_PROF_LOST);
+        hem_prof_end(HEM_PROF_LOST);
         if (st.texture) {
             wgpuTextureRelease(st.texture);
         }
@@ -3087,13 +3301,18 @@ static int present_frame(App *app) {
         if ((int)st.status == (int)WGPUSurfaceGetCurrentTextureStatus_Occluded) {
             /* window hidden (behind other windows, another Space, minimised): skip drawing,
              * keep the simulation running, and avoid spinning (the main window waits; a
-             * hidden view window just skips) */
+             * hidden view window just skips). While the solver runs at auto speed the loop
+             * does not wait: its steps (about 12 ms of solver time a turn) set its pace, and
+             * the wait would cost the run most of its speed (1 step a turn of 16 ms) */
             if (st.texture) {
                 wgpuTextureRelease(st.texture);
             }
-            if (app->win_index == 0 && !app->live_callback) {
+            hem_prof_begin(HEM_PROF_OCCLUDED);
+            const int stepping = app->sim.state == HEM_SIM_RUNNING && app->sim.auto_speed;
+            if (app->win_index == 0 && !app->live_callback && !stepping) {
                 glfwWaitEventsTimeout(0.016); /* never inside a resize callback's frame */
             }
+            hem_prof_end(HEM_PROF_OCCLUDED);
             return 0;
         }
         HEM_FAIL("surface: get current texture failed (%d)", (int)st.status);
@@ -3110,12 +3329,25 @@ static int present_frame(App *app) {
             HEM_FAIL("resize test: a %ux%u frame presented in a %dx%d framebuffer", tw, th, fw, fh);
         }
     }
+    hem_prof_begin(HEM_PROF_ENCODE);
     WGPUTextureView view = wgpuTextureCreateView(st.texture, NULL);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(app->gpu.device, NULL);
     encode_frame(app, enc, view);
+    hem_prof_begin(HEM_PROF_FINISH);
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
+    hem_prof_end(HEM_PROF_FINISH);
+    hem_prof_end(HEM_PROF_ENCODE);
+    hem_prof_begin(HEM_PROF_SUBMIT);
     wgpuQueueSubmit(app->gpu.queue, 1, &cmd);
+    hem_prof_end(HEM_PROF_SUBMIT);
+    if (hem_prof_sync()) {
+        hem_prof_begin(HEM_PROF_GPU_FRAME);
+        hem_gpu_wait_idle(&app->gpu);
+        hem_prof_end(HEM_PROF_GPU_FRAME);
+    }
+    hem_prof_begin(HEM_PROF_PRESENT);
     wgpuSurfacePresent(app->w->surface);
+    hem_prof_end(HEM_PROF_PRESENT);
     wgpuCommandBufferRelease(cmd);
     wgpuCommandEncoderRelease(enc);
     wgpuTextureViewRelease(view);
@@ -6887,6 +7119,10 @@ static int write_layout(const App *app, const char *path) {
     }
     fprintf(f, "{\n  \"platform\": \"%s\",\n  \"window\": [%d, %d],\n", platform_name, win_w,
             win_h);
+    /* the file the scene came from ("" for none): what the open-document tests check */
+    fprintf(f, "  \"document\": \"");
+    json_name(f, app->current_path);
+    fprintf(f, "\",\n");
     fprintf(f, "  \"workarea\": [%d, %d, %d, %d],\n", wa_x, wa_y, wa_w, wa_h);
     fprintf(f, "  \"content_scale\": [%.3f, %.3f],\n", (double)cx, (double)cy);
     if (have_layer) {
@@ -6902,7 +7138,30 @@ static int write_layout(const App *app, const char *path) {
         fprintf(f, "%s\n    \"%s\": [%.2f, %.2f, %.2f, %.2f]", k ? "," : "", rects[k].name,
                 (double)r.x, (double)r.y, (double)r.w, (double)r.h);
     }
-    fprintf(f, "\n  },\n  \"windows\": [");
+    fprintf(f, "\n  },\n");
+    /* the view tabs: their rows, and each name's width beside the segment it is drawn in, so
+     * the layout checks see that every name is shown whole (tests/gui/view_tabs.py) */
+    {
+        const char *const *names = NULL;
+        struct nk_rect seg[8];
+        const int nt = hem_results_tabs_layout(app, &names, seg);
+        const struct nk_user_font *uf = w->nk->style.font;
+        const HemRect tr = hem_results_tabs_rect(app);
+        fprintf(f,
+                "  \"view_tabs\": {\"rows\": %d, \"bounds\": [%.2f, %.2f, %.2f, %.2f], "
+                "\"tabs\": [",
+                hem_results_tabs_rows(app), (double)tr.x, (double)tr.y, (double)tr.w, (double)tr.h);
+        for (int k = 0; k < nt && uf; ++k) {
+            const float tw = uf->width(uf->userdata, uf->height, names[k], (int)strlen(names[k]));
+            fprintf(f,
+                    "%s\n    {\"name\": \"%s\", \"text_w\": %.2f, \"bounds\": [%.2f, %.2f, %.2f, "
+                    "%.2f]}",
+                    k ? "," : "", names[k], (double)tw, (double)seg[k].x, (double)seg[k].y,
+                    (double)seg[k].w, (double)seg[k].h);
+        }
+        fprintf(f, "\n  ]},\n");
+    }
+    fprintf(f, "  \"windows\": [");
     int n = 0;
     for (const struct nk_window *win = w->nk->begin; win; win = win->next) {
         if (win->seq != w->nk->seq || (win->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED))) {
@@ -7091,6 +7350,38 @@ static int modal_run_test(App *app) {
     return 0;
 }
 
+/* hem --activity-test (gui.run_activity): the run activity (platform/activity.h) is held while
+ * the run goes, released once it is paused and held again when it goes on. Called each frame;
+ * 1 when a check failed. */
+static int activity_test(App *app) {
+#if defined(__APPLE__) || defined(_WIN32)
+    const int os = 1;
+#else
+    const int os = 0;
+#endif
+    const int held = hem_activity_count() > 0, os_held = hem_activity_os_held();
+    int bad = 0;
+    if (app->frame == 20) {
+        bad = !(app->sim.state == HEM_SIM_RUNNING && held && os_held == os);
+        HEM_INFO("activity test: running, activity %s (system: %s)", held ? "held" : "NOT held",
+                 os_held ? "held" : "none");
+        hem_sim_toggle_run(&app->sim); /* pause */
+    } else if (app->frame == 23) {
+        bad = !(app->sim.state != HEM_SIM_RUNNING && !held && !os_held);
+        HEM_INFO("activity test: paused, activity %s (system: %s)",
+                 held ? "STILL held" : "released", os_held ? "STILL held" : "released");
+        hem_sim_toggle_run(&app->sim); /* go on */
+    } else if (app->frame == 26) {
+        bad = !(app->sim.state == HEM_SIM_RUNNING && held && os_held == os);
+        HEM_INFO("activity test: running again, activity %s", held ? "held" : "NOT held");
+    }
+    if (bad) {
+        HEM_FAIL("activity test: the run activity does not follow the run at frame %ld",
+                 (long)app->frame);
+    }
+    return bad;
+}
+
 static void on_fb_size(GLFWwindow *w, int width, int height) {
     (void)width;
     (void)height;
@@ -7247,9 +7538,21 @@ static int resize_test_parse(const char *spec) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
+    hem_cmdline_utf8(&argc, &argv);
+#endif
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
         return 2;
+    }
+    {
+        /* Windows: a file opened from Explorer while a HEM runs goes to that HEM */
+        const char *lone = hem_open_docs_lone_path(argc, argv);
+        if (lone && hem_open_docs_forward(lone)) {
+            HEM_INFO("handed %s to the HEM that is running", lone);
+            return 0;
+        }
     }
     if (args.resize_test &&
         (resize_test_parse(args.resize_test) != 0 || args.smoke_frames <= HEM_RESIZE_FRAME)) {
@@ -7286,9 +7589,19 @@ int main(int argc, char **argv) {
     if (native_menu) {
         glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE); /* ours replaces GLFW's default one */
     }
+    /* macOS: the "open documents" event of a launch to open a file arrives inside glfwInit */
+    hem_open_docs_install();
     if (!glfwInit()) {
         HEM_FAIL("glfw: init failed");
+        hem_open_docs_shutdown();
         return 1;
+    }
+    hem_open_docs_set_wake(wake_for_open);
+    /* a file the system launched HEM to open (macOS passes it as an event, not an argument) */
+    static char s_system_doc[HEM_OPEN_DOCS_PATH_MAX];
+    if (!args.scene && hem_open_docs_take(s_system_doc, sizeof s_system_doc, NULL)) {
+        HEM_INFO("opened by the system: %s", s_system_doc);
+        args.scene = s_system_doc;
     }
     if (args.a11y_adapter_test) {
         const int r =
@@ -7374,8 +7687,15 @@ int main(int argc, char **argv) {
     hem_sim_init(&app.sim, &app.gpu);
     init_view_settings(&app);
     app.log_follow = 1;
-    const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
+    const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0 ||
+                         args.perf_run > 0;
     app.prefs.read_only = scripted;
+    /* the field update shape is tuned once per GPU on a worker (fdtd_tune.h), so a first
+     * start never waits for it; scripted runs keep the built-in shape */
+    app.gpu.no_auto_tune = 1;
+    if (!scripted) {
+        hem_fdtd_tune_background_start(&app.gpu);
+    }
     app.recover_in_scripted = args.offer_recovery;
     if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
         hem_prefs_defaults(&app.prefs);
@@ -7552,7 +7872,12 @@ int main(int argc, char **argv) {
         app.sim.ff_budget = 0.5; /* video time does not depend on wall time */
     }
 
-    if (args.smoke_frames > 0 && args.drag_slice) {
+    if (args.perf_run > 0.0) {
+        app.sim.auto_speed = 1; /* the app's own pace, as a user's run */
+        if (app.sim.state == HEM_SIM_READY) {
+            hem_sim_toggle_run(&app.sim);
+        }
+    } else if (args.smoke_frames > 0 && args.drag_slice) {
         app.sim.auto_speed = 1; /* the drag test runs at the app's own pace */
         if (app.sim.state == HEM_SIM_READY) {
             hem_sim_toggle_run(&app.sim);
@@ -7572,17 +7897,35 @@ int main(int argc, char **argv) {
     if (native_menu && !hem_menu_native_install(&app)) {
         HEM_WARN("the system menu bar is not available: the menus stay in the window");
     }
+    if (hem_prof_on()) {
+        /* --frame-profile: above other windows, so the system does not stop drawing a covered
+         * window (the profile counts occluded frames) */
+        glfwSetWindowAttrib(app.w->window, GLFW_FLOATING, GLFW_TRUE);
+    }
     glfwShowWindow(app.w->window);
+    /* files opened from the file manager from now on come to this window (and, on Windows,
+     * other launches waiting for this one to start go on) */
+    if (hem_open_docs_listen() == 0) {
+        HEM_INFO("taking files opened from the system");
+    }
     rc = 0;
     app.t_start = glfwGetTime();
     /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */
     app.idle_ok = !(args.smoke_frames > 0 || args.tour || args.record);
     app.t_active = app.t_start;
     while (!glfwWindowShouldClose(app.w->window)) {
+        hem_prof_begin(HEM_PROF_FRAME);
+        hem_prof_begin(HEM_PROF_PACED);
+        hem_prof_begin(HEM_PROF_POLL);
         poll_input(&app);
+        hem_prof_end(HEM_PROF_POLL);
+        hem_prof_begin(HEM_PROF_REQUESTS);
         app.t_loop_frame = glfwGetTime();
         if (args.modal_run_test && args.smoke_frames > 0 && app.frame == 30 &&
             modal_run_test(&app) != 0) {
+            rc = 1;
+        }
+        if (args.activity_test && args.smoke_frames > 0 && activity_test(&app) != 0) {
             rc = 1;
         }
         int fw, fh;
@@ -7597,6 +7940,7 @@ int main(int argc, char **argv) {
                 load_path(&app, app.path_edit);
             }
         }
+        open_from_system(&app);
         if (app.request_load_direct) { /* the path prompt, after any question was answered */
             app.request_load_direct = 0;
             load_path(&app, app.path_edit);
@@ -7868,10 +8212,26 @@ int main(int argc, char **argv) {
         update_title(&app);
         hem_logbuf_snapshot(&app.log, &app.log_view); /* lines come from other threads */
         notice_from_log(&app);
+        hem_prof_end(HEM_PROF_REQUESTS);
         if (!app.w->configured) {
             glfwWaitEventsTimeout(0.05);
             continue;
         }
+        if (frame_can_wait(&app, args.smoke_frames > 0 || args.tour || args.record)) {
+            /* a paced frame: the solver steps, the picture waits for the next drawn frame
+             * (the timeline and particle totals still follow every step) */
+            hem_sim_frame(&app.sim);
+            hem_world_run_frame(&app.world);
+            hem_particles_update(&app.part, &app.sim,
+                                 app.show_particles &&
+                                     (app.w->view_mode == 0 || app.w->view_mode == 3));
+            hem_timeline_capture(&app.tl, &app.sim, app.w->view.axis, app.w->view.index);
+            hem_sim_settle(&app.sim);
+            hem_agent_frame(&app);
+            hem_prof_end(HEM_PROF_PACED);
+            continue;
+        }
+        const double t_frame_begin = glfwGetTime(); /* pacing counts from frame start to start */
 
         /* while recording, time advances by exactly one video frame per frame */
         const double frame_dt = args.record ? 1.0 / 30.0 : 0.0;
@@ -7887,13 +8247,26 @@ int main(int argc, char **argv) {
         }
         drag_script(&app, &args);
         hem_live_frame_begin(&app.live); /* no resize callback draws inside this frame */
+        hem_prof_begin(HEM_PROF_SIM);
         hem_sim_frame(&app.sim);
+        hem_prof_end(HEM_PROF_SIM);
+        hem_prof_begin(HEM_PROF_WORLD);
         hem_world_run_frame(&app.world);
+        hem_prof_end(HEM_PROF_WORLD);
+        /* no App Nap or idle sleep while a run goes (platform/activity.h) */
+        hem_activity_hold(&app.run_activity, app.sim.state == HEM_SIM_RUNNING ||
+                                                 app.sim.sweep_active ||
+                                                 app.world.state == HEM_WR_RUNNING);
+        hem_prof_begin(HEM_PROF_PARTICLES);
         /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
         hem_particles_update(&app.part, &app.sim,
                              app.show_particles &&
                                  (app.w->view_mode == 0 || app.w->view_mode == 3));
+        hem_prof_end(HEM_PROF_PARTICLES);
+        hem_prof_begin(HEM_PROF_LAYOUT);
         compute_layout(&app);
+        hem_prof_end(HEM_PROF_LAYOUT);
+        hem_prof_begin(HEM_PROF_TIMELINE);
         hem_timeline_update(&app.tl, ui_clock(&app, frame_dt), hem_timeline_fps(app.tl.speed));
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
@@ -7943,8 +8316,11 @@ int main(int argc, char **argv) {
             hem_menu_context_open(&app, tree ? HEM_CTX_TREE : HEM_CTX_VIEW, x, y, 0);
         }
         hem_timeline_capture(&app.tl, &app.sim, app.w->view.axis, app.w->view.index);
+        hem_prof_end(HEM_PROF_TIMELINE);
+        hem_prof_begin(HEM_PROF_SLICE);
         hem_slice_update(app.w->slice, &app.sim, &app.w->view, app.w->cursor_u, app.w->cursor_v,
                          &app.tl);
+        hem_prof_end(HEM_PROF_SLICE);
         if (app.w->view_mode == 3 && app.prefs.volume.mode != HEM_VOLUME_OFF) {
             hem_volume_update(&app.volume, &app.sim, &app.w->view, &app.prefs.volume);
         }
@@ -7969,9 +8345,13 @@ int main(int argc, char **argv) {
             draw_check_begin();
             app.w->ui.compare = 1; /* and what the tessellating path would have made of it */
         }
+        hem_prof_begin(HEM_PROF_A11Y);
         a11y_before(&app);
+        hem_prof_end(HEM_PROF_A11Y);
         const int index_drawn = app.w->view.index, axis_drawn = app.w->view.axis;
+        hem_prof_begin(HEM_PROF_UI);
         build_main_ui(&app);
+        hem_prof_end(HEM_PROF_UI);
         if (!args.no_drag_budget &&
             (app.w->view.index != index_drawn || app.w->view.axis != axis_drawn)) {
             /* the slider moved the plane while the panels were built: the slice follows in
@@ -7999,8 +8379,15 @@ int main(int argc, char **argv) {
             draw_failed = 1;
         }
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
+        app.sim.hold_speed =
+            run_paced(&app) && !(args.smoke_frames > 0 || args.tour || args.record);
+        hem_prof_begin(HEM_PROF_SETTLE);
         hem_sim_settle(&app.sim);
+        hem_prof_end(HEM_PROF_SETTLE);
+        app.sim.hold_speed = 0;
+        hem_prof_begin(HEM_PROF_PREPARE);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
+        hem_prof_end(HEM_PROF_PREPARE);
         live_transaction(&app, 0); /* the loop's frames present as usual */
         if (present_frame(&app) != 0) {
             rc = 1;
@@ -8009,6 +8396,12 @@ int main(int argc, char **argv) {
             break;
         }
         ++app.frame;
+        app.view_frames++;
+        app.t_drawn = t_frame_begin;
+        app.input_drawn = app.input_serial;
+        app.mouse_drawn[0] = app.w->mouse_x;
+        app.mouse_drawn[1] = app.w->mouse_y;
+        hem_prof_begin(HEM_PROF_WINDOWS);
         {
             /* the view windows, each with its state in App while it is drawn */
             const int final = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
@@ -8022,6 +8415,7 @@ int main(int argc, char **argv) {
                 }
             }
         }
+        hem_prof_end(HEM_PROF_WINDOWS);
         hem_live_frame_end(&app.live);
         if (app.request_screenshot > 0 && --app.request_screenshot == 0) {
             /* File > Export > Screenshot, frames after the menu closed */
@@ -8033,7 +8427,9 @@ int main(int argc, char **argv) {
                 HEM_FAIL("screenshot: cannot write %s", shot);
             }
         }
+        hem_prof_begin(HEM_PROF_AGENT);
         hem_agent_frame(&app);
+        hem_prof_end(HEM_PROF_AGENT);
         if (app.request_agent) {
             if (app.request_agent == 1) {
                 hem_agent_start(&app, 0); /* a failure shows as a notice from the log */
@@ -8050,6 +8446,45 @@ int main(int argc, char **argv) {
         if (args.tour && tour_done) {
             nk_clear(app.w->nk);
             break;
+        }
+        hem_prof_end(HEM_PROF_FRAME);
+        if (args.perf_run > 0.0) {
+            /* after 2 s for start-up and the speed to settle: frames, view refreshes and steps
+             * per second over perf_run seconds */
+            static double t_p = -1.0;
+            static long v_p = 0;
+            static uint32_t s_p = 0;
+            const double t = glfwGetTime() - app.t_start;
+            if (t_p < 0.0 && t >= 2.0) {
+                t_p = t;
+                hem_prof_reset();
+                v_p = app.view_frames;
+                s_p = hem_sim_step_index(&app.sim);
+            } else if (t_p >= 0.0 &&
+                       (t >= t_p + args.perf_run || app.sim.state != HEM_SIM_RUNNING)) {
+                const double span = t - t_p;
+                const double steps = (double)(hem_sim_step_index(&app.sim) - s_p);
+                HEM_INFO(
+                    "perf run: %.2f s, %.1f frames drawn/s, %.1f steps/s, %.1f Mcell/s, %d steps "
+                    "per frame (display %.0f Hz, paced at %.0f frames/s while running)",
+                    span, (double)(app.view_frames - v_p) / span, steps / span,
+                    steps * (double)app.sim.setup.n / span * 1e-6, app.sim.steps_per_frame,
+                    display_hz(&app), run_fps());
+                hem_prof_report();
+                const double fps = run_fps();
+                const double drawn = (double)(app.view_frames - v_p) / span;
+                if (fps > 0.0 && display_hz(&app) > fps * 1.05 && drawn > fps * 1.2) {
+                    HEM_FAIL("perf run: %.1f frames drawn a second while running, paced at %.0f",
+                             drawn, fps);
+                    rc = 1;
+                }
+                if (steps <= 0.0) {
+                    HEM_FAIL("perf run: the solver did not step");
+                    rc = 1;
+                }
+                nk_clear(app.w->nk);
+                break;
+            }
         }
         if (args.idle_test > 0.0) {
             /* nothing runs: after 2 s for start-up, count the frames drawn in the window */
@@ -8133,6 +8568,7 @@ int main(int argc, char **argv) {
     }
 
 done:
+    hem_open_docs_shutdown();
     if (g_a11y.on && (g_a11y.fails > 0 || !g_a11y.done)) {
         rc = 1; /* the accessibility check found problems, or did not finish */
     }
@@ -8188,6 +8624,7 @@ done:
         }
         wgpuSurfaceRelease(app.w->surface);
     }
+    hem_fdtd_tune_background_stop();
     hem_gpu_destroy(&app.gpu);
     hem_modal_tick_stop();
     if (app.w->window) {

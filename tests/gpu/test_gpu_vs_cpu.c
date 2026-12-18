@@ -349,6 +349,37 @@ static void run_compare(int mode) {
             free(P2);
             hem_fdtd_gpu_destroy(&t);
         }
+        if (!g.tiling) {
+            /* every workgroup shape the tuner may pick (fdtd_tune.c) gives bit-identical
+             * results, also shapes that do not divide the grid */
+            static const uint32_t shapes[][3] = {{32, 8, 1}, {16, 4, 4}, {64, 2, 2}, {5, 3, 2}};
+            for (int k = 0; k < 4; ++k) {
+                memcpy(gpu.field_wg, shapes[k], sizeof gpu.field_wg);
+                HemFdtdGpu t;
+                CHECK(hem_fdtd_gpu_init(&t, &gpu, &setup) == 0);
+                memset(gpu.field_wg, 0, sizeof gpu.field_wg);
+                CHECK(t.wg[0] == shapes[k][0] && t.wg[1] == shapes[k][1] &&
+                      t.wg[2] == shapes[k][2]);
+                hem_fdtd_gpu_run(&t, 50);
+                hem_fdtd_gpu_run(&t, setup.steps);
+                float *E2 = (float *)malloc(nf * sizeof(float));
+                float *H2 = (float *)malloc(nf * sizeof(float));
+                float *P2 = (float *)malloc((np ? np : 1) * sizeof(float));
+                CHECK(hem_fdtd_gpu_read_fields(&t, E2, H2) == 0);
+                CHECK(hem_fdtd_gpu_read_probes(&t, P2) == 0);
+                const int same = memcmp(E, E2, nf * sizeof(float)) == 0 &&
+                                 memcmp(H, H2, nf * sizeof(float)) == 0 &&
+                                 (np == 0 || memcmp(P, P2, np * sizeof(float)) == 0);
+                printf("[%s] workgroup %ux%ux%u vs %ux%ux%u: %s\n", names[mode], shapes[k][0],
+                       shapes[k][1], shapes[k][2], g.wg[0], g.wg[1], g.wg[2],
+                       same ? "bit-identical" : "DIFFERENT");
+                CHECK(same);
+                free(E2);
+                free(H2);
+                free(P2);
+                hem_fdtd_gpu_destroy(&t);
+            }
+        }
         free(E);
         free(H);
         free(P);

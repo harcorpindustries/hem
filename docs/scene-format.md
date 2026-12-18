@@ -27,16 +27,25 @@ A HEM scene is a single JSON ([RFC 8259](standards.md#json)) object. This docume
   The option schema also describes what a project keeps beside its scene (the sets
   `project.settings`, `project.layout` and the parameters `op.project.save` and
   `op.project.open`); those are not part of the scene.
+- A scene file is UTF-8 text ([RFC 3629](standards.md#utf-8)), as JSON
+  ([RFC 8259](standards.md#json)) requires: names may use any script (`"Prüfglas"`, `"玻璃"`,
+  `"\u00e4"` escapes too). A file that is not UTF-8 (for example one saved in Latin-1) is
+  refused with the offset of the first bad byte; nothing in it is read or written back
+  damaged. Bad bytes include overlong forms, encoded surrogates and a character cut short.
 - Names (materials, objects, sources, probes, monitors, ports, species, particle sources) are
-  cut to 47 bytes. The scene
-  name is cut to 95 bytes.
+  cut to 47 bytes, always between characters: a name in a script of two to four bytes per
+  character holds fewer characters. References to a material or a species (an object's
+  `material`, a particle source's `species`, a material's physics groups) are cut the same
+  way, so they still find it. Two materials (or two species) whose names are the same once
+  cut are duplicates. The scene name is cut to 95 bytes, also between characters.
 
 The loader reads the top-level keys in this order, so errors are reported in this order:
 `schema_version`, `name`, `domain`, `time`, `boundaries`, `pml`, `materials`, `objects`,
 `sources`, `plane_wave`, `probes`, `monitors`, `far_field`, `ports`, `sparams`, `species`,
 `particle_sources`, `particles`. The order of keys in the file does not matter.
 
-`hem_scene_save_json` writes the same format and its output parses back to the same scene.
+`hem_scene_save_json` writes the same format and its output parses back to the same scene. It
+refuses (and writes nothing) when a name set through the C API is not UTF-8.
 
 ## Top level
 
@@ -48,6 +57,7 @@ The loader reads the top-level keys in this order, so errors are reported in thi
 | `time` | object | required | Run length and time step. See [time](#time). |
 | `boundaries` | string or object | all faces `pec` | See [boundaries](#boundaries). |
 | `pml` | object | defaults below | CPML ([Roden and Gedney 2000](standards.md#cpml)) settings. See [pml](#pml). |
+| `solver` | object | full precision | How the GPU solver stores the fields. See [solver](#solver). |
 | `materials` | array | none | User materials. See [materials](#materials). |
 | `objects` | array | none | Geometry. See [objects](#objects). |
 | `sources` | array | none | Current sources. See [sources](#sources). |
@@ -151,6 +161,28 @@ block is accepted even when no face uses CPML.
 | `sigma_factor` | number | `1` | Scales `sigma_max = factor * 0.8 (m + 1) / (eta0 d)`. | `>= 0`. |
 | `kappa_max` | number | `1` | Maximum coordinate stretching. | `>= 1`. |
 | `alpha_max` | number | `0.05` | Maximum CFS alpha, S/m. | `>= 0`. |
+
+## solver
+
+| Key | Type | Default | Meaning | Constraints |
+| --- | --- | --- | --- | --- |
+| `precision` | string | `"full"` | `"full"`: the fields are 32-bit floats, binary32 of [IEEE 754-2019](standards.md#ieee-754). `"preview"`: **preview speed**, the GPU keeps E and H in 16-bit floats (binary16) and computes in 32-bit; faster, less accurate (see below). For a quick look only: never for results or validation. | `"full"` or `"preview"`. |
+
+The preview precision needs a GPU with 16-bit floats in shaders (the WebGPU `shader-f16`
+feature: Apple GPUs, most Vulkan GPUs; not D3D12 with FXC). Elsewhere, and on the CPU
+reference solver, it runs at full precision and says so in the log;
+`HemSolverInfo.field_precision` and the MCP ([MCP 2026-07-28](standards.md#mcp)) job's `solver.precision` report what ran. It is
+only used for fields driven by plane waves: a scene with current sources, lumped ports or
+charged particles runs at full precision (a test showed 16-bit storage loses the near field of
+a current source). H is
+stored as 256 H, so both fields sit in the range of binary16 (6.1e-5 to 65504 at full
+relative precision): a field above 65504 V/m overflows, so the preview is for scenes whose
+fields stay below that. Everything else (the CPML auxiliary fields, sources, probes, ports,
+DFT monitors and the far field) stays in 32-bit floats, and saved runs and projects keep the
+fields as 32-bit floats either way, so they open at either precision.
+
+How far the preview is from a full-precision run, and how much faster it is, is measured in
+[numerics.md](numerics.md#preview-precision).
 
 ## materials
 

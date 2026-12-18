@@ -60,43 +60,81 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 
 /* ------------------------------------------------------------------ view tabs */
 
+/* The tabs in order (view_mode of each: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
+ * Sound 5, Flow 6, Structures 7). Full names always (DESIGN.md, "Results views"). */
+static const char *const k_tab_items[8] = {"Slice",   "3D",    "Far field", "S-parameters",
+                                           "Photons", "Sound", "Flow",      "Structures"};
+static const int k_mode_of_tab[8] = {0, 3, 1, 2, 4, 5, 6, 7};
+static const int k_tab_of_mode[8] = {0, 2, 3, 1, 4, 5, 6, 7};
+
+/* Rows the tabs take: one while all eight fit side by side with their whole names, else two
+ * rows of four (the tab bar wraps rather than shortening its names). */
+static int tab_rows(const App *app, float *w_out) {
+    const HemRect v = app->w->r_view;
+    const float avail = v.w - 2 * S(HEM_UI_INSET);
+    const struct nk_user_font *f = app->w->nk ? app->w->nk->style.font : NULL;
+    const float scale = app->w->scale;
+    if (!f) {
+        *w_out = avail;
+        return 1;
+    }
+    const float one = hem_ui_segmented_fit_w(f, k_tab_items, 8, scale);
+    if (one <= avail) {
+        *w_out = one;
+        return 1;
+    }
+    const float first = hem_ui_segmented_fit_w(f, k_tab_items, 4, scale);
+    const float second = hem_ui_segmented_fit_w(f, k_tab_items + 4, 4, scale);
+    const float two = first > second ? first : second;
+    *w_out = two < avail ? two : avail;
+    return 2;
+}
+
 HemRect hem_results_tabs_rect(const App *app) {
     const HemRect v = app->w->r_view;
-    float w = S(HEM_UI_RESULTS_TABS_W); /* eight tabs */
-    if (w > v.w - 2 * S(HEM_UI_INSET)) {
-        w = v.w - 2 * S(HEM_UI_INSET); /* narrow viewport: the tabs shrink (shorter labels) */
-    }
+    float w = 0.0f;
+    const int rows = tab_rows(app, &w);
     return (HemRect){v.x + v.w - w - S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), w,
-                     S(HEM_UI_VIEW_TABS_H)};
+                     (float)rows * S(HEM_UI_VIEW_TABS_H)};
+}
+
+int hem_results_tabs_rows(const App *app) {
+    float w = 0.0f;
+    return tab_rows(app, &w);
+}
+
+int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[8]) {
+    const HemRect t = hem_results_tabs_rect(app);
+    const int rows = hem_results_tabs_rows(app);
+    const struct nk_user_font *f = app->w->nk ? app->w->nk->style.font : NULL;
+    *names = k_tab_items;
+    if (!f) {
+        return 0;
+    }
+    hem_ui_segmented_fit_rects(f, k_tab_items, 8, rows, nk_rect(t.x, t.y, t.w, t.h), app->w->scale,
+                               seg);
+    return 8;
 }
 
 void hem_results_tabs(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemRect t = hem_results_tabs_rect(app);
+    const int rows = hem_results_tabs_rows(app);
     const float h = t.h;
     const struct nk_rect r = nk_rect(t.x, t.y, t.w, t.h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
-        /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
-         * Sound 5, Flow 6, Structures 7 */
-        static const char *const items[8] = {"Slice",   "3D",    "Far field", "S-parameters",
-                                             "Photons", "Sound", "Flow",      "Structures"};
-        static const char *const short_items[8] = {"Slice", "3D",    "Far",  "S-par.",
-                                                   "Phot.", "Sound", "Flow", "Struct."};
-        static const int mode_of[8] = {0, 3, 1, 2, 4, 5, 6, 7};
-        static const int tab_of[8] = {0, 2, 3, 1, 4, 5, 6, 7};
         nk_layout_row_dynamic(ctx, h, 1);
         hem_a11y_ui_name_next(ctx, "View");
         /* a panel over the viewport: glass, no shadow (DESIGN.md, "Glass") */
         hem_ui_glass(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      0);
         hem_ui_glass_text(1);
-        const int tab =
-            hem_ui_segmented(ctx, t.w < S(HEM_UI_RESULTS_TABS_SHORT) ? short_items : items, 8,
-                             tab_of[app->w->view_mode % 8], app->w->scale);
+        const int tab = hem_ui_segmented_fit(
+            ctx, k_tab_items, 8, k_tab_of_mode[app->w->view_mode % 8], rows, app->w->scale);
         hem_ui_glass_text(0);
-        app->w->view_mode = mode_of[tab];
+        app->w->view_mode = k_mode_of_tab[tab];
     }
     nk_end(ctx);
     nk_style_pop_vec2(ctx);

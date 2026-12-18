@@ -149,6 +149,22 @@ int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind,
 int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count, int selected,
                      float scale);
 
+/** Segmented control whose segments are as wide as their labels (plus HEM_UI_SEG_PAD_X on
+ *  each side), stretched together to the widget's width, in `rows` rows of
+ *  ceil(count / rows) segments that split its height (a wrapped tab bar); returns the selected
+ *  index. At most 16 segments. */
+int hem_ui_segmented_fit(struct nk_context *ctx, const char *const *items, int count, int selected,
+                         int rows, float scale);
+
+/** The segments' rectangles hem_ui_segmented_fit lays out in `b` (`out` holds `count`; at
+ *  most 16), for the layout checks. */
+void hem_ui_segmented_fit_rects(const struct nk_user_font *f, const char *const *items, int count,
+                                int rows, struct nk_rect b, float scale, struct nk_rect *out);
+
+/** The width hem_ui_segmented_fit needs to show `count` labels whole in one row. */
+float hem_ui_segmented_fit_w(const struct nk_user_font *f, const char *const *items, int count,
+                             float scale);
+
 /** Toggle switch with a label on its right. Returns 1 when the value changed. */
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale);
 /** The switch alone, for a toolbar short of room: `label` stays its accessible name and
