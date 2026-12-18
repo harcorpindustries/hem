@@ -4282,11 +4282,12 @@ static void build_panels(App *app) {
         focus_button(app);
         view3d_overlay(app);
     } else {
-        /* the results views fill a window kept behind the others, so their tabs (at the top)
-         * come first in the Tab order and still draw on top */
+        /* the results views fill a window kept behind the others, so the row at their top
+         * (the focus button, then the tabs to its right) comes first in the Tab order and
+         * still draws on top; the view's own controls follow, below it (WCAG 2.2 SC 2.4.3) */
+        focus_button(app);
         hem_results_tabs(app);
         hem_results_view(app);
-        focus_button(app);
     }
     if (app->w->view_mode == 0 || app->w->view_mode == 3) {
         timeline_bar(app);
