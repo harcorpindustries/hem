@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   digest of the results; the bench workflow compares them with the base branch
   (docs/testing.md, "Reference workloads").
 
+### Changed
+
+- Speed on Apple silicon (PLAN.md Phase 12f items 7 and 8). While a run goes (in the app, a
+  `hem-cli` `run`, `world`, `sparams` or `validate`, an MCP ([MCP 2026-07-28](docs/standards.md#mcp)) job, `world_run` or
+  `world_step`, or `hem_solver_run`), HEM holds a user-initiated `NSProcessInfo` activity on
+  macOS, so the process is not put into App Nap and the Mac does not sleep while idle, and a
+  power request on Windows; it ends when the run stops. The GPU device also gets the adapter's uniform-buffer and workgroup-size
+  limits, as it already got its buffer limits. Results do not change. Raising the worker
+  threads to `QOS_CLASS_USER_INITIATED` (item 9) was measured and left out, since it was not
+  faster ([architecture](docs/architecture.md)). Tests `unit.activity`, `gpu.limits` and
+  `gui.run_activity`.
+
 ## [1.11.0] - 2026-12-18
 
 ### Added
