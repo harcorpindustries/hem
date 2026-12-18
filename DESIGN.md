@@ -1384,6 +1384,18 @@ running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second du
 macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
 was drawn.
 
+### Runs in the background (`src/platform/activity.c`)
+
+A run keeps its speed when the window is hidden, covered or minimised, or the user walks away.
+While a run, an S-parameter sweep, a world or the quick checks go, the app holds a
+user-initiated activity: on macOS an `NSProcessInfo` activity
+(`NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled`), so the app is not put into App
+Nap and the Mac does not fall asleep while idle (the display still may); on Windows a power
+request that keeps the system awake. It ends on the frame the run is paused or stops, so an
+idle app never keeps the machine awake. Nothing is shown for it: it is how a run should
+behave, not a choice. `gui.run_activity` (`hem --activity-test`) checks that the activity
+follows the run: held while it goes, released when it is paused, held again when it goes on.
+
 ### Editors and workspaces (structure for later)
 
 HEM's scope grows towards one document that is modelled, wired, shaded, animated, rendered

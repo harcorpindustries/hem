@@ -29,7 +29,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), optimised by use (12e), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), optimised by use (12e), Apple Silicon speed (12f), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
@@ -776,6 +776,66 @@ after all of them.
     simplified; each change is checked against the workloads so speed and clarity improve
     together.
 
+## Phase 12f—Apple Silicon speed
+
+Apple Silicon Macs (M1 and later) share one memory between CPU and GPU, have performance and
+efficiency cores, and run wgpu on Metal. This phase makes HEM use that hardware well without
+changing any result. It is a focused part of Phase 12e: it is measured on the same reference
+workloads (Phase 12e item 1) and serves performance efficiency in
+[ISO/IEC 25010:2023](docs/standards.md#iso-25010). Every item keeps the same code path working
+on Windows (Direct3D 12, Vulkan), Linux (Vulkan, lavapipe) and Intel Macs: Apple-only code is
+guarded and has a portable fallback, and where another platform has a simple equivalent it gets
+it too.
+
+**Rules for every item**
+
+- **Measured on the reference workloads.** Each item is measured with the reference benchmark
+  (`hem-bench`, Phase 12e item 1; see [docs/testing.md](docs/testing.md)), which prints steps
+  per second and million cell updates per second (Mcell/s) for the FDTD demo scene, a large
+  FDTD grid, heat, acoustics and a fluid cavity. The pull request states the machine, the
+  workload, the median of repeated runs before and after, and how it was run; the numbers are
+  also kept in the docs.
+- **Kept only if faster.** A change is kept only where it is clearly faster than its noise band
+  on the workloads it targets and no slower elsewhere. Otherwise it is left off (or
+  removed) and the measurement is recorded so it is not tried again blindly.
+- **Tolerances never loosen.** Results stay inside the existing GPU-versus-CPU and validation
+  tolerances ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation) for EM,
+  [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) elsewhere). Changes that only reorder
+  work (workgroup sizes, layouts, batching, readbacks, compiler flags) are tested to be
+  bit-identical where the arithmetic is unchanged. 32-bit floats
+  ([IEEE 754-2019](docs/standards.md#ieee-754) binary32) and 32-bit indices stay the
+  default; lower precision exists only as an opt-in mode for fields where a test shows the
+  accuracy holds.
+- **Options are editable everywhere.** Any item that adds a user option (only item 6 does) puts
+  it in the option schema, so it appears in the app and through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) in the same release.
+
+**Items**
+
+| # | Item | What it does | How it is measured |
+| --- | --- | --- | --- |
+| 1 | Auto-tuned workgroup sizes | Each kernel's workgroup size is picked per GPU (adapter name, vendor, limits) from a small candidate set, timed once and cached, instead of one fixed size for every GPU | Steps/s per workload against the fixed size; bit-identical fields |
+| 2 | Subgroup reductions | Reductions (energy, norms, maxima, dot products) use subgroup operations where the adapter supports them, with the shared-memory tree as the fallback | Reduction time and steps/s for heat and fluid (iterative solvers); results within the existing reduction tolerance |
+| 3 | Unified-memory readbacks | On unified-memory adapters, results the CPU reads (probes, monitors, views) avoid the extra staging copy where wgpu allows mapping the data directly | Readback time per step and frame time while running; bit-identical data |
+| 4 | Many steps per submit | Several time steps are recorded into one command buffer and submitted together, with the count chosen so the view and input stay responsive | Steps/s with the window hidden and shown; bit-identical fields |
+| 5 | Brick (Morton) field layout | Fields are stored in small 3D bricks in Morton order so neighbouring cells sit close in memory, improving cache use in the stencils | Steps/s and Mcell/s on the large FDTD grid and fluid cavity; bit-identical fields |
+| 6 | Preview speed (opt-in f16 storage) | An explicit "preview speed" mode stores chosen fields in 16-bit floats ([IEEE 754-2019](docs/standards.md#ieee-754) binary16) and computes in 32-bit; never the default, never used for validation | Steps/s against binary32, and an accuracy test per field against the binary32 result; only fields that pass are offered |
+| 7 | Adapter maximum buffer limits | The device is requested with the adapter's own maximum buffer and binding sizes instead of the portable defaults, so large grids fit without splitting | Largest grid that runs, and steps/s on the large FDTD grid |
+| 8 | No App Nap or idle sleep during runs | While a run is going, HEM holds a user-initiated activity (`NSProcessInfo beginActivityWithOptions:` with `NSActivityUserInitiated` and `NSActivityIdleSystemSleepDisabled`) and ends it when the run stops; on Windows `SetThreadExecutionState` does the same; elsewhere it does nothing | A test that the activity is held during a run and released when it stops; a long run with the window hidden, steps/s before and after |
+| 9 | Solver threads on performance cores | Solver and worker threads set `QOS_CLASS_USER_INITIATED` (`pthread_set_qos_class_self_np`) so macOS schedules them on performance cores | CPU-side solver steps/s and the hidden-window long run |
+| 10 | Compiler tuning | Apple Silicon CPU target (`-mcpu=apple-m1`, so every Apple Silicon Mac runs it) on arm64 macOS only; link-time optimisation for Release builds on every CI compiler that supports it; profile-guided optimisation as an opt-in build option trained on the reference workloads, used in releases only if measured faster and reproducible | Steps/s of every workload, CPU-heavy ones (CPU reference, heat, fluid set-up) above all |
+| 11 | Apple Accelerate | CPU-side FFTs (vDSP) and dense linear algebra (BLAS, LAPACK) use Apple's Accelerate framework on macOS, with the portable code as the fallback elsewhere | Time of the CPU FFT and linear-algebra steps (spectra, far field, small dense solves); results within the existing tolerances |
+| 12 | Lower redraw rate while running | On high-refresh displays the view redraws at a lower rate while a solver runs, while input is still handled every frame, so more GPU time goes to steps | Steps/s with the window shown at 120 Hz; input-to-response time unchanged |
+| 13 | Native Metal kernels | Hand-written Metal kernels for the hottest loops, adopted one kernel at a time and only where measured clearly faster than the WGSL kernel; WGSL stays the portable path and the reference | Steps/s per kernel against WGSL; results within the GPU-versus-CPU tolerance |
+
+**Release split**
+
+- **v1.11.1** (patch release: only changes that alter speed, never behaviour or options): items
+  7, 8, 9 and 10, and items 1, 3, 4 and 12 if they are ready and measured faster.
+- **v1.12.0**: items 2, 5, 6, 11 and 13, and any item not ready for v1.11.1.
+
+Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as each item is built.
+
 ## Phase 13—Automation, scripting, optimisation
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
@@ -1136,6 +1196,8 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
 | after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) with Phase 12d (modular, fast and reliable) as the base; Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
+| 1.11.1 | Phase 12f Apple Silicon speed, first part (patch release, speed only): items 7–10, and items 1, 3, 4 and 12 if measured faster |
+| 1.12.0 | Phase 12f Apple Silicon speed, rest: items 2, 5, 6, 11 and 13, and any item not ready for 1.11.1 |
 | then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 

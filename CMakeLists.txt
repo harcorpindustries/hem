@@ -103,6 +103,7 @@ set(HEM_CORE_SOURCES
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
+  src/platform/activity.c
   src/io/scroll_input.c
   src/io/click_queue.c
   src/schema/options.c

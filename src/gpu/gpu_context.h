@@ -24,6 +24,7 @@ typedef struct HemGpuOptions {
     HemGpuBackend backend; /* restrict instance backends */
     int validation;        /* enable backend validation layers */
     int tiling;            /* FDTD field updates through workgroup memory (HEM_GPU_TILING=1) */
+    int no_direct_read;    /* HEM_GPU_DIRECT_READ=0: always read back through a staging copy */
 } HemGpuOptions;
 
 /* Errors the device reported through its callbacks (shared by every user of the device). */
@@ -46,6 +47,12 @@ typedef struct HemGpu {
     char adapter_driver[256];
     HemGpuStatus *status; /* heap: the device callbacks hold this pointer */
     int tiling;           /* from HemGpuOptions.tiling: the FDTD solver's tiled kernels */
+    /* Unified memory (an integrated or software adapter whose device allows mappable storage
+     * buffers): buffers the CPU reads are made mappable and read in place, with no staging
+     * copy. 0 elsewhere: the portable path copies into a staging buffer first. */
+    int direct_read;
+    int want_direct; /* from HemGpuOptions: ask for it when the adapter can */
+
     uint32_t field_wg[3]; /* FDTD field update shape to use (tests, the tuner); 0: tuned or
                            * built-in (fdtd_tune.c) */
     int tuning;           /* the tuner is timing on this device: no nested tuning */
@@ -80,6 +87,17 @@ WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const cha
 
 /** Map `buffer` (MapRead usage) and copy `size` bytes from `offset` into `dst`. 0 on success. */
 int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst);
+/** Map `size` bytes of `buffer` from `offset` for reading, waiting for the GPU work that writes
+ *  it; the mapped bytes or NULL. hem_gpu_map_end unmaps. */
+const void *hem_gpu_map_begin(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size);
+void hem_gpu_map_end(WGPUBuffer buffer);
+
+/** Extra usage for a storage buffer the CPU reads back: MapRead on unified memory (direct_read),
+ *  none elsewhere. */
+WGPUBufferUsage hem_gpu_readable_usage(const HemGpu *gpu);
+/** 1 when `bytes` at `offset` of `buffer` can be read in place (direct_read, a mappable buffer,
+ *  an offset of a multiple of 8 and a size of a multiple of 4), else 0. */
+int hem_gpu_can_read_direct(const HemGpu *gpu, WGPUBuffer buffer, uint64_t offset, uint64_t bytes);
 
 const char *hem_gpu_backend_name(WGPUBackendType type);
 const char *hem_gpu_adapter_type_name(WGPUAdapterType type);

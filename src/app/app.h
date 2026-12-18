@@ -217,6 +217,7 @@ typedef struct App {
     int request_run;    /* Run / Pause (Space): applies pending edits before running */
     int request_step;   /* Step once (applies pending edits first) */
     int request_reset;  /* Reset fields (R): asks first when a run would be lost */
+    int run_activity;   /* the run activity is held (platform/activity.h) */
     float forced_scale; /* > 0: UI scale from --scale instead of the display's */
 
     char notice[192];       /* short message over the viewport (exports, warnings) */

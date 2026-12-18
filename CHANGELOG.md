@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Reference benchmark workloads (PLAN.md Phase 12e item 1, used by the Phase 12f speed work):
+  `bench_workloads` runs the demo scene, a large FDTD grid, heat (implicit and explicit),
+  room acoustics and a lid-driven fluid cavity on the GPU and prints steps/s, Mcell/s and a
+  digest of the results; the bench workflow compares them with the base branch
+  (docs/testing.md, "Reference workloads").
 - GPU workgroup tuning: the first FDTD run on each GPU and driver (in the app, a worker thread
   at start, so nothing waits) times the field updates in up to 14 workgroup shapes on a
   throw-away box (two to five seconds) and keeps the fastest in `gpu-tuning.json` in the
@@ -22,6 +27,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Speed on Apple silicon (PLAN.md Phase 12f items 7 and 8). While a run goes (in the app, a
+  `hem-cli` `run`, `world`, `sparams` or `validate`, an MCP ([MCP 2026-07-28](docs/standards.md#mcp)) job, `world_run` or
+  `world_step`, or `hem_solver_run`), HEM holds a user-initiated `NSProcessInfo` activity on
+  macOS, so the process is not put into App Nap and the Mac does not sleep while idle, and a
+  power request on Windows; it ends when the run stops. The GPU device also gets the adapter's uniform-buffer and workgroup-size
+  limits, as it already got its buffer limits. Results do not change. Raising the worker
+  threads to `QOS_CLASS_USER_INITIATED` (item 9) was measured and left out, since it was not
+  faster ([architecture](docs/architecture.md)). Tests `unit.activity`, `gpu.limits` and
+  `gui.run_activity`.
+- GPU readbacks on unified memory (Apple Silicon, other integrated GPUs, software adapters):
+  results the CPU reads synchronously (fields, slices, checkpoints, `.hem` saves, the world
+  modules' downloads) are read in place instead of through a staging copy, where wgpu-native
+  offers mappable storage buffers. On an M3 Pro all of E and H come back in about half the
+  time and a y or z slice in about 1/100 of it; the data is the same bits
+  ([docs/architecture.md](docs/architecture.md#gpu-and-deployment-view)).
 - `HEM_FIELD_WG` takes shapes up to the GPU's own workgroup limits (was 256 threads).
 
 ## [1.11.0] - 2026-12-18

@@ -7,6 +7,7 @@
 #include "io/parse_num.h"
 #include "io/run_state.h"
 #include "mcp/internal.h"
+#include "platform/activity.h"
 #include "project/project.h"
 #include "project/recorder.h"
 
@@ -318,7 +319,7 @@ static void finish(McpJob *job, int state) {
             mcp_job_state_name(state), error[0] ? ": " : "", error);
 }
 
-static void job_thread(void *arg) {
+static void job_run(void *arg) {
     McpJob *job = (McpJob *)arg;
     McpServer *srv = job->srv;
     /* wait for a run slot under srv->lock alone, so results calls (job->lock) are not held
@@ -461,6 +462,13 @@ static void job_thread(void *arg) {
     } else {
         finish(job, MCP_JOB_PAUSED);
     }
+}
+
+/* A job's worker: the run activity (no App Nap or idle sleep) is held while it goes. */
+static void job_thread(void *arg) {
+    hem_activity_begin();
+    job_run(arg);
+    hem_activity_end();
 }
 
 static int start_worker(McpJob *job, McpResult *r) {
