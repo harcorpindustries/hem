@@ -241,7 +241,7 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
         }
         /* names are cut to HEM_NAME_MAX - 1 bytes between characters; two names that are the
          * same after the cut are duplicates (otherwise the written file would not load) */
-        char name[HEM_NAME_MAX];
+        char name[HEM_NAME_MAX] = {0}; /* zeroed: the whole buffer is copied */
         hem_utf8_copy(name, sizeof name, full);
         if (hem_scene_find_material(s, name) >= 0) {
             return fail(c, "material '%s': duplicate name", name);
