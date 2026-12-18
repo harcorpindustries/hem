@@ -254,6 +254,10 @@ hem_test_exe(test_pic unit/test_pic.c)
 add_test(NAME unit.pic COMMAND test_pic)
 # the CPU solver on several threads: same fields as one thread; the particle checks again with
 # the push and deposit split over threads
+# the run activity (no App Nap or idle sleep while a run goes)
+hem_test_exe(test_activity unit/test_activity.c)
+add_test(NAME unit.activity COMMAND test_activity)
+set_tests_properties(unit.activity PROPERTIES LABELS "unit" TIMEOUT 120)
 hem_test_exe(test_cpu_threads unit/test_cpu_threads.c)
 add_test(NAME unit.cpu_threads COMMAND test_cpu_threads)
 add_test(NAME unit.pic_threads COMMAND test_pic)
@@ -274,6 +278,14 @@ set_tests_properties(bench.numerics bench.numerics_workgroup PROPERTIES LABELS "
 hem_test_exe(bench_gpu bench/bench_gpu.c)
 add_test(NAME bench.gpu COMMAND bench_gpu)
 set_tests_properties(bench.gpu PROPERTIES LABELS "bench" TIMEOUT 1800)
+# reference workloads (PLAN.md Phase 12e item 1, Phase 12f): steps/s and Mcell/s per scene
+hem_test_exe(bench_workloads bench/bench_workloads.c)
+target_compile_definitions(bench_workloads PRIVATE HEM_BENCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME bench.workloads COMMAND bench_workloads --repeat 1)
+set_tests_properties(bench.workloads PROPERTIES LABELS "bench" TIMEOUT 1800)
+# ... and a few steps of each on every GPU job, so the workloads keep loading and running
+add_test(NAME gpu.bench_workloads COMMAND bench_workloads --repeat 1 --scale 0.05)
+set_tests_properties(gpu.bench_workloads PROPERTIES LABELS "gpu" TIMEOUT 900)
 hem_test_exe(test_mcp unit/test_mcp.c)
 target_link_libraries(test_mcp PRIVATE hem_mcp)
 add_test(NAME unit.mcp COMMAND test_mcp ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR}/mcp-out)
@@ -587,6 +599,13 @@ add_test(NAME unit.pic_backends COMMAND test_pic_backends --cpu)
 set_tests_properties(unit.pic_backends PROPERTIES LABELS "unit" TIMEOUT 1800)
 add_test(NAME gpu.pic COMMAND test_pic_backends --gpu)
 set_tests_properties(gpu.pic PROPERTIES LABELS "gpu" TIMEOUT 1800)
+# workgroup shape tuning: the per-adapter cache (unit) and the tuner on a small box (gpu)
+hem_test_exe(test_gpu_tune gpu/test_gpu_tune.c)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/tune-cache ${CMAKE_BINARY_DIR}/tune-gpu)
+add_test(NAME unit.gpu_tune_cache COMMAND test_gpu_tune --cache ${CMAKE_BINARY_DIR}/tune-cache)
+set_tests_properties(unit.gpu_tune_cache PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.tune COMMAND test_gpu_tune --gpu ${CMAKE_BINARY_DIR}/tune-gpu)
+set_tests_properties(gpu.tune PROPERTIES LABELS "gpu" TIMEOUT 900)
 # kinetic and field energy summed on the GPU against host sums and the CPU reference; the
 # _workgroup runs take the workgroup-memory path on a GPU that has subgroups
 hem_test_exe(test_reduce gpu/test_reduce.c)
@@ -601,6 +620,12 @@ set_tests_properties(unit.reduce_variant PROPERTIES LABELS "unit" TIMEOUT 60)
 # shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
+set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
+# readbacks in place on unified memory against readbacks through a staging copy: same bits
+hem_test_exe(test_gpu_readback gpu/test_gpu_readback.c)
+add_test(NAME gpu.readback COMMAND test_gpu_readback)
+set_tests_properties(gpu.readback PROPERTIES LABELS "gpu" TIMEOUT 900)
+
 add_test(NAME gpu.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
          $<TARGET_FILE:test_gpu_numerics>)
 set_tests_properties(gpu.numerics gpu.numerics_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
@@ -647,6 +672,10 @@ hem_test_exe(test_gpu_fluid_comp gpu/test_gpu_fluid_comp.c)
 target_link_libraries(test_gpu_fluid_comp PRIVATE hem_cjson)
 add_test(NAME gpu.fluid_comp COMMAND test_gpu_fluid_comp)
 set_tests_properties(gpu.fluid_comp PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+# the device gets the adapter's own buffer and workgroup limits
+hem_test_exe(test_gpu_limits gpu/test_gpu_limits.c)
+add_test(NAME gpu.limits COMMAND test_gpu_limits)
+set_tests_properties(gpu.limits PROPERTIES LABELS "gpu" TIMEOUT 300)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -1310,6 +1339,13 @@ if(HEM_BUILD_APP)
              COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --modal-run-test)
     set_tests_properties(gui.modal_run PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the run activity (no App Nap or idle sleep) is held while the run goes, released when it
+    # is paused and held again when it goes on: hem --activity-test (DESIGN.md, "Runs in the
+    # background")
+    add_test(NAME gui.run_activity
+             COMMAND hem --smoke-test 32 --smoke-steps 2 --size 1280x800 --activity-test)
+    set_tests_properties(gui.run_activity PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the window resized as a drag on its edge does: frames drawn only by the resize
     # callbacks, each at the framebuffer's size, none inside another, the last one laid out
     # as a fresh launch at that size (screenshots smoke_resize_<W>x<H>.png)
@@ -1349,5 +1385,10 @@ foreach(_t IN LISTS _hem_tests)
   if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench|nightly)(;|$)")
     message(FATAL_ERROR "test '${_t}' has no 'unit', 'gpu', 'gui', 'bench' or 'nightly' label: "
                         "CI would never run it")
+  endif()
+  # tests run with the built-in workgroup shapes, so none of them spends seconds tuning a GPU
+  # first (gpu.tune and gpu.vs_cpu check the tuning and the other shapes; benchmarks tune)
+  if(NOT _labels MATCHES "(^|;)bench(;|$)")
+    set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT HEM_GPU_TUNE=0)
   endif()
 endforeach()
