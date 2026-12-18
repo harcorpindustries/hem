@@ -7,8 +7,130 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Reference benchmark workloads (PLAN.md Phase 12e item 1, used by the Phase 12f speed work):
+  `bench_workloads` runs the demo scene, a large FDTD grid, heat (implicit and explicit),
+  room acoustics and a lid-driven fluid cavity on the GPU and prints steps/s, Mcell/s and a
+  digest of the results; the bench workflow compares them with the base branch
+  (docs/testing.md, "Reference workloads").
+- GPU workgroup tuning: the first FDTD run on each GPU and driver (in the app, a worker thread
+  at start, so nothing waits) times the field updates in up to 14 workgroup shapes on a
+  throw-away box (two to five seconds) and keeps the fastest in `gpu-tuning.json` in the
+  settings folder; later runs read it. Every shape gives bit-identical results (tested).
+  Software adapters keep the built-in 8 x 8 x 4. `HEM_GPU_TUNE=0|auto|force` controls it;
+  `hem-cli gpu-tune [--show|--forget] [--json]`, the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) tool `gpu_tune` and Settings > Device show the
+  shape in use and tune again. On an Apple M3 Pro (Metal) tuning takes 2.6 s and keeps
+  32 x 8 x 1: `bench_gpu` runs `box` 28 % and `rcs` 21 % faster (best of three rounds each,
+  bit-identical digests); `plasma`, which the particles dominate, is unchanged.
+- Preview precision (opt-in; full 32-bit precision stays the default): `solver.precision:
+  "preview"` in the scene (the app's Grid and time page, MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `scene_patch` / `prop_set`, `hem-cli run
+  --precision preview`, `HemScene.field_precision`) keeps the GPU solver's E and H in 16-bit
+  floats (binary16 of [IEEE 754-2019](docs/standards.md#ieee-754), H stored as 256 H) where
+  the GPU has 16-bit floats, for a quick look; never for results or validation. Used only
+  where a test shows the accuracy holds, fields driven by plane waves (against full precision:
+  0.1 % of the fields, 0.3 % at a probe, 0.02 % on a DFT monitor); scenes with current
+  sources, lumped ports or particles run at full precision with a warning. On an Apple M3 Pro
+  a 3.3 M-node plane-wave run is 18 to 22 % faster. `HemSolverInfo.field_precision` and the
+  MCP job's `solver.precision` report what ran; saved runs keep 32-bit fields either way. Full
+  precision is bit-identical to before. `bench_gpu` has a new case `pw` and
+  `HEM_BENCH_PRECISION=preview`; the `bench` workflow reports it.
+- Opening from the file manager: the operating system knows `.hem` project files
+  ([docs/hem-format.md](docs/hem-format.md#how-the-operating-system-recognises-a-hem-file)), so a
+  double click in Finder, Explorer or a Linux file manager, Open With > HEM, or a file dropped
+  on HEM's Dock icon opens it in HEM, through File > Open's code (the "Save changes?" question
+  first, the same checks of untrusted files). macOS: `HEM.app` exports the Uniform Type
+  Identifier ([Apple Uniform Type Identifiers](docs/standards.md#uti)) `com.harcorpindustries.hem.project`
+  and owns it (JSON ([RFC 8259](docs/standards.md#json)) scenes only as an alternate handler), with a document icon; the
+  open-documents event is taken at launch and while HEM runs. Windows: the installer registers
+  the ProgID ([Microsoft File Types and ProgIDs](docs/standards.md#progid)) `HEM.Project` with
+  its icon and Open verb and removes it on uninstall; a second launch with a file hands it to
+  the HEM that runs. Linux: the Shared MIME-info ([Shared MIME-info 0.21](docs/standards.md#shared-mime-info))
+  type `application/vnd.harcorp.hem` (an unregistered vendor-tree name after
+  [RFC 6838](docs/standards.md#media-types)) and `MimeType` in the desktop entry
+  ([Desktop Entry Specification 1.5](docs/standards.md#desktop-entry)); the `.tar.gz` gains
+  `install-desktop.sh`, and the AppImage carries the type for integration tools. Tests
+  `unit.open_docs` and `gui.open_document`, and package checks in the release workflow.
+- `hem --perf-run S --frame-profile` logs where a drawn frame's time goes (input, the solver's
+  submission, the UI build, the wait for the solver, `prepare_frame`, encoding, submit,
+  present, occluded frames); `--frame-profile-sync` also times each frame's own GPU work. A
+  measuring flag, not a setting ([DESIGN.md](DESIGN.md#motion), "Where a frame's time goes").
+- Benchmark `bench_metal` (macOS, ctest `bench.metal`): the FDTD field updates in hand-written
+  Metal Shading Language against the WGSL solver on the same Metal device, with every result
+  compared bit for bit. On an Apple M3 Pro the MSL kernels gave the same results and were no
+  faster on grids up to 6 M nodes (under 3%); wgpu-native v29 does not expose a buffer's
+  `MTLBuffer`, so HEM keeps WGSL as its only GPU path. Findings and options in
+  [docs/metal-kernels.md](docs/metal-kernels.md).
+
+### Changed
+
+- Speed on Apple silicon (PLAN.md Phase 12f items 7 and 8). While a run goes (in the app, a
+  `hem-cli` `run`, `world`, `sparams` or `validate`, an MCP ([MCP 2026-07-28](docs/standards.md#mcp)) job, `world_run` or
+  `world_step`, or `hem_solver_run`), HEM holds a user-initiated `NSProcessInfo` activity on
+  macOS, so the process is not put into App Nap and the Mac does not sleep while idle, and a
+  power request on Windows; it ends when the run stops. The GPU device also gets the adapter's uniform-buffer and workgroup-size
+  limits, as it already got its buffer limits. Results do not change. Raising the worker
+  threads to `QOS_CLASS_USER_INITIATED` (item 9) was measured and left out, since it was not
+  faster ([architecture](docs/architecture.md)). Tests `unit.activity`, `gpu.limits` and
+  `gui.run_activity`.
+- GPU readbacks on unified memory (Apple Silicon, other integrated GPUs, software adapters):
+  results the CPU reads synchronously (fields, slices, checkpoints, `.hem` saves, the world
+  modules' downloads) are read in place instead of through a staging copy, where wgpu-native
+  offers mappable storage buffers. On an M3 Pro all of E and H come back in about half the
+  time and a y or z slice in about 1/100 of it; the data is the same bits
+  ([docs/architecture.md](docs/architecture.md#gpu-and-deployment-view)).
+- `HEM_FIELD_WG` takes shapes up to the GPU's own workgroup limits (was 256 threads).
+- GPU reductions use subgroup operations where the GPU has them (the WebGPU subgroups feature:
+  Apple GPUs through Metal, most Vulkan GPUs): the FDTD field and kinetic energy, the sums,
+  sums of squares and dot products of the shared numerics (the conjugate gradients' scalars)
+  and the compressible solver's fastest wave. Each subgroup adds its values in registers and
+  one thread adds the subgroups' sums in a fixed order, instead of a tree through workgroup
+  memory. Results stay within the existing tolerances (tested on both paths);
+  `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. On an Apple M3 Pro (Metal):
+  the FDTD field energy of a 3.3 M-node grid 43 % faster (352 to 502 sums per second), a sum
+  of 16 M floats read back 1.8x faster (10.6 to 5.9 ms) and Poisson conjugate gradients on
+  128^3 nodes 4 % faster (349 to 362 iterations per second); `bench_numerics` (new, label
+  `bench`) measures both paths.
+- The app draws at most 30 frames a second while a run goes on and nothing else changes on
+  screen, on a display that refreshes faster, and spends the time on solver steps; any input
+  (keys, typing, clicks, scrolling, the pointer moving) still draws at once, at the display's
+  rate. On an M3 Pro this ran 1.6 to 2.0 times as many steps a second
+  ([DESIGN.md](DESIGN.md#motion), "Frame pacing during a run").
+- Speed: on macOS the CPU FFTs (the source spectra that choose the DFT decimation and the
+  auralisation's convolution) run on vDSP from Apple's Accelerate framework, 7 to 21 times
+  faster than the portable transform on an Apple M3 Pro; auralising a 30 s recording takes 0.42 s instead of
+  2.1 s. Other systems keep the portable transform, now with its twiddle factors computed once
+  per stage (same results, bit for bit). The CMake option `HEM_ACCELERATE` turns it off.
+- Speed: the far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) CSV ([RFC 4180](docs/standards.md#csv)) export (`farfield.csv` of `hem-cli run`, the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `far_field` tool's
+  `file`, `hem_solver_write_far_field_csv`) transforms all directions of a frequency at once as complex
+  matrix products (`cblas_zgemm` from Accelerate on macOS, a plain loop elsewhere): 5.5 times
+  faster for an eight-frequency sphere scene on an Apple M3 Pro (2.5 s to 0.46 s); the values
+  agree with the one-direction transform to about 1e-13.
+- Heat on the GPU: the temperatures stay on the GPU between steps and come back only when
+  something reads them (a coupling, a view, a probe, the energy budget, a checkpoint), and
+  explicit steps are queued on the GPU without waiting for each other; the source power and
+  the explicit stable step are no longer worked out again in every step. Results are the same
+  bits ([docs/physics/heat.md](docs/physics/heat.md#cpu-and-gpu)).
+- A run goes on at full speed while HEM's window is covered, on another Space or minimised:
+  the loop no longer waits 16 ms each turn while the solver runs at auto speed. On an M3 Pro
+  with the window minimised the demo scene ran 3.7 times as many steps a second
+  ([DESIGN.md](DESIGN.md#motion), "A hidden window").
+- Auto speed times the solver's steps alone (one turn in 16) instead of from their
+  submission, which counted the frame drawn before them, and keeps the fraction of its
+  smoothing: it no longer holds a run at one step a frame when the frame's drawing is slow
+  ([DESIGN.md](DESIGN.md#motion), "Auto speed").
+
 ### Fixed
 
+- Windows: a path with characters outside the legacy code page (a Chinese folder name, an
+  emoji) given on the command line, as Explorer does for a double-clicked `.hem` file, arrived
+  as question marks and did not open. `hem`, `hem-cli` and `hem-mcp` now read the command line
+  in UTF-16 ([RFC 2781](docs/standards.md#utf-16)) and convert it to UTF-8, carry a manifest
+  that makes UTF-8 their process code page ([Microsoft UTF-8 code page](docs/standards.md#utf8-code-page);
+  Windows 10 version 1903 or later), and a second launch hands its path to the running HEM in
+  UTF-16. Tests `unit.cmdline_utf8` and non-ASCII paths in `gui.open_document`.
 - Scenes: a material name in a script of two to four bytes per character (Chinese, Cyrillic,
   an emoji) that was longer than a name holds was cut inside a character, so the scene was
   saved with bytes that are not UTF-8 ([RFC 3629](docs/standards.md#utf-8)), objects could no
@@ -98,6 +220,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Glass does not sample glass: the panels of the window's own layer blur what is under the
+  layer (the field, the 3D view, the background), not the glass panel beside them, as Apple's
+  materials do; menus, sheets and other floating layers still blur everything under them. The
+  whole layer then shares one copy of the frame: on an M3 Pro at Retina resolution the demo
+  scene's frame took about half the time ([DESIGN.md](DESIGN.md#how-hem-draws-glass), "Glass
+  does not sample glass").
+- Glass containers whose blurs read nothing drawn by the ones before them are blurred together
+  from one copy of the frame, in one pass per step instead of one per container: the same
+  picture to the bit, with fewer passes. On an M3 Pro at Retina resolution the demo scene's
+  frame took about a third less GPU time ([DESIGN.md](DESIGN.md#how-hem-draws-glass)).
 - The source signals (pulses, tones, sweeps, noise, WAV ([RIFF WAVE 1991](docs/standards.md#wav))) move from the acoustics module to the
   shared numerics (`src/numerics/signal.c`), so every wave module uses the same ones.
 

@@ -324,6 +324,11 @@ static cJSON *build(const HemScene *s, const char *base) {
         cJSON_AddNumberToObject(p, "alpha_max", s->pml.alpha_max);
     }
 
+    if (s->field_precision == HEM_PRECISION_PREVIEW) {
+        cJSON *sv = cJSON_AddObjectToObject(root, "solver");
+        cJSON_AddStringToObject(sv, "precision", "preview");
+    }
+
     if (s->n_materials > 2) {
         cJSON_AddItemToObject(root, "materials", materials(s));
     }

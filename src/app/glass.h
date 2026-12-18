@@ -25,6 +25,7 @@
 
 #include <stdint.h>
 
+#include "app/glass_region.h"
 #include "app/nk.h"
 #include "gpu/gpu_context.h"
 
@@ -91,7 +92,10 @@ typedef struct HemGlass {
     int blur[HEM_GLASS_MAX];      /* the layer is glass (not solid): it needs the blur passes */
     int level_of[HEM_GLASS_MAX];  /* the blur level it samples */
     int taps[HEM_GLASS_MAX];      /* its Gaussian's taps on each side */
+    float sigma[HEM_GLASS_MAX];   /* and its sigma (level texels) */
     float rect[HEM_GLASS_MAX][4]; /* its rect (framebuffer px) */
+    float margin[HEM_GLASS_MAX];  /* how far its draw reaches past the rect (its shadow) */
+    HemGlassRegions reg[HEM_GLASS_MAX]; /* the texels its passes draw (glass_region.h) */
     int any_blur;
     int whole; /* draw every pass over the whole level, as before the regions (--glass-check) */
 } HemGlass;
@@ -110,6 +114,19 @@ WGPUTextureView hem_glass_frame_view(const HemGlass *g);
 /** The blur passes for layer i, from the frame copy (between render passes): each pass is
  *  drawn only over the texels layer i reaches (src/app/glass_region.h). */
 void hem_glass_blur(HemGlass *g, WGPUCommandEncoder enc, int i);
+/** The blur passes of layers first .. first + count - 1 together (between render passes): one
+ *  pass per level and step for all of them, each layer's draw over its own texels. The same
+ *  texels hem_glass_blur() gives each layer, when the layers can share the frame they blur
+ *  (nothing is drawn between them where hem_glass_reads() says they read) and
+ *  hem_glass_can_share() says yes for every pair. */
+void hem_glass_blur_group(HemGlass *g, WGPUCommandEncoder enc, int first, int count);
+/** The frame px layer i's blur reads (x, y, w, h; w 0 when it reads none). */
+void hem_glass_reads(const HemGlass *g, int i, float out[4]);
+/** The frame px layer i's own draw covers (its rect, grown by its shadow's reach). */
+void hem_glass_covers(const HemGlass *g, int i, float out[4]);
+/** 1: layers i and j can be blurred together: where both write a texel they write the same
+ *  number (the same level, sigma and taps, or different levels). */
+int hem_glass_can_share(const HemGlass *g, int i, int j);
 /** Draw layer i (shadow, then glass or the solid fill) into an open render pass. */
 void hem_glass_draw(HemGlass *g, WGPURenderPassEncoder pass, int i);
 /** Copy the frame copy to `target`. */
