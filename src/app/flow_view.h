@@ -42,5 +42,8 @@ int hem_flow_quantities(struct App *app, const char **keys, const char **labels,
 const char *hem_flow_module_name(struct App *app);
 /** The plane shown, as CSV (x, y, z in m, the quantity). 0 on success. */
 int hem_flow_export(struct App *app, const char *path);
+/** The colour (0xRRGGBB) at t in 0..1 of the plane's colour maps: viridis, or for a signed
+ *  quantity (sgn) blue - near-black - red centred on 0.5. The Structures view uses them too. */
+unsigned hem_flow_colormap(int sgn, double t);
 
 #endif
