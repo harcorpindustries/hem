@@ -120,42 +120,8 @@ static void make_dir(const char *p) {
 #endif
 }
 
-int hem_path_config_dir(char *out, size_t size) {
-    const char *over = getenv("HEM_CONFIG_DIR");
-    if (over && over[0]) {
-        make_dir(over);
-        snprintf(out, size, "%s", over);
-        return 0;
-    }
-#if defined(_WIN32)
-    const char *base = getenv("APPDATA");
-    if (!base || !base[0]) {
-        return -1;
-    }
-    snprintf(out, size, "%s\\HEM", base);
-#elif defined(__APPLE__)
-    const char *home = getenv("HOME");
-    if (!home || !home[0]) {
-        return -1;
-    }
-    snprintf(out, size, "%s/Library/Application Support/HEM", home);
-#else
-    const char *xdg = getenv("XDG_CONFIG_HOME");
-    const char *home = getenv("HOME");
-    char base[4096];
-    if (xdg && xdg[0]) {
-        snprintf(base, sizeof base, "%s", xdg);
-    } else if (home && home[0]) {
-        snprintf(base, sizeof base, "%s/.config", home);
-    } else {
-        return -1;
-    }
-    make_dir(base);
-    snprintf(out, size, "%s/hem", base);
-#endif
-    make_dir(out);
-    return 0;
-}
+/* hem_path_config_dir is in config_dir.c (part of the core library: the GPU tuning cache
+ * lives there too). */
 
 /* ------------------------------------------------------------------ recovery (projects) */
 

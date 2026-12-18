@@ -2,6 +2,7 @@
  * Room acoustics from impulse responses (ISO 3382-1) and auralisation.
  */
 #include "acoustics/acoustics_room.h"
+#include "numerics/fft.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -290,39 +291,7 @@ double ac_eyring(double V, double S, double alpha, double c, double m) {
 /* ------------------------------------------------------------------ auralisation */
 
 int ac_fft(double *re, double *im, size_t n, int sign) {
-    if (n == 0 || (n & (n - 1)) != 0) {
-        return -1;
-    }
-    for (size_t i = 1, j = 0; i < n; ++i) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) {
-            j ^= bit;
-        }
-        j ^= bit;
-        if (i < j) {
-            double t = re[i];
-            re[i] = re[j];
-            re[j] = t;
-            t = im[i];
-            im[i] = im[j];
-            im[j] = t;
-        }
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = sign * 2.0 * k_pi / (double)len;
-        for (size_t i = 0; i < n; i += len) {
-            for (size_t k = 0; k < len / 2; ++k) {
-                const double wr = cos(ang * (double)k), wi = sin(ang * (double)k);
-                const size_t a = i + k, b = i + k + len / 2;
-                const double xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
-                re[b] = re[a] - xr;
-                im[b] = im[a] - xi;
-                re[a] += xr;
-                im[a] += xi;
-            }
-        }
-    }
-    return 0;
+    return hem_fft(re, im, n, sign); /* vDSP on macOS, the portable transform elsewhere */
 }
 
 #define SINC_LOBES 16

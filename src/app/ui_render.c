@@ -5,6 +5,7 @@
 
 #include "hem/hem.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -344,6 +345,54 @@ void hem_ui_renderer_draw_range(HemUiRenderer *r, struct nk_context *ctx,
         }
     }
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, fb_w, fb_h);
+}
+
+int hem_ui_renderer_range_hits(const HemUiRenderer *r, uint32_t first, uint32_t last,
+                               const float rect[4]) {
+    if (r->drawable == 0 || last <= first || rect[2] <= 0.0f || rect[3] <= 0.0f) {
+        return 0;
+    }
+    const float rx0 = rect[0], ry0 = rect[1], rx1 = rect[0] + rect[2], ry1 = rect[1] + rect[3];
+    uint32_t offset = 0;
+    for (size_t ci = 0; ci < r->mesh.nc && offset < last; ++ci) {
+        const HemUiCmd *cmd = &r->mesh.c[ci];
+        if (!cmd->elem_count) {
+            continue;
+        }
+        if (cmd->elem_count > r->drawable - offset) {
+            break; /* not drawn (hem_ui_renderer_draw_range) */
+        }
+        const uint32_t a = offset > first ? offset : first;
+        const uint32_t b = offset + cmd->elem_count < last ? offset + cmd->elem_count : last;
+        offset += cmd->elem_count;
+        /* the scissor: the command's clip, a px wider for rounding */
+        const float cx0 = cmd->clip.x - 1.0f, cy0 = cmd->clip.y - 1.0f;
+        const float cx1 = cmd->clip.x + cmd->clip.w + 1.0f, cy1 = cmd->clip.y + cmd->clip.h + 1.0f;
+        if (b <= a || cx1 <= rx0 || cx0 >= rx1 || cy1 <= ry0 || cy0 >= ry1) {
+            continue;
+        }
+        /* its triangles' bounds, a px wider for the rasterizer */
+        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+        for (uint32_t k = a; k < b; ++k) {
+            const nk_draw_index vi = r->mesh.i[k];
+            if ((size_t)vi >= r->mesh.nv) {
+                return 1; /* cannot tell: count it as drawn there */
+            }
+            const float *p = r->mesh.v[vi].pos;
+            x0 = p[0] < x0 ? p[0] : x0;
+            y0 = p[1] < y0 ? p[1] : y0;
+            x1 = p[0] > x1 ? p[0] : x1;
+            y1 = p[1] > y1 ? p[1] : y1;
+        }
+        x0 = fmaxf(x0 - 1.0f, fmaxf(cx0, rx0));
+        y0 = fmaxf(y0 - 1.0f, fmaxf(cy0, ry0));
+        x1 = fminf(x1 + 1.0f, fminf(cx1, rx1));
+        y1 = fminf(y1 + 1.0f, fminf(cy1, ry1));
+        if (x1 > x0 && y1 > y0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void hem_ui_renderer_destroy(HemUiRenderer *r) {

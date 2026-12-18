@@ -8,6 +8,9 @@
  * passes gave inside it, at a fraction of the cost on a software rasterizer (lavapipe, WARP),
  * where every pass's cost is its texel count.
  *
+ * The frame px the first halving reads tell which containers can share a copy of the frame:
+ * one whose reads nothing drawn since the last copy falls on gets the same blur from it.
+ *
  * Pure arithmetic, no GPU: unit.glass_region checks it.
  */
 #ifndef HEM_APP_GLASS_REGION_H
@@ -25,6 +28,7 @@ typedef struct HemGlassRegions {
     HemGlassRect down[8]; /* down[k]: the texels of blur level k the downsample writes */
     HemGlassRect across;  /* the first Gaussian pass (across), into the level's temp texture */
     HemGlassRect final;   /* the second (down), back into the level: what the glass samples */
+    HemGlassRect frame;   /* the frame px the first downsample reads: what the blur depends on */
 } HemGlassRegions;
 
 /** The regions for a container at `rect` (x, y, w, h in framebuffer px) of a frame fb_w x

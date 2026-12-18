@@ -98,7 +98,7 @@ typedef struct HemSolverInfo {
     int gpu_tiling;         /* 1: the GPU field updates go through workgroup memory (1.5) */
     int gpu_count;          /* GPUs the grid runs on (1 unless cut into slabs; since 1.5) */
     int gpu_halo;           /* ghost layers between slabs (0 on one GPU) */
-    int pad_info;           /* zero */
+    int field_precision;    /* HEM_PRECISION_* the GPU fields are stored in (since 1.12) */
     double reserved[5];     /* zero; room for new fields within 1.x */
 } HemSolverInfo;
 

@@ -77,6 +77,17 @@ electromagnetic module may take thousands of femtosecond steps while a heat modu
 Modules in a Picard coupling must implement `checkpoint` and `restore`, and cannot also provide a
 time-averaged field.
 
+### Fields left on the GPU
+
+A module that steps on a GPU need not read its results back after every step. Instead of
+writing a provided field it can mark the field pending (`hem_world_field_pending`, in
+`src/world/world_internal.h`); the world then calls the module's `provide` callback to bring
+the field up to date before anything reads it: a coupling at the start of a window, a
+time-averaged or Picard exchange, `hem_world_field_data`, `hem_world_field_at`, a checkpoint,
+or `hem_world_sync`. The values are the same bits; only the moment of the copy changes. The
+heat module works this way ([heat](physics/heat.md#cpu-and-gpu)), so a run whose temperatures
+nobody reads between windows keeps them on the GPU.
+
 ## Energy bookkeeping
 
 For couplings that carry a cell-centred power density (`W/m^3`), the world integrates the field

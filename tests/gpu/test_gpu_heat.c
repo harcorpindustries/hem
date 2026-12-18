@@ -7,6 +7,8 @@
  *     Euler, Crank-Nicolson and steady
  *   - the erfc slab, the energy budget, checkpoint / restore and repeated runs bit for bit
  *   - device "auto" picks the GPU for a large region
+ *   - temperatures left on the GPU between steps (read back only when read) give the same
+ *     bits as reading them after every step
  *
  * usage: test_gpu_heat [--fast]   (--fast: one case of each kind, for every pull request; the
  * full set is the nightly gpu.heat_full)
@@ -204,6 +206,71 @@ static void test_checkpoint(void) {
     CHECK(heat_checkpoint_case("gpu") == 0);
 }
 
+/* The board on the GPU, `windows` windows of dt; T read after every window (as every step used
+ * to) or only at the end. Both must give the same bits: the readback only moves the copy. */
+static float *board_run(const char *scheme, int radiation, double dt, int windows, int read_each,
+                        size_t *count) {
+    char json[8192];
+    heat_board_scene(json, sizeof json, scheme, "gpu", 0.005);
+    if (!radiation) {
+        /* convection only, no radiating surface: the explicit stable step is worked out once */
+        snprintf(json, sizeof json,
+                 "{\"schema_version\":2,\"name\":\"block\",\"domain\":{\"min\":0,"
+                 "\"max\":0.06,\"cell\":0.01},\"time\":{\"steps\":1},"
+                 "\"materials\":[{\"name\":\"al\",\"eps_r\":1,\"thermal\":{\"density\":2700,"
+                 "\"conductivity\":200,\"heat_capacity\":900}}],"
+                 "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.06,0.05,0.04],"
+                 "\"cell\":0.005}],"
+                 "\"physics\":[{\"name\":\"q\",\"kind\":\"source\",\"region\":\"r\","
+                 "\"power_density\":2e4},"
+                 "{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\",\"background\":\"al\","
+                 "\"scheme\":\"%s\",\"device\":\"gpu\",\"initial_temperature\":300,"
+                 "\"boundaries\":[{\"where\":\"all\",\"type\":\"convection\",\"h\":15,"
+                 "\"ambient\":290},{\"where\":\"zmin\",\"type\":\"temperature\","
+                 "\"temperature\":310}]}],"
+                 "\"couplings\":[{\"from\":\"q.q\",\"to\":\"heat.source\","
+                 "\"transfer\":\"conservative\"}]}",
+                 scheme);
+    }
+    HemWorld *w = heat_must_build(json);
+    float *t = NULL;
+    for (int i = 0; w && i < windows; ++i) {
+        if (heat_steps(w, dt, 1) != 0) {
+            hem_world_destroy(w);
+            return NULL;
+        }
+        if (read_each) {
+            CHECK(heat_temperature(w, "heat.T") != NULL);
+        }
+    }
+    if (w) {
+        t = heat_snapshot(w, count);
+        HemModuleStats st;
+        memset(&st, 0, sizeof st);
+        CHECK(hem_world_module_stats(w, 1, &st) == 0);
+        CHECK(st.steps == windows);
+    }
+    hem_world_destroy(w);
+    return t;
+}
+
+static void test_lazy_readback(void) {
+    static const char *const schemes[3] = {"explicit", "explicit", "backward_euler"};
+    static const int rad[3] = {0, 1, 1};
+    for (int c = 0; c < (g_fast ? 2 : 3); ++c) {
+        size_t na = 0, nb = 0;
+        float *a = board_run(schemes[c], rad[c], 2.0, 12, 1, &na);
+        float *b = board_run(schemes[c], rad[c], 2.0, 12, 0, &nb);
+        CHECK(a && b && na == nb && na > 0);
+        const int same = a && b && na == nb && memcmp(a, b, na * sizeof(float)) == 0;
+        printf("  %s%s: T read every window and only at the end %s\n", schemes[c],
+               rad[c] ? " with radiation" : "", same ? "agree bit for bit" : "DIFFER");
+        CHECK(same);
+        free(a);
+        free(b);
+    }
+}
+
 static void test_auto(void) {
     char json[2048];
     snprintf(json, sizeof json,
@@ -240,5 +307,6 @@ int main(int argc, char **argv) {
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_surface_source);
     RUN_TEST(test_auto);
+    RUN_TEST(test_lazy_readback);
     return TEST_EXIT();
 }

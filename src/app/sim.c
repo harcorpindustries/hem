@@ -248,7 +248,7 @@ void hem_sim_settle(HemSim *sim) {
     if (dt > 0.0) {
         const double rate = (double)sim->setup.n * n / dt * 1e-6;
         sim->rate_mcells = sim->rate_mcells > 0.0 ? 0.8 * sim->rate_mcells + 0.2 * rate : rate;
-        if (sim->auto_speed && !sim->throttle) {
+        if (sim->auto_speed && !sim->throttle && !sim->hold_speed) {
             /* aim for ~12 ms of solver time per frame */
             sim->steps_per_frame =
                 hem_sim_speed_next(&sim->speed, sim->steps_per_frame, n, sim->speed_dt);

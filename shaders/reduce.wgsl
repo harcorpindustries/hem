@@ -21,8 +21,20 @@ const RC2: f32 = 8.987551787368176e16; // c^2, m^2/s^2
 @group(0) @binding(2) var<storage, read> rpu: array<vec4<f32>>;   // particle momenta (gamma v)
 @group(0) @binding(3) var<storage, read_write> partial: array<f32>;
 @group(0) @binding(4) var<storage, read_write> sample: array<vec4<f32>>;
-@group(0) @binding(5) var<storage, read> rE: array<f32>;
-@group(0) @binding(6) var<storage, read> rH: array<f32>;
+// the solver's field storage (fdtd.wgsl): f32, or f16 with H kept as 256 H in the preview
+// precision (gpu_reduce.c makes the variant)
+alias FT = f32; // @field-type
+const H_STORE: f32 = 1.0; // @field-h-store
+@group(0) @binding(5) var<storage, read> rE: array<FT>;
+@group(0) @binding(6) var<storage, read> rH: array<FT>;
+
+fn ldrE(i: u32) -> f32 {
+    return f32(rE[i]);
+}
+
+fn ldrH(i: u32) -> f32 {
+    return f32(rH[i]) * (1.0 / H_STORE);
+}
 @group(0) @binding(7) var<storage, read> rmat_e: array<u32>;
 @group(0) @binding(8) var<storage, read> rmat_h: array<u32>;
 @group(0) @binding(9) var<storage, read> rcoef: array<vec4<f32>>;
@@ -35,22 +47,55 @@ fn species_wm(s: u32) -> f32 {
     return select(select(select(v.x, v.y, k == 1u), v.z, k == 2u), v.w, k == 3u);
 }
 
-// Sum acc[0..256) into acc[0]. Every thread of the workgroup must call it.
-fn workgroup_sum(li: u32) {
+// The sum of v over the workgroup, in thread 0 (other threads get a partial value). Every
+// thread of the workgroup must call it. Through workgroup memory by default; on a device with
+// subgroup operations (gpu_context.c hem_gpu_reduce_variant) each subgroup adds its values in
+// registers and thread 0 adds the subgroups' sums, in a fixed order.
+// @reduce-workgroup-begin
+struct RedIn {
+    @builtin(local_invocation_index) li: u32,
+};
+
+fn group_sum(r: RedIn, v: f32) -> f32 {
+    acc[r.li] = v;
     for (var s = 128u; s > 0u; s = s >> 1u) {
         workgroupBarrier();
-        if (li < s) {
-            acc[li] = acc[li] + acc[li + s];
+        if (r.li < s) {
+            acc[r.li] = acc[r.li] + acc[r.li + s];
         }
     }
     workgroupBarrier();
+    return acc[0];
 }
+// @reduce-workgroup-end
+// @reduce-subgroup-begin
+//| struct RedIn {
+//|     @builtin(local_invocation_index) li: u32,
+//|     @builtin(subgroup_invocation_id) lane: u32,
+//|     @builtin(subgroup_id) sg: u32,
+//|     @builtin(num_subgroups) nsg: u32,
+//| };
+//|
+//| fn group_sum(r: RedIn, v: f32) -> f32 {
+//|     let s = subgroupAdd(v);
+//|     if (r.lane == 0u) {
+//|         acc[r.sg] = s;
+//|     }
+//|     workgroupBarrier();
+//|     var t = 0.0;
+//|     if (r.li == 0u) {
+//|         for (var k = 0u; k < r.nsg; k = k + 1u) {
+//|             t = t + acc[k];
+//|         }
+//|     }
+//|     return t;
+//| }
+// @reduce-subgroup-end
 
 // Kinetic energy of the particles in slots [0, n): w m c^2 (gamma - 1) per particle, written
 // without cancellation at low speed.
 @compute @workgroup_size(256)
-fn reduce_kinetic(@builtin(global_invocation_id) g: vec3<u32>,
-                  @builtin(local_invocation_index) li: u32,
+fn reduce_kinetic(@builtin(global_invocation_id) g: vec3<u32>, r: RedIn,
                   @builtin(workgroup_id) wg: vec3<u32>,
                   @builtin(num_workgroups) nw: vec3<u32>) {
     let i = g.x + g.y * nw.x * 256u;
@@ -63,18 +108,16 @@ fn reduce_kinetic(@builtin(global_invocation_id) g: vec3<u32>,
             v = species_wm(u32(p.w)) * (b2 / (sqrt(1.0 + b2) + 1.0));
         }
     }
-    acc[li] = v;
-    workgroup_sum(li);
-    if (li == 0u) {
-        partial[R.out + wg.x + wg.y * nw.x] = acc[0];
+    let t = group_sum(r, v);
+    if (r.li == 0u) {
+        partial[R.out + wg.x + wg.y * nw.x] = t;
     }
 }
 
 // Electric and magnetic energy density times 2 / dV over nodes [0, n): sum of eps E^2 and
 // mu H^2 over the three components of each node (lossless, as on the CPU).
 @compute @workgroup_size(256)
-fn reduce_field(@builtin(global_invocation_id) g: vec3<u32>,
-                @builtin(local_invocation_index) li: u32,
+fn reduce_field(@builtin(global_invocation_id) g: vec3<u32>, r: RedIn,
                 @builtin(workgroup_id) wg: vec3<u32>,
                 @builtin(num_workgroups) nw: vec3<u32>) {
     let c = g.x + g.y * nw.x * 256u;
@@ -85,8 +128,8 @@ fn reduce_field(@builtin(global_invocation_id) g: vec3<u32>,
         for (var a = 0u; a < 3u; a = a + 1u) {
             let ce = rcoef[(me >> (8u * a)) & 0xFFu];
             let ch = rcoef[(mh >> (8u * a)) & 0xFFu];
-            let e = rE[a * R.nn + c];
-            let h = rH[a * R.nn + c];
+            let e = ldrE(a * R.nn + c);
+            let h = ldrH(a * R.nn + c);
             if (ce.y > 0.0) {
                 v = v + e * e * (R.dt / ce.y);
             }
@@ -95,10 +138,9 @@ fn reduce_field(@builtin(global_invocation_id) g: vec3<u32>,
             }
         }
     }
-    acc[li] = v;
-    workgroup_sum(li);
-    if (li == 0u) {
-        partial[R.out + wg.x + wg.y * nw.x] = acc[0];
+    let t = group_sum(r, v);
+    if (r.li == 0u) {
+        partial[R.out + wg.x + wg.y * nw.x] = t;
     }
 }
 
@@ -129,7 +171,7 @@ fn accumulate_e2(@builtin(global_invocation_id) g: vec3<u32>,
         return;
     }
     for (var a = 0u; a < 3u; a = a + 1u) {
-        let e = rE[a * R.nn + c];
+        let e = ldrE(a * R.nn + c);
         let k = 2u * (a * R.nn + c);
         let s = esum[k];
         let y = e * e - esum[k + 1u];

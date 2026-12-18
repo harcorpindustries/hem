@@ -219,6 +219,9 @@ int hem_world_save_memory(HemWorld *w, void **data, size_t *size) {
         chunk_close(&b, at);
         free(blob);
     }
+    if (rc == 0 && hem_world_sync(w) != 0) {
+        rc = -1; /* a field still on a module's GPU could not be read */
+    }
     for (int f = 0; f < w->nfields && rc == 0; ++f) {
         at = chunk_open(&b, TAG_FELD);
         put_name(&b, w->field[f].info.name);

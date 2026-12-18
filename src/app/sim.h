@@ -44,6 +44,9 @@ typedef struct HemSim {
     /* a control is being dragged: steps this frame are held to HEM_SIM_DRAG_BUDGET of solver
      * time, so the frame stays near 16 ms; the run's results are the same, only its pace */
     int throttle;
+    /* a paced run's drawn frame (DESIGN.md "Frame pacing during a run"): its time is mostly
+     * drawing, so auto speed learns only from the frames that just step */
+    int hold_speed;
     double rate_mcells; /* measured Mcell-updates/s */
     /* steps submitted but not yet waited for: the GPU solves while the app builds the frame,
      * and hem_sim_settle() waits for them before the frame is drawn */
