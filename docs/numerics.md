@@ -6,9 +6,14 @@ sums, scans, random numbers and linear solvers. Each piece has a CPU reference i
 and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 `tests/gpu/test_gpu_numerics.c`). These are internal interfaces, not part of the public SDK.
 
+`hem_gpu_num_download` reads a buffer in place when the device has unified memory
+(`HemGpu.direct_read`, [architecture](architecture.md#gpu-and-deployment-view)): the buffers
+are made mappable and the readback maps the buffer itself instead of copying into a staging
+buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the staging copy.
+
 | Piece | CPU | GPU (`shaders/numerics/linalg.wgsl`) |
 | --- | --- | --- |
-| Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers) |
+| Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers); within a workgroup through subgroup operations where the GPU has them ([Subgroup reductions](#subgroup-reductions)) |
 | Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
 | Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
@@ -77,6 +82,41 @@ scene's box with random face data: the largest relative difference is about 1e-1
 of five): one at a time 315 ms; batched 28 ms with Accelerate (11x), 207 ms with the plain loop
 (1.5x). Writing the CSV of the eight-frequency sphere scene of the GPU benchmark went from
 2549 ms to 461 ms.
+
+## Subgroup reductions
+
+A workgroup's sum (or maximum) is found in one of two ways, chosen when the shader is compiled
+(`hem_gpu_shader_module` in `src/gpu/gpu_context.c`):
+
+- **Workgroup memory** (every GPU): each thread writes its value, then a tree of eight steps
+  with a barrier after each halves the values until one is left.
+- **Subgroup operations** (GPUs that offer the WebGPU `subgroups` feature: Apple GPUs through
+  Metal SIMD groups, most Vulkan GPUs, D3D12 with DXC): each subgroup (32 threads on Apple
+  GPUs) adds its values in registers (`subgroupAdd`, `subgroupMax`), one value per subgroup
+  goes to workgroup memory, and one thread adds those in a fixed order. One barrier instead of
+  nine.
+
+Each reduction shader holds both versions between marker comments; the device's features
+decide which is compiled. `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. The order of
+the additions differs between the two, so sums can differ in the last bits; maxima are equal.
+Both paths are tested against the same CPU references and tolerances (`gpu.reduce`,
+`gpu.numerics` and their `_workgroup` runs), and the tolerances are those of the
+workgroup-memory path. The reductions that use it: the FDTD field and kinetic energy
+(`shaders/reduce.wgsl`), sums, sums of squares and dot products of the shared numerics (the
+conjugate gradients' scalars, `shaders/numerics/linalg.wgsl`) and the compressible solver's
+fastest wave (`shaders/fluid_comp.wgsl`).
+
+Measured with `tests/bench/bench_numerics.c` (`bench.numerics` and
+`bench.numerics_workgroup`) on an Apple M3 Pro (Metal), best of three alternating rounds:
+
+| Case | Workgroup memory | Subgroups | Change |
+| --- | --- | --- | --- |
+| FDTD field energy, 3.31 M nodes (sums per second) | 352 | 502 | +43 % |
+| Sum of 16 M floats, result read back (ms) | 10.6 | 5.9 | 1.8x faster |
+| Poisson conjugate gradients, 128^3 nodes, 200 iterations (iterations per second) | 349 | 362 | +4 % |
+
+The conjugate gradients gain least: their stencil and vector updates, not the dot products,
+take most of each iteration.
 
 ## Poisson solves
 
@@ -149,3 +189,37 @@ precision below about `1e-7 diag |x| / |b|` (a few 1e-4 on a 64 x 64 Poisson pro
 "Precision" above), while the recurrence's keeps falling as the solution improves; the solution
 itself is what the tests compare. The GPU uploads the CPU's levels, so both run the
 same cycle; its scalars, means and vectors stay on the GPU.
+
+## Preview precision
+
+`solver.precision: "preview"` ([scene-format.md](scene-format.md#solver)) keeps the FDTD
+solver's E and H in 16-bit floats (binary16 of [IEEE 754-2019](standards.md#ieee-754)) on the
+GPU, with H stored as 256 H; every kernel reads them into 32-bit floats, computes as at full
+precision and rounds the result back. The kernels reach the fields only through `ldE`, `stE`,
+`ldH` and `stH` (`shaders/fdtd.wgsl`, `shaders/reduce.wgsl`): at full precision these are
+plain loads and stores, and the results stay bit-identical to before (the `bench_gpu` digests
+of `box`, `rcs` and `plasma` are unchanged). The preview variant changes two lines and adds
+`enable f16;` (`hem_fdtd_half_variant`). Readers (fields, slices, saved runs) widen the values
+back to 32 bits, so projects and checkpoints keep one format.
+
+It is used only where a test shows its accuracy holds (`gpu.f16_preview`, against the same
+run at full precision on an Apple M3 Pro):
+
+| Scene | Fields half way (relative L2, E / H) | Probe (largest difference over its peak) | DFT monitor (relative L2) | Used |
+| --- | --- | --- | --- | --- |
+| Plane wave (TF/SF) on a dielectric sphere, 61^3 cells | 0.098 % / 0.094 % | 0.27 % | 0.016 % | yes; the test's bounds: 0.5 %, 1 %, 0.1 % |
+| Current source (dipole), 49^3 cells | 19 % / 17 % | 2.1 % | | no: runs at full precision |
+
+Near a current source the field has a slowly varying part (the charge the current moves) that
+is large next to the source and changes little from one node to the next: its differences, which
+the update uses, are lost in 16-bit rounding. So a scene with current sources, lumped ports or
+charged particles runs at full precision even when it asks for the preview, with a warning in the
+log; `HemSolverInfo.field_precision` and the MCP ([MCP 2026-07-28](standards.md#mcp)) job's `solver.precision` say what ran.
+
+Speed, `bench_gpu` case `pw` (a plane wave on a dielectric sphere, 3.3 M nodes, one probe;
+full and preview alternated, best of three rounds) on the same machine: 214 to 254 steps/s
+(+18 %) with 8 x 8 x 4 workgroups and 264 to 323 (+22 %) with 32 x 8 x 1. A stand-alone Yee
+update of 7.1 M nodes ran 1.76x faster with 16-bit storage (390 against 222 steps/s, 32 x 8 x 1
+workgroups); the solver gains less because the material indices, the CPML ([Roden and Gedney 2000](standards.md#cpml)) auxiliary fields and
+the coefficients stay 32-bit. A run bound by its DFT monitors and far field ([IEEE Std 145-2025](standards.md#far-field)) (`rcs`) gains
+nothing: those accumulate in 32 bits.
