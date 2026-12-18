@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "Bench: large FDTD grid (dipole beside a dielectric sphere, 192^3 cells)",
+  "domain": { "min": [0, 0, 0], "max": [0.192, 0.192, 0.192], "cell": 0.001 },
+  "time": { "steps": 100000 },
+  "boundaries": "cpml",
+  "pml": { "cells": 10 },
+  "materials": [ { "name": "ceramic", "eps_r": 6.0, "sigma": 0.002 } ],
+  "objects": [
+    { "name": "sphere", "type": "sphere", "material": "ceramic", "center": [0.12, 0.096, 0.096], "radius": 0.03 }
+  ],
+  "sources": [
+    { "name": "TX", "type": "current", "component": "Ez", "position": [0.06, 0.096, 0.0965],
+      "waveform": { "type": "ricker", "f0": 6e9, "amplitude": 0.001 } }
+  ],
+  "probes": [ { "name": "RX", "component": "Ez", "position": [0.16, 0.096, 0.0965] } ]
+}

@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Reference benchmark workloads (PLAN.md Phase 12e item 1, used by the Phase 12f speed work):
+  `bench_workloads` runs the demo scene, a large FDTD grid, heat (implicit and explicit),
+  room acoustics and a lid-driven fluid cavity on the GPU and prints steps/s, Mcell/s and a
+  digest of the results; the bench workflow compares them with the base branch
+  (docs/testing.md, "Reference workloads").
+- GPU workgroup tuning: the first FDTD run on each GPU and driver (in the app, a worker thread
+  at start, so nothing waits) times the field updates in up to 14 workgroup shapes on a
+  throw-away box (two to five seconds) and keeps the fastest in `gpu-tuning.json` in the
+  settings folder; later runs read it. Every shape gives bit-identical results (tested).
+  Software adapters keep the built-in 8 x 8 x 4. `HEM_GPU_TUNE=0|auto|force` controls it;
+  `hem-cli gpu-tune [--show|--forget] [--json]`, the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) tool `gpu_tune` and Settings > Device show the
+  shape in use and tune again. On an Apple M3 Pro (Metal) tuning takes 2.6 s and keeps
+  32 x 8 x 1: `bench_gpu` runs `box` 28 % and `rcs` 21 % faster (best of three rounds each,
+  bit-identical digests); `plasma`, which the particles dominate, is unchanged.
+- Preview precision (opt-in; full 32-bit precision stays the default): `solver.precision:
+  "preview"` in the scene (the app's Grid and time page, MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `scene_patch` / `prop_set`, `hem-cli run
+  --precision preview`, `HemScene.field_precision`) keeps the GPU solver's E and H in 16-bit
+  floats (binary16 of [IEEE 754-2019](docs/standards.md#ieee-754), H stored as 256 H) where
+  the GPU has 16-bit floats, for a quick look; never for results or validation. Used only
+  where a test shows the accuracy holds, fields driven by plane waves (against full precision:
+  0.1 % of the fields, 0.3 % at a probe, 0.02 % on a DFT monitor); scenes with current
+  sources, lumped ports or particles run at full precision with a warning. On an Apple M3 Pro
+  a 3.3 M-node plane-wave run is 18 to 22 % faster. `HemSolverInfo.field_precision` and the
+  MCP job's `solver.precision` report what ran; saved runs keep 32-bit fields either way. Full
+  precision is bit-identical to before. `bench_gpu` has a new case `pw` and
+  `HEM_BENCH_PRECISION=preview`; the `bench` workflow reports it.
 - Opening from the file manager: the operating system knows `.hem` project files
   ([docs/hem-format.md](docs/hem-format.md#how-the-operating-system-recognises-a-hem-file)), so a
   double click in Finder, Explorer or a Linux file manager, Open With > HEM, or a file dropped
@@ -25,6 +53,36 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([Desktop Entry Specification 1.5](docs/standards.md#desktop-entry)); the `.tar.gz` gains
   `install-desktop.sh`, and the AppImage carries the type for integration tools. Tests
   `unit.open_docs` and `gui.open_document`, and package checks in the release workflow.
+
+### Changed
+
+- Speed on Apple silicon (PLAN.md Phase 12f items 7 and 8). While a run goes (in the app, a
+  `hem-cli` `run`, `world`, `sparams` or `validate`, an MCP ([MCP 2026-07-28](docs/standards.md#mcp)) job, `world_run` or
+  `world_step`, or `hem_solver_run`), HEM holds a user-initiated `NSProcessInfo` activity on
+  macOS, so the process is not put into App Nap and the Mac does not sleep while idle, and a
+  power request on Windows; it ends when the run stops. The GPU device also gets the adapter's uniform-buffer and workgroup-size
+  limits, as it already got its buffer limits. Results do not change. Raising the worker
+  threads to `QOS_CLASS_USER_INITIATED` (item 9) was measured and left out, since it was not
+  faster ([architecture](docs/architecture.md)). Tests `unit.activity`, `gpu.limits` and
+  `gui.run_activity`.
+- GPU readbacks on unified memory (Apple Silicon, other integrated GPUs, software adapters):
+  results the CPU reads synchronously (fields, slices, checkpoints, `.hem` saves, the world
+  modules' downloads) are read in place instead of through a staging copy, where wgpu-native
+  offers mappable storage buffers. On an M3 Pro all of E and H come back in about half the
+  time and a y or z slice in about 1/100 of it; the data is the same bits
+  ([docs/architecture.md](docs/architecture.md#gpu-and-deployment-view)).
+- `HEM_FIELD_WG` takes shapes up to the GPU's own workgroup limits (was 256 threads).
+- GPU reductions use subgroup operations where the GPU has them (the WebGPU subgroups feature:
+  Apple GPUs through Metal, most Vulkan GPUs): the FDTD field and kinetic energy, the sums,
+  sums of squares and dot products of the shared numerics (the conjugate gradients' scalars)
+  and the compressible solver's fastest wave. Each subgroup adds its values in registers and
+  one thread adds the subgroups' sums in a fixed order, instead of a tree through workgroup
+  memory. Results stay within the existing tolerances (tested on both paths);
+  `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. On an Apple M3 Pro (Metal):
+  the FDTD field energy of a 3.3 M-node grid 43 % faster (352 to 502 sums per second), a sum
+  of 16 M floats read back 1.8x faster (10.6 to 5.9 ms) and Poisson conjugate gradients on
+  128^3 nodes 4 % faster (349 to 362 iterations per second); `bench_numerics` (new, label
+  `bench`) measures both paths.
 
 ## [1.11.0] - 2026-12-18
 
