@@ -1055,7 +1055,7 @@ static void test_utf8_names(const char *examples_dir) {
         }
     }
     /* duplicating an item with a long name keeps whole characters */
-    snprintf(s.materials[s.n_materials - 1].name, HEM_NAME_MAX, "%s", E24);
+    memcpy(s.materials[s.n_materials - 1].name, E24, 46); /* 23 whole characters */
     s.materials[s.n_materials - 1].name[46] = '\0';
     CHECK(hem_scene_duplicate_item(&s, HEM_ITEM_MATERIAL, s.n_materials - 1) >= 0);
     CHECK(utf8_ok(s.materials[s.n_materials - 1].name));
