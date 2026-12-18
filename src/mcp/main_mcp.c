@@ -14,6 +14,7 @@
 #include "mcp/http.h"
 #include "io/parse_num.h"
 #include "mcp/mcp.h"
+#include "platform/cmdline_utf8.h"
 #include "platform/paths.h"
 
 static void usage(FILE *f) {
@@ -153,6 +154,10 @@ static int serve_stdio(const McpConfig *cfg) {
 /* ------------------------------------------------------------------ main */
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
+    hem_cmdline_utf8(&argc, &argv);
+#endif
     McpConfig cfg;
     memset(&cfg, 0, sizeof cfg);
     cfg.backend = HEM_BACKEND_AUTO;

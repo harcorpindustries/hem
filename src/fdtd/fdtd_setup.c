@@ -856,6 +856,7 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         return -1;
     }
     /* DFT decimation: as asked, or from the measured spectrum of the excitation */
+    o->preview = scene->field_precision == HEM_PRECISION_PREVIEW;
     o->dft_every =
         scene->dft_decimation > 0 ? (uint32_t)scene->dft_decimation : hem_dft_decimation_auto(o);
     if (o->steps < hem_dft_min_steps(o->dft_every)) {

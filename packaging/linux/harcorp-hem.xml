@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The .hem project file type (docs/hem-format.md) for the freedesktop.org Shared MIME-info
+  database. Installed as <data dir>/mime/packages/harcorp-hem.xml (packaging/linux/
+  install-desktop.sh), then update-mime-database. application/vnd.harcorp.hem is a vendor-tree
+  name after RFC 6838 that is not registered with IANA.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.harcorp.hem">
+    <comment>HEM project</comment>
+    <generic-icon name="application-x-generic"/>
+    <!-- the signature: 89 48 45 4D 0D 0A 1A 0A ("\x89HEM\r\n\x1A\n") -->
+    <magic priority="80">
+      <match type="string" offset="0" value="\x89HEM\r\n\x1a\n"/>
+    </magic>
+    <glob pattern="*.hem"/>
+  </mime-type>
+</mime-info>

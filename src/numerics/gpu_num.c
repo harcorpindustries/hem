@@ -136,8 +136,10 @@ static WGPUBuffer make_buffer(HemGpu *gpu, const char *label, uint64_t bytes, WG
 }
 
 WGPUBuffer hem_gpu_num_buffer(HemGpuNum *num, const char *label, uint64_t bytes) {
+    /* on unified memory also mappable: downloads read it in place */
     return make_buffer(num->gpu, label, bytes < 4 ? 4 : bytes,
-                       WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+                       WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst |
+                           hem_gpu_readable_usage(num->gpu));
 }
 
 static WGPUBindGroup bind(HemGpuNum *num, WGPUBuffer a, WGPUBuffer b, WGPUBuffer c) {
@@ -329,6 +331,16 @@ int hem_gpu_num_download(HemGpuNum *num, WGPUBuffer buf, uint64_t offset, void *
                          uint64_t bytes) {
     if (bytes == 0) {
         return hem_gpu_num_flush(num);
+    }
+    if (hem_gpu_can_read_direct(num->gpu, buf, offset, bytes)) {
+        /* unified memory: map the buffer itself once the recorded work is done */
+        if (hem_gpu_num_flush(num) != 0) {
+            return -1;
+        }
+        if (hem_gpu_map_read(num->gpu, buf, (size_t)offset, (size_t)bytes, dst) != 0) {
+            return fail(num, "readback failed");
+        }
+        return check_device(num);
     }
     if (num->staging_cap < bytes) {
         if (hem_gpu_num_flush(num) != 0) {

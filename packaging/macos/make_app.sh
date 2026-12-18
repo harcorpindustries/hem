@@ -24,6 +24,9 @@ fi
 cp -R "$root/examples" "$app/Contents/Resources/examples"
 sed "s/@VERSION@/$version/g" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 iconutil -c icns "$icons/hem.iconset" -o "$app/Contents/Resources/hem.icns"
+# the .hem document icon (Info.plist: UTTypeIconFile and CFBundleTypeIconFile hem-doc)
+iconutil -c icns "$icons/hem-doc.iconset" -o "$app/Contents/Resources/hem-doc.icns"
+plutil -lint "$app/Contents/Info.plist"
 
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   echo "signing with Developer ID"
