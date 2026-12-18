@@ -522,12 +522,32 @@ static double power_of(HemWorld *w, int field, const float *values) {
 }
 
 static int refresh(HemWorld *w, int field) {
-    const Field *f = &w->field[field];
+    Field *f = &w->field[field];
     const Module *m = &w->module[f->info.module];
+    f->pending = 0;
     if (m->cls.provide && m->cls.provide(m->state, w, field) != 0) {
         return set_error(w, "module '%s' could not provide '%s'", m->name, f->info.name);
     }
     return 0;
+}
+
+void hem_world_field_pending(HemWorld *w, int field) {
+    if (w && field >= 0 && field < w->nfields) {
+        w->field[field].pending = 1;
+    }
+}
+
+/* A field about to be read from outside the exchange: its newest values first. */
+static int current(HemWorld *w, int field) {
+    return w->field[field].pending ? refresh(w, field) : 0;
+}
+
+int hem_world_sync(HemWorld *w) {
+    int rc = 0;
+    for (int f = 0; w && f < w->nfields; ++f) {
+        rc |= current(w, f);
+    }
+    return rc ? -1 : 0;
 }
 
 static int deliver(HemWorld *w, int ci, const float *values, double dt) {
@@ -798,6 +818,7 @@ float *hem_world_field_data(HemWorld *w, int field) {
     if (!w || field < 0 || field >= w->nfields) {
         return NULL;
     }
+    current(w, field); /* a failure is in the world's error; the last values stay */
     return w->field[field].data;
 }
 
@@ -855,7 +876,7 @@ int hem_world_field_at(HemWorld *w, int field, int component, const double p[3],
         return -1;
     }
     const Field *f = &w->field[field];
-    if (component < 0 || component >= f->info.components || !f->data) {
+    if (component < 0 || component >= f->info.components || !f->data || current(w, field) != 0) {
         return -1;
     }
     const HemGridSpec *g = &w->region[f->info.region].g;

@@ -48,6 +48,8 @@ enum {
     M_TOTAL
 };
 
+#define AHEAD 8u /* explicit steps queued on the GPU before the host waits for the oldest */
+
 struct HeatGpu {
     HemGpu gpu;
     int have_gpu;
@@ -60,7 +62,15 @@ struct HeatGpu {
     double t0, mushy;
     WGPUBuffer theta, model;
     float *host;       /* staging for uploads (10 n floats) */
-    float *theta_host; /* theta after the last step */
+    float *theta_host; /* theta after the last step, once read back */
+    int stale;         /* theta_host is behind the GPU: read it back before use */
+    /* from the model as uploaded: the source power, whether any cell radiates (then the
+     * explicit stable step depends on the temperatures) and the stable step otherwise */
+    double psum, stable;
+    int radiates;
+    /* explicit steps read nothing back: they are queued, at most AHEAD submits deep */
+    uint64_t ahead[AHEAD];
+    unsigned nahead;
 };
 
 const char *heat_gpu_adapter(const HeatGpu *g) {
@@ -157,6 +167,32 @@ HeatGpu *heat_gpu_create(const HeatModel *m, char *err, size_t err_size) {
     return g;
 }
 
+/* What the stepper needs from the model each step, worked out once per upload: the total source
+ * power (summed in the order the step used to sum it) and, when no cell radiates, the stable
+ * explicit step (heat_model_stable_dt does not depend on the temperature then). */
+static void model_sums(HeatGpu *g, const HeatModel *m) {
+    g->psum = 0.0;
+    g->radiates = 0;
+    for (size_t q = 0; q < m->ncell; ++q) {
+        g->psum += m->p[q];
+        g->radiates |= m->cell_mat[q] >= 0 && m->rc[q] != 0.0;
+    }
+    g->stable = g->radiates ? NAN : heat_model_stable_dt(m, 0.0);
+}
+
+/* Bring theta_host up to date (one readback; nothing when it is). */
+static int sync_theta(HeatGpu *g) {
+    if (!g->stale) {
+        return 0;
+    }
+    if (hem_gpu_num_download(g->num, g->theta, 0, g->theta_host, (uint64_t)g->n * 4u) != 0) {
+        return -1;
+    }
+    g->stale = 0;
+    g->nahead = 0;
+    return 0;
+}
+
 static int upload_sections(HeatGpu *g, int first, int count) {
     return hem_gpu_num_upload(g->num, g->model, (uint64_t)first * g->n * 4u,
                               g->host + (size_t)first * g->n, (uint64_t)count * g->n * 4u);
@@ -180,6 +216,7 @@ int heat_gpu_upload_model(HeatGpu *g, const HeatModel *m) {
     if (upload_sections(g, 0, M_P + 1) != 0) {
         return -1;
     }
+    model_sums(g, m);
     g->mushy = m->mushy > 0.0 ? m->mushy : 1.0;
     for (size_t q = 0; q < n; ++q) {
         h[M_LC * n + q] = m->lc ? (float)m->lc[q] : 0.0f;
@@ -192,12 +229,17 @@ int heat_gpu_upload_power(HeatGpu *g, const HeatModel *m) {
     for (size_t q = 0; q < g->n; ++q) {
         g->host[M_P * (size_t)g->n + q] = (float)m->p[q];
     }
+    g->psum = 0.0;
+    for (size_t q = 0; q < m->ncell; ++q) {
+        g->psum += m->p[q];
+    }
     return upload_sections(g, M_P, 1);
 }
 
 int heat_gpu_set_state(HeatGpu *g, const float *theta, const float *acc2) {
     const uint64_t bytes = (uint64_t)g->n * 4u;
     memcpy(g->theta_host, theta, (size_t)bytes);
+    g->stale = 0;
     if (hem_gpu_num_upload(g->num, g->theta, 0, theta, bytes) != 0) {
         return -1;
     }
@@ -205,6 +247,9 @@ int heat_gpu_set_state(HeatGpu *g, const float *theta, const float *acc2) {
 }
 
 int heat_gpu_get_theta(HeatGpu *g, float *theta) {
+    if (sync_theta(g) != 0) {
+        return -1;
+    }
     memcpy(theta, g->theta_host, (size_t)g->n * sizeof(float));
     return 0;
 }
@@ -259,20 +304,26 @@ int heat_gpu_step(HeatGpu *g, const HeatModel *m, const HeatConfig *cfg, double 
                   double *energy_source, HeatStepStats *st, char *err, size_t err_size) {
     memset(st, 0, sizeof *st);
     st->converged = 1;
-    double psum = 0.0;
-    for (size_t q = 0; q < m->ncell; ++q) {
-        psum += m->p[q];
-    }
+    const double psum = g->psum;
     WGPUBuffer net = hem_gpu_stencil_b(g->st), delta = hem_gpu_stencil_x(g->st);
     int rc = 0;
     if (cfg->scheme == HEAT_EXPLICIT) {
-        double tmax = 0.0;
-        for (size_t q = 0; q < m->ncell; ++q) {
-            if (m->cell_mat[q] >= 0) {
-                tmax = fmax(tmax, fmax(m->t0 + g->theta_host[q], m->tr[q]));
+        double stable = g->stable;
+        if (g->radiates) {
+            /* radiation: the stable step follows the hottest cell, so theta comes back */
+            if (sync_theta(g) != 0) {
+                snprintf(err, err_size, "GPU heat step failed: %s", hem_gpu_num_error(g->num));
+                return -1;
             }
+            double tmax = 0.0;
+            for (size_t q = 0; q < m->ncell; ++q) {
+                if (m->cell_mat[q] >= 0) {
+                    tmax = fmax(tmax, fmax(m->t0 + g->theta_host[q], m->tr[q]));
+                }
+            }
+            stable = heat_model_stable_dt(m, 1.25 * tmax);
         }
-        const double limit = cfg->safety * heat_model_stable_dt(m, 1.25 * tmax);
+        const double limit = cfg->safety * stable;
         double nsub = isfinite(limit) && limit > 0.0 ? ceil(dt / limit * (1.0 - 1e-12)) : 1.0;
         nsub = nsub < 1.0 ? 1.0 : nsub;
         if (nsub > 1e8) {
@@ -371,9 +422,17 @@ int heat_gpu_step(HeatGpu *g, const HeatModel *m, const HeatConfig *cfg, double 
         st->converged = r == 0;
         *energy_source += dt * psum;
     }
-    if (rc == 0 &&
-        hem_gpu_num_download(g->num, g->theta, 0, g->theta_host, (uint64_t)g->n * 4u) != 0) {
-        rc = -1;
+    /* theta stays on the GPU until someone reads it (heat_gpu_get_theta). A step that read
+     * nothing back (explicit) is only queued: the host waits for the step AHEAD steps back, so
+     * the queue stays short and the GPU never runs dry. */
+    g->stale = 1;
+    if (rc == 0 && cfg->scheme == HEAT_EXPLICIT) {
+        uint64_t idx = 0;
+        rc = hem_gpu_num_submit(g->num, &idx);
+        if (rc == 0 && g->nahead >= AHEAD) {
+            rc = hem_gpu_num_wait(g->num, g->ahead[g->nahead % AHEAD]);
+        }
+        g->ahead[g->nahead++ % AHEAD] = idx;
     }
     if (rc != 0) {
         const char *e = hem_gpu_num_error(g->num);

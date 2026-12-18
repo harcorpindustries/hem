@@ -66,6 +66,11 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
 /** Record draw calls into an open render pass. */
 void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPassEncoder pass,
                           uint32_t fb_w, uint32_t fb_h);
+/** 1: something of the indices [first, last) of the frame is drawn inside `rect` (x, y, w, h
+ *  framebuffer px): whether a glass container's blur would see it (DESIGN.md, "How HEM draws
+ *  glass"). */
+int hem_ui_renderer_range_hits(const HemUiRenderer *r, uint32_t first, uint32_t last,
+                               const float rect[4]);
 /** Only the indices [first, last) of the frame: the part between two glass containers. */
 void hem_ui_renderer_draw_range(HemUiRenderer *r, struct nk_context *ctx,
                                 WGPURenderPassEncoder pass, uint32_t fb_w, uint32_t fb_h,

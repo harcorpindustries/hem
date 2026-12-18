@@ -1525,6 +1525,13 @@ static void properties(App *app) {
             sc->conformal = conf;
             app->scene_dirty = 1;
         }
+        edit_options(app, hem_option_set_find("solver"), sc);
+        if (sc->field_precision == HEM_PRECISION_PREVIEW) {
+            note(app,
+                 "Preview speed: 16-bit fields on the GPU, for a quick look. Results are "
+                 "approximate; run at Full precision for results.",
+                 HEM_COL_WARN);
+        }
         edit_vec3(app, "Cell size", sc->cell, "m", LEN_MIN, LEN_MAX);
         edit_vec3(app, "Domain min", sc->domain_min, "m", -LEN_MAX, LEN_MAX);
         edit_vec3(app, "Domain max", sc->domain_max, "m", -LEN_MAX, LEN_MAX);

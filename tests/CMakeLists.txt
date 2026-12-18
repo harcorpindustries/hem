@@ -65,6 +65,17 @@ hem_test_exe(test_a11y_json unit/test_a11y_json.c ${CMAKE_SOURCE_DIR}/src/app/a1
              ${CMAKE_SOURCE_DIR}/src/app/a11y_tree.c)
 target_link_libraries(test_a11y_json PRIVATE hem_cjson)
 add_test(NAME unit.a11y_json COMMAND test_a11y_json)
+hem_test_exe(test_fft unit/test_fft.c)
+if(APPLE AND HEM_ACCELERATE)
+  target_compile_definitions(test_fft PRIVATE HEM_EXPECT_ACCELERATE)
+endif()
+add_test(NAME unit.fft COMMAND test_fft)
+add_test(NAME bench.fft COMMAND test_fft bench)
+set_tests_properties(bench.fft PROPERTIES LABELS "bench")
+hem_test_exe(test_nf2ff unit/test_nf2ff.c)
+add_test(NAME unit.nf2ff COMMAND test_nf2ff)
+add_test(NAME bench.nf2ff COMMAND test_nf2ff bench)
+set_tests_properties(bench.nf2ff PROPERTIES LABELS "bench")
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -254,6 +265,10 @@ hem_test_exe(test_pic unit/test_pic.c)
 add_test(NAME unit.pic COMMAND test_pic)
 # the CPU solver on several threads: same fields as one thread; the particle checks again with
 # the push and deposit split over threads
+# the run activity (no App Nap or idle sleep while a run goes)
+hem_test_exe(test_activity unit/test_activity.c)
+add_test(NAME unit.activity COMMAND test_activity)
+set_tests_properties(unit.activity PROPERTIES LABELS "unit" TIMEOUT 120)
 hem_test_exe(test_cpu_threads unit/test_cpu_threads.c)
 add_test(NAME unit.cpu_threads COMMAND test_cpu_threads)
 add_test(NAME unit.pic_threads COMMAND test_pic)
@@ -264,10 +279,34 @@ set_tests_properties(unit.pic_threads PROPERTIES LABELS "unit" TIMEOUT 900
 hem_test_exe(bench_cpu bench/bench_cpu.c)
 add_test(NAME bench.cpu COMMAND bench_cpu)
 set_tests_properties(bench.cpu PROPERTIES LABELS "bench" TIMEOUT 1800)
+# timings of the GPU reductions and the conjugate gradients, with and without subgroups
+hem_test_exe(bench_numerics bench/bench_numerics.c)
+add_test(NAME bench.numerics COMMAND bench_numerics)
+add_test(NAME bench.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:bench_numerics>)
+set_tests_properties(bench.numerics bench.numerics_workgroup PROPERTIES LABELS "bench" TIMEOUT 1800)
 # timings of the GPU solver (label "bench"; .github/workflows/bench.yml compares two refs)
 hem_test_exe(bench_gpu bench/bench_gpu.c)
 add_test(NAME bench.gpu COMMAND bench_gpu)
 set_tests_properties(bench.gpu PROPERTIES LABELS "bench" TIMEOUT 1800)
+# reference workloads (PLAN.md Phase 12e item 1, Phase 12f): steps/s and Mcell/s per scene
+hem_test_exe(bench_workloads bench/bench_workloads.c)
+target_compile_definitions(bench_workloads PRIVATE HEM_BENCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME bench.workloads COMMAND bench_workloads --repeat 1)
+set_tests_properties(bench.workloads PROPERTIES LABELS "bench" TIMEOUT 1800)
+# ... and a few steps of each on every GPU job, so the workloads keep loading and running
+add_test(NAME gpu.bench_workloads COMMAND bench_workloads --repeat 1 --scale 0.05)
+set_tests_properties(gpu.bench_workloads PROPERTIES LABELS "gpu" TIMEOUT 900)
+
+# MSL against WGSL for the FDTD field updates on Apple GPUs (docs/performance/metal.md)
+if(APPLE)
+  hem_test_exe(bench_metal bench/bench_metal.m)
+  target_include_directories(bench_metal PRIVATE ${CMAKE_BINARY_DIR}/generated)
+  target_compile_options(bench_metal PRIVATE -fobjc-arc)
+  target_link_libraries(bench_metal PRIVATE "-framework Foundation" "-framework Metal")
+  add_test(NAME bench.metal COMMAND bench_metal 48)
+  set_tests_properties(bench.metal PROPERTIES LABELS "bench" TIMEOUT 1800)
+endif()
 hem_test_exe(test_mcp unit/test_mcp.c)
 target_link_libraries(test_mcp PRIVATE hem_mcp)
 add_test(NAME unit.mcp COMMAND test_mcp ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR}/mcp-out)
@@ -378,10 +417,26 @@ set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_live_resize unit/test_live_resize.c ${CMAKE_SOURCE_DIR}/src/app/live_resize.c)
 add_test(NAME unit.live_resize COMMAND test_live_resize)
 set_tests_properties(unit.live_resize PROPERTIES LABELS "unit" TIMEOUT 60)
+# files the system asks to open (a file manager's launch, the open queue): docs/hem-format.md
+hem_test_exe(test_open_docs unit/test_open_docs.c ${CMAKE_SOURCE_DIR}/src/platform/open_docs.c)
+add_test(NAME unit.open_docs COMMAND test_open_docs)
+set_tests_properties(unit.open_docs PROPERTIES LABELS "unit" TIMEOUT 60)
+# the command line as UTF-8 (UTF-16 from Windows, the path a second launch forwards); on
+# Windows also the split of a command line with non-ASCII paths (CommandLineToArgvW)
+hem_test_exe(test_cmdline_utf8 unit/test_cmdline_utf8.c ${CMAKE_SOURCE_DIR}/src/platform/cmdline_utf8.c)
+if(WIN32)
+  target_link_libraries(test_cmdline_utf8 PRIVATE shell32)
+endif()
+add_test(NAME unit.cmdline_utf8 COMMAND test_cmdline_utf8)
+set_tests_properties(unit.cmdline_utf8 PROPERTIES LABELS "unit" TIMEOUT 60)
 # the timeline's loop and markers: points, markers and playback over recorded frames
 hem_test_exe(test_timeline_marks unit/test_timeline_marks.c ${CMAKE_SOURCE_DIR}/src/app/timeline_marks.c)
 add_test(NAME unit.timeline_marks COMMAND test_timeline_marks)
 set_tests_properties(unit.timeline_marks PROPERTIES LABELS "unit" TIMEOUT 60)
+# auto speed: the steps per frame reach what fits the solver-time target from any start
+hem_test_exe(test_sim_speed unit/test_sim_speed.c ${CMAKE_SOURCE_DIR}/src/app/sim_speed.c)
+add_test(NAME unit.sim_speed COMMAND test_sim_speed)
+set_tests_properties(unit.sim_speed PROPERTIES LABELS "unit" TIMEOUT 60)
 if(TARGET hem_nuklear)
   # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
   # the buffer cap drawn by whole commands
@@ -406,7 +461,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.welcome_bg
+                     unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json
@@ -581,14 +636,43 @@ add_test(NAME unit.pic_backends COMMAND test_pic_backends --cpu)
 set_tests_properties(unit.pic_backends PROPERTIES LABELS "unit" TIMEOUT 1800)
 add_test(NAME gpu.pic COMMAND test_pic_backends --gpu)
 set_tests_properties(gpu.pic PROPERTIES LABELS "gpu" TIMEOUT 1800)
-# kinetic and field energy summed on the GPU against host sums and the CPU reference
+# workgroup shape tuning: the per-adapter cache (unit) and the tuner on a small box (gpu)
+hem_test_exe(test_gpu_tune gpu/test_gpu_tune.c)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/tune-cache ${CMAKE_BINARY_DIR}/tune-gpu)
+add_test(NAME unit.gpu_tune_cache COMMAND test_gpu_tune --cache ${CMAKE_BINARY_DIR}/tune-cache)
+set_tests_properties(unit.gpu_tune_cache PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.tune COMMAND test_gpu_tune --gpu ${CMAKE_BINARY_DIR}/tune-gpu)
+set_tests_properties(gpu.tune PROPERTIES LABELS "gpu" TIMEOUT 900)
+# kinetic and field energy summed on the GPU against host sums and the CPU reference; the
+# _workgroup runs take the workgroup-memory path on a GPU that has subgroups
 hem_test_exe(test_reduce gpu/test_reduce.c)
 add_test(NAME gpu.reduce COMMAND test_reduce)
-set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
+add_test(NAME gpu.reduce_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:test_reduce>)
+set_tests_properties(gpu.reduce gpu.reduce_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
+# the subgroup variant of the reduction shaders
+hem_test_exe(test_reduce_variant unit/test_reduce_variant.c)
+add_test(NAME unit.reduce_variant COMMAND test_reduce_variant)
+set_tests_properties(unit.reduce_variant PROPERTIES LABELS "unit" TIMEOUT 60)
+# the FDTD preview precision (16-bit field storage): conversions (unit), accuracy against full
+# precision, slices and saved runs (gpu)
+hem_test_exe(test_gpu_f16 gpu/test_gpu_f16.c)
+add_test(NAME unit.half_convert COMMAND test_gpu_f16 --convert)
+set_tests_properties(unit.half_convert PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.f16_preview COMMAND test_gpu_f16 --gpu)
+set_tests_properties(gpu.f16_preview PROPERTIES LABELS "gpu" TIMEOUT 900)
 # shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
 set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
+# readbacks in place on unified memory against readbacks through a staging copy: same bits
+hem_test_exe(test_gpu_readback gpu/test_gpu_readback.c)
+add_test(NAME gpu.readback COMMAND test_gpu_readback)
+set_tests_properties(gpu.readback PROPERTIES LABELS "gpu" TIMEOUT 900)
+
+add_test(NAME gpu.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
+         $<TARGET_FILE:test_gpu_numerics>)
+set_tests_properties(gpu.numerics gpu.numerics_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
@@ -632,6 +716,10 @@ hem_test_exe(test_gpu_fluid_comp gpu/test_gpu_fluid_comp.c)
 target_link_libraries(test_gpu_fluid_comp PRIVATE hem_cjson)
 add_test(NAME gpu.fluid_comp COMMAND test_gpu_fluid_comp)
 set_tests_properties(gpu.fluid_comp PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+# the device gets the adapter's own buffer and workgroup limits
+hem_test_exe(test_gpu_limits gpu/test_gpu_limits.c)
+add_test(NAME gpu.limits COMMAND test_gpu_limits)
+set_tests_properties(gpu.limits PROPERTIES LABELS "gpu" TIMEOUT 300)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -1261,7 +1349,18 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/plasma_slab.json
                    --smoke-test 150 --smoke-steps 6 --size 1600x900)
   add_test(NAME gui.idle COMMAND hem --idle-test 3 --size 1600x900)
-  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle PROPERTIES LABELS "gui"
+  # a run at the app's own pace: frames drawn at most at the pacing rate (when the display is
+  # faster), and the solver steps (DESIGN.md "Frame pacing during a run")
+  add_test(NAME gui.run_pacing
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 4
+                   --size 1600x900)
+  # where a drawn frame's time goes: the profile is logged (DESIGN.md "Where a frame's time goes")
+  add_test(NAME gui.frame_profile
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 2
+                   --size 1600x900 --frame-profile)
+  set_tests_properties(gui.frame_profile PROPERTIES PASS_REGULAR_EXPRESSION
+                       "frame profile: +frame \\(start to start\\)")
+  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle gui.run_pacing gui.frame_profile PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
@@ -1302,6 +1401,13 @@ if(HEM_BUILD_APP)
              COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --modal-run-test)
     set_tests_properties(gui.modal_run PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the run activity (no App Nap or idle sleep) is held while the run goes, released when it
+    # is paused and held again when it goes on: hem --activity-test (DESIGN.md, "Runs in the
+    # background")
+    add_test(NAME gui.run_activity
+             COMMAND hem --smoke-test 32 --smoke-steps 2 --size 1280x800 --activity-test)
+    set_tests_properties(gui.run_activity PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the window resized as a drag on its edge does: frames drawn only by the resize
     # callbacks, each at the framebuffer's size, none inside another, the last one laid out
     # as a fresh launch at that size (screenshots smoke_resize_<W>x<H>.png)
@@ -1318,6 +1424,15 @@ if(HEM_BUILD_APP)
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/hidpi_layout.py
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/hidpi-display)
     set_tests_properties(gui.hidpi_layout PROPERTIES LABELS "gui" TIMEOUT 900)
+    # a .hem file opened from the file manager: `hem <path>` loads it, a damaged one is
+    # refused; on Windows a second launch hands its path to the HEM that runs, on macOS the
+    # open-documents event at launch and while running (CI runs it there as steps;
+    # docs/hem-format.md "How the operating system recognises a .hem file")
+    add_test(NAME gui.open_document
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/open_document.py
+                     $<TARGET_FILE:hem> $<TARGET_FILE:hem-cli> ${CMAKE_BINARY_DIR}/open-document)
+    set_tests_properties(gui.open_document PROPERTIES LABELS "gui" TIMEOUT 1800)
+
     # the view tabs show their whole names: one row at the default size (1x and 2x), two rows
     # of four in a narrow view, never a shortened name (DESIGN.md, "Results views")
     add_test(NAME gui.view_tabs
@@ -1347,5 +1462,10 @@ foreach(_t IN LISTS _hem_tests)
   if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench|nightly)(;|$)")
     message(FATAL_ERROR "test '${_t}' has no 'unit', 'gpu', 'gui', 'bench' or 'nightly' label: "
                         "CI would never run it")
+  endif()
+  # tests run with the built-in workgroup shapes, so none of them spends seconds tuning a GPU
+  # first (gpu.tune and gpu.vs_cpu check the tuning and the other shapes; benchmarks tune)
+  if(NOT _labels MATCHES "(^|;)bench(;|$)")
+    set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT HEM_GPU_TUNE=0)
   endif()
 endforeach()

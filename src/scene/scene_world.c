@@ -6,6 +6,7 @@
 
 #include "embed/library_json.h"
 #include "embed/library_names.h"
+#include "io/text_safe.h"
 #include "schema/options.h"
 
 #include <math.h>
@@ -762,7 +763,7 @@ int hem_scene_world_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
             have = p.has_thermal || p.has_fluid || p.has_mechanical || p.has_acoustic ||
                    p.has_phase_change;
         }
-        snprintf(p.name, sizeof p.name, "%s", name);
+        hem_utf8_copy(p.name, sizeof p.name, name); /* cut as the material name is */
         const int r = parse_physics_groups(m, name, &p, err, n);
         if (r < 0) {
             return -1;

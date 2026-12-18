@@ -959,6 +959,19 @@ Rules:
 - **Terms:** JSON
 - **Cite as:** RFC 8259
 
+<a id="utf-8"></a>
+
+### UTF-8
+
+- **Standard:** IETF RFC 3629 (STD 63), *UTF-8, a transformation format of ISO 10646*
+- **Edition:** RFC 3629 (2003)
+- **Status:** current
+- **Last checked:** 2026-12-18
+- **Clause:** section 3 (the encoding, shortest form only, no surrogates U+D800..U+DFFF, nothing above U+10FFFF), section 4 (the byte-sequence syntax), section 10 (security: decoders reject invalid sequences rather than interpret them)
+- **Definition:** Unicode text as sequences of 1 to 4 bytes per character, ASCII unchanged; the encoding RFC 8259 requires of JSON exchanged between systems.
+- **Terms:** RFC 3629
+- **Cite as:** RFC 3629
+
 <a id="zstd"></a>
 
 ### Zstandard
@@ -1010,6 +1023,84 @@ Rules:
 - **Definition:** How media types are named and registered with IANA; the vendor tree `vnd.` is for products of a company.
 - **Terms:** RFC 6838
 - **Cite as:** RFC 6838
+
+<a id="shared-mime-info"></a>
+
+### Shared MIME-info Database
+
+- **Standard:** no formal standard. freedesktop.org, *Shared MIME-info Database* specification
+- **Edition:** version 0.21 (2018-10-02)
+- **Status:** no formal standard (freedesktop.org specification)
+- **Last checked:** 2026-12-18
+- **Clause:** "Adding MIME data" (the XML source files), "Recommended checking order" (globs and magic)
+- **Definition:** How Linux desktops learn a file type: an XML file in `mime/packages` gives its media type, globs, magic bytes and icon; `update-mime-database` builds the database.
+- **Terms:** Shared MIME-info
+- **Cite as:** Shared MIME-info 0.21
+
+<a id="desktop-entry"></a>
+
+### Desktop Entry Specification
+
+- **Standard:** no formal standard. freedesktop.org, *Desktop Entry Specification*
+- **Edition:** version 1.5 (2020-04-27)
+- **Status:** no formal standard (freedesktop.org specification)
+- **Last checked:** 2026-12-18
+- **Clause:** "Recognized desktop entry keys" (`Exec`, `MimeType`), "The Exec key" (field codes such as `%f`, quoting)
+- **Definition:** The `.desktop` file that puts an application in the menu, says how to start it on a file and which media types it opens.
+- **Terms:** Desktop Entry Specification
+- **Cite as:** Desktop Entry Specification 1.5
+
+<a id="uti"></a>
+
+### Uniform Type Identifiers (macOS)
+
+- **Standard:** no formal standard. Apple, *Uniform Type Identifiers* (developer documentation) and the Information Property List keys `UTExportedTypeDeclarations` and `CFBundleDocumentTypes`
+- **Edition:** the current developer documentation
+- **Status:** no formal standard (vendor specification)
+- **Last checked:** 2026-12-18
+- **Clause:** —
+- **Definition:** A reverse-DNS name for a file type, conforming to broader types (`public.data`), with its extensions and media types; an app exports the types it defines and lists the ones it opens with a handler rank.
+- **Terms:** Uniform Type Identifier, UTI
+- **Cite as:** Apple Uniform Type Identifiers
+
+<a id="progid"></a>
+
+### File types and programmatic identifiers (Windows)
+
+- **Standard:** no formal standard. Microsoft, *File Types and URI Associations* and *Programmatic Identifiers* (Win32 developer documentation)
+- **Edition:** the current developer documentation
+- **Status:** no formal standard (vendor specification)
+- **Last checked:** 2026-12-18
+- **Clause:** —
+- **Definition:** A file name extension's key in `Software\Classes` names a programmatic identifier (ProgID), whose keys give the type's name, icon and verbs (`shell\open\command`).
+- **Terms:** ProgID
+- **Cite as:** Microsoft File Types and ProgIDs
+
+<a id="utf-16"></a>
+
+### UTF-16
+
+- **Standard:** IETF RFC 2781, *UTF-16, an encoding of ISO 10646*; the encoding form as defined in The Unicode Standard, chapter 3 (D91)
+- **Edition:** RFC 2781 (2000); The Unicode Standard, Version 16.0.0 (2024)
+- **Status:** current (Informational RFC; the Unicode Standard is normative)
+- **Last checked:** 2026-12-18
+- **Clause:** RFC 2781 section 2.1 (encoding), 2.2 (decoding: a high surrogate must be followed by a low one); Unicode chapter 3, D91 and conformance clause C10 (ill-formed code unit sequences are not interpreted as characters)
+- **Definition:** Unicode text in 16-bit code units: characters up to U+FFFF in one unit, the others in a surrogate pair (a high surrogate U+D800..U+DBFF then a low one U+DC00..U+DFFF). Windows keeps file names and the command line in it.
+- **Terms:** RFC 2781
+- **Cite as:** RFC 2781
+
+<a id="utf8-code-page"></a>
+
+### UTF-8 as the process code page (Windows)
+
+- **Standard:** no formal standard. Microsoft, *Use UTF-8 code pages in Windows apps* (the `activeCodePage` application manifest setting) and *CommandLineToArgvW* (Win32 developer documentation)
+- **Edition:** the current developer documentation; the setting needs Windows 10 version 1903 or later
+- **Status:** no formal standard (vendor specification)
+- **Last checked:** 2026-12-18
+- **Clause:** —
+- **Definition:** An executable's manifest can make UTF-8 its process code page, so the C runtime's narrow-character calls (`fopen`, `rename`) take UTF-8 paths; `GetCommandLineW` and `CommandLineToArgvW` give the command line in UTF-16, split as the C runtime splits it.
+- **Terms:** activeCodePage
+- **Cite as:** Microsoft UTF-8 code page
 
 <a id="gltf"></a>
 

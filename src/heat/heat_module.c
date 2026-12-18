@@ -26,6 +26,7 @@ typedef struct Heat {
     float *scratch;                                      /* 2 n floats */
     double e_source;
     long steps;
+    int stale; /* GPU: theta (and the enthalpy) are behind the GPU's until sync() */
     HeatStepStats last;
     int self, f_t, f_src;
     HemWorld *w;
@@ -120,6 +121,36 @@ static void write_field(Heat *h) {
     for (size_t q = 0; t && q < h->m.ncell; ++q) {
         t[q] = (float)(h->m.t0 + h->theta[q]);
     }
+}
+
+/* GPU: read theta (and the enthalpy) back after steps that left them on the GPU, and publish
+ * the temperature field. Everything that reads theta calls this first. */
+static int sync(Heat *h) {
+    if (!h->gpu || !h->stale) {
+        return 0;
+    }
+    if (heat_gpu_get_theta(h->gpu, h->scratch) != 0) {
+        return -1;
+    }
+    for (size_t q = 0; q < h->m.ncell; ++q) {
+        h->theta[q] = h->scratch[q];
+    }
+    /* the enthalpy too, for the energy budget and checkpoints */
+    if (h->m.lc && heat_gpu_get_enthalpy(h->gpu, h->scratch) == 0) {
+        for (size_t q = 0; q < h->m.ncell; ++q) {
+            h->enthalpy[q] = h->scratch[q];
+        }
+    }
+    h->stale = 0;
+    write_field(h);
+    return 0;
+}
+
+/* The world reads T (a coupling, a view, a save): bring it up to date first. */
+static int heat_provide(void *st, HemWorld *w, int field) {
+    Heat *h = (Heat *)st;
+    (void)w;
+    return field == h->f_t ? sync(h) : 0;
 }
 
 static void set_power(Heat *h) {
@@ -231,6 +262,9 @@ static int update_properties(Heat *h) {
     if (!h->m.varies || !(h->cfg.property_update > 0.0)) {
         return 0;
     }
+    if (sync(h) != 0) {
+        return -1;
+    }
     double moved = 0.0;
     for (size_t q = 0; q < h->m.ncell; ++q) {
         moved = fmax(moved, fabs(h->theta[q] - h->theta_eval[q]));
@@ -247,19 +281,9 @@ static int update_properties(Heat *h) {
 static int one_step(Heat *h, double dt, char *err, size_t n) {
     int rc;
     if (h->gpu) {
+        /* theta stays on the GPU until something reads it (sync) */
         rc = heat_gpu_step(h->gpu, &h->m, &h->cfg, dt, &h->e_source, &h->last, err, n);
-        if (rc == 0) {
-            heat_gpu_get_theta(h->gpu, h->scratch);
-            for (size_t q = 0; q < h->m.ncell; ++q) {
-                h->theta[q] = h->scratch[q];
-            }
-            /* the enthalpy too, for the energy budget and checkpoints */
-            if (h->m.lc && heat_gpu_get_enthalpy(h->gpu, h->scratch) == 0) {
-                for (size_t q = 0; q < h->m.ncell; ++q) {
-                    h->enthalpy[q] = h->scratch[q];
-                }
-            }
-        }
+        h->stale = 1;
     } else {
         rc = h->m.lc ? heat_cpu_step_enthalpy(&h->m, &h->cfg, h->theta, h->enthalpy, dt, h->acc,
                                               h->acc_c, &h->e_source, &h->last, err, n)
@@ -271,6 +295,10 @@ static int one_step(Heat *h, double dt, char *err, size_t n) {
 
 /* Radiation exchange: the enclosure's irradiation from the temperatures now. */
 static int exchange(Heat *h, char *err, size_t n) {
+    if (sync(h) != 0) {
+        snprintf(err, n, "GPU read failed");
+        return -1;
+    }
     heat_exchange_update(&h->m, h->theta, 1000);
     if (h->gpu && heat_gpu_upload_model(h->gpu, &h->m) != 0) {
         snprintf(err, n, "GPU upload failed");
@@ -297,11 +325,19 @@ static int heat_advance(void *st, HemWorld *w, double t, double dt, char *err, s
             return -1;
         }
         int settled = 0;
+        if (sync(h) != 0) {
+            snprintf(err, n, "GPU read failed");
+            rc = -1;
+        }
         for (int it = 0; rc == 0 && it < h->cfg.newton_iterations; ++it) {
             memcpy(prev, h->theta, h->m.ncell * sizeof(double));
             rc = exchange(h, err, n);
             if (rc == 0) {
                 rc = one_step(h, dt, err, n);
+            }
+            if (rc == 0 && sync(h) != 0) {
+                snprintf(err, n, "GPU read failed");
+                rc = -1;
             }
             double change = 0.0;
             for (size_t q = 0; q < h->m.ncell; ++q) {
@@ -333,7 +369,11 @@ static int heat_advance(void *st, HemWorld *w, double t, double dt, char *err, s
                  h->last.rel_residual, h->last.iterations);
     }
     ++h->steps;
-    write_field(h);
+    if (h->stale) {
+        hem_world_field_pending(h->w, h->f_t); /* published when read (heat_provide) */
+    } else {
+        write_field(h);
+    }
     return 0;
 }
 
@@ -350,6 +390,9 @@ static int heat_accept(void *st, HemWorld *w, int field) {
 /* The boundary energy so far, per cell (CPU: the compensated sums; GPU: read back). */
 static int boundary_energy(Heat *h, double *total) {
     *total = 0.0;
+    if (sync(h) != 0) {
+        return -1;
+    }
     if (h->gpu) {
         if (heat_gpu_get_acc(h->gpu, h->scratch) != 0) {
             return -1;
@@ -370,7 +413,7 @@ static int heat_checkpoint(void *st, void **blob, size_t *size) {
     Heat *h = (Heat *)st;
     const size_t nc = h->m.ncell;
     double eb = 0.0;
-    if (boundary_energy(h, &eb) != 0) {
+    if (boundary_energy(h, &eb) != 0) { /* syncs theta first */
         return -1;
     }
     const size_t bytes = (8 + 6 * nc) * sizeof(double);
@@ -410,6 +453,7 @@ static int heat_restore(void *st, const void *blob, size_t size) {
     }
     h->e_source = head[2];
     h->steps = (long)head[3];
+    h->stale = 0; /* the GPU's theta is replaced below */
     p += sizeof head;
     memcpy(h->theta, p, nc * sizeof(double));
     memcpy(h->theta_eval, p + nc * sizeof(double), nc * sizeof(double));
@@ -470,7 +514,7 @@ static void heat_stats(void *st, HemModuleStats *o) {
 int heat_module_report(void *state, HeatReport *out) {
     Heat *h = (Heat *)state;
     memset(out, 0, sizeof *out);
-    if (!h || !h->have_model) {
+    if (!h || !h->have_model || sync(h) != 0) {
         return -1;
     }
     double *w = (double *)malloc((h->m.ncell ? h->m.ncell : 1) * 3 * sizeof(double));
@@ -528,8 +572,8 @@ void *heat_world_module(HemWorld *w, int module, const char **name) {
 }
 
 double heat_module_probe(void *state, const double p[3]) {
-    const Heat *h = (const Heat *)state;
-    if (!h || !h->have_model) {
+    Heat *h = (Heat *)state;
+    if (!h || !h->have_model || sync(h) != 0) {
         return NAN;
     }
     const HemGridSpec *g = &h->setup->grid;
@@ -546,7 +590,8 @@ double heat_module_probe(void *state, const double p[3]) {
 }
 
 const HemModuleClass hem_heat_module = {
-    HEM_MODULE_CLASS_HEADER, .name = "heat",         .create = heat_create,
-    .declare = heat_declare, .setup = heat_setup_cb, .stable_dt = heat_stable,
-    .advance = heat_advance, .accept = heat_accept,  .checkpoint = heat_checkpoint,
-    .restore = heat_restore, .stats = heat_stats,    .destroy = heat_destroy};
+    HEM_MODULE_CLASS_HEADER,       .name = "heat",          .create = heat_create,
+    .declare = heat_declare,       .setup = heat_setup_cb,  .stable_dt = heat_stable,
+    .advance = heat_advance,       .accept = heat_accept,   .provide = heat_provide,
+    .checkpoint = heat_checkpoint, .restore = heat_restore, .stats = heat_stats,
+    .destroy = heat_destroy};
