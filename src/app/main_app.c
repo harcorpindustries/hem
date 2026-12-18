@@ -25,6 +25,7 @@
 #include "io/parse_num.h"
 #include "io/scroll_input.h"
 #include "io/text_safe.h"
+#include "platform/activity.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
 #include "platform/modal_tick.h"
@@ -98,6 +99,7 @@ typedef struct AppArgs {
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
+    int activity_test;         /* --activity-test: the run activity held and released (CI) */
 } AppArgs;
 
 static void usage(void) {
@@ -175,6 +177,9 @@ static void usage(void) {
         "  --modal-run-test      with --smoke-test: at frame 30, hold the frame loop for a\n"
         "                        second as a menu of the menu bar does (on macOS a real one);\n"
         "                        fail if the solver did not go on (CI)\n"
+        "  --activity-test       with --smoke-test: check the run activity (no App Nap or\n"
+        "                        idle sleep) is held while the run goes, released when it is\n"
+        "                        paused, and held again when it goes on\n"
         "  --resize-test WxH,... with --smoke-test: at frame 20, resize the window through\n"
         "                        these sizes as a drag on its edge does, with frames drawn\n"
         "                        only by the resize callbacks; fail if a frame was drawn at\n"
@@ -329,6 +334,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--modal-run-test") == 0) {
             a->modal_run_test = 1;
+        } else if (strcmp(s, "--activity-test") == 0) {
+            a->activity_test = 1;
         } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
             a->resize_test = argv[++i];
         } else if (strcmp(s, "--resize-screenshot") == 0 && i + 1 < argc) {
@@ -7091,6 +7098,38 @@ static int modal_run_test(App *app) {
     return 0;
 }
 
+/* hem --activity-test (gui.run_activity): the run activity (platform/activity.h) is held while
+ * the run goes, released once it is paused and held again when it goes on. Called each frame;
+ * 1 when a check failed. */
+static int activity_test(App *app) {
+#if defined(__APPLE__) || defined(_WIN32)
+    const int os = 1;
+#else
+    const int os = 0;
+#endif
+    const int held = hem_activity_count() > 0, os_held = hem_activity_os_held();
+    int bad = 0;
+    if (app->frame == 20) {
+        bad = !(app->sim.state == HEM_SIM_RUNNING && held && os_held == os);
+        HEM_INFO("activity test: running, activity %s (system: %s)", held ? "held" : "NOT held",
+                 os_held ? "held" : "none");
+        hem_sim_toggle_run(&app->sim); /* pause */
+    } else if (app->frame == 23) {
+        bad = !(app->sim.state != HEM_SIM_RUNNING && !held && !os_held);
+        HEM_INFO("activity test: paused, activity %s (system: %s)",
+                 held ? "STILL held" : "released", os_held ? "STILL held" : "released");
+        hem_sim_toggle_run(&app->sim); /* go on */
+    } else if (app->frame == 26) {
+        bad = !(app->sim.state == HEM_SIM_RUNNING && held && os_held == os);
+        HEM_INFO("activity test: running again, activity %s", held ? "held" : "NOT held");
+    }
+    if (bad) {
+        HEM_FAIL("activity test: the run activity does not follow the run at frame %ld",
+                 (long)app->frame);
+    }
+    return bad;
+}
+
 static void on_fb_size(GLFWwindow *w, int width, int height) {
     (void)width;
     (void)height;
@@ -7585,6 +7624,9 @@ int main(int argc, char **argv) {
             modal_run_test(&app) != 0) {
             rc = 1;
         }
+        if (args.activity_test && args.smoke_frames > 0 && activity_test(&app) != 0) {
+            rc = 1;
+        }
         int fw, fh;
         glfwGetFramebufferSize(app.w->window, &fw, &fh);
         if (fw != app.w->fb_w || fh != app.w->fb_h) {
@@ -7889,6 +7931,10 @@ int main(int argc, char **argv) {
         hem_live_frame_begin(&app.live); /* no resize callback draws inside this frame */
         hem_sim_frame(&app.sim);
         hem_world_run_frame(&app.world);
+        /* no App Nap or idle sleep while a run goes (platform/activity.h) */
+        hem_activity_hold(&app.run_activity, app.sim.state == HEM_SIM_RUNNING ||
+                                                 app.sim.sweep_active ||
+                                                 app.world.state == HEM_WR_RUNNING);
         /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
         hem_particles_update(&app.part, &app.sim,
                              app.show_particles &&

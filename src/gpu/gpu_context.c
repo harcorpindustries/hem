@@ -358,10 +358,16 @@ static int open_device(HemGpu *gpu) {
     WGPULimits adapter_limits = WGPU_LIMITS_INIT;
     wgpuAdapterGetLimits(gpu->adapter, &adapter_limits);
 
-    /* Ask for the adapter's full storage-buffer capacity: FDTD grids are large. */
+    /* Ask for the adapter's full buffer capacity (grids are large; on Apple silicon the GPU
+     * shares the system memory, far beyond the portable defaults) and its full workgroup
+     * sizes (so kernels can be tuned per GPU). */
     WGPULimits req = WGPU_LIMITS_INIT;
     req.maxStorageBufferBindingSize = adapter_limits.maxStorageBufferBindingSize;
     req.maxBufferSize = adapter_limits.maxBufferSize;
+    req.maxUniformBufferBindingSize = adapter_limits.maxUniformBufferBindingSize;
+    req.maxComputeWorkgroupSizeX = adapter_limits.maxComputeWorkgroupSizeX;
+    req.maxComputeWorkgroupSizeY = adapter_limits.maxComputeWorkgroupSizeY;
+    req.maxComputeWorkgroupSizeZ = adapter_limits.maxComputeWorkgroupSizeZ;
     req.maxStorageBuffersPerShaderStage = adapter_limits.maxStorageBuffersPerShaderStage;
     req.maxComputeWorkgroupStorageSize = adapter_limits.maxComputeWorkgroupStorageSize;
     req.maxComputeInvocationsPerWorkgroup = adapter_limits.maxComputeInvocationsPerWorkgroup;

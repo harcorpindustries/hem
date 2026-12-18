@@ -52,6 +52,10 @@ takes a run slot like a job, so at most `--jobs` solvers run at once and further
 their turn. In the app, `app_control` `open` with a `path` follows the same path rules as the
 other tools.
 
+While a job, `world_run` or `world_step` goes, the server keeps the machine awake and out of
+App Nap on macOS (an `NSProcessInfo` user-initiated activity) and out of idle sleep on Windows,
+and lets it sleep again when the last one stops ([architecture](architecture.md)).
+
 ### Safety limits, paging and subscriptions
 
 There is **no rate limiting** of tool calls. A few **safety limits** keep a malformed or runaway

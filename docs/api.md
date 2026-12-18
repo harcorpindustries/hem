@@ -80,6 +80,11 @@ Scenes can also be built in code: `hem_scene_init`, set the domain fields, then
 filling it in (`memset` or `= {0}`). The JSON format is described in
 [scene-format.md](scene-format.md).
 
+While `hem_solver_run` runs, it keeps the machine awake: on macOS the process holds a
+user-initiated `NSProcessInfo` activity (no App Nap, no idle system sleep), on Windows a power
+request; both end when the run returns. A program that steps with `hem_solver_step` itself
+decides how to keep its machine awake ([architecture](architecture.md)).
+
 ## Conventions
 
 - **Units.** SI throughout: metres, seconds, hertz, siemens per metre, ohms.

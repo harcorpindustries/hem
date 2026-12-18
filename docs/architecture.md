@@ -287,6 +287,27 @@ display settings (`os_prefs.c`: Reduce Transparency, Increase Contrast and Reduc
 from `NSWorkspace`, the registry and `SystemParametersInfo`, or `gsettings`), which decide
 whether the app's glass is drawn solid and whether it moves (DESIGN.md, "OS preferences").
 
+One part of it is in `hem_core`, since every front end runs solvers:
+
+- **The run activity** (`activity.c`). While a run goes, HEM tells the operating system that
+  the user is waiting for the work. On macOS this is an `NSProcessInfo` activity
+  (`NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled`): the process is not put into
+  App Nap, its timers are not coalesced and the system does not fall asleep while idle (the
+  display still may). On Windows it is a power request (`PowerRequestSystemRequired`); elsewhere
+  nothing. The activity is counted, so overlapping runs share it, and it ends when the last run
+  stops. It is held by the app while a run, a sweep, a world or the quick checks go; by `hem-cli`
+  `run`, `world`, `sparams` and `validate`; by MCP jobs and `world_run` / `world_step`; and by
+  `hem_solver_run`.
+
+HEM's worker threads (the CPU solvers' pool, MCP jobs, the quick checks, the recorder) keep the
+default scheduling class. Raising them to `QOS_CLASS_USER_INITIATED` on macOS was measured on an
+Apple M3 Pro (Release build) and left out, since a speed change is kept only if it is faster.
+With HEM in front, QoS on and off showed no difference. With HEM in the background at nice 10
+and all 12 cores busy with a competing load (12 `yes` processes at nice 0), three alternating
+runs each gave: the GPU demo, minimised, 96.7 steps/s with the raise and 96.3 without (+0.4 %,
+within the run-to-run spread); the CPU reference solver 81.5 million cell updates per second
+with the raise and 82.6 without (1.3 % slower with it).
+
 ### Runtime and coupling view
 
 One world step, with modules on different time steps (sub-cycling). Every exchange goes
