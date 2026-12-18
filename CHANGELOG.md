@@ -102,6 +102,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   matrix products (`cblas_zgemm` from Accelerate on macOS, a plain loop elsewhere): 5.5 times
   faster for an eight-frequency sphere scene on an Apple M3 Pro (2.5 s to 0.46 s); the values
   agree with the one-direction transform to about 1e-13.
+- Heat on the GPU: the temperatures stay on the GPU between steps and come back only when
+  something reads them (a coupling, a view, a probe, the energy budget, a checkpoint), and
+  explicit steps are queued on the GPU without waiting for each other; the source power and
+  the explicit stable step are no longer worked out again in every step. Results are the same
+  bits ([docs/physics/heat.md](docs/physics/heat.md#cpu-and-gpu)).
 
 ### Fixed
 

@@ -25,6 +25,7 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
 | Far-field ([IEEE Std 145-2025](standards.md#far-field)) (near-to-far-field) sums over the six faces for many directions at once (`hem_nf2ff_rcs_many`) | `src/fdtd/nf2ff.c`: complex matrix products, `cblas_zgemm` from Accelerate on macOS, a plain loop elsewhere (see "Far-field transform" below) | — |
 | Complex FFT of 2^k points (`hem_fft`: source spectra for DFT decimation, auralisation) | `fft.c`: vDSP from Apple's Accelerate framework on macOS, a portable radix-2 transform elsewhere (see "FFT" below) | — |
+| Queued steps: a stepper that reads nothing back submits each step (`hem_gpu_num_submit` gives the submit's index) and waits only for the step a few submits back (`hem_gpu_num_wait`), so the GPU always has the next step queued and the queue stays short | — | `wgpuQueueSubmitForIndex`, `wgpuDevicePoll` on that index |
 
 ## FFT
 
