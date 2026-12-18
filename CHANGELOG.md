@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   threads to `QOS_CLASS_USER_INITIATED` (item 9) was measured and left out, since it was not
   faster ([architecture](docs/architecture.md)). Tests `unit.activity`, `gpu.limits` and
   `gui.run_activity`.
+- GPU readbacks on unified memory (Apple Silicon, other integrated GPUs, software adapters):
+  results the CPU reads synchronously (fields, slices, checkpoints, `.hem` saves, the world
+  modules' downloads) are read in place instead of through a staging copy, where wgpu-native
+  offers mappable storage buffers. On an M3 Pro all of E and H come back in about half the
+  time and a y or z slice in about 1/100 of it; the data is the same bits
+  ([docs/architecture.md](docs/architecture.md#gpu-and-deployment-view)).
 
 ## [1.11.0] - 2026-12-18
 
