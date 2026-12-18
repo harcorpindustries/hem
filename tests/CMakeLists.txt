@@ -433,6 +433,10 @@ set_tests_properties(unit.cmdline_utf8 PROPERTIES LABELS "unit" TIMEOUT 60)
 hem_test_exe(test_timeline_marks unit/test_timeline_marks.c ${CMAKE_SOURCE_DIR}/src/app/timeline_marks.c)
 add_test(NAME unit.timeline_marks COMMAND test_timeline_marks)
 set_tests_properties(unit.timeline_marks PROPERTIES LABELS "unit" TIMEOUT 60)
+# auto speed: the steps per frame reach what fits the solver-time target from any start
+hem_test_exe(test_sim_speed unit/test_sim_speed.c ${CMAKE_SOURCE_DIR}/src/app/sim_speed.c)
+add_test(NAME unit.sim_speed COMMAND test_sim_speed)
+set_tests_properties(unit.sim_speed PROPERTIES LABELS "unit" TIMEOUT 60)
 if(TARGET hem_nuklear)
   # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
   # the buffer cap drawn by whole commands

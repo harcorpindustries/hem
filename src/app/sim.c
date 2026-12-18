@@ -250,15 +250,9 @@ void hem_sim_settle(HemSim *sim) {
         sim->rate_mcells = sim->rate_mcells > 0.0 ? 0.8 * sim->rate_mcells + 0.2 * rate : rate;
         if (sim->auto_speed && !sim->throttle && !sim->hold_speed) {
             /* aim for ~12 ms of solver time per frame */
-            double target = (double)n * 0.012 / dt;
-            int next = (int)(0.7 * sim->steps_per_frame + 0.3 * target);
-            if (next < 1) {
-                next = 1;
-            }
-            if (next > 2000) {
-                next = 2000;
-            }
-            sim->steps_per_frame = next;
+            sim->steps_per_frame =
+                hem_sim_speed_next(&sim->speed, sim->steps_per_frame, n, sim->speed_dt);
+            sim->speed_dt = 0.0;
         }
     }
 }
@@ -268,6 +262,13 @@ static void run_steps(HemSim *sim, uint32_t n) {
         return;
     }
     hem_sim_settle(sim); /* anything still in flight from an earlier call */
+    /* auto speed times the steps alone now and then (src/app/sim_speed.h): nothing queued
+     * ahead of them (the frame drawn last can take longer than the steps), waited for at once */
+    const int timed =
+        sim->auto_speed && !sim->throttle && sim->speed_turns++ % HEM_SIM_SPEED_EVERY == 0;
+    if (timed) {
+        hem_gpu_wait_idle(sim->gpu);
+    }
     sim->t_submit = hem_clock_seconds();
     const uint32_t first = sim->solver.step;
     if (hem_fdtd_gpu_run(&sim->solver, n) != 0) {
@@ -275,6 +276,10 @@ static void run_steps(HemSim *sim, uint32_t n) {
         snprintf(sim->error, sizeof sim->error, "%s", sim->solver.error);
         sim->state = HEM_SIM_ERROR;
         return;
+    }
+    if (timed) {
+        hem_gpu_wait_idle(sim->gpu);
+        sim->speed_dt = hem_clock_seconds() - sim->t_submit;
     }
     /* not waited for here: the app builds the frame while the GPU works */
     sim->inflight = sim->solver.step - first;

@@ -8,6 +8,7 @@
 
 #include "hem/scene.h"
 
+#include "app/sim_speed.h"
 #include "fdtd/fdtd.h"
 #include "fdtd/fdtd_gpu.h"
 #include "fdtd/sparams.h"
@@ -50,8 +51,11 @@ typedef struct HemSim {
     /* steps submitted but not yet waited for: the GPU solves while the app builds the frame,
      * and hem_sim_settle() waits for them before the frame is drawn */
     uint32_t inflight;
-    double t_submit;  /* clock time they were submitted */
-    long steps_total; /* steps run since start (speed report) */
+    double t_submit;      /* clock time they were submitted */
+    HemSimSpeed speed;    /* auto speed (src/app/sim_speed.h) */
+    unsigned speed_turns; /* steps submitted at auto speed; every HEM_SIM_SPEED_EVERY-th is timed */
+    double speed_dt;      /* that timing: the solver time of the steps alone (0: none this turn) */
+    long steps_total;     /* steps run since start (speed report) */
 
     /* Far-field RCS cuts, computed when a run with a far-field box completes.
      * ff_dbsm[(f * HEM_FF_CUTS + c) * HEM_FF_POINTS + t]: phi = c * 90 deg,

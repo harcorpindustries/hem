@@ -2577,6 +2577,21 @@ run most of its speed (one step a turn of 16 ms or more). Measured on an Apple M
 window minimised (the demo scene, `hem --perf-run 6`, three runs alternating, other GPU load
 on the machine): 28.8, 28.6 and 28.1 steps a second before, 103.6, 105.4 and 106.9 after.
 
+**Auto speed.** Simulation > Auto speed runs as many solver steps a frame as take about
+12 ms of GPU time (`src/app/sim_speed.h`). It times the steps alone one turn in 16: the GPU
+first finishes what is queued ahead of them (the frame drawn last), and the steps are waited
+for at once; the median of the last five timings, a step each, sets the speed, smoothed over
+a couple of timings. It used to time every frame's steps from their submission, which
+counted the frame drawn before them on the same queue (on an M3 Pro at Retina resolution
+that frame was about 10 ms of GPU time), and truncated its smoothing each frame, which held a
+low speed where it was; together they kept the demo scene at one step a frame. The run's
+results are the same; only how many steps a frame changes. Measured on an Apple M3 Pro (the
+demo scene unpaced, `hem --perf-run 6`, three runs alternating, other GPU load on the machine
+at the time): 21.2, 27.9 and 29.0 steps a second before and 53.2, 31.9 and 57.1 after; with
+the glass passes grouped ("How HEM draws glass") 32.6, 32.2 and 32.8 before and 46.0, 46.3
+and 42.7 after, at 26 to 29 frames a second. `unit.sim_speed` checks that the speed reaches
+what fits from any start and that a stray timing does not move it.
+
 **Dragging during a run.** While a control is dragged (the Slice slider, a splitter, the
 view), the solver's steps per frame are held to 4 ms of solver time at the measured rate
 (`HEM_SIM_DRAG_BUDGET`), so the frame stays near 16 ms; auto speed doesn't learn from those

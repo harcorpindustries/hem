@@ -117,6 +117,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the loop no longer waits 16 ms each turn while the solver runs at auto speed. On an M3 Pro
   with the window minimised the demo scene ran 3.7 times as many steps a second
   ([DESIGN.md](DESIGN.md#motion), "A hidden window").
+- Auto speed times the solver's steps alone (one turn in 16) instead of from their
+  submission, which counted the frame drawn before them, and keeps the fraction of its
+  smoothing: it no longer holds a run at one step a frame when the frame's drawing is slow
+  ([DESIGN.md](DESIGN.md#motion), "Auto speed").
 
 ### Fixed
 
