@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Reference benchmark workloads (PLAN.md Phase 12e item 1, used by the Phase 12f speed work):
+  `bench_workloads` runs the demo scene, a large FDTD grid, heat (implicit and explicit),
+  room acoustics and a lid-driven fluid cavity on the GPU and prints steps/s, Mcell/s and a
+  digest of the results; the bench workflow compares them with the base branch
+  (docs/testing.md, "Reference workloads").
+
 ## [1.11.0] - 2026-12-18
 
 ### Added
