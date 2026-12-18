@@ -204,6 +204,9 @@ Not covered: the contents of log messages, the exact numerical results (they can
 between releases; the validation suite bounds the error), file output layout beyond the
 documented columns, the GUI, and command-line output formatting.
 
+Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
+in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
+
 Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
 `HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8), `HEM_MAX_PHOTONS` (10,000,000
 events per photon detector).

@@ -76,6 +76,13 @@ static const HemOption k_mech[] = {
       "Linear thermal expansion coefficient.", OFF(thermal_expansion), 0, NULL),
     W("yield_strength", HEM_OPT_PROPERTY, "Pa", 0.0, 1e12, 1, 0, 0.0, NULL, NULL, "Yield strength.",
       OFF(yield_strength), 0, NULL),
+    W("loss_factor", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Material loss factor eta = 1/Q (damping) of compressional deformation: elastic waves "
+      "lose 2 pi eta of their energy per cycle (0: perfectly elastic).",
+      OFF(loss_factor), 0, NULL),
+    W("shear_loss_factor", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Loss factor of shear deformation (shear waves); 0: the same as loss_factor.",
+      OFF(shear_loss_factor), 0, NULL),
 };
 
 static const HemOption k_acoustic[] = {

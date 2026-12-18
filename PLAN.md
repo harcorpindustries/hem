@@ -280,14 +280,16 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 
 ## Phase 5—Structural mechanics & bodies
 
-- **Elastic waves** (elastodynamics) on a staggered velocity–stress grid—again Yee-like; seismic and ultrasonic waves, attenuation.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-ST-001, REQ-ST-002, REQ-ST-003, REQ-ST-004, REQ-ST-005, REQ-ST-006, REQ-ST-007, REQ-RB-001, REQ-RB-002, REQ-RB-003, REQ-RB-004, REQ-RB-005, REQ-RB-006, REQ-RB-007.
+
+- **Elastic waves** (elastodynamics) on a staggered velocity–stress grid ([Virieux 1986](docs/standards.md#velocity-stress))—again Yee-like; seismic and ultrasonic waves, attenuation.
 - **Statics & slow deformation**: voxel finite elements solved matrix-free with GPU CG/multigrid (works directly on the voxelised scene, no meshing).
 - **Thermal stress**: temperature from Phase 2 → expansion → stress/deformation; deformation → geometry update for EM (antenna detuning when hot).
 - **Rigid-body dynamics**: bodies with mass/inertia, contacts, joints; driven by fluid forces/pressure or EM forces (Lorentz/Maxwell stress).
 - **Fluid–structure interaction** (later): immersed boundary with LBM.
 - Nonlinear materials (plasticity), fracture: later, via MPM (Phase 6).
 - **Large structures and superstructures**: beams, shells and cables at building, bridge, tower, dam, ship, aircraft and space-station scale (structural elements on top of the voxel solver, sparse/AMR grids from Phase 9), wind and seismic loading from the fluid and elastic-wave modules, buckling, modal and fatigue analysis, construction sequencing.
-- Validation: cantilever deflection (beam theory), Lamb's problem, plate modes, thermal expansion of a bar, rigid pendulum/projectile.
+- Validation: cantilever deflection (beam theory), Lamb's problem ([Lamb 1904](docs/standards.md#lamb-problem)), plate modes, thermal expansion of a bar, rigid pendulum/projectile.
 - Standards followed: [ASME V&V 10-2019](docs/standards.md#vv-10) (with ASME V&V 10.1-2012 as the worked example) and the [NAFEMS benchmarks](docs/standards.md#nafems); for any medical-device use, [ASME V&V 40-2018](docs/standards.md#vv-40).
 
 ---

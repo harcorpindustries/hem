@@ -99,8 +99,11 @@ running, the support costs almost nothing: the system asks for the tree only whe
     ([Kurokawa 1965](standards.md#s-parameters)), the Sound view's pressure and spectrum,
     photon hits): its series, the axes with their units,
     the range of each series and its peak and where it is;
-  - the Flow view's plane and the photon detector: what is shown, where, and the range;
-  - the side bars' numbers (forces, flow rates, room acoustics, RCS
+  - the Flow and Structures views' planes and the photon detector: what is shown, where, and
+    the range (and for structures the largest displacement and how the deformed shape is
+    drawn);
+  - the side bars' numbers (forces, flow rates, room acoustics, a structure's report and
+    natural frequencies, RCS
     ([IEEE Std 686-2024](standards.md#rcs))) as text.
 - **Plot data as a table**: under each plot's description, a table of its data (12 rows
   spread evenly over the data; File > Export saves every point).
