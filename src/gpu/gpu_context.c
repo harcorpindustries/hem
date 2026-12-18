@@ -402,7 +402,7 @@ static int open_device(HemGpu *gpu) {
     /* Subgroup operations for the reductions, where the adapter has them (Metal SIMD groups,
      * Vulkan subgroups, D3D12 wave operations with DXC). The kernels read the subgroup's id and
      * the number of subgroups, so they work with any subgroup size. */
-    WGPUFeatureName feats[2];
+    WGPUFeatureName feats[3]; /* subgroups, 16-bit floats, mappable storage buffers */
     size_t nfeat = 0;
     const int want_sg = gpu->subgroups >= 0;
     gpu->subgroups = 0;
@@ -413,6 +413,10 @@ static int open_device(HemGpu *gpu) {
         feats[nfeat++] = sg_std;
     } else if (want_sg && wgpuAdapterHasFeature(gpu->adapter, sg_native)) {
         feats[nfeat++] = sg_native;
+    }
+    /* 16-bit floats in shaders and storage: the FDTD solver's preview precision */
+    if (wgpuAdapterHasFeature(gpu->adapter, WGPUFeatureName_ShaderF16)) {
+        feats[nfeat++] = WGPUFeatureName_ShaderF16;
     }
 
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
@@ -452,6 +456,7 @@ static int open_device(HemGpu *gpu) {
         wgpuDeviceHasFeature(gpu->device, WGPUFeatureName_Subgroups)                     ? 2
         : wgpuDeviceHasFeature(gpu->device, (WGPUFeatureName)WGPUNativeFeature_Subgroup) ? 1
                                                                                          : 0;
+    gpu->shader_f16 = wgpuDeviceHasFeature(gpu->device, WGPUFeatureName_ShaderF16) ? 1 : 0;
 
     WGPULimits dl = WGPU_LIMITS_INIT;
     wgpuDeviceGetLimits(gpu->device, &dl);
@@ -672,5 +677,32 @@ char *hem_gpu_reduce_variant(const HemGpu *gpu, const char *wgsl) {
     }
     const size_t rest = len - (size_t)(we - wgsl);
     memcpy(o, we, rest + 1);
+    return out;
+}
+
+char *hem_gpu_wgsl_edit(const char *wgsl, const char *prefix, const char *const *pairs,
+                        int npairs) {
+    size_t len = strlen(wgsl) + (prefix ? strlen(prefix) : 0u) + 1u;
+    for (int i = 0; i < npairs; ++i) {
+        const size_t from = strlen(pairs[2 * i]), to = strlen(pairs[2 * i + 1]);
+        size_t hits = 0;
+        for (const char *p = strstr(wgsl, pairs[2 * i]); p; p = strstr(p + from, pairs[2 * i])) {
+            ++hits;
+        }
+        len += hits * (to > from ? to - from : 0u);
+    }
+    char *out = (char *)malloc(len);
+    if (!out) {
+        return NULL;
+    }
+    snprintf(out, len, "%s%s", prefix ? prefix : "", wgsl);
+    for (int i = 0; i < npairs; ++i) {
+        const char *from = pairs[2 * i], *to = pairs[2 * i + 1];
+        const size_t fl = strlen(from), tl = strlen(to);
+        for (char *p = strstr(out, from); p; p = strstr(p + tl, from)) {
+            memmove(p + tl, p + fl, strlen(p + fl) + 1u);
+            memcpy(p, to, tl);
+        }
+    }
     return out;
 }

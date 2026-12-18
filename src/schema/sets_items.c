@@ -431,6 +431,27 @@ static const HemOption k_pml[] = {
      .flags = HEM_OPTF_ADVANCED},
 };
 
+/* ------------------------------------------------------------------ solver */
+
+static const char *const k_prec[2] = {"Full (32-bit)", "Preview speed (16-bit)"};
+static const char *const k_prec_json[2] = {"full", "preview"};
+static const int k_prec_v[2] = {HEM_PRECISION_FULL, HEM_PRECISION_PREVIEW};
+
+static const HemOption k_solver[] = {
+    {.key = "precision",
+     .label = "Field precision",
+     .help = "Full: 32-bit fields, for results. Preview speed: the GPU keeps the fields in "
+             "16-bit floats where it can (faster, less accurate; a quick look only, never for "
+             "validation or results)",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 2,
+     .items = k_prec,
+     .json_items = k_prec_json,
+     .values = k_prec_v,
+     .offset = offsetof(HemScene, field_precision)},
+};
+
 /* ------------------------------------------------------------------ materials */
 
 static int mat_not_pec(const void *o) {
@@ -581,6 +602,7 @@ static const HemOptionSet k_sets[] = {
     SET("far_field", "Far-field box", "far_field", k_far_field),
     SET("boundaries", "Boundaries", "boundaries", k_boundaries),
     SET("pml", "Absorbing layer (PML)", "pml", k_pml),
+    SET("solver", "Solver", "solver", k_solver),
     SET("material", "Material", "materials[]", k_material),
     SET("pole", "Dispersion term", "materials[].poles[]", k_pole_opts),
 };

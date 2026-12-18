@@ -530,6 +530,11 @@ its GPU memory until `job_close`.
   the fastest (`"run"`, a few seconds; each shape's steps per second come back), or forgets
   this GPU's entry so the next run tunes again (`"forget"`). Every shape gives bit-identical
   results; `hem-cli gpu-tune` and the app's Settings > Device do the same.
+
+- The preview precision is a scene setting (`solver.precision`, `"full"` or `"preview"`):
+  `scene_patch {solver: {precision: "preview"}}` or `prop_set` at `solver/precision`. The
+  job's `solver` object reports the `precision` that ran (`"full"` on a GPU without 16-bit
+  floats).
 - `run` and `sparams_run` take `dft_decimation` (`"auto"` or 1 to 1024) to override the
   scene's `time.dft_decimation` for that run; set it in the scene with
   `scene_patch {time: {dft_decimation: 4}}` (read it back with `scene_get`; absent means

@@ -21,8 +21,20 @@ const RC2: f32 = 8.987551787368176e16; // c^2, m^2/s^2
 @group(0) @binding(2) var<storage, read> rpu: array<vec4<f32>>;   // particle momenta (gamma v)
 @group(0) @binding(3) var<storage, read_write> partial: array<f32>;
 @group(0) @binding(4) var<storage, read_write> sample: array<vec4<f32>>;
-@group(0) @binding(5) var<storage, read> rE: array<f32>;
-@group(0) @binding(6) var<storage, read> rH: array<f32>;
+// the solver's field storage (fdtd.wgsl): f32, or f16 with H kept as 256 H in the preview
+// precision (gpu_reduce.c makes the variant)
+alias FT = f32; // @field-type
+const H_STORE: f32 = 1.0; // @field-h-store
+@group(0) @binding(5) var<storage, read> rE: array<FT>;
+@group(0) @binding(6) var<storage, read> rH: array<FT>;
+
+fn ldrE(i: u32) -> f32 {
+    return f32(rE[i]);
+}
+
+fn ldrH(i: u32) -> f32 {
+    return f32(rH[i]) * (1.0 / H_STORE);
+}
 @group(0) @binding(7) var<storage, read> rmat_e: array<u32>;
 @group(0) @binding(8) var<storage, read> rmat_h: array<u32>;
 @group(0) @binding(9) var<storage, read> rcoef: array<vec4<f32>>;
@@ -116,8 +128,8 @@ fn reduce_field(@builtin(global_invocation_id) g: vec3<u32>, r: RedIn,
         for (var a = 0u; a < 3u; a = a + 1u) {
             let ce = rcoef[(me >> (8u * a)) & 0xFFu];
             let ch = rcoef[(mh >> (8u * a)) & 0xFFu];
-            let e = rE[a * R.nn + c];
-            let h = rH[a * R.nn + c];
+            let e = ldrE(a * R.nn + c);
+            let h = ldrH(a * R.nn + c);
             if (ce.y > 0.0) {
                 v = v + e * e * (R.dt / ce.y);
             }
@@ -159,7 +171,7 @@ fn accumulate_e2(@builtin(global_invocation_id) g: vec3<u32>,
         return;
     }
     for (var a = 0u; a < 3u; a = a + 1u) {
-        let e = rE[a * R.nn + c];
+        let e = ldrE(a * R.nn + c);
         let k = 2u * (a * R.nn + c);
         let s = esum[k];
         let y = e * e - esum[k + 1u];

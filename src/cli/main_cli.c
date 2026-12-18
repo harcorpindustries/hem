@@ -53,6 +53,7 @@ static void usage(void) {
            "                   [--record-error-e V/m] [--record-error-h A/m]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
+           "                   [--precision full|preview]\n"
            "                   [--gpus N|all|same:N] [--halo K]\n"
            "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n"
            "       hem-cli world <scene.json> [--until S] [--window S] [--every S]\n"
@@ -103,6 +104,9 @@ static void usage(void) {
            "                   that saved it)\n"
            "  --autosave MIN   also save the project every MIN minutes while running, so a\n"
            "                   crash loses at most that much (with --save-project)\n"
+           "  --precision full|preview  field storage on the GPU: full (32-bit, for results)\n"
+           "                   or preview (16-bit where the GPU has it: faster, approximate;\n"
+           "                   never for results); default: the scene's solver.precision\n"
            "  --gpu-tiling on|off  field updates through workgroup memory (default off;\n"
            "                   same results, speed depends on the GPU)\n"
            "  --gpus N|all|same:N  cut the grid into slabs over N GPUs (all: every GPU;\n"
@@ -475,6 +479,7 @@ static int cmd_run(int argc, char **argv) {
     long particle_dump = 0;
     long dft_decimation = -1; /* -1: as the scene says */
     int tiling = 0;           /* 0: HEM_GPU_TILING, 1: on, 2: off */
+    int precision = -1;       /* -1: the scene's solver.precision */
     int gpus = 0, halo = 0;   /* 0: HEM_GPUS / HEM_HALO */
     long stop_at = 0;         /* stop after this step (the scene keeps its length) */
     const char *save_project = NULL;
@@ -572,6 +577,16 @@ static int cmd_run(int argc, char **argv) {
                 fprintf(stderr, "run: --gpu-tiling needs on or off\n");
                 return 2;
             }
+        } else if (strcmp(argv[i], "--precision") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            if (strcmp(v, "full") == 0) {
+                precision = HEM_PRECISION_FULL;
+            } else if (strcmp(v, "preview") == 0) {
+                precision = HEM_PRECISION_PREVIEW;
+            } else {
+                fprintf(stderr, "run: --precision needs full or preview\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--dft-decimation") == 0 && i + 1 < argc) {
             const char *v = argv[++i];
             dft_decimation = 0;
@@ -606,6 +621,9 @@ static int cmd_run(int argc, char **argv) {
     }
     if (dft_decimation >= 0) {
         scene.dft_decimation = (int)dft_decimation;
+    }
+    if (precision >= 0) {
+        scene.field_precision = precision;
     }
     HemSolverOptions opt;
     cli_options(&opt, use_cpu);
