@@ -284,10 +284,25 @@ What HEM does with the file:
 - **One project at a time.** When several files are opened at once, HEM opens the last one
   and says in the log how many it left.
 - Paths longer than 511 bytes are refused rather than shortened.
+- **Any characters in the path.** HEM handles paths as UTF-8. On Windows it reads the command
+  line in UTF-16 ([RFC 2781](standards.md#utf-16)) with `GetCommandLineW` and
+  `CommandLineToArgvW` and converts each argument to UTF-8, instead of taking the C runtime's
+  arguments in the legacy code page, where a character outside that page (a Chinese folder
+  name, an emoji) arrives as a question mark (`src/platform/cmdline_utf8.c`). `hem.exe`,
+  `hem-cli.exe` and `hem-mcp.exe` carry a manifest that makes UTF-8 their process code page
+  (`activeCodePage`, [Microsoft UTF-8 code page](standards.md#utf8-code-page);
+  `packaging/windows/utf8.manifest`), so the files open; on Windows older than 10 version
+  1903, which ignores that setting, HEM keeps the C runtime's arguments. The path a second
+  launch hands to the running HEM travels as UTF-16 too. A name with an unpaired surrogate
+  has no UTF-8 form and is refused, not changed into another file's name.
 
-Tests: `unit.open_docs` (the command line a file manager uses, and the queue) and
-`tests/gui/open_document.py`: everywhere, a project on the command line opens and a damaged
-one is refused; on Windows a second launch's path is handed to the running HEM; on macOS,
+Tests: `unit.open_docs` (the command line a file manager uses, and the queue),
+`unit.cmdline_utf8` (UTF-16 to UTF-8 and back, the forwarded path, and on Windows the split of
+a command line with non-ASCII paths against the system's own conversion) and
+`tests/gui/open_document.py`: everywhere, a project on the command line opens, also from a
+folder and with a file name in other scripts (Latin, Chinese, an emoji), and a damaged one is
+refused; on Windows a second launch's path, the non-ASCII one too, is handed to the running
+HEM; on macOS,
 through LaunchServices with a scratch `HEM.app`, a launch to open a file and a file opened
 while HEM runs. CI runs it as `gui.open_document` on Linux and as steps on Windows and macOS.
 The release workflow checks the packages: the `Info.plist` keys and document icon, a silent

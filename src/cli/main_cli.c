@@ -8,6 +8,7 @@
 #include "acoustics/acoustics.h"
 #include "acoustics/acoustics_room.h"
 #include "cli/cli_validate.h"
+#include "platform/cmdline_utf8.h"
 #include "fluid/fluid.h"
 #include "io/image_png.h"
 #include "io/parse_num.h"
@@ -1974,6 +1975,10 @@ static int cmd_project(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
+    hem_cmdline_utf8(&argc, &argv);
+#endif
     if (argc >= 2 && strcmp(argv[1], "world") == 0) {
         return cmd_world(argc - 2, argv + 2);
     }

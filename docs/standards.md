@@ -892,6 +892,32 @@ Rules:
 - **Terms:** ProgID
 - **Cite as:** Microsoft File Types and ProgIDs
 
+<a id="utf-16"></a>
+
+### UTF-16
+
+- **Standard:** IETF RFC 2781, *UTF-16, an encoding of ISO 10646*; the encoding form as defined in The Unicode Standard, chapter 3 (D91)
+- **Edition:** RFC 2781 (2000); The Unicode Standard, Version 16.0.0 (2024)
+- **Status:** current (Informational RFC; the Unicode Standard is normative)
+- **Last checked:** 2026-12-18
+- **Clause:** RFC 2781 section 2.1 (encoding), 2.2 (decoding: a high surrogate must be followed by a low one); Unicode chapter 3, D91 and conformance clause C10 (ill-formed code unit sequences are not interpreted as characters)
+- **Definition:** Unicode text in 16-bit code units: characters up to U+FFFF in one unit, the others in a surrogate pair (a high surrogate U+D800..U+DBFF then a low one U+DC00..U+DFFF). Windows keeps file names and the command line in it.
+- **Terms:** RFC 2781
+- **Cite as:** RFC 2781
+
+<a id="utf8-code-page"></a>
+
+### UTF-8 as the process code page (Windows)
+
+- **Standard:** no formal standard. Microsoft, *Use UTF-8 code pages in Windows apps* (the `activeCodePage` application manifest setting) and *CommandLineToArgvW* (Win32 developer documentation)
+- **Edition:** the current developer documentation; the setting needs Windows 10 version 1903 or later
+- **Status:** no formal standard (vendor specification)
+- **Last checked:** 2026-12-18
+- **Clause:** —
+- **Definition:** An executable's manifest can make UTF-8 its process code page, so the C runtime's narrow-character calls (`fopen`, `rename`) take UTF-8 paths; `GetCommandLineW` and `CommandLineToArgvW` give the command line in UTF-16, split as the C runtime splits it.
+- **Terms:** activeCodePage
+- **Cite as:** Microsoft UTF-8 code page
+
 <a id="gltf"></a>
 
 ### glTF 2.0

@@ -178,6 +178,8 @@ page:
 
 A double click on a `.hem` file opens it in HEM, in the HEM that runs on macOS and Windows
 ([docs/hem-format.md](docs/hem-format.md#how-the-operating-system-recognises-a-hem-file)).
+Folder and file names in any script work on every system, also on the command line of
+`hem`, `hem-cli` and `hem-mcp` on Windows (10 version 1903 or later).
 
 Each package also includes `hem-cli`, `hem-mcp` and the example scenes. See `packaging/README.md` for
 the unsigned-build prompts.

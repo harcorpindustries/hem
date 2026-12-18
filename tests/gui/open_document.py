@@ -4,12 +4,15 @@ recognises a .hem file").
 Every platform, the command line a file manager starts HEM with (`hem <path>`, the desktop
 entry's %f, Explorer's "%1"):
 
-1. a project given as the only path loads (the layout's "document" is that file);
+1. a project given as the only path loads (the layout's "document" is that file), also from a
+   folder and with a name in other scripts (on Windows read from the UTF-16 command line,
+   src/platform/cmdline_utf8.h);
 2. a damaged .hem given that way is refused as File > Open refuses it ("Could not open"), and
    the app runs on with no document.
 
 Windows, a file opened while HEM runs: a second `hem.exe <path>` hands the path to the running
-HEM (a named mutex and WM_COPYDATA) and exits; the running HEM opens it.
+HEM (a named mutex and WM_COPYDATA, the path as UTF-16) and exits; the running HEM opens it,
+also a path in other scripts.
 
 macOS, through LaunchServices with a scratch HEM.app made from the build and
 packaging/macos/Info.plist.in (the "open documents" Apple event, as a double click in Finder
@@ -69,16 +72,23 @@ def wait_for(path, text, timeout):
     return False
 
 
+# a folder and a file name outside every legacy code page: Latin, CJK and an emoji (a UTF-16
+# surrogate pair)
+NON_ASCII_DIR = "Pr\u00fcfung \u8a66\u9a13 \U0001f9ea"
+NON_ASCII_NAME = "Kavit\u00e4t \u7a7a\u6d1e.hem"
+
+
 def layout_document(path):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f).get("document")
     except (OSError, ValueError):
         return None
 
 
 def make_projects(cli, out):
-    """Two projects (one with a space in its name) and a damaged one."""
+    """Two projects (one with a space in its name), a copy of the first in a folder with a
+    non-ASCII name and a damaged one."""
     a = os.path.join(out, "cavity.hem")
     b = os.path.join(out, "second project.hem")
     for p in (a, b):
@@ -88,22 +98,36 @@ def make_projects(cli, out):
         if r.returncode != 0:
             print(r.stdout)
             sys.exit("hem-cli project save failed")
+    folder = os.path.join(out, NON_ASCII_DIR)
+    os.makedirs(folder, exist_ok=True)
+    uni = os.path.join(folder, NON_ASCII_NAME)
+    shutil.copyfile(a, uni)
     bad = os.path.join(out, "damaged.hem")
     with open(a, "rb") as f:
         data = bytearray(f.read())
     data[-40:-8] = bytes(32)  # the manifest's digest in the trailer
     with open(bad, "wb") as f:
         f.write(data)
-    return a, b, bad
+    return a, b, uni, bad
 
 
-def command_line(c, exe, out, env, project, damaged):
-    for name, path, ok in (("cmdline", project, True), ("damaged", damaged, False)):
+def run_text(args, **kw):
+    """subprocess.run with the output read as UTF-8 (HEM writes paths in UTF-8)."""
+    return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding="utf-8", errors="replace", **kw)
+
+
+def write_log(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def command_line(c, exe, out, env, project, uni, damaged):
+    for name, path, ok in (("cmdline", project, True), ("non-ascii", uni, True),
+                           ("damaged", damaged, False)):
         lay = os.path.join(out, "open_%s.json" % name)
-        r = subprocess.run([exe, path] + SMOKE + ["--layout-out", lay], stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=600, env=env)
-        with open(os.path.join(out, "open_%s.log" % name), "w") as f:
-            f.write(r.stdout)
+        r = run_text([exe, path] + SMOKE + ["--layout-out", lay], timeout=600, env=env)
+        write_log(os.path.join(out, "open_%s.log" % name), r.stdout)
         c.check(r.returncode == 0, "%s: hem exits 0 (got %d)" % (name, r.returncode))
         doc = layout_document(lay)
         if ok:
@@ -115,8 +139,9 @@ def command_line(c, exe, out, env, project, damaged):
             c.check(not same_file(doc, path), "%s: it is not the open document" % name)
 
 
-def windows_forward(c, exe, out, env, project):
-    """A second launch with one path hands it to the HEM that runs."""
+def windows_forward(c, exe, out, env, projects):
+    """A second launch with one path hands it to the HEM that runs (each of `projects` in
+    turn: the last has a non-ASCII name)."""
     log_a = os.path.join(out, "forward_running.log")
     with open(log_a, "w") as f:
         a = subprocess.Popen([exe, "--smoke-test", "1000000", "--smoke-steps", "0", "--size",
@@ -124,16 +149,17 @@ def windows_forward(c, exe, out, env, project):
     try:
         c.check(wait_for(log_a, "taking files opened from the system", 300),
                 "forward: the running HEM listens")
-        r = subprocess.run([exe, project], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=120, env=env)
-        with open(os.path.join(out, "forward_launch.log"), "w") as f:
-            f.write(r.stdout)
-        c.check(r.returncode == 0, "forward: the second launch exits 0 (got %d)" % r.returncode)
-        c.check("to the HEM that is running" in r.stdout, "forward: it handed the path over")
-        c.check(wait_for(log_a, "opened by the system: %s" % project, 60),
-                "forward: the running HEM was asked to open it")
-        c.check(wait_for(log_a, "project %s opened" % project, 120),
-                "forward: the running HEM opened it")
+        for k, project in enumerate(projects):
+            r = run_text([exe, project], timeout=120, env=env)
+            write_log(os.path.join(out, "forward_launch_%d.log" % k), r.stdout)
+            c.check(r.returncode == 0,
+                    "forward %d: the second launch exits 0 (got %d)" % (k, r.returncode))
+            c.check("to the HEM that is running" in r.stdout,
+                    "forward %d: it handed the path over" % k)
+            c.check(wait_for(log_a, "opened by the system: %s" % project, 60),
+                    "forward %d: the running HEM was asked to open it" % k)
+            c.check(wait_for(log_a, "project %s opened" % project, 120),
+                    "forward %d: the running HEM opened it" % k)
     finally:
         a.kill()  # this test's own HEM
         a.wait(timeout=60)
@@ -224,17 +250,19 @@ def main():
     ap.add_argument("cli")
     ap.add_argument("out")
     a = ap.parse_args()
+    # the check lines name non-ASCII files: print them as UTF-8 whatever the console's code page
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     env = dict(os.environ)
     env["HEM_CONFIG_DIR"] = os.path.join(out, "config")
     os.makedirs(env["HEM_CONFIG_DIR"], exist_ok=True)
-    project, second, damaged = make_projects(os.path.abspath(a.cli), out)
+    project, second, uni, damaged = make_projects(os.path.abspath(a.cli), out)
     exe = os.path.abspath(a.hem)
     c = Checker()
-    command_line(c, exe, out, env, project, damaged)
+    command_line(c, exe, out, env, project, uni, damaged)
     if sys.platform == "win32":
-        windows_forward(c, exe, out, env, second)
+        windows_forward(c, exe, out, env, [second, uni])
     elif sys.platform == "darwin":
         mac_launch_services(c, exe, out, env, project, second)
     if c.failures:

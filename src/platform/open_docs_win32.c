@@ -4,7 +4,9 @@
  * Explorer starts `hem.exe "<path>"` for each file opened. A launch whose command line is that
  * one path first takes the named mutex Local\HEM.OpenDocuments (per user session), then looks
  * for a running HEM's message-only window (class HEM.OpenDocuments):
- *   - found: it sends the path with WM_COPYDATA, lets that HEM come to the front
+ *   - found: it sends the path with WM_COPYDATA (as UTF-16, the form Windows keeps file names
+ *     in; the receiver converts it to UTF-8 as the command line is, cmdline_utf8.h), lets that
+ *     HEM come to the front
  *     (AllowSetForegroundWindow) and exits;
  *   - not found: it keeps the mutex while it starts, until hem_open_docs_listen() makes its own
  *     window. A second file opened meanwhile (two files opened together start two processes)
@@ -15,6 +17,8 @@
  */
 #include "platform/open_docs.h"
 
+#include "platform/cmdline_utf8.h"
+
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -23,7 +27,7 @@
 
 #define CLASS_NAME L"HEM.OpenDocuments"
 #define MUTEX_NAME L"Local\\HEM.OpenDocuments"
-#define COPY_TAG   0x48454D31u /* "HEM1" */
+#define COPY_TAG   0x48454D57u /* "HEMW": a UTF-16 path */
 /* how long a launch waits for another to start, and for a running HEM to take the path */
 #define WAIT_MS 60000
 
@@ -34,16 +38,14 @@ static HWND g_hwnd;
 static LRESULT CALLBACK window_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_COPYDATA) {
         const COPYDATASTRUCT *cd = (const COPYDATASTRUCT *)lp;
-        if (!cd || cd->dwData != COPY_TAG || !cd->lpData || cd->cbData < 2 ||
-            cd->cbData > HEM_OPEN_DOCS_PATH_MAX) {
+        if (!cd || cd->dwData != COPY_TAG || !cd->lpData) {
             return FALSE;
         }
-        const char *s = (const char *)cd->lpData;
-        /* one NUL-terminated string, the NUL its last byte */
-        if (memchr(s, 0, cd->cbData) != s + cd->cbData - 1) {
-            return FALSE;
+        char path[HEM_OPEN_DOCS_PATH_MAX];
+        if (hem_utf16_message_to_utf8(cd->lpData, cd->cbData, path, sizeof path) <= 0) {
+            return FALSE; /* not one UTF-16 string, or too long as UTF-8: refused, never cut */
         }
-        return hem_open_docs_push(s) == 0 ? TRUE : FALSE;
+        return hem_open_docs_push(path) == 0 ? TRUE : FALSE;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
@@ -78,10 +80,15 @@ int hem_open_docs_forward(const char *path) {
     if (pid) {
         AllowSetForegroundWindow(pid); /* it may come to the front for the file */
     }
+    uint16_t w[HEM_OPEN_DOCS_PATH_MAX];
+    const long n = hem_utf8_to_utf16(path, w, HEM_OPEN_DOCS_PATH_MAX);
+    if (n <= 0) {
+        return 0; /* not UTF-8 (cannot come from the command line): open it here */
+    }
     COPYDATASTRUCT cd;
     cd.dwData = COPY_TAG;
-    cd.cbData = (DWORD)(strlen(path) + 1);
-    cd.lpData = (PVOID)path;
+    cd.cbData = (DWORD)((size_t)(n + 1) * sizeof w[0]);
+    cd.lpData = (PVOID)w;
     DWORD_PTR taken = 0;
     const LRESULT sent = SendMessageTimeoutW(other, WM_COPYDATA, 0, (LPARAM)&cd,
                                              SMTO_BLOCK | SMTO_ABORTIFHUNG, WAIT_MS, &taken);

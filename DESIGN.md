@@ -2048,7 +2048,9 @@ layout, preferences and which objects are hidden in the 3D view.
   not open ..."). macOS and Windows keep one HEM: the file goes to the HEM that runs, never
   to a second window; Linux opens a new window. When HEM starts for the file, the welcome
   screen is skipped, as for a file on the command line. HEM holds one project, so of several
-  files opened together the last one is opened, and the log says how many were left.
+  files opened together the last one is opened, and the log says how many were left. A path
+  in any script opens, on Windows too (the command line is read in UTF-16 and converted to
+  UTF-8; docs/hem-format.md).
 - **Discard the run?** Reset, R, Run on a finished run, and Run or Step with pending edits
   throw the fields, probe traces and recording away. Once the solver has taken a step, the
   same card asks first ("Discard the run at step 1250?") with **Cancel** and one danger
