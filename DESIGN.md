@@ -902,30 +902,50 @@ frames both ways in a model of the shader, with every texel outside the regions 
 and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
 screenshot's frame again with every pass over the whole frame and fails if one pixel differs
 (`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
-CI). The check draws the reference one container at a time, so it also covers the shared
-passes below. `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+CI). The check draws the reference with the same groups (below), one container at a time, so
+it also covers the shared passes. `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
 frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
 drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
 the running slice, glass against solid on lavapipe: the glass's share of a frame went from
 60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
 68.0 ms to 21.8 ms.
 
-Containers whose blurs can share one copy of the frame are blurred together. Container j
-joins the one before it when nothing drawn since that one's blur (the containers and what is
-drawn on them) falls on the frame pixels j's first halving reads (`HemGlassRegions.frame`,
+**Glass does not sample glass.** The panels of the window's own layer (the scene tree, the
+properties, the log, the toolbar and the view's controls) sit side by side, 16 px apart, and
+each one's backdrop is what is under the layer: the field, the 3D view or the window's
+background, not the glass panel beside it. A floating layer (a menu, a context menu, a sheet,
+a dialog, a combo list: the containers with a shadow) still blurs everything under it, panels
+and their contents included, so a menu over a panel shows the panel through it. This is how
+Apple's materials treat glass beside glass (glass cannot sample other glass, which is why
+SwiftUI groups neighbouring glass in one `GlassEffectContainer` with a shared sampling region,
+[Apple HIG](docs/standards.md#platform-hig) Materials); before it, the edge of a panel within
+the blur's reach of its neighbour (about 100 points over the live view) took a darker,
+lifted copy of the neighbour's glass into its backdrop, a band that moved with nothing under
+it. Each panel's tint is still measured on its own backdrop, so the contrast rules above hold
+as before. It also lets the whole layer share one copy of the frame (below): on an Apple M3
+Pro at Retina resolution, the demo scene's frame went from 33 to 37 ms to 17 to 21 ms under
+the same load, and with auto speed the run from about 50 to about 100 steps a second
+(`hem --perf-run 6`, runs alternating, other GPU load on the machine).
+
+Containers whose blurs can share one copy of the frame are blurred together. A floating
+container j joins the one before it when nothing drawn since that one's blur (the containers
+and what is drawn on them) falls on the frame pixels j's first halving reads; a panel of the
+window's layer joins when nothing drawn since falls under it (`HemGlassRegions.frame`,
 checked by `unit.glass_region` with every other pixel not a number), and where two
 containers' passes write the same texel they write the same number (the same level, sigma and
 taps, or different levels). Then the frame is copied once for the group, and each halving,
 each Gaussian pass and the tint measurement is one pass with a draw per container over its
-own texels, instead of one pass per container. The picture is the same to the bit
-(`--glass-check` compares every pixel against one container at a time). On a tile-based GPU
+own texels, instead of one pass per container. For the floating layers the picture is the
+same to the bit as blurring one container at a time. On a tile-based GPU
 every pass loads and stores its whole target, so the split of the frame's pass, not the
 blur's texels, was the cost: on an Apple M3 Pro at Retina resolution (3200 × 1800 px), each
 split of the frame's pass took about 0.7 ms of GPU time (Metal System Trace), and the demo
-scene's eight panels made 65 passes a frame. Grouped, the demo draws six splits, and measured
+scene's eight panels made 65 passes a frame. Grouped by the floating rule alone, the demo
+drew six splits, and measured
 under the same load (`hem --perf-run 6 --frame-profile-sync`, three runs alternating) the
 frame's own GPU work fell from 34.3, 30.7 and 27.2 ms to 21.0, 21.9 and 19.9 ms and the CPU
-time to finish its command buffer from 4.5 ms to 3.3 ms.
+time to finish its command buffer from 4.5 ms to 3.3 ms; with the panels sharing one copy it
+draws one split, about 13 ms of GPU work and 0.85 ms to finish.
 
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save

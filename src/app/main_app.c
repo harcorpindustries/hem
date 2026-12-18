@@ -3164,19 +3164,25 @@ static int rects_meet(const float a[4], const float b[4]) {
 }
 
 /* The glass containers after `first` that can be blurred with it, from the same frame: the
- * end of the run. Container j joins when nothing drawn after the frame was taken (the
- * containers first .. j - 1 and what is drawn on them) is where j's blur reads, so its blur
- * is the one it would get on its own (DESIGN.md, "How HEM draws glass"). */
+ * end of the run (DESIGN.md, "How HEM draws glass"). A floating layer (a menu, a sheet: it
+ * has a shadow) joins when nothing drawn after the frame was taken (the containers first ..
+ * j - 1 and what is drawn on them) is where its blur reads, so it sees everything under it.
+ * A container of the window's own layer (the panels) joins when nothing drawn since is under
+ * it: glass beside it is not part of its backdrop, as glass does not sample glass. */
 static int glass_run_end(const App *app, int first) {
     const HemUiRenderer *ui = &app->w->ui;
     const HemGlass *g = &app->w->glass;
-    if (g->whole || !g->blur[first]) {
-        return first + 1; /* --glass-check compares against one at a time */
+    if (!g->blur[first]) {
+        return first + 1;
     }
     int end = first + 1;
     for (; end < g->n; ++end) {
         float reads[4];
-        hem_glass_reads(g, end, reads);
+        if (ui->glass[end].flags & HEM_GLASS_SHADOW) {
+            hem_glass_reads(g, end, reads);
+        } else {
+            hem_glass_covers(g, end, reads);
+        }
         int ok = g->blur[end];
         for (int k = first; ok && k < end; ++k) {
             float covers[4];

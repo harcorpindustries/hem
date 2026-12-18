@@ -202,6 +202,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Glass does not sample glass: the panels of the window's own layer blur what is under the
+  layer (the field, the 3D view, the background), not the glass panel beside them, as Apple's
+  materials do; menus, sheets and other floating layers still blur everything under them. The
+  whole layer then shares one copy of the frame: on an M3 Pro at Retina resolution the demo
+  scene's frame took about half the time ([DESIGN.md](DESIGN.md#how-hem-draws-glass), "Glass
+  does not sample glass").
 - Glass containers whose blurs read nothing drawn by the ones before them are blurred together
   from one copy of the frame, in one pass per step instead of one per container: the same
   picture to the bit, with fewer passes. On an M3 Pro at Retina resolution the demo scene's
