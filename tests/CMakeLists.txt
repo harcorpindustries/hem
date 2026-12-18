@@ -298,7 +298,7 @@ set_tests_properties(bench.workloads PROPERTIES LABELS "bench" TIMEOUT 1800)
 add_test(NAME gpu.bench_workloads COMMAND bench_workloads --repeat 1 --scale 0.05)
 set_tests_properties(gpu.bench_workloads PROPERTIES LABELS "gpu" TIMEOUT 900)
 
-# MSL against WGSL for the FDTD field updates on Apple GPUs (docs/performance/metal.md)
+# MSL against WGSL for the FDTD field updates on Apple GPUs (docs/metal-kernels.md)
 if(APPLE)
   hem_test_exe(bench_metal bench/bench_metal.m)
   target_include_directories(bench_metal PRIVATE ${CMAKE_BINARY_DIR}/generated)

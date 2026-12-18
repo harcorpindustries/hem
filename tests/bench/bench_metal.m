@@ -5,7 +5,7 @@
  * Metal backend). The MSL side is a hand translation of the same two kernels, compiled by the
  * Metal framework on the MTLDevice that wgpu-native opened (wgpuDeviceGetNativeMetalDevice),
  * with buffers of its own: wgpu-native v29 exposes the device, the queue and textures, but
- * not the MTLBuffer behind a WGPUBuffer (docs/performance/metal.md). A third variant runs the
+ * not the MTLBuffer behind a WGPUBuffer (docs/metal-kernels.md). A third variant runs the
  * WGSL kernels compiled without wgpu's shader bounds checks (wgpuDeviceCreateShaderModuleTrusted),
  * to tell how much of any difference is the checks rather than the language.
  *
