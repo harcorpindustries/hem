@@ -10,7 +10,8 @@ beside its segment) and --screenshot, and the run fails unless, for each:
 2. the tabs are the eight full names, each no wider than its segment, the segments side by
    side inside the tab bar, the bar inside the view (hidpi_layout.check_view_tabs);
 3. at the default window size (1600x900) at interface size 1x and 2x, the tabs take one row;
-   in the narrowest window the layout is made for (1024x640), two.
+   in a 900x640 window (a view of about 480 px, the least the layout gives it) at 1x and 1.5x,
+   two.
 
 usage: view_tabs.py HEM_EXE OUT_DIR
 Standard library only. Needs a display (CI: xvfb; locally on a Mac through maclock).
@@ -28,8 +29,9 @@ CASES = [
     ("default", None, None, 1),
     ("default_2x", None, "2", 1),
     ("1280x800", "1280x800", None, None),
-    ("1024x640", "1024x640", None, 2),
-    ("1024x640_1.5x", "1024x640", "1.5", 2),
+    ("1024x640", "1024x640", None, None),
+    ("900x640", "900x640", None, 2),
+    ("900x640_1.5x", "900x640", "1.5", 2),
     ("structures", "1366x768", None, None),
 ]
 
