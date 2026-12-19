@@ -128,9 +128,10 @@ static inline void pt_settle_scene(char *out, size_t n, const char *device, cons
 
 /* Droplets thrown through a still fluid in a periodic box, two-way coupled: a lattice
  * Boltzmann fluid (density 1000 kg/m^3, viscosity 250 Pa s) on a 0.4 m box of 0.05 m cells and
- * 1500 heavy droplets (density 10^4 kg/m^3, 4 mm, 100 real ones each) starting at 1 m/s along
- * x with a spread, both stepping 1 ms; the droplets follow flow.u and their drag goes to
- * flow.force_density. No gravity: particles and fluid together keep their momentum. */
+ * 1500 heavy droplets (density 10^4 kg/m^3, 4 mm, 10 real ones each: a tenth of the fluid's
+ * mass) starting at 1 m/s along x with a spread, the fluid stepping 0.5 ms and the droplets
+ * 1 ms; the droplets follow flow.u and their drag goes to flow.force_density. No gravity:
+ * particles and fluid together keep their momentum. */
 static inline void pt_two_way_scene(char *out, size_t n, const char *device, const char *solver) {
     snprintf(out, n,
              "{\"schema_version\":2,\"name\":\"two-way\",\"domain\":{\"min\":0,\"max\":1,"
@@ -140,13 +141,13 @@ static inline void pt_two_way_scene(char *out, size_t n, const char *device, con
              "\"regions\":[{\"name\":\"box\",\"min\":[0,0,0],\"max\":[0.4,0.4,0.4],"
              "\"cell\":0.05}],"
              "\"physics\":[{\"name\":\"flow\",\"kind\":\"fluid\",\"region\":\"box\","
-             "\"background\":\"goo\",\"solver\":\"%s\",\"device\":\"%s\",\"time_step\":0.001,"
+             "\"background\":\"goo\",\"solver\":\"%s\",\"device\":\"%s\",\"time_step\":0.0005,"
              "\"velocity_scale\":1,\"boundaries\":[{\"where\":\"all\",\"type\":\"periodic\"}]},"
              "{\"name\":\"p\",\"kind\":\"lagrangian\",\"region\":\"box\",\"device\":\"%s\","
              "\"gravity\":\"none\",\"time_step\":0.001,\"carrier_density\":1000,"
              "\"carrier_viscosity\":250,\"seed\":11,"
              "\"species\":[{\"name\":\"drop\",\"method\":\"droplet\",\"density\":10000,"
-             "\"diameter\":0.004,\"weight\":100}],"
+             "\"diameter\":0.004,\"weight\":10}],"
              "\"sources\":[{\"species\":\"drop\",\"min\":[0,0,0],\"max\":[0.4,0.4,0.2],"
              "\"count\":1500,\"velocity\":[1,0,0],\"velocity_spread\":[0.5,0.5,0.5]}],"
              "\"boundaries\":[{\"where\":\"all\",\"type\":\"periodic\"}]}],"

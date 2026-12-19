@@ -223,6 +223,11 @@ fluid's report its momentum and the coupled force. Buoyancy's reaction is the fl
 hydrostatic balance and is not sent. A droplet absorbed by a face in a step takes that step's
 drag with it.
 
+The exchange is explicit and lags by one window, so it is stable while the droplets' mass in a
+cell stays below the fluid's (a mass loading below 1): heavier loadings of droplets that relax
+within a window overshoot from window to window. Shorter windows do not change that limit;
+dense sprays need the implicit exchange planned with DEM's fluid drag (6.5).
+
 ### Deposition
 
 A droplet that crosses an absorbing face deposits there: it is removed and counted per species

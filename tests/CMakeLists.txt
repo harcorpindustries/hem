@@ -544,8 +544,8 @@ set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
 add_test(NAME unit.cli_droplets COMMAND hem-cli world
-         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray.json --until 0.1
-         --lagrangian carrier_viscosity=1.8205e-5 --lg-device cpu)
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray.json --until 0.2
+         --lagrangian carrier_viscosity=1.0016e-3 --lg-device cpu)
 set_tests_properties(unit.cli_droplets PROPERTIES LABELS "unit" TIMEOUT 300
                      PASS_REGULAR_EXPRESSION "drag on the carrier")
 # hem-cli world with flow: options from the command line, the probe and force series, the

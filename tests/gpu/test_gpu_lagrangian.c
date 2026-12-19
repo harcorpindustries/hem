@@ -266,7 +266,7 @@ static void test_two_way_gpu(void) {
     printf("  two-way on the GPU after 0.1 s: droplets %.6f -> %.6f (CPU %.6f), fluid %.6f "
            "(CPU %.6f) kg m/s; relative imbalance %.2e\n",
            p[1][0], p[1][1], p[0][1], p[1][2], p[0][2], res);
-    CHECK(res < 1e-3);
+    CHECK(res < 1e-5);
     CHECK(fabs(p[1][1] - p[0][1]) < 1e-4 * p[0][0] && fabs(p[1][2] - p[0][2]) < 1e-4 * p[0][0]);
 }
 

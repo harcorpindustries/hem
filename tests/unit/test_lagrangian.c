@@ -539,8 +539,10 @@ static void test_stokes_settling(void) {
                "%.2f): largest error over 0.1 s: velocity %.2e m/s (%.1e of v_t), height "
                "%.2e m\n",
                tau, vt, dts[k], dts[k] / tau, ev, ev / vt, ez);
+        /* the height carries the rounding of one binary32 addition near 9 m per step */
+        const double steps = 0.1 / dts[k], ulp = ldexp(1.0, -20); /* of 8 to 16 m */
         CHECK(ev < 1e-5 * vt);
-        CHECK(ez < 2e-6);
+        CHECK(ez < steps * 0.5 * ulp);
     }
 }
 
@@ -580,7 +582,7 @@ static void test_schiller_naumann(void) {
         }
         double vz = 0.0, z = 0.0;
         CHECK(pt_run(w, 0.05, 0.05) == 0 && drop_state(st, &vz, &z) == 0);
-        const double et = fabs(vz - v) / fabs(v);
+        const double v05 = vz, et = fabs(vz - v) / fabs(v);
         CHECK(pt_run(w, 4.0, 0.05) == 0 && drop_state(st, &vz, &z) == 0);
         const double vt = pt_terminal_velocity(PT_DRAG_SCHILLER_NAUMANN, rp, d, rf, mu, g);
         const double re = rf * vt * d / mu;
@@ -591,7 +593,7 @@ static void test_schiller_naumann(void) {
         printf("  Schiller-Naumann settling, d %.0f um: terminal %.6f m/s (correlation %.6f, Re "
                "%.1f, residual %.0e): error %.2e; at 0.05 s %.6f m/s (accurate %.6f): error "
                "%.2e\n",
-               d * 1e6, -vz, vt, re, res, ev, -vz, -v, et);
+               d * 1e6, -vz, vt, re, res, ev, -v05, -v, et);
         CHECK(res < 1e-12);
         CHECK(ev < 1e-5);
         CHECK(et < 5e-3);
@@ -618,10 +620,18 @@ static void two_way_budget(const char *solver, double *res_out, double *moved_ou
     CHECK(ps && fs && pt_module_report(ps, &r0) == 0);
     CHECK(pt_run(w, 0.2, 0.01) == 0);
     CHECK(pt_module_report(ps, &r1) == 0 && fl_module_report(fs, &f1) == 0);
+    /* every component: the droplets' and the fluid's momentum and the drag still to be handed
+     * over, against the droplets' momentum at the start */
+    double dev = 0.0, p0 = 0.0, total = 0.0;
+    for (int c = 0; c < 3; ++c) {
+        const double t = r1.momentum[c] + f1.momentum[c] + r1.carrier_force[c] * 0.01;
+        dev += (t - r0.momentum[c]) * (t - r0.momentum[c]);
+        p0 += r0.momentum[c] * r0.momentum[c];
+        total = c == 0 ? t : total;
+    }
     const double pending = r1.carrier_force[0] * 0.01;
-    const double total = r1.momentum[0] + f1.momentum[0] + pending;
     const double moved = r0.momentum[0] - r1.momentum[0];
-    const double res = fabs(total - r0.momentum[0]) / r0.momentum[0];
+    const double res = sqrt(dev / p0);
     printf("  two-way (%s), after 0.2 s: droplets %.6f -> %.6f kg m/s, fluid %.6f kg m/s, "
            "drag of the last window %.6f N s, impulse given %.6f N s; sum %.6f kg m/s, "
            "relative imbalance %.2e; transverse: droplets %.2e %.2e, fluid %.2e %.2e\n",
@@ -639,7 +649,7 @@ static void test_two_way(void) {
         double res = 0.0, moved = 0.0;
         two_way_budget(solvers[k], &res, &moved);
         CHECK(moved > 0.3); /* most of it went to the fluid */
-        CHECK(res < 1e-3);
+        CHECK(res < 1e-5);
     }
 }
 
@@ -675,6 +685,54 @@ static void test_two_way_checkpoint(void) {
     hem_world_destroy(d);
 }
 
+/* The spray example: water droplets in a duct of air, two-way coupled; the coarse ones deposit
+ * on the floor (absorbed, counted) and the air takes the droplets' drag. */
+static void test_spray_example(void) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/world/particles_spray.json", g_examples);
+    HemScene s;
+    char err[1024] = "";
+    if (hem_scene_load_json(path, &s, err, sizeof err) != 0) {
+        printf("  %s: %s\n", path, err);
+        CHECK(0);
+        return;
+    }
+    for (int i = 0; s.world && i < s.world->n_physics; ++i) {
+        if (strcmp(s.world->physics[i].kind, "lagrangian") == 0) {
+            /* the CPU (the scene says auto) */
+            char *j = s.world->physics[i].config;
+            cJSON *c = cJSON_Parse(j);
+            cJSON_DeleteItemFromObjectCaseSensitive(c, "device");
+            cJSON_AddStringToObject(c, "device", "cpu");
+            s.world->physics[i].config = cJSON_PrintUnformatted(c);
+            cJSON_Delete(c);
+            free(j);
+        }
+    }
+    HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
+    hem_scene_free(&s);
+    if (!w) {
+        printf("  world refused: %s\n", err);
+        CHECK(0);
+        return;
+    }
+    CHECK(pt_run(w, 0.3, 0.02) == 0);
+    PtReport r;
+    FlReport f;
+    CHECK(pt_module_report(pt_state(w), &r) == 0 && fl_module_report(pt_fluid_state(w), &f) == 0);
+    printf("  spray after 0.3 s: injected %ld (fine %ld, coarse %ld), held %ld, deposited fine "
+           "%ld, coarse %ld; drag on the air %.3e %.3e %.3e N, impulse %.3e N s; air's coupled "
+           "force %.3e N\n",
+           r.injected, r.injected_species[0], r.injected_species[1], r.held, r.removed_species[0],
+           r.removed_species[1], r.carrier_force[0], r.carrier_force[1], r.carrier_force[2],
+           r.carrier_impulse[0], f.external_force[0]);
+    CHECK(r.injected == r.held + r.removed + r.dropped);
+    CHECK(r.removed_species[1] > 0);   /* coarse droplets reached the floor */
+    CHECK(r.carrier_impulse[0] > 0.0); /* thrown faster than the air: they push it */
+    CHECK(r.carrier_force[2] < 0.0 && f.external);
+    hem_world_destroy(w);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         g_examples = argv[1];
@@ -693,5 +751,6 @@ int main(int argc, char **argv) {
     RUN_TEST(test_schiller_naumann);
     RUN_TEST(test_two_way);
     RUN_TEST(test_two_way_checkpoint);
+    RUN_TEST(test_spray_example);
     return TEST_EXIT();
 }
