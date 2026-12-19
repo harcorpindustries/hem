@@ -138,7 +138,7 @@ static int t_coupling_advice(McpCall *c, const cJSON *args, McpResult *r) {
     HemAdviceReport rep;
     hem_advice_run(&s, &rep);
     cJSON_AddStringToObject(r->data, "scene", id);
-    cJSON_AddBoolToObject(r->data, "auto_couplings", !(s.world && s.world->auto_couplings_off));
+    cJSON_AddBoolToObject(r->data, "auto_couplings", !(s.world && s.world->auto_couplings == 2));
     cJSON *arr = cJSON_AddArrayToObject(r->data, "advice");
     int hidden = 0;
     for (int i = 0; i < rep.n; ++i) {

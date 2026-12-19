@@ -230,6 +230,34 @@ static char *apply(const char *json, const char *id, int dismiss) {
     return out;
 }
 
+/* 1 when the scene in `json` has a coupling from -> to. */
+static int has_coupling(const char *json, const char *from, const char *to) {
+    cJSON *doc = cJSON_Parse(json);
+    int found = 0;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(doc, "couplings")) {
+        const cJSON *f = cJSON_GetObjectItemCaseSensitive(c, "from");
+        const cJSON *t = cJSON_GetObjectItemCaseSensitive(c, "to");
+        found |= cJSON_IsString(f) && cJSON_IsString(t) && strcmp(f->valuestring, from) == 0 &&
+                 strcmp(t->valuestring, to) == 0;
+    }
+    cJSON_Delete(doc);
+    return found;
+}
+
+/* 1 when the scene in `json` has a physics module of `kind`. */
+static int has_module(const char *json, const char *kind) {
+    cJSON *doc = cJSON_Parse(json);
+    int found = 0;
+    const cJSON *p;
+    cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(doc, "physics")) {
+        const cJSON *k = cJSON_GetObjectItemCaseSensitive(p, "kind");
+        found |= cJSON_IsString(k) && strcmp(k->valuestring, kind) == 0;
+    }
+    cJSON_Delete(doc);
+    return found;
+}
+
 /* ------------------------------------------------------------------ wired */
 
 static void test_wired(void) {
@@ -333,7 +361,7 @@ static void test_proposed(void) {
     char *dj = apply(json, "couple:heat.T>em.temperature", 0);
     if (dj) {
         expect("after Couple", dj, "couple:em.loss_density>heat.source", NULL);
-        CHECK(strstr(dj, "\"to\":\"em.temperature\"") != NULL);
+        CHECK(has_coupling(dj, "heat.T", "em.temperature"));
         free(dj);
     }
     /* a flat table: nothing to propose */
@@ -379,8 +407,8 @@ static void test_proposed(void) {
     dj = apply(json, "conjugate:heat<>air", 0);
     if (dj) {
         expect("after Couple both ways", dj, "", NULL);
-        CHECK(strstr(dj, "\"to\":\"air.wall_temperature\"") != NULL);
-        CHECK(strstr(dj, "\"to\":\"heat.source\"") != NULL);
+        CHECK(has_coupling(dj, "heat.T", "air.wall_temperature"));
+        CHECK(has_coupling(dj, "air.wall_heat", "heat.source"));
         free(dj);
     }
 }
@@ -406,8 +434,8 @@ static void test_suggested(void) {
     /* on a yes: heat on the slab, fed by the losses (wired by the operator itself) */
     char *dj = apply(json, "suggest:heat@slab", 0);
     if (dj) {
-        CHECK(strstr(dj, "\"kind\":\"heat\"") != NULL);
-        CHECK(strstr(dj, "\"from\":\"em.loss_density\"") != NULL);
+        CHECK(has_module(dj, "heat"));
+        CHECK(has_coupling(dj, "em.loss_density", "heat.source"));
         expect("after Turn on Heat", dj, "", NULL);
         free(dj);
     }
@@ -421,8 +449,8 @@ static void test_suggested(void) {
     expect("heated block, structures off", json, "suggest:struct@blk", &r);
     dj = apply(json, "suggest:struct@blk", 0);
     if (dj) {
-        CHECK(strstr(dj, "\"kind\":\"struct\"") != NULL);
-        CHECK(strstr(dj, "\"from\":\"heat.T\"") != NULL);
+        CHECK(has_module(dj, "struct"));
+        CHECK(has_coupling(dj, "heat.T", "struct.temperature"));
         free(dj);
     }
 }

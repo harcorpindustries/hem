@@ -322,8 +322,7 @@ int hem_scene_has_world(const HemScene *s) {
     const HemWorldScene *w = s->world;
     if (w->n_regions || w->n_physics || w->n_couplings || w->n_outputs || w->end_time > 0.0 ||
         w->window > 0.0 || (w->playback_rate > 0.0 && w->playback_rate != 1.0) ||
-        w->time_offset != 0.0 || w->auto_couplings_off || w->n_dismissed ||
-        hem_scene_frames_used(s)) {
+        w->time_offset != 0.0 || w->auto_couplings || w->n_dismissed || hem_scene_frames_used(s)) {
         return 1;
     }
     for (int i = 0; i < w->n_materials; ++i) { /* physics of a material still in the scene */
@@ -744,7 +743,7 @@ int hem_scene_world_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
         if (ac && !cJSON_IsBool(ac)) {
             return ferr(err, n, "world: 'auto_couplings' must be true or false");
         }
-        w->auto_couplings_off = ac && cJSON_IsFalse(ac);
+        w->auto_couplings = !ac ? 0 : cJSON_IsTrue(ac) ? 1 : 2;
         const cJSON *dl = cJSON_GetObjectItemCaseSensitive(wo, "dismissed");
         if (dl) {
             if (!cJSON_IsArray(dl) || cJSON_GetArraySize(dl) > HEM_MAX_DISMISSED) {
@@ -1063,7 +1062,7 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
     hem_scene_frames_write(root, s);
     if (w->end_time > 0.0 || w->window > 0.0 ||
         (w->playback_rate > 0.0 && w->playback_rate != 1.0) || w->time_offset != 0.0 ||
-        w->auto_couplings_off || w->n_dismissed) {
+        w->auto_couplings || w->n_dismissed) {
         cJSON *o = cJSON_AddObjectToObject(root, "world");
         if (w->end_time > 0.0) {
             cJSON_AddNumberToObject(o, "end_time", w->end_time);
@@ -1077,8 +1076,8 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
         if (w->time_offset != 0.0) {
             cJSON_AddNumberToObject(o, "time_offset", w->time_offset);
         }
-        if (w->auto_couplings_off) {
-            cJSON_AddBoolToObject(o, "auto_couplings", 0);
+        if (w->auto_couplings) {
+            cJSON_AddBoolToObject(o, "auto_couplings", w->auto_couplings == 1);
         }
         if (w->n_dismissed) {
             cJSON *a = cJSON_AddArrayToObject(o, "dismissed");

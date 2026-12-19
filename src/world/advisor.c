@@ -453,7 +453,7 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
     const HemScene *s = c->s;
     const Mod *em = find_kind(c, "em", 0);
     const Mod *pa = find_kind(c, "particles", 0);
-    const int auto_on = !c->ws || !c->ws->auto_couplings_off;
+    const int auto_on = !c->ws || c->ws->auto_couplings != 2;
     /* heat modules: what heats them (wired or proposed), what they heat (proposed) */
     for (int h = 0; h < c->nmod; ++h) {
         const Mod *heat = &c->mod[h];
