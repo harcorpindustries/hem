@@ -21,6 +21,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <direct.h>
+#include <io.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <windows.h>
@@ -460,13 +461,17 @@ void hem_mesh_gate_add(HemMeshGate *g, const char *resolved) {
     }
     g->n_outside++;
     for (int i = 0; i < g->n_listed; ++i) {
-        if (strcmp(g->outside[i], resolved) == 0) {
+        if (strncmp(g->outside[i], resolved, HEM_MESH_GATE_PATH - 1) == 0) {
             g->n_outside--; /* the same file for another object: counted once */
             return;
         }
     }
     if (g->n_listed < HEM_MESH_GATE_LIST) {
-        snprintf(g->outside[g->n_listed++], HEM_MESH_GATE_PATH, "%s", resolved);
+        /* a path longer than the list's room is kept by its start (the message says more) */
+        size_t n = strlen(resolved);
+        n = n < HEM_MESH_GATE_PATH - 1 ? n : HEM_MESH_GATE_PATH - 1;
+        memcpy(g->outside[g->n_listed], resolved, n);
+        g->outside[g->n_listed++][n] = '\0';
     }
 }
 
