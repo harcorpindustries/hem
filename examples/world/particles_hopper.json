@@ -8,7 +8,7 @@
   "regions": [ { "name": "box", "min": [0, 0, 0], "max": [1, 1, 2], "cell": 0.05 } ],
   "physics": [
     { "name": "particles", "kind": "lagrangian", "region": "box", "gravity": "environment",
-      "time_step": 0.001, "seed": 1, "record_interval": 0.05,
+      "time_step": 0.001, "seed": 1, "record_interval": 0.05, "max_particles": 60000,
       "species": [
         { "name": "sand", "method": "ballistic", "density": 2650, "diameter": 0.0005 },
         { "name": "smoke", "method": "tracer", "density": 1.2, "diameter": 1e-6 } ],
