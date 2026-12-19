@@ -282,11 +282,11 @@ Standards followed: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) for code
 
 ### 4.5 Couplings
 
-Fluid ⇄ heat (conjugate), fluid → acoustics, fluid ⇄ structures (Phase 5, FSI), fluid ⇄ particles (drag on DEM/SPH/droplets), fluid → EM (plasma flows / ionised air refractive index, weather refractivity in Phase 7).
+Fluid ⇄ heat (conjugate), fluid → acoustics, fluid ⇄ structures (Phase 5, FSI), fluid ⇄ particles (drag on DEM ([Cundall and Strack 1979](docs/standards.md#dem))/SPH ([Monaghan 2005](docs/standards.md#sph))/droplets), fluid → EM (plasma flows / ionised air refractive index, weather refractivity in Phase 7).
 
 ### 4.6 Validation
 
-Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past a cylinder (Strouhal ≈ 0.16–0.21 for Re 100–200, drag coefficient), natural convection in a square cavity (de Vahl Davis 1983), Rayleigh–Bénard onset (Ra ≈ 1708), Sod shock tube (compressible, exact Riemann solution), turbulent channel vs DNS data (Moser, Kim & Mansour) for LES, dam break (free surface) vs experiments.
+Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past a cylinder (Strouhal ≈ 0.16–0.21 for Re 100–200, drag coefficient), natural convection in a square cavity (de Vahl Davis 1983), Rayleigh–Bénard onset (Ra ≈ 1708), Sod shock tube (compressible, exact Riemann solution), turbulent channel vs DNS data (Moser, Kim & Mansour) for LES, dam break ([Martin and Moyce 1952](docs/standards.md#dam-break)) (free surface) vs experiments.
 
 Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GCI of Celik et al. 2008 (see [ASME V&V 20](docs/standards.md#vv-20)); the classic benchmarks above plus Schäfer–Turek (1996) flow around a cylinder and the NASA Turbulence Modeling Resource cases ([fluid benchmarks](docs/standards.md#fluid-benchmarks)); fluid properties against NIST REFPROP and the Chemistry WebBook ([NIST SRD](docs/standards.md#nist-data)).
 
@@ -301,7 +301,7 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 - **Thermal stress**: temperature from Phase 2 → expansion → stress/deformation; deformation → geometry update for EM (antenna detuning when hot).
 - **Rigid-body dynamics**: bodies with mass/inertia, contacts, joints; driven by fluid forces/pressure or EM forces (Lorentz/Maxwell stress).
 - **Fluid–structure interaction** (later): immersed boundary with LBM.
-- Nonlinear materials (plasticity), fracture: later, via MPM (Phase 6).
+- Nonlinear materials (plasticity), fracture: later, via MPM ([Sulsky et al. 1994](docs/standards.md#mpm)) (Phase 6).
 - **Large structures and superstructures**: beams, shells and cables at building, bridge, tower, dam, ship, aircraft and space-station scale (structural elements on top of the voxel solver, sparse/AMR grids from Phase 9), wind and seismic loading from the fluid and elastic-wave modules, buckling, modal and fatigue analysis, construction sequencing.
 - Validation: cantilever deflection (beam theory), Lamb's problem ([Lamb 1904](docs/standards.md#lamb-problem)), plate modes, thermal expansion of a bar, rigid pendulum/projectile.
 - Standards followed: [ASME V&V 10-2019](docs/standards.md#vv-10) (with ASME V&V 10.1-2012 as the worked example) and the [NAFEMS benchmarks](docs/standards.md#nafems); for any medical-device use, [ASME V&V 40-2018](docs/standards.md#vv-40).
@@ -312,14 +312,40 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002.
 
-- **PIC upgrades**: Monte Carlo collisions (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
+- **PIC upgrades**: Monte Carlo collisions ([Vahedi and Surendra 1995](docs/standards.md#mcc)) (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
 - **DEM** granular (sand, powders) with GPU neighbour search (sorted cells); fluid drag.
 - **SPH** for splashing liquids where grids struggle.
 - **MPM** (material point method): snow, soil, fracture, large deformation.
 - **Lagrangian tracers/droplets/aerosols** in fluids (sprays, pollution, rain).
 - Shared: GPU sort/bin from Phase 1.9, deterministic RNG, one particle renderer.
-- Validation: two-stream instability growth rate, Paschen breakdown curve, granular angle of repose, SPH dam break, MPM sand column collapse vs experiments, Stokes drag settling velocity.
+- Validation: two-stream instability growth rate, Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](docs/standards.md#paschen)) breakdown curve, granular angle of repose ([ISO 4324:1977](docs/standards.md#angle-of-repose)), SPH dam break, MPM sand column collapse ([Lube et al. 2005](docs/standards.md#column-collapse)) vs experiments, Stokes drag ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag)) settling velocity.
 - Standards followed: ASME V&V 20-2009 (R2021) for verification and validation uncertainty; particle-field results compared with FSV per [IEEE Std 1597.1-2022](docs/standards.md#cem-validation) where the output is a curve; gas properties and cross-sections from NIST data.
+
+### 6.0 Design (one store, one sort, one renderer)
+
+The design note is [docs/physics/particles.md](docs/physics/particles.md). In short:
+
+- **Two homes, one set of tools.** Charged particles stay inside the electromagnetic solver (`src/fdtd/pic*`, the `particles` world module), because their push is interleaved with the Yee update. Every other particle method lives in one new world module kind, `lagrangian` (`src/particles/`), whose **species** each pick a method: `tracer`, `droplet` (inertial, with drag), `dem`, `sph` or `mpm`. Species of one module share one store, one sort and one neighbour search, so grains, droplets and fluid particles in one module can touch each other.
+- **Storage**: structure of arrays in binary32 ([IEEE 754-2019](docs/standards.md#ieee-754)), positions relative to the region's origin (the floating origin of Phase 1.1b), 32-bit ids and indices (the f32 / 32-bit default). Per particle: position, velocity, species, a unique id (which keys the random numbers), and method fields in side arrays (radius and angular velocity for DEM, density and pressure for SPH, deformation gradient and affine matrix for MPM).
+- **Sort and bin**: particles sorted by cell key every step with a stable radix sort built on the Phase 1.9 scan (`hem_gpu_num_scan_u32`), cell ranges from the sorted keys, neighbours from the 27 surrounding cells. The CPU reference and the GPU give the same permutation bit for bit.
+- **Random numbers**: Philox4x32-10 ([Salmon et al. 2011](docs/standards.md#philox)) keyed by (seed, particle id, step, purpose), so a particle's random numbers do not depend on thread count, order or device.
+- **World integration**: modules publish cell fields (number density, mass density, volume fraction, mean velocity, force on the carrier fluid, heat) and read carrier fields (`fluid.u`, temperature, density) through couplings; checkpoint/restore carries every particle, so `.hem` projects save, resume bit for bit and replay.
+- **One renderer**: the 3D view draws every particle source (PIC sample and every `lagrangian` module) with one point renderer, coloured by species, speed, a method quantity or id; recorded frames replay on the timeline with the rest of the run.
+
+### 6.1–6.8 Breakdown into pull requests
+
+Each item is one pull request (stacked no deeper than three or four), with UI and MCP parity, docs, a CHANGELOG entry, validation tests on the CPU and (where it runs there) the GPU, and its requirement IDs added to docs/requirements.md with the tests.
+
+| Item | Content | Validation case (reference, tolerance set in the test, never loosened) | Done when | Base |
+| --- | --- | --- | --- | --- |
+| 6.1 Foundation | `src/particles/`: species and store, stable GPU radix sort and cell ranges, neighbour search, Philox per-particle streams, the `lagrangian` module with ballistic and tracer motion, sources (box fill, point and plane injectors), walls (reflect, absorb, periodic), cell deposits, checkpoint and `.hem` resume, recorded frames for replay; option schema, MCP report / particles / frames tools, app panel and the shared particle renderer | Projectile under gravity (exact to rounding); tracer in solid-body rotation (radius drift, second order); GPU sort permutation and cell ranges equal to the CPU's bit for bit; Philox words equal on CPU and GPU; restart equals continuous run bit for bit; deposits conserve the particle count and mass | All tests green on every CI platform; the app shows the particles live and in replay; MCP reads them | main |
+| 6.2 PIC Monte Carlo collisions | Null-collision MCC ([Vahedi and Surendra 1995](docs/standards.md#mcc)) on the CPU and GPU for electron–neutral (elastic, excitation, ionisation) and ion–neutral (isotropic elastic, charge exchange) collisions against a background gas (uniform, from the environment, or coupled from a fluid module's density and temperature); cross-section tables in the LXCat text format ([Pitchford et al. 2017](docs/standards.md#lxcat)) with a built-in argon set whose sources and licences are recorded | Constant collision frequency: the unscattered fraction decays as exp(−ν t) and elastic energy loss follows the analytic rate; electron swarm in argon (drift velocity and mean energy against E/N) against published swarm data; two-stream growth rate (existing `unit.pic`) reported with V&V 20 uncertainty; REQ-PIC-002 with collisions on | CPU threads and GPU give the same totals with collisions; results reproducible for a seed | 6.1 |
+| 6.3 Breakdown and secondary emission | Ionisation avalanches, ion-induced secondary electron emission (γ per material, constant or energy-dependent), electron emission yield on impact, ion bombardment heat to the heat module, neutral heating to a fluid | Paschen breakdown voltage of argon against pd ([Paschen 1889, Lieberman and Lichtenberg 2005](docs/standards.md#paschen)): simulated breakdown points against the Townsend–Paschen curve and published measurements, compared with FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation)) | Paschen points within the stated band; FSV grade reported | 6.2 |
+| 6.4 Tracers, droplets and aerosols | Inertial particles with drag (Stokes, Schiller–Naumann ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag))), gravity and buoyancy, carrier velocity from any fluid solver (LBM, projection, compressible), two-way momentum coupling (force density to the fluid), turbulent dispersion off by default, evaporation of droplets (d² law), deposition on walls | Stokes settling: terminal velocity and relaxation time against the exact solution; Schiller–Naumann terminal velocity at Re 10–100 against the correlation; two-way coupling conserves momentum | Exact cases within their tolerances on CPU and GPU | 6.1 |
+| 6.5 DEM | Spheres with Hertz–Mindlin contacts ([Cundall and Strack 1979](docs/standards.md#dem)), damping from restitution, Coulomb friction ([Stewart 2000](docs/standards.md#rigid-contact)), rolling resistance, walls, the ground and scene objects, GPU contact search on the sorted cells, fluid drag from 6.4 | Normal impact: restitution and Hertz contact time against the analytic values; granular angle of repose ([ISO 4324:1977](docs/standards.md#angle-of-repose)) of a funnel-poured pile against measured angles for glass beads | Pile angle within the stated band; energy budget closes | 6.4 |
+| 6.6 SPH | Weakly compressible SPH ([Monaghan 2005](docs/standards.md#sph)) with a Tait equation of state, Wendland C2 kernel, artificial viscosity and density diffusion, boundary particles, surface tension later | Hydrostatic pressure; dam break ([Martin and Moyce 1952](docs/standards.md#dam-break)) surge front against the measurements (FSV for the curve) | Front position within the stated band; mass conserved exactly | 6.1 |
+| 6.7 MPM | MLS-MPM / APIC transfers ([Sulsky et al. 1994](docs/standards.md#mpm)) on the module's grid, neo-Hookean elasticity, Drucker–Prager sand, snow plasticity, damage for fracture, coupling to the structures and rigid modules | Elastic vibration against the exact frequency; granular column collapse ([Lube et al. 2005](docs/standards.md#column-collapse)) run-out and final height against the measured scaling laws | Run-out within the stated band | 6.1 |
+| 6.8 Integration | A cross-domain integration test (droplets in a fluid flow heated by EM loss, or sand poured into water), the benchmark workload `particles` in `bench_workloads`, docs and tutorial | The integration scene's budgets close | Phase 6 complete | 6.1–6.7 |
 
 ---
 
