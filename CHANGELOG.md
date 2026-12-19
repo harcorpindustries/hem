@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 - A `photons` reference workload in `bench_workloads`: the double slit (`examples/double_slit.json`)
   runs on the GPU with its photon detector, then the detector's CPU stages are timed one by one
-  (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV export), each with the
+  (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV ([RFC 4180](docs/standards.md#csv)) export), each with the
   median, minimum and maximum of the repeated runs and a digest of its output
   (docs/testing.md, "Reference workloads").
 
