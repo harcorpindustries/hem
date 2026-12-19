@@ -129,7 +129,7 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 
 ### 1.4 Coupler and multi-rate scheduler (the hard part)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001, REQ-WLD-006.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001, REQ-WLD-006, REQ-WLD-008.
 
 Physics run on wildly different time scales: EM steps are femto- to picoseconds; acoustics microseconds; fluids milliseconds; heat seconds to hours. They cannot all step together. Strategies, chosen per coupling:
 

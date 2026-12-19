@@ -178,6 +178,40 @@ and estimates for sources other than a continuous plane wave (a dipole's absorbe
 reported by the wired coupling once the run starts, and no suggestion is made without an
 estimate).
 
+## Validity limits
+
+Each physics model states what it assumes, where it holds, the standards it follows and its
+validation evidence: its **model card** (`src/world/validity.c`; MCP `model_card`), the first
+slice of the knowledge layer of PLAN.md Phase 13b item 13b.7. HEM checks the limits it can
+measure and warns, with the numbers, the reason and the model to use instead, when a scene leaves
+a model's range before it runs, or when a world's fields leave it after steps. The app lists the
+warnings under the pre-run checks ("Outside the model: ... Instead: ..."), reading a world's
+fields only while it stands still (paused or done), so a run is never slowed; MCP
+`validity_check` gives the same list for a scene, or with `world` for an open world as well.
+
+| Model | Limit | Holds | Checked | Outside it |
+| --- | --- | --- | --- | --- |
+| Electromagnetics (FDTD) | cells per shortest wavelength in the materials | 10 or more | before the run, by the pre-run checks | smaller cells |
+| | lumped port length / free-space wavelength at the highest frequency | below 0.1 (the lumped-element condition) | before the run | a shorter gap, or a plane wave or distributed source |
+| | cell / skin depth `sqrt(2 / (ω μ σ))` of a good conductor (σ > ω ε0 ε_r) | 1 or less | before the run | a perfect conductor when its loss does not matter, or cells of half the skin depth |
+| Particles ([Birdsall and Langdon](standards.md#pic)) | cell / Debye length `sqrt(ε0 kT / (n e²))` of a plasma | 1 or less (else grid heating) | before the run | cells no larger than the Debye length |
+| | plasma frequency × time step | 0.2 or less (above 2 the leapfrog push is unstable) | before the run | a smaller time step |
+| Acoustics | shortest sound wavelength / cell | 10 or more (about 1 % phase error per wavelength) | before the run | smaller cells |
+| | peak acoustic pressure / (ρ c²) (the acoustic Mach number) | 0.01 or less (about 154 dB in air) | before the run | the compressible flow solver, which steepens waves and forms shocks |
+| Structures | shortest shear wavelength / cell (dynamic analysis) | 10 or more (15 along a free surface) | before the run | smaller cells |
+| | largest von Mises stress / Young's modulus (the strain) | 0.01 or less (small strain) | after steps | a large-deformation model (material point method ([Sulsky et al. 1994](standards.md#mpm)), Phase 6) |
+| | largest von Mises stress / yield strength | 1 or less | after steps | a plasticity model (material point method, Phase 6) |
+| Fluid flow | flow speed / speed of sound (lattice Boltzmann, projection) | below 0.3 (low Mach) | before the run (`velocity_scale`) and after steps (`u`) | the compressible solver |
+| | expansion coefficient × temperature difference (Boussinesq, β = 1/T of a gas) | 0.1 or less | after steps (`T`) | the compressible solver with heat |
+| Heat | temperature against each material's property tables | inside the table (beyond it the end value is held) | after steps | extend the table |
+| | highest temperature / boiling point | below 1 (melting is modelled, boiling is not) | after steps | a two-phase model (planned) |
+| Rigid bodies | distance moved in one step / smallest half size | below 1 (no continuous collision detection) | documented | a smaller time step |
+
+`unit.validity` checks every card (assumptions, standards, evidence and at least one limit for
+every module kind and the FDTD solver) and makes each checked limit fire on a fixture just
+outside it (5 to 20 % past the bound) and stay quiet on the same fixture just inside, with
+nothing else reported.
+
 ## Time: windows, sub-steps and couplings
 
 The world advances in synchronisation **windows** (`hem_world_step(w, dt)`). In each window every

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validity limits (docs/world.md): every physics model has a model card (assumptions, limits,
+  standards, validation evidence), and HEM warns when a scene or a world leaves a limit, with
+  the numbers and the model to use instead: lumped ports longer than a tenth of the
+  wavelength, an unresolved skin depth, a plasma's Debye length and plasma period, cells per
+  sound or shear wavelength, linear acoustics past 1 % of rho c^2, flow past Mach 0.3, the
+  Boussinesq range, strain past 0.01 and stress past yield, temperatures past boiling or a
+  property table. In the app under the pre-run checks; through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) as `model_card` and `validity_check`.
 - Couplings found, not only declared (docs/world.md): HEM reads a scene and finds where its
   physics interact. Two modules that are on and share an object, one publishing a heat source
   the other reads (EM losses or particle impacts into heat), are wired when the world is built;

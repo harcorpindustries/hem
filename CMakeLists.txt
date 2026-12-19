@@ -178,6 +178,7 @@ set(HEM_CORE_SOURCES
   src/world/frames.c
   src/world/quantities.c
   src/world/advisor.c
+  src/world/validity.c
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
@@ -277,6 +278,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
   src/mcp/tools_couplings.c
+  src/mcp/tools_validity.c
   src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
