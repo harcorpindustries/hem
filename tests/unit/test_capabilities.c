@@ -176,13 +176,21 @@ static void test_toggle(void) {
         /* from a document that names its set: Generate on, then Heat off and on */
         CHECK(set_cap(doc, "generate", 1, err, sizeof err) == 0);
         char *named = print(doc);
-        CHECK(set_cap(doc, "physics.heat", 0, err, sizeof err) == 0);
-        CHECK(set_cap(doc, "physics.heat", 1, err, sizeof err) == 0);
-        char *again = print(doc);
+        char *again = NULL;
+        for (int i = 1; i < hem_capability_count(); ++i) { /* each off and on, or on and off */
+            const char *id = hem_capability_at(i)->id;
+            HemCapabilitySet cur;
+            hem_capabilities_get(doc, &cur);
+            const int was = hem_capabilities_on(&cur, id);
+            CHECK(set_cap(doc, id, !was, err, sizeof err) == 0);
+            CHECK(set_cap(doc, id, was, err, sizeof err) == 0);
+            free(again);
+            again = print(doc);
+            CHECK(strcmp(named, again) == 0);
+        }
         HemCapabilitySet set;
         hem_capabilities_get(doc, &set);
         CHECK(set.chosen && hem_capabilities_on(&set, "generate"));
-        CHECK(strcmp(named, again) == 0);
         /* turning on what is on changes nothing */
         CHECK(set_cap(doc, "generate", 1, err, sizeof err) == 0);
         free(again);
