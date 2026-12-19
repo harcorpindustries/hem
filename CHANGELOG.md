@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Signed distance fields on the GPU in a sparse narrow band (PLAN.md Phase C1.8, the start of
+  C15.2, docs/suite/cad.md): `src/cad/sdf_gpu.c` and `shaders/sdf.wgsl` evaluate field trees
+  only in 8³-cell bricks near the surface. Each brick holds the distance plus extra scalar or
+  vector channels. Unions, intersections, subtractions, smooth blends, offsets and shells make
+  new grids and never fail on coincident surfaces or zero thickness. Cell volume fractions
+  mean the same as on the CPU. Positions are relative to the grid's origin, so precision does
+  not depend on where the grid sits. The CPU code stays the reference and the fallback; offset
+  and shell nodes were added to it. Tested against it on the CI software adapters
+  (`gpu.cad_sdf`, `unit.cad_sdf_program`).
 - Implicit geometry, first part (PLAN.md Phase C1.8, docs/suite/cad.md): signed distance
   fields in `src/cad/sdf.c`: spheres, boxes, cylinders, tori, closed sketch profiles (with
   holes) extruded or revolved, and sharp or smooth union, intersection and subtraction, with

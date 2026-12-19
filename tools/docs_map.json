@@ -18,7 +18,7 @@
     { "name": "app",        "paths": ["src/app/", "shaders/ui.wgsl", "shaders/glass.wgsl", "shaders/slice.wgsl", "shaders/slice_quad.wgsl", "shaders/view3d.wgsl", "shaders/volume.wgsl", "shaders/backdrop.wgsl", "shaders/record.wgsl"], "docs": ["DESIGN.md"] },
     { "name": "cli",        "paths": ["src/cli/"], "docs": ["docs/cli.md", "README.md"] },
     { "name": "document",   "paths": ["src/doc/"], "docs": ["docs/architecture.md", "docs/suite/cad.md"] },
-    { "name": "cad",        "paths": ["src/cad/"], "docs": ["docs/suite/cad.md"] },
+    { "name": "cad",        "paths": ["src/cad/", "shaders/sdf.wgsl"], "docs": ["docs/suite/cad.md"] },
     { "name": "project",    "paths": ["src/project/"], "docs": ["docs/hem-format.md", "docs/architecture.md"] },
     { "name": "io",         "paths": ["src/io/"], "docs": ["docs/hem-format.md", "docs/scene-format.md", "docs/api.md", "docs/architecture.md"] },
     { "name": "core",       "paths": ["src/core/", "src/gpu/", "src/platform/"], "docs": ["docs/architecture.md", "README.md"] },
