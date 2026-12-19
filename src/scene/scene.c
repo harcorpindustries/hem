@@ -712,13 +712,13 @@ static int validate_collisions(const HemScene *s, char *err, size_t err_size) {
             }
             /* one ion per electron made: the pair is neutral only when both macro-particles
              * carry the same charge */
-            const HemSpecies *e = &s->particles->species[sp], *i = &s->particles->species[ion];
-            const double qe = e->charge * e->weight, qi = i->charge * i->weight;
+            const HemSpecies *el = &s->particles->species[sp], *io = &s->particles->species[ion];
+            const double qe = el->charge * el->weight, qi = io->charge * io->weight;
             if (!(qe * qi < 0.0) || fabs(qe + qi) > 1e-9 * fabs(qe)) {
                 set_err(err, err_size,
                         "collisions: the ions '%s' that ionisation by '%s' makes need the "
                         "opposite charge per macro-particle (charge x weight)",
-                        i->name, e->name);
+                        io->name, el->name);
                 return -1;
             }
         }

@@ -253,6 +253,19 @@ Full-level results on the CPU (Apple M3 Pro, December 2026):
   band around Ghia's value, which is itself a 129 x 129 solution without a stated uncertainty.
 - Natural convection: Nu 2.2529, 0.44 % from 2.243.
 
+## Charged-particle collision cases
+
+The electron swarm in argon (`validation.argon_swarm.cpu`, nightly; `val_argon_swarm --gpu` on a
+GPU) runs electrons in a uniform field in a periodic box of argon with the built-in
+cross-sections ([Phelps, unpublished](standards.md#phelps-argon)) and Monte Carlo collisions
+([Vahedi and Surendra 1995](standards.md#mcc)); see
+[physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
+
+| Case | Reference | Fields | Tolerance |
+| --- | --- | --- | --- |
+| drift velocity | measured, [Nakamura and Kurachi 1988](standards.md#argon-swarm) (300 K) | 0.5 to 50 Td, nine fields | 12 % each; FSV ([IEEE Std 1597.1-2022](standards.md#cem-validation)) GDM grade Good or better |
+| mean energy | Phelps's two-term Boltzmann tabulation of the same cross-sections | 3, 10, 30 Td | 15 % |
+
 ## Known limits
 
 - Correctness is measured on the CPU reference solvers, and on GPUs where a case has a GPU

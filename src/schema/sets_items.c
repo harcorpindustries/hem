@@ -601,7 +601,7 @@ static const HemOption k_pole_opts[] = {
 
 /* ------------------------------------------------------------------ particle collisions */
 
-#define STR(k, l, h, owner, field)                                                                 \
+#define OPT_STR(k, l, h, owner, field)                                                             \
     {.key = (k),                                                                                   \
      .label = (l),                                                                                 \
      .help = (h),                                                                                  \
@@ -609,7 +609,7 @@ static const HemOption k_pole_opts[] = {
      .unit = "",                                                                                   \
      .max_count = (int)sizeof(((owner *)0)->field),                                                \
      .offset = offsetof(owner, field)}
-#define BOOL(k, l, h, owner, field, vis)                                                           \
+#define OPT_BOOL(k, l, h, owner, field, vis)                                                       \
     {.key = (k),                                                                                   \
      .label = (l),                                                                                 \
      .help = (h),                                                                                  \
@@ -630,7 +630,7 @@ static const HemOption k_collisions[] = {
      .type = HEM_OPT_BOOL,
      .unit = "",
      .offset = offsetof(HemCollisions, enabled)},
-    STR("gas", "Gas", "Name of the background gas, for reports", HemCollisions, gas),
+    OPT_STR("gas", "Gas", "Name of the background gas, for reports", HemCollisions, gas),
     NUM("pressure", "Pressure",
         "Gas pressure; with the temperature it sets the density (0: "
         "give the density instead)",
@@ -680,7 +680,7 @@ static const char *const k_xs_json[2] = {"argon", "lxcat"};
 static const int k_xs_v[2] = {HEM_XS_ARGON, HEM_XS_LXCAT};
 
 static const HemOption k_collision_set[] = {
-    STR("species", "Species", "The charged species that collides", HemCollisionSet, species),
+    OPT_STR("species", "Species", "The charged species that collides", HemCollisionSet, species),
     {.key = "kind",
      .label = "Kind",
      .help = "Electrons: elastic, excitation and ionisation. Ions: isotropic elastic and charge "
@@ -718,12 +718,12 @@ static const HemOption k_collision_set[] = {
      .max_count = HEM_NAME_MAX,
      .offset = offsetof(HemCollisionSet, target),
      .visible = cs_lxcat},
-    BOOL("elastic", "Elastic", "Elastic scattering (energy lost to recoil)", HemCollisionSet,
-         elastic, cs_electron),
-    BOOL("excitation", "Excitation", "Excitation (the threshold energy is lost)", HemCollisionSet,
-         excitation, cs_electron),
-    BOOL("ionisation", "Ionisation", "Ionisation: a new electron and ion", HemCollisionSet,
-         ionisation, cs_electron),
+    OPT_BOOL("elastic", "Elastic", "Elastic scattering (energy lost to recoil)", HemCollisionSet,
+             elastic, cs_electron),
+    OPT_BOOL("excitation", "Excitation", "Excitation (the threshold energy is lost)",
+             HemCollisionSet, excitation, cs_electron),
+    OPT_BOOL("ionisation", "Ionisation", "Ionisation: a new electron and ion", HemCollisionSet,
+             ionisation, cs_electron),
     {.key = "ion_species",
      .label = "Ions made",
      .help = "Species of the ions ionisation makes",
@@ -732,10 +732,11 @@ static const HemOption k_collision_set[] = {
      .max_count = HEM_NAME_MAX,
      .offset = offsetof(HemCollisionSet, ion_species),
      .visible = cs_ionises},
-    BOOL("isotropic", "Isotropic elastic", "Elastic scattering, isotropic in the centre of mass",
-         HemCollisionSet, isotropic, cs_ion),
-    BOOL("charge_exchange", "Charge exchange", "The ion takes the speed of a gas atom",
-         HemCollisionSet, charge_exchange, cs_ion),
+    OPT_BOOL("isotropic", "Isotropic elastic",
+             "Elastic scattering, isotropic in the centre of mass", HemCollisionSet, isotropic,
+             cs_ion),
+    OPT_BOOL("charge_exchange", "Charge exchange", "The ion takes the speed of a gas atom",
+             HemCollisionSet, charge_exchange, cs_ion),
 };
 
 /* ------------------------------------------------------------------ the sets */

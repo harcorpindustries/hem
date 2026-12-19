@@ -190,8 +190,8 @@ static int mcc_gpu_init(HemFdtdGpu *g) {
         p.spu[s][0] = head;
         p.spu[s][1] = (uint32_t)sp->nproc;
         p.spu[s][2] = ms->ion_of[s] >= 0 ? (uint32_t)ms->ion_of[s] + 1u : 0u;
-        p.spu[s][3] = sp->nproc > 0 && (sp->proc[0].kind == MCC_ISOTROPIC ||
-                                        sp->proc[0].kind == MCC_CHARGE_EXCHANGE);
+        p.spu[s][3] = (uint32_t)(sp->nproc > 0 && (sp->proc[0].kind == MCC_ISOTROPIC ||
+                                                   sp->proc[0].kind == MCC_CHARGE_EXCHANGE));
         p.sp[s][0] = (float)ms->prob[s];
         p.sp[s][1] = (float)sp->nu_max;
         p.sp[s][2] = (float)sp->mass;
