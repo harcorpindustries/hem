@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- CAD kernel, curves (PLAN.md Phase C1.2, docs/suite/cad.md): line segments, arcs and
+  circles, ellipses and elliptic arcs, and NURBS curves of any degree up to 15 with weights
+  ([Piegl and Tiller 1997](docs/standards.md#nurbs)), in `src/cad/curve2d.c` and
+  `src/cad/nurbs.c`: evaluation with derivatives, curvature, length, exact boxes, closest
+  point, split and trim, intersections (segments decided exactly, tangencies counted once,
+  overlaps reported as a stretch), offsets (exact for lines and arcs, within a tolerance
+  otherwise), tessellation within chord and angle tolerances, knot insertion and removal,
+  degree elevation, and conics as exact rational curves. Tested by `unit.cad_curves`, timed
+  by `bench.cad`.
 - CAD kernel, first piece (PLAN.md Phase C1.1, docs/suite/cad.md): exact geometric
   predicates `orient2d`, `orient3d`, `incircle` and `insphere` (`src/cad/predicates.c`). A
   floating-point filter with a proven error bound decides almost every call; near-degenerate

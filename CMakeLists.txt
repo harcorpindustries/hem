@@ -179,6 +179,8 @@ set(HEM_CORE_SOURCES
   src/doc/entity.c
   src/doc/ops.c
   src/cad/predicates.c
+  src/cad/nurbs.c
+  src/cad/curve2d.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
