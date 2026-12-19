@@ -54,7 +54,7 @@ static char *read_text(const char *path, char *err, size_t n) {
         if (len + 4096u + 1u > cap) {
             if (cap >= LXCAT_MAX_BYTES) {
                 free(buf);
-                fclose(f);
+                (void)fclose(f); /* read only: nothing to flush */
                 serr(err, n, "the LXCat file '%s' is larger than 16 MiB", path);
                 return NULL;
             }
@@ -62,7 +62,7 @@ static char *read_text(const char *path, char *err, size_t n) {
             char *nb = (char *)realloc(buf, cap);
             if (!nb) {
                 free(buf);
-                fclose(f);
+                (void)fclose(f); /* read only: nothing to flush */
                 serr(err, n, "out of memory");
                 return NULL;
             }
@@ -74,7 +74,7 @@ static char *read_text(const char *path, char *err, size_t n) {
             break;
         }
     }
-    fclose(f);
+    (void)fclose(f); /* read only: nothing to flush */
     buf[len] = '\0';
     return buf;
 }

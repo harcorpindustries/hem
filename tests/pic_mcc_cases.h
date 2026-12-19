@@ -94,7 +94,8 @@ static inline MccCoolResult mcc_cooling_case(HemBackend backend) {
              "\"particles\":{\"max\":30000,\"seed\":3,\"collisions\":{\"enabled\":true,"
              "\"gas\":\"light\",\"density\":%.17g,\"temperature\":300,\"mass_amu\":%.17g,"
              "\"seed\":11,\"sets\":[{\"species\":\"e\",\"kind\":\"electron\","
-             "\"cross_sections\":\"lxcat\",\"file\":\"%s\",\"target\":\"X\"}]}}}",
+             "\"cross_sections\":\"lxcat\",\"file\":\"%s\",\"target\":\"X\","
+             "\"excitation\":false,\"ionisation\":false}]}}}",
              steps, MCC_COOL_DENSITY, MCC_COOL_MASS_AMU, MCC_CASE_LXCAT);
     HemScene s;
     if (hem_scene_parse_json(txt, &s, err, sizeof err) != 0) {
