@@ -52,7 +52,7 @@ int main(void) {
     }
     const int reps = 200;
     for (int pass = 0; pass < 2; ++pass) {
-        double (*p)[3] = pass == 0 ? g_pts : g_deg;
+        double(*p)[3] = pass == 0 ? g_pts : g_deg;
         const char *tag = pass == 0 ? "general" : "degenerate";
         const int r = pass == 0 ? reps : reps / 20;
         char name[64];
