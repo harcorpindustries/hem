@@ -227,14 +227,14 @@ void hem_curve2_point(const HemCurve2 *c, double t, double p[2]) {
 }
 
 double hem_curve2_curvature(const HemCurve2 *c, double t) {
-    double e[6];
+    double e[6] = {0};
     hem_curve2_eval(c, t, 2, e);
     const double s = hypot(e[2], e[3]);
     return s > 0.0 ? cross2(&e[2], &e[4]) / (s * s * s) : 0.0;
 }
 
 void hem_curve2_tangent(const HemCurve2 *c, double t, double tan[2]) {
-    double e[4];
+    double e[4] = {0};
     hem_curve2_eval(c, t, 1, e);
     double s = hypot(e[2], e[3]);
     if (s == 0.0) { /* a stationary point of a spline: look a little further */
@@ -255,7 +255,7 @@ void hem_curve2_tangent(const HemCurve2 *c, double t, double tan[2]) {
 /* ------------------------------------------------------------------ length */
 
 static double speed(const HemCurve2 *c, double t) {
-    double e[4];
+    double e[4] = {0};
     hem_curve2_eval(c, t, 1, e);
     return hypot(e[2], e[3]);
 }
@@ -400,7 +400,7 @@ static double clampd(double v, double a, double b) {
 static double newton_closest(const HemCurve2 *c, const double q[2], double t, double t0,
                              double t1) {
     for (int it = 0; it < 40; ++it) {
-        double e[6];
+        double e[6] = {0};
         hem_curve2_eval(c, t, 2, e);
         const double d[2] = {e[0] - q[0], e[1] - q[1]};
         const double f = dot2(&e[2], d);
