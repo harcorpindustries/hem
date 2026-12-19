@@ -1349,7 +1349,9 @@ principles 1 and 6 and the component sections.
 Built so far: rules A.1 to A.3 and A.5 for what exists today (the capabilities are in the
 document; a capability that is off leaves no view tab, scene-tree group, menu item, Insert row
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
-this"; **File > Capabilities** and MCP set them with one operator), and rule A.4's
+this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
+too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
+with one operator), and rule A.4's
 **Capabilities page** (File > Project capabilities…: a page over the working area like the
 welcome page, titled "<project> · Capabilities", with Back to design (Esc); a line on what
 off means; Apply a template; the suggestions, each one sentence with **Turn on X** (primary)
