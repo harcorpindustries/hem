@@ -390,8 +390,27 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
         char t[32], buf[160];
         hem_format_si(fr ? fr->time : 0.0, "s", 3, 1, t, sizeof t);
         if (fr) {
-            snprintf(buf, sizeof buf, "%s: %ld at %s (frame %d of %d%s)", name, fr->held, t, k + 1,
-                     pt_module_frame_count(st), app->particle_frame < 0 ? ", latest" : "");
+            /* the top of the ramp when it shows plastic strain or stress */
+            const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
+                           : app->particle_color == HEM_PART_COLOR_STRESS ? 6
+                                                                          : 0;
+            char top[48] = "";
+            if (ch) {
+                double mx = 0.0;
+                for (long q = 0; q < fr->n; ++q) {
+                    mx = fmax(mx, (double)fr->data[(size_t)q * PT_FRAME_CHANNELS + ch]);
+                }
+                char val[32];
+                if (ch == 6) {
+                    hem_format_si(mx, "Pa", 3, 1, val, sizeof val);
+                } else {
+                    snprintf(val, sizeof val, "%.3g", mx);
+                }
+                snprintf(top, sizeof top, ", %s to %s", ch == 6 ? "stress" : "plastic strain", val);
+            }
+            snprintf(buf, sizeof buf, "%s: %ld at %s (frame %d of %d%s)%s", name, fr->held, t,
+                     k + 1, pt_module_frame_count(st), app->particle_frame < 0 ? ", latest" : "",
+                     top);
         } else {
             snprintf(buf, sizeof buf, "%s: no frames yet", name);
         }
@@ -502,9 +521,13 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
         if (!f || f->n == 0) {
             continue;
         }
+        /* the ramp's channel: speed, or for material points plastic strain or stress */
+        const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
+                       : app->particle_color == HEM_PART_COLOR_STRESS ? 6
+                                                                      : 3;
         float top = 0.0f;
         for (long k = 0; k < f->n; ++k) {
-            const float sp = f->data[(size_t)k * PT_FRAME_CHANNELS + 3];
+            const float sp = f->data[(size_t)k * PT_FRAME_CHANNELS + ch];
             top = sp > top ? sp : top;
         }
         const long stride = f->n > max - m ? (f->n + (max - m) - 1) / (max - m) : 1;
@@ -516,7 +539,7 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
             } else if (app->particle_color == HEM_PART_COLOR_ID) {
                 rgb[m] = k_species_colors[f->id[k] % 6u];
             } else {
-                rgb[m] = hem_particles_ramp(top > 0.0f ? (double)(d[3] / top) : 0.0);
+                rgb[m] = hem_particles_ramp(top > 0.0f ? (double)(d[ch] / top) : 0.0);
             }
             ++m;
         }

@@ -14,13 +14,19 @@
 /* ------------------------------------------------------------------ store */
 
 int pt_store_init(PtStore *s, long cap) {
+    return pt_store_init_aux(s, cap, 0);
+}
+
+int pt_store_init_aux(PtStore *s, long cap, int naux) {
     memset(s, 0, sizeof *s);
     const size_t c = cap > 0 ? (size_t)cap : 1u;
     s->x = (float *)calloc(3 * c, sizeof(float));
     s->v = (float *)calloc(3 * c, sizeof(float));
     s->sp = (uint32_t *)calloc(c, sizeof(uint32_t));
     s->id = (uint32_t *)calloc(c, sizeof(uint32_t));
-    if (!s->x || !s->v || !s->sp || !s->id) {
+    s->naux = naux > 0 ? naux : 0;
+    s->aux = s->naux ? (float *)calloc((size_t)s->naux * c, sizeof(float)) : NULL;
+    if (!s->x || !s->v || !s->sp || !s->id || (s->naux && !s->aux)) {
         pt_store_free(s);
         return -1;
     }
@@ -33,10 +39,15 @@ void pt_store_free(PtStore *s) {
     free(s->v);
     free(s->sp);
     free(s->id);
+    free(s->aux);
     memset(s, 0, sizeof *s);
 }
 
 int pt_work_init(PtWork *w, long cap, size_t ncell) {
+    return pt_work_init_aux(w, cap, ncell, 0);
+}
+
+int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux) {
     memset(w, 0, sizeof *w);
     const size_t c = cap > 0 ? (size_t)cap : 1u;
     w->keys = (uint32_t *)calloc(c, sizeof(uint32_t));
@@ -44,8 +55,12 @@ int pt_work_init(PtWork *w, long cap, size_t ncell) {
     w->keys2 = (uint32_t *)calloc(c, sizeof(uint32_t));
     w->vals2 = (uint32_t *)calloc(c, sizeof(uint32_t));
     w->cell_start = (uint32_t *)calloc(ncell + 3, sizeof(uint32_t));
+    if (naux > 0) {
+        w->q = (float *)calloc(9 * c, sizeof(float));
+        w->grid = (float *)calloc(4 * (ncell ? ncell : 1u), sizeof(float));
+    }
     if (!w->keys || !w->vals || !w->keys2 || !w->vals2 || !w->cell_start ||
-        pt_store_init(&w->tmp, cap) != 0) {
+        (naux > 0 && (!w->q || !w->grid)) || pt_store_init_aux(&w->tmp, cap, naux) != 0) {
         pt_work_free(w);
         return -1;
     }
@@ -60,6 +75,8 @@ void pt_work_free(PtWork *w) {
     free(w->keys2);
     free(w->vals2);
     free(w->cell_start);
+    free(w->q);
+    free(w->grid);
     pt_store_free(&w->tmp);
     memset(w, 0, sizeof *w);
 }
@@ -85,14 +102,34 @@ long pt_cpu_inject(PtStore *s, const PtInject *inj, uint64_t seed) {
         uint32_t rp[4], rv[4];
         pt_rand4(seed, id, PT_RNG_POSITION, rp);
         pt_rand4(seed, id, PT_RNG_VELOCITY, rv);
+        uint32_t site[3] = {0u, 0u, 0u};
+        if (inj->lattice) {
+            site[0] = j % inj->sites[0];
+            site[1] = (j / inj->sites[0]) % inj->sites[1];
+            site[2] = j / (inj->sites[0] * inj->sites[1]);
+        }
         for (int a = 0; a < 3; ++a) {
+            /* a lattice: the centres of its cells (a flat axis: on lo) */
             s->x[(size_t)a * (size_t)s->cap + (size_t)slot] =
-                inj->lo[a] + inj->ext[a] * hem_u01(rp[a]);
+                inj->lattice
+                    ? inj->lo[a] +
+                          (inj->ext[a] > 0.0f ? ((float)site[a] + 0.5f) * inj->spacing[a] : 0.0f)
+                    : inj->lo[a] + inj->ext[a] * hem_u01(rp[a]);
             const float u = 2.0f * hem_u01(rv[a]) - 1.0f;
             s->v[(size_t)a * (size_t)s->cap + (size_t)slot] = inj->vel[a] + inj->spread[a] * u;
         }
         s->sp[slot] = inj->species;
         s->id[slot] = id;
+        if (s->naux >= PT_MPM_AUX) {
+            const size_t c = (size_t)s->cap;
+            for (int k = 0; k < PT_MPM_AUX; ++k) {
+                s->aux[(size_t)k * c + (size_t)slot] = 0.0f;
+            }
+            s->aux[(size_t)(PT_AUX_F + 0) * c + (size_t)slot] = 1.0f;
+            s->aux[(size_t)(PT_AUX_F + 4) * c + (size_t)slot] = 1.0f;
+            s->aux[(size_t)(PT_AUX_F + 8) * c + (size_t)slot] = 1.0f;
+            s->aux[(size_t)PT_AUX_V0 * c + (size_t)slot] = inj->vol;
+        }
         ++added;
     }
     s->n += added;
@@ -190,6 +227,24 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
             v[a] = s->v[(size_t)a * cap + (size_t)i];
         }
         const uint32_t sp = s->sp[i];
+        if (st->method[sp] == PT_MPM) {
+            /* moved by the grid; kept inside it (never removed) */
+            if (st->grid) {
+                pt_cpu_mpm_particle(s, st, i, x, v);
+            } else {
+                for (int a = 0; a < 3; ++a) {
+                    const float lo = st->h[a], hi = st->L[a] - st->h[a];
+                    x[a] = x[a] < lo ? lo : (x[a] > hi ? hi : x[a]);
+                }
+            }
+            for (int a = 0; a < 3; ++a) {
+                s->x[(size_t)a * cap + (size_t)i] = x[a];
+                s->v[(size_t)a * cap + (size_t)i] = v[a];
+            }
+            w->keys[i] = key_of(st, x);
+            w->vals[i] = (uint32_t)i;
+            continue;
+        }
         if (st->method[sp] == PT_TRACER) {
             if (st->carrier) {
                 float u1[3], xm[3], u2[3];
@@ -295,6 +350,9 @@ static void gather(const PtStore *src, PtStore *dst, const uint32_t *vals, uint3
         }
         dst->sp[i] = src->sp[j];
         dst->id[i] = src->id[j];
+        for (int k = 0; k < src->naux && k < dst->naux; ++k) {
+            dst->aux[(size_t)k * dc + i] = src->aux[(size_t)k * sc + j];
+        }
     }
 }
 
@@ -326,7 +384,18 @@ void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *
         float d[PT_DEPOSIT] = {0};
         for (uint32_t i = w->cell_start[c]; i < w->cell_start[c + 1]; ++i) {
             const uint32_t sp = s->sp[i];
-            const float m = st->mass[sp];
+            float m = st->mass[sp], vol = st->volume[sp];
+            if (st->method[sp] == PT_MPM) {
+                float F[9];
+                for (int k = 0; k < 9; ++k) {
+                    F[k] = s->aux[(size_t)(PT_AUX_F + k) * cap + i];
+                }
+                const float v0 = s->aux[(size_t)PT_AUX_V0 * cap + i];
+                m = st->mat[sp][3] * v0;
+                vol =
+                    v0 * (F[0] * (F[4] * F[8] - F[5] * F[7]) - F[1] * (F[3] * F[8] - F[5] * F[6]) +
+                          F[2] * (F[3] * F[7] - F[4] * F[6]));
+            }
             float v[3], x[3];
             for (int a = 0; a < 3; ++a) {
                 v[a] = s->v[(size_t)a * cap + i];
@@ -342,7 +411,7 @@ void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *
             for (int a = 0; a < 3; ++a) {
                 d[6 + a] = d[6 + a] + m * x[a];
             }
-            d[9] = d[9] + st->volume[sp];
+            d[9] = d[9] + vol;
         }
         memcpy(dep + c * PT_DEPOSIT, d, sizeof d);
     }

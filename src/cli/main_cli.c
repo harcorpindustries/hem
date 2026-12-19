@@ -1189,6 +1189,13 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                  "dropped %ld; mass %.6g kg; kinetic %.6g J, potential %.6g J; %d frames",
                  name, rep.on_gpu ? "gpu" : "cpu", rep.time, rep.steps, rep.held, rep.injected,
                  rep.removed, rep.dropped, rep.mass, rep.kinetic, rep.potential, rep.frames);
+        if (rep.mpm_held > 0) {
+            HEM_INFO("particles '%s' mpm: %ld points, step %.4g s (elastic limit %.4g s), CFL "
+                     "%.3g; plastic strain max %.4g mean %.4g; von Mises stress max %.4g Pa "
+                     "mean %.4g Pa; J %.4g to %.4g",
+                     name, rep.mpm_held, rep.dt, rep.dt_wave, rep.cfl, rep.plastic_max,
+                     rep.plastic_mean, rep.mises_max, rep.mises_mean, rep.J_min, rep.J_max);
+        }
         if (!csv) {
             continue;
         }

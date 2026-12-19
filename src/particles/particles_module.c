@@ -22,7 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BLOB_VERSION 1.0
+#define BLOB_VERSION 2.0 /* 2: mpm side arrays, frames of PT_FRAME_CHANNELS 7 */
 #define BLOB_HEAD    24
 #define GPU_AUTO_CAP 65536 /* device "auto": the GPU from this capacity on */
 #define STANDARD_G   9.80665
@@ -234,6 +234,17 @@ static int sync_store(Pt *a) {
 
 /* ------------------------------------------------------------------ frames */
 
+/* The report measures of mpm particle i of the host store. */
+static void mpm_of(const Pt *a, long i, double *mises, double *pres, double *pl, double *J) {
+    const size_t cap = (size_t)a->store.cap;
+    float F[9];
+    for (int k = 0; k < 9; ++k) {
+        F[k] = a->store.aux[(size_t)(PT_AUX_F + k) * cap + (size_t)i];
+    }
+    const float p = a->store.aux[(size_t)PT_AUX_PL * cap + (size_t)i];
+    pt_mpm_measures(a->st.mat[a->store.sp[i]], F, p, mises, pres, pl, J);
+}
+
 static void record(Pt *a, double time) {
     if (a->nframes >= a->cfg.max_frames) {
         if (!a->frames_full) {
@@ -275,6 +286,14 @@ static void record(Pt *a, double time) {
         }
         o[3] = (float)sqrt(s2);
         o[4] = (float)a->store.sp[i];
+        o[5] = o[6] = 0.0f;
+        const uint32_t sp = a->store.sp[i];
+        if (a->st.method[sp] == PT_MPM && a->store.naux >= PT_MPM_AUX) {
+            double mises, pres, pl, J;
+            mpm_of(a, i, &mises, &pres, &pl, &J);
+            o[5] = (float)pl;
+            o[6] = (float)mises;
+        }
         f->id[j] = a->store.id[i];
     }
     f->n = j;
@@ -293,11 +312,30 @@ static PtInject injection(const Pt *a, int k, uint32_t count) {
     in.count = count;
     in.first_id = a->next_id;
     in.species = (uint32_t)q->species;
+    double box = 1.0, cell = 1.0;
     for (int c = 0; c < 3; ++c) {
         in.lo[c] = (float)(q->lo[c] - a->origin[c]);
         in.ext[c] = (float)(q->hi[c] - q->lo[c]);
         in.vel[c] = (float)q->velocity[c];
         in.spread[c] = (float)q->spread[c];
+        in.sites[c] = 1u;
+        box *= q->hi[c] - q->lo[c];
+        cell *= q->spacing[c];
+    }
+    /* an mpm particle's volume: its lattice cell, or its share of the box it starts in (the
+     * species' particle volume for a point or a source fed only at a rate) */
+    in.vol =
+        (float)(q->count > 0.0 && box > 0.0 ? box / q->count : a->cfg.species[q->species].volume);
+    if (q->fill == PT_FILL_LATTICE) {
+        in.lattice = 1u;
+        in.vol = (float)cell;
+        for (int c = 0; c < 3; ++c) {
+            in.sites[c] = pt_lattice_sites(q->hi[c] - q->lo[c], q->spacing[c]);
+            in.spacing[c] = (float)q->spacing[c];
+        }
+    }
+    if (a->cfg.species[q->species].method != PT_MPM) {
+        in.vol = 0.0f; /* only mpm particles carry a volume */
     }
     return in;
 }
@@ -331,16 +369,33 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         s->h[c] = (float)g->cell[c];
         s->L[c] = (float)((double)g->n[c] * g->cell[c]);
     }
+    /* mpm: the step is at most mpm_cfl cells per crossing of the fastest elastic wave */
+    if (a->cfg.wave_speed > 0.0) {
+        const double hmin = fmin(g->cell[0], fmin(g->cell[1], g->cell[2]));
+        a->cfg.dt_wave = a->cfg.mpm_cfl * hmin / a->cfg.wave_speed;
+        a->cfg.dt = fmin(a->cfg.dt_option, a->cfg.dt_wave);
+        if (g->n[0] < 5 || g->n[1] < 5 || g->n[2] < 5) {
+            snprintf(err, n,
+                     "mpm species need at least 5 cells along each axis of the region (two "
+                     "layers of wall nodes on each side and one inside)");
+            return -1;
+        }
+    }
     s->dt = (float)a->cfg.dt;
     for (int f = 0; f < 6; ++f) {
         s->wall[f] = (uint32_t)a->cfg.wall[f];
+        s->mpm_wall[f] = (uint32_t)a->cfg.mpm_wall[f];
+        s->friction[f] = (float)a->cfg.friction[f];
     }
     s->nspecies = a->cfg.nspecies;
     for (int k = 0; k < a->cfg.nspecies; ++k) {
         s->method[k] = (uint32_t)a->cfg.species[k].method;
         s->mass[k] = (float)a->cfg.species[k].mass;
         s->volume[k] = (float)a->cfg.species[k].volume;
+        s->has_mpm |= a->cfg.species[k].method == PT_MPM;
+        pt_material(&a->cfg.species[k], s->mat[k]);
     }
+    const int naux = s->has_mpm ? PT_MPM_AUX : 0;
     a->have_gu = 1;
     if (a->cfg.gravity == PT_GRAVITY_STANDARD) {
         s->g[2] = (float)-STANDARD_G;
@@ -353,16 +408,17 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         }
     }
     a->dep = (float *)calloc(a->ncell * PT_DEPOSIT, sizeof(float));
-    if (!a->dep || pt_store_init(&a->store, a->cfg.cap) != 0) {
+    if (!a->dep || pt_store_init_aux(&a->store, a->cfg.cap, naux) != 0) {
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
-    if (pt_work_init(&a->work, a->cfg.cap, a->ncell) != 0) {
+    if (pt_work_init_aux(&a->work, a->cfg.cap, a->ncell, naux) != 0) {
         pt_store_free(&a->store);
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
     a->have_store = 1;
+    s->grid = a->work.grid;
     /* the sources' particles at the start, binned where they are (outside the region:
      * removed) */
     for (int k = 0; k < a->cfg.nsource; ++k) {
@@ -381,6 +437,7 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     s0.carrier = NULL;
     s0.gravity = NULL;
     s0.g[0] = s0.g[1] = s0.g[2] = 0.0f;
+    s0.grid = NULL; /* mpm particles are only kept inside the grid */
     pt_cpu_push(&a->store, &s0, &a->work, a->removed);
     pt_cpu_sort(&a->store, &a->work);
     const int want = a->cfg.device == PT_DEVICE_GPU ||
@@ -459,6 +516,13 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
             for (int k = 0; k < ninj; ++k) {
                 const long added = pt_cpu_inject(&a->store, &inj[k], a->cfg.seed);
                 a->dropped += (long)inj[k].count - added;
+            }
+            if (a->st.has_mpm) {
+                /* the grid half reads the cell ranges: new particles binned first */
+                if (ninj > 0) {
+                    pt_cpu_rebin(&a->store, &a->st, &a->work);
+                }
+                pt_cpu_mpm(&a->store, &a->st, &a->work);
             }
             pt_cpu_push(&a->store, &a->st, &a->work, a->removed);
             pt_cpu_sort(&a->store, &a->work);
@@ -562,6 +626,9 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
     }
     put(&b, a->store.sp, sn * sizeof(uint32_t));
     put(&b, a->store.id, sn * sizeof(uint32_t));
+    for (int k = 0; k < a->store.naux; ++k) {
+        put(&b, a->store.aux + (size_t)k * cap, sn * sizeof(float));
+    }
     for (int i = 0; i < a->nframes; ++i) {
         const PtFrame *f = &a->frames[i];
         put_d(&b, f->time);
@@ -634,7 +701,7 @@ static int pt_restore(void *st, const void *blob, size_t size) {
     }
     /* read into a fresh store first: a refused blob changes nothing */
     PtStore s;
-    if (pt_store_init(&s, a->cfg.cap) != 0) {
+    if (pt_store_init_aux(&s, a->cfg.cap, a->store.naux) != 0) {
         return -1;
     }
     const size_t cap = (size_t)s.cap, sn = (size_t)head[2];
@@ -654,6 +721,15 @@ static int pt_restore(void *st, const void *blob, size_t size) {
          get(&r, s.id, sn * sizeof(uint32_t)) == 0;
     for (size_t i = 0; ok && i < sn; ++i) {
         ok = s.sp[i] < (uint32_t)a->cfg.nspecies;
+    }
+    for (int k = 0; ok && k < s.naux; ++k) {
+        ok = get(&r, s.aux + (size_t)k * cap, sn * sizeof(float)) == 0 &&
+             finite_all(s.aux + (size_t)k * cap, sn);
+    }
+    for (size_t i = 0; ok && s.naux >= PT_MPM_AUX && i < sn; ++i) {
+        /* an mpm particle has a volume; any other has its side arrays at zero */
+        const float v0 = s.aux[(size_t)PT_AUX_V0 * cap + i];
+        ok = a->st.method[s.sp[i]] == PT_MPM ? v0 > 0.0f : v0 == 0.0f;
     }
     const int nf = ok ? (int)head[8] : 0;
     PtFrame *frames = nf > 0 ? (PtFrame *)calloc((size_t)nf, sizeof *frames) : NULL;
@@ -749,6 +825,11 @@ static void pt_stats(void *st, HemModuleStats *o) {
     o->energy_stored = ke + pe;
     o->bytes = (double)a->cfg.cap * (8.0 * 4.0 + 4.0 * 4.0 + 8.0 * 4.0) +
                (double)a->ncell * (PT_DEPOSIT + 3) * 4.0;
+    if (a->store.naux) {
+        /* side arrays in the store and its gather copy, the affine matrices, the grid */
+        o->bytes +=
+            (double)a->cfg.cap * (2.0 * a->store.naux + 9.0) * 4.0 + (double)a->ncell * 4.0 * 4.0;
+    }
     for (int i = 0; i < a->nframes; ++i) {
         o->bytes += (double)a->frames[i].n * (PT_FRAME_CHANNELS + 1) * 4.0;
     }
@@ -780,6 +861,41 @@ int pt_module_report(void *state, PtReport *out) {
     totals(a, &out->kinetic, &out->potential, &out->mass, out->momentum);
     if (!a->have_gu) {
         out->potential = 0.0;
+    }
+    out->dt_wave = a->cfg.dt_wave;
+    if (a->store.naux >= PT_MPM_AUX) {
+        const size_t cap = (size_t)a->store.cap;
+        const double hmin = fmin(a->st.h[0], fmin(a->st.h[1], a->st.h[2]));
+        out->J_min = INFINITY;
+        out->J_max = -INFINITY;
+        for (long i = 0; i < a->store.n; ++i) {
+            if (a->st.method[a->store.sp[i]] != PT_MPM) {
+                continue;
+            }
+            double mises, pres, pl, J, v2 = 0.0;
+            mpm_of(a, i, &mises, &pres, &pl, &J);
+            for (int c = 0; c < 3; ++c) {
+                const double v = a->store.v[(size_t)c * cap + (size_t)i];
+                v2 += v * v;
+            }
+            ++out->mpm_held;
+            out->cfl = fmax(out->cfl, sqrt(v2) * a->cfg.dt / hmin);
+            out->plastic_max = fmax(out->plastic_max, pl);
+            out->plastic_mean += pl;
+            out->mises_max = fmax(out->mises_max, mises);
+            out->mises_mean += mises;
+            out->pressure_mean += pres;
+            out->J_min = fmin(out->J_min, J);
+            out->J_max = fmax(out->J_max, J);
+        }
+        if (out->mpm_held > 0) {
+            const double k = 1.0 / (double)out->mpm_held;
+            out->plastic_mean *= k;
+            out->mises_mean *= k;
+            out->pressure_mean *= k;
+        } else {
+            out->J_min = out->J_max = 0.0;
+        }
     }
     return 0;
 }

@@ -73,6 +73,32 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   tests `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian`, `unit.cli_lagrangian`.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
+- The material point method (PLAN.md Phase 6.7; docs/physics/particles.md): `lagrangian`
+  species of method `mpm` are continua of material points moved by MLS-MPM with affine
+  (APIC) transfers and quadratic B-splines on the module's region grid ([Sulsky et al.
+  1994](docs/standards.md#mpm)). Each node gathers its points from the 27 cells around it in
+  the sorted order of the store (no floating-point atomics: the same sums on the CPU and the
+  GPU). Materials (`model`): `neo_hookean`, `sand` (Drucker–Prager return mapping with
+  `friction_angle`) and `snow` (critical compression and stretch with hardening), from
+  `youngs_modulus` and `poisson_ratio`. Each point carries its deformation gradient, affine
+  matrix, volume and plastic state through the sort, the frames and the checkpoint (blob
+  version 2). Faces take `mpm_wall` (`separate`, `slip`, `sticky`) with Coulomb `friction`;
+  the step is at most `mpm_cfl` cells per crossing of the fastest elastic wave
+  (`time_step` becomes an upper bound).
+- Sources fill a box on a `lattice` (`fill`, `spacing`): one particle at the centre of each
+  lattice cell, which gives each material point its volume.
+- MCP `lagrangian_report` gains the mpm fields (step limit, wave speed, CFL number, plastic
+  strain, von Mises stress, pressure, `J`); `lagrangian_particles` and `lagrangian_frames`
+  gain plastic strain and stress columns; the app colours particles by plastic strain or
+  stress (Display > Particles; `app_control` `particle_color` `plastic_strain`, `stress`);
+  `hem-cli world` prints the mpm report.
+- Validation of the material point method: an elastic column against the exact period and
+  static sag of a fixed-free bar; plane sand column collapse at aspect ratios 0.5 and 4
+  against the run-out and height scaling laws of [Lube et al.
+  2005](docs/standards.md#column-collapse); exact mass; GPU against CPU; restarts bit for bit.
+  Example `examples/world/particles_sand_column.json`; requirements REQ-PART-030 to
+  REQ-PART-039; tests `unit.mpm`, `unit.mpm_full` (nightly), `gpu.lagrangian`,
+  `unit.mcp_lagrangian`, `unit.cli_sand_column`.
 
 ### Changed
 

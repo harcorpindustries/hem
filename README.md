@@ -72,7 +72,8 @@ speed ([architecture](docs/architecture.md)).
 command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian KEY=VALUE`,
 checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
 structures and `--lg-device` and `--lg-csv FILE.csv` for particles (a report of each module is
-printed after the run; `hem-cli --help` lists every flag).
+printed after the run, with the material point method's ([Sulsky et al. 1994](docs/standards.md#mpm)) step limit, plastic strain and stress
+when it has material points; `hem-cli --help` lists every flag).
 
 ## C API
 

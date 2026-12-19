@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "name": "Particles: a sand column collapses (material point method)",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "world": { "window": 0.02, "end_time": 1.5 },
+  "regions": [ { "name": "flume", "min": [0, 0, 0], "max": [0.6, 0.0625, 0.3], "cell": 0.0125 } ],
+  "physics": [
+    { "name": "sand", "kind": "lagrangian", "region": "flume", "gravity": "standard",
+      "time_step": 0.001, "record_interval": 0.02, "max_particles": 20000,
+      "species": [
+        { "name": "sand", "method": "mpm", "model": "sand", "density": 1600,
+          "youngs_modulus": 1e6, "poisson_ratio": 0.3, "friction_angle": 30 } ],
+      "sources": [
+        { "name": "column", "species": "sand", "fill": "lattice", "spacing": 0.00625,
+          "min": [0.01875, 0.025, 0.01875], "max": [0.11875, 0.0375, 0.21875] } ],
+      "boundaries": [ { "where": "all", "mpm_wall": "separate", "friction": 0.5 },
+                      { "where": "ymin", "mpm_wall": "slip", "friction": 0 },
+                      { "where": "ymax", "mpm_wall": "slip", "friction": 0 } ] }
+  ]
+}

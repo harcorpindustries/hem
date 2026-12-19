@@ -46,6 +46,16 @@ The test approach is in [testing.md](testing.md).
 | REQ-PART-002 | The CPU and GPU particle backends shall sort the same keys into the same order bit for bit, make the same random numbers bit for bit, and give the same counts of particles injected, held, removed and dropped for the same scene. | Phase 6 (6.1) | T | `gpu.lagrangian` |
 | REQ-PART-003 | A particle run restarted from a checkpoint shall continue bit for bit as the run that never stopped, its recorded frames included, and a damaged checkpoint shall be refused without changing the run. | Phase 6 (6.1), Phase 1.8 | T | `unit.lagrangian`, `gpu.lagrangian` |
 | REQ-PART-004 | Every particle a module makes shall be accounted for: injected equals held plus removed plus dropped, and the deposited fields sum to the particles held. | Phase 6 (6.1) | T | `unit.lagrangian`, `unit.mcp_lagrangian` |
+| REQ-PART-030 | An elastic material point column on a fixed floor released under gravity shall oscillate with the exact period of a fixed-free bar within 1 % and about the exact static sag of its centre of mass within 3 %. | Phase 6 (6.7) | T | `unit.mpm` |
+| REQ-PART-031 | A plane sand column (Drucker–Prager material points, [Sulsky et al. 1994](standards.md#mpm)) shall collapse to a run-out and final height within 25 % of the scaling laws of Lube et al. 2005 at an aspect ratio below and one above their regime change. | Phase 6 (6.7) | T | `unit.mpm` |
+| REQ-PART-032 | Material points shall conserve mass exactly: every point keeps its volume to the bit and none is lost while the material flows. | Phase 6 (6.7) | T | `unit.mpm` |
+| REQ-PART-033 | The material point grid transfers shall sum each node's particles in one fixed order without floating-point atomics, and the GPU shall follow the CPU reference within the bounds stated in its tests. | Phase 6 (6.7) | T | `gpu.lagrangian` |
+| REQ-PART-034 | A material point run restarted from a checkpoint shall continue bit for bit as the run that never stopped, deformation gradients, affine matrices, volumes and plastic state included, on the CPU and on the GPU. | Phase 6 (6.7) | T | `unit.mpm`, `gpu.lagrangian` |
+| REQ-PART-035 | The module's step with material points shall not exceed the stated fraction of a cell per crossing of the fastest elastic wave of its materials. | Phase 6 (6.7) | T | `unit.mpm` |
+| REQ-PART-036 | Sand and snow material points shall yield (plastic strain above zero) and keep their deformation finite and their volume ratio positive. | Phase 6 (6.7) | T | `unit.mpm` |
+| REQ-PART-037 | A lattice source shall place one point at the centre of each lattice cell filling its box, each with the lattice cell's volume. | Phase 6 (6.7) | T | `unit.mpm` |
+| REQ-PART-038 | Every material point option shall be editable in the app and through MCP ([MCP 2026-07-28](standards.md#mcp)), and MCP shall report plastic strain, stress, pressure and the volume ratio of the material points. | Phase 6 (6.7) | T | `unit.option_parity`, `unit.mcp_world`, `unit.mcp_lagrangian` |
+| REQ-PART-039 | The singular value decomposition of the plastic models shall reproduce the deformation gradient with proper rotations. | Phase 6 (6.7) | T | `unit.mpm` |
 
 ## Heat, acoustics, structures and thermodynamics
 
