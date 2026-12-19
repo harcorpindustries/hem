@@ -43,6 +43,10 @@ hem_test_exe(test_welcome_bg unit/test_welcome_bg.c ${CMAKE_SOURCE_DIR}/src/app/
 add_test(NAME unit.welcome_bg COMMAND test_welcome_bg)
 hem_test_exe(test_ui_scale unit/test_ui_scale.c ${CMAKE_SOURCE_DIR}/src/app/ui_scale.c)
 add_test(NAME unit.ui_scale COMMAND test_ui_scale)
+# the 3D view's camera: axis views from both sides, perspective and orthographic against the
+# picking rays, the navigation gizmo's layout and hit test, the grid's spacing
+hem_test_exe(test_cam3d unit/test_cam3d.c ${CMAKE_SOURCE_DIR}/src/app/cam3d.c)
+add_test(NAME unit.cam3d COMMAND test_cam3d)
 # the HARCORP wordmark's sizing: never under its least height, padding shrinks first
 hem_test_exe(test_brand_fit unit/test_brand_fit.c ${CMAKE_SOURCE_DIR}/src/app/brand_fit.c)
 add_test(NAME unit.brand_fit COMMAND test_brand_fit)
@@ -470,7 +474,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
-                     unit.ui_scale unit.brand_fit
+                     unit.ui_scale unit.cam3d unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json
                      unit.colormap_cvd
@@ -835,9 +839,10 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_3d_toolbar_zoomed
            COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --zoom3d 9
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_zoomed.png)
-  # the 3D toolbar never reaches out of the view (a11y_check_regions): narrow windows and
-  # interface sizes from 75 % to 200 %, where it folds Fit and X, Y, Z into its More menu and
-  # then its switches to the switch alone; and that menu open
+  # the 3D view's navigation (the gizmo and its column) never reaches out of the view or over
+  # the timeline (a11y_check_regions), and every control in it is named, in Tab order and big
+  # enough: narrow windows and interface sizes from 75 % to 200 %, where the gizmo shrinks and
+  # the column goes to smaller buttons, then two columns
   foreach(case 1024x640:75 1024x640:100 1280x800:100 1440x900:125 1536x960:150
                1600x900:175 2048x1280:200)
     string(REPLACE ":" ";" _c ${case})
@@ -863,11 +868,39 @@ if(HEM_BUILD_APP)
            COMMAND hem --smoke-test 100 --smoke-steps 60 --size 1600x900 --timeline-views-test)
   set_tests_properties(gui.timeline_views PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
-  add_test(NAME gui.smoke_3d_toolbar_more
-           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --more3d
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_more.png)
+  # the 3D view's navigation (DESIGN.md, "3D view navigation"): the Volume popover open; the
+  # top view in orthographic; a narrow window; twice the display scale; and the gizmo and its
+  # column driven by a scripted pointer (each end, the flip, a drag, Orthographic), at once
+  # under reduce motion, at 1x, narrow, 200 % and 2x
+  add_test(NAME gui.smoke_3d_volume_menu
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --volume-menu
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_volume_menu.png)
+  add_test(NAME gui.smoke_3d_top_ortho
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d --look +z
+                   --ortho --smoke-test 40 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_top_ortho.png)
+  add_test(NAME gui.smoke_3d_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d
+                   --smoke-test 40 --smoke-steps 6 --size 900x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_narrow.png)
+  add_test(NAME gui.smoke_3d_2x
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d
+                   --smoke-test 40 --smoke-steps 6 --size 1600x900 --scale 2
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_2x.png)
+  foreach(case 1600x900:100:1 900x640:100:1 1600x900:200:1 1600x900:100:2)
+    string(REPLACE ":" ";" _c ${case})
+    list(GET _c 0 _size)
+    list(GET _c 1 _pct)
+    list(GET _c 2 _scale)
+    add_test(NAME gui.gizmo_${_size}_${_pct}_${_scale}x
+             COMMAND hem --view 3d --smoke-test 90 --smoke-steps 2 --size ${_size}
+                     --ui-size ${_pct} --scale ${_scale} --reduce-motion --gizmo-test)
+    set_tests_properties(gui.gizmo_${_size}_${_pct}_${_scale}x PROPERTIES LABELS "gui"
+                         TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
   set_tests_properties(gui.overlap_3d gui.overlap_3d_narrow gui.smoke_3d_toolbar_zoomed
-                       gui.smoke_3d_toolbar_more PROPERTIES LABELS "gui" TIMEOUT 600
+                       gui.smoke_3d_volume_menu gui.smoke_3d_top_ortho gui.smoke_3d_narrow
+                       gui.smoke_3d_2x PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # focus on the working area and back (DESIGN.md, "Layout"): the button left of the view
   # tabs clicked by a scripted pointer, the View menu's item and Cmd/Ctrl+Shift+F, each twice,
@@ -1428,6 +1461,13 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the 3D view's navigation over MCP: look_from, projection, frame, grid, and the gizmo
+    # and its column through the UI tree (their names, the flip, Orthographic)
+    add_test(NAME gui.agent_view3d
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_view3d.py
+                     $<TARGET_FILE:hem>)
+    set_tests_properties(gui.agent_view3d PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the same over MCP: app_control's layout focus and the button through the UI tree
     add_test(NAME gui.focus_toggle_mcp
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/focus_toggle_mcp.py

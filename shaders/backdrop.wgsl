@@ -7,7 +7,7 @@ struct Uniforms {
     time: f32,
     effects: f32,      // unused in the minimal style (kept for layout compatibility)
     origin: vec2<f32>, // top-left of the drawing area in framebuffer pixels
-    pad: vec2<f32>,    // x: corner radius in pixels
+    pad: vec2<f32>,    // x: corner radius in pixels, y: 1 for no dot grid (the 3D view)
     welcome: vec4<f32>, // x: 1 the welcome background, y: display scale, z: its time (s)
     ring: vec4<f32>,    // the ripples: radius, spacing and width (logical px)
     pal: array<vec4<f32>, 8>, // sky top, sky base, warm, warm edge, cool, cool edge, deep,
@@ -104,11 +104,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let d = length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
     let inside = clamp(0.5 - d, 0.0, 1.0);
 
-    // dot grid centred on the card
+    // dot grid centred on the card; none behind the 3D view, whose ground grid is its own
     let cell = 22.0;
     let g = px - half;
     let m = g - cell * round(g / cell);
-    let dotm = 1.0 - smoothstep(0.55, 1.35, length(m));
+    let dotm = (1.0 - smoothstep(0.55, 1.35, length(m))) * (1.0 - step(0.5, u.pad.y));
     var col = mix(CARD, DOT, dotm * 0.55);
 
     // very soft radial falloff towards the edges
