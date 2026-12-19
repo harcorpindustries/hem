@@ -2787,6 +2787,374 @@ Planned uses in Phases C4, C5, C5b and C5c of PLAN.md; HEM does not implement th
 - **Terms:** —
 - **Cite as:** IEC 61000-4
 
+## Integrated circuits and multiscale device simulation
+
+Planned uses in Phase C5d of PLAN.md; HEM does not implement these yet.
+
+<a id="vhdl"></a>
+
+### VHDL
+
+- **Standard:** IEEE 1076, *IEEE Standard for VHDL Language Reference Manual* (also IEC 61691-1-1:2023)
+- **Edition:** IEEE 1076-2019
+- **Status:** revision in progress (IEEE P1076, PAR approved 2026-03-26; the 2019 edition applies)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The VHSIC hardware description language for describing, simulating and synthesising digital hardware; HEM plans an editor, simulation and synthesis for it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1076-2019
+
+<a id="verilog"></a>
+
+### Verilog
+
+- **Standard:** IEEE 1364, *IEEE Standard for Verilog Hardware Description Language*
+- **Edition:** IEEE 1364-2005
+- **Status:** superseded (merged into IEEE 1800 from IEEE 1800-2009; IEEE 1800-2023 is the current text)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The hardware description language that IEEE 1800 SystemVerilog now contains; HEM reads designs written to it through its IEEE 1800 support (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1364-2005
+
+<a id="upf"></a>
+
+### Power intent (UPF)
+
+- **Standard:** IEEE 1801, *IEEE Standard for Design and Verification of Low-Power, Energy-Aware Electronic Systems* (the Unified Power Format)
+- **Edition:** IEEE 1801-2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A format for the power intent of a design: power domains, supply networks, isolation, retention and level shifting; HEM plans to read, write and check it through the chip flow (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1801-2024
+
+<a id="ip-xact"></a>
+
+### IP-XACT
+
+- **Standard:** IEEE 1685, *IEEE Standard for IP-XACT, Standard Structure for Packaging, Integrating, and Reusing IP within Tool Flows* (also IEC 62014-4:2025)
+- **Edition:** IEEE 1685-2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** XML descriptions of intellectual-property blocks for integration: components, bus interfaces, address maps and registers; HEM plans to read and write them (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1685-2022
+
+<a id="sdf"></a>
+
+### Standard Delay Format
+
+- **Standard:** IEEE 1497, *IEEE Standard for Standard Delay Format (SDF) for the Electronic Design Process*; adopted as IEC/IEEE 61523-3:2004
+- **Edition:** IEEE 1497-2001 (as IEC/IEEE 61523-3:2004)
+- **Status:** inactive-reserved under its own number (2021-03-25); the dual-logo IEC/IEEE 61523-3 is active
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A text format for the delays and timing checks of a netlist, used to back-annotate logic simulation and timing analysis; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1497
+
+<a id="spef"></a>
+
+### Delay and power calculation, parasitic exchange
+
+- **Standard:** IEEE 1481, *IEEE Standard for Integrated Circuit (IC) Open Library Architecture (OLA)* (contains the Standard Parasitic Exchange Format); also IEC 61523-1:2023
+- **Edition:** IEEE 1481-2019
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A library architecture for delay and power calculation, and the text format for a chip's extracted resistances, capacitances and inductances; HEM plans parasitic output in it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1481-2019
+
+<a id="jtag"></a>
+
+### Boundary scan (test access port)
+
+- **Standard:** IEEE 1149.1, *IEEE Standard for Test Access Port and Boundary-Scan Architecture*
+- **Edition:** IEEE 1149.1-2013
+- **Status:** inactive-reserved (2024-03-21); no newer edition published, so the 2013 edition applies
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The test access port, its controller and the boundary-scan register for testing chips and their board connections; HEM plans boundary-scan insertion and description (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1149.1-2013
+
+<a id="ieee-1500"></a>
+
+### Embedded core test
+
+- **Standard:** IEEE 1500, *IEEE Standard Testability Method for Embedded Core-based Integrated Circuits*
+- **Edition:** IEEE 1500-2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Test wrappers and a core test language for testing embedded cores inside a system on chip; HEM plans core wrapper insertion (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1500-2022
+
+<a id="ijtag"></a>
+
+### Embedded instrument access (IJTAG)
+
+- **Standard:** IEEE 1687, *IEEE Standard for Access and Control of Instrumentation Embedded within a Semiconductor Device*
+- **Edition:** IEEE 1687-2014
+- **Status:** inactive-reserved (2025-03-27); revision in progress (IEEE P1687), so the 2014 edition applies
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A network and description languages for reaching on-chip instruments through a test access port; HEM plans instrument networks and their descriptions (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1687-2014
+
+<a id="oasis"></a>
+
+### OASIS mask layout format
+
+- **Standard:** SEMI P39, *Specification for OASIS®—Open Artwork System Interchange Standard*
+- **Edition:** SEMI P39-0416
+- **Status:** current (a revision was proposed in 2024; P39-0416 applies)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A compact binary format for hierarchical integrated-circuit mask layout; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** SEMI P39-0416
+
+<a id="ucie"></a>
+
+### UCIe (chiplet interconnect)
+
+- **Standard:** UCIe Consortium, *Universal Chiplet Interconnect Express (UCIe) Specification*
+- **Edition:** version 4.0 (2026-11)
+- **Status:** current (published specification of an industry consortium, available on request)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A die-to-die interconnect for chiplets in one package: physical layer, protocols, bump maps and management; HEM plans die-to-die interfaces checked against it (Phase C5d).
+- **Terms:** —
+- **Cite as:** UCIe 4.0
+
+<a id="ieee-2401"></a>
+
+### Chip, package and board co-design format
+
+- **Standard:** IEEE 2401, *IEEE Standard Format for LSI-Package-Board Interoperable Design* (also IEC 63055:2023)
+- **Edition:** IEEE 2401-2019
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A common format for the netlist, components, rules and geometry of a chip, its package and its board, for co-design across them; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 2401-2019
+
+<a id="jedec-jep122"></a>
+
+### JEDEC JEP122 (semiconductor failure mechanisms)
+
+- **Standard:** JEDEC, *JEP122, Failure Mechanisms and Models for Semiconductor Devices*
+- **Edition:** JEP122H (2016)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Failure mechanisms of chips (electromigration, stress migration, dielectric breakdown, bias-temperature instability, hot carriers and others) with their models and acceleration factors; HEM plans reliability and aging signoff on them (Phase C5d).
+- **Terms:** —
+- **Cite as:** JEDEC JEP122H
+
+<a id="irds"></a>
+
+### IRDS (device roadmap)
+
+- **Standard:** IEEE, *International Roadmap for Devices and Systems (IRDS)*, More Moore chapter
+- **Edition:** 2024 Edition
+- **Status:** no formal standard (roadmap published by IEEE)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Projected logic and memory device parameters (dimensions, supply voltages, currents) for future technology generations; HEM plans its device sets as short-channel simulation benchmarks (Phase C5d).
+- **Terms:** —
+- **Cite as:** IRDS 2024
+
+<a id="iscas-85"></a>
+
+### ISCAS-85 benchmark circuits
+
+- **Standard:** no formal standard. F. Brglez and H. Fujiwara, "A neutral netlist of 10 combinational benchmark circuits and a target translator in Fortran", *Proc. IEEE Int. Symp. Circuits and Systems* (1985)
+- **Edition:** 1985
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ten published combinational circuits used to compare logic simulation, test-pattern generation and fault coverage; HEM plans to validate its test flow on them (Phase C5d).
+- **Terms:** —
+- **Cite as:** Brglez and Fujiwara 1985
+
+<a id="dft"></a>
+
+### Density functional theory
+
+- **Standard:** no formal standard. P. Hohenberg and W. Kohn, "Inhomogeneous electron gas", *Phys. Rev.* 136, B864 (1964), doi:10.1103/PhysRev.136.B864; W. Kohn and L. J. Sham, "Self-consistent equations including exchange and correlation effects", *Phys. Rev.* 140, A1133 (1965), doi:10.1103/PhysRev.140.A1133; W. Kohn, "Nobel Lecture: Electronic structure of matter—wave functions and density functionals", *Rev. Mod. Phys.* 71, 1253 (1999), doi:10.1103/RevModPhys.71.1253 (the exponential cost of exact many-electron wave functions); K. Lejaeghere et al., "Reproducibility in density functional theory calculations of solids", *Science* 351, aad3000 (2016), doi:10.1126/science.aad3000 (the Δ gauge)
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ground-state electronic structure from the electron density through the Kohn–Sham equations; HEM plans it for small systems (Phase 8e) and as level 1 of its multiscale chip simulation (Phase C5d), checked with the Δ gauge.
+- **Terms:** —
+- **Cite as:** Hohenberg and Kohn 1964; Kohn and Sham 1965
+
+<a id="tight-binding"></a>
+
+### Tight-binding band structure
+
+- **Standard:** no formal standard. J. C. Slater and G. F. Koster, "Simplified LCAO method for the periodic potential problem", *Phys. Rev.* 94, 1498 (1954), doi:10.1103/PhysRev.94.1498; P. Vogl, H. P. Hjalmarson and J. D. Dow, "A semi-empirical tight-binding theory of the electronic structure of semiconductors", *J. Phys. Chem. Solids* 44, 365 (1983), doi:10.1016/0022-3697(83)90064-1 (the sp3s\* parameters)
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Band structures from a few atomic orbitals per atom with fitted hopping parameters; HEM plans it for atomistic device transport (Phases 8e and C5d).
+- **Terms:** —
+- **Cite as:** Slater and Koster 1954
+
+<a id="negf"></a>
+
+### Non-equilibrium Green's functions and ballistic conductance
+
+- **Standard:** no formal standard. S. Datta, *Quantum Transport: Atom to Transistor*, Cambridge University Press (2005), doi:10.1017/CBO9781139164313; B. J. van Wees et al., "Quantized conductance of point contacts in a two-dimensional electron gas", *Phys. Rev. Lett.* 60, 848 (1988), doi:10.1103/PhysRevLett.60.848
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Quantum transport through a device between contacts from its Green's functions and self-energies; a perfect channel conducts 2e²/h per mode (Landauer); HEM plans it for single devices (Phase C5d).
+- **Terms:** —
+- **Cite as:** Datta 2005
+
+<a id="ballistic-mosfet"></a>
+
+### Ballistic MOSFET limit
+
+- **Standard:** no formal standard. K. Natori, "Ballistic metal-oxide-semiconductor field effect transistor", *J. Appl. Phys.* 76, 4879 (1994), doi:10.1063/1.357263; M. Lundstrom, "Elementary scattering theory of the Si MOSFET", *IEEE Electron Device Lett.* 18(7), 361 (1997), doi:10.1109/55.596937
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The drain current of a transistor with no scattering in its channel, and how scattering reduces it; HEM plans it as a validation case for its device levels (Phase C5d).
+- **Terms:** —
+- **Cite as:** Natori 1994; Lundstrom 1997
+
+<a id="stillinger-weber"></a>
+
+### Stillinger–Weber potential
+
+- **Standard:** no formal standard. F. H. Stillinger and T. A. Weber, "Computer simulation of local order in condensed phases of silicon", *Phys. Rev. B* 31, 5262 (1985), doi:10.1103/PhysRevB.31.5262
+- **Edition:** 1985
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A two- and three-body interatomic potential for silicon; HEM plans it for molecular dynamics of silicon processing and its validation (Phases 8e and C5d).
+- **Terms:** —
+- **Cite as:** Stillinger and Weber 1985
+
+<a id="kinetic-monte-carlo"></a>
+
+### Kinetic Monte Carlo
+
+- **Standard:** no formal standard. A. B. Bortz, M. H. Kalos and J. L. Lebowitz, "A new algorithm for Monte Carlo simulation of Ising spin systems", *J. Comput. Phys.* 17, 10 (1975), doi:10.1016/0021-9991(75)90060-1
+- **Edition:** 1975
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Rejection-free simulation of rare atomic events chosen in proportion to their rates, with the clock advanced by the total rate; HEM plans it for growth, diffusion and etch at atomic scale (Phase C5d).
+- **Terms:** —
+- **Cite as:** Bortz, Kalos and Lebowitz 1975
+
+<a id="deal-grove"></a>
+
+### Deal–Grove oxidation
+
+- **Standard:** no formal standard. B. E. Deal and A. S. Grove, "General relationship for the thermal oxidation of silicon", *J. Appl. Phys.* 36, 3770 (1965), doi:10.1063/1.1713945
+- **Edition:** 1965
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The linear–parabolic law for the growth of thermal silicon dioxide; HEM plans it as an oxidation model and validation case (Phase C5d).
+- **Terms:** —
+- **Cite as:** Deal and Grove 1965
+
+<a id="scharfetter-gummel"></a>
+
+### Scharfetter–Gummel discretisation
+
+- **Standard:** no formal standard. D. L. Scharfetter and H. K. Gummel, "Large-signal analysis of a silicon Read diode oscillator", *IEEE Trans. Electron Devices* 16(1), 64 (1969), doi:10.1109/T-ED.1969.16566
+- **Edition:** 1969
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The exponentially fitted discretisation of the drift–diffusion current that keeps carrier densities positive; HEM plans its device solver on it (Phases 8b and C5d).
+- **Terms:** —
+- **Cite as:** Scharfetter and Gummel 1969
+
+<a id="semiconductor-devices"></a>
+
+### Semiconductor device physics
+
+- **Standard:** no formal standard. S. M. Sze, Yiming Li and Kwok K. Ng, *Physics of Semiconductor Devices*, 4th ed., Wiley (2021)
+- **Edition:** 4th ed. (2021)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The standard analytic results for diodes, MOS capacitors and transistors used as device validation references (Phase C5d).
+- **Terms:** —
+- **Cite as:** Sze, Li and Ng 2021
+
+<a id="silicon-gap"></a>
+
+### Silicon band gap
+
+- **Standard:** no formal standard. W. Bludau, A. Onton and W. Heinke, "Temperature dependence of the band gap of silicon", *J. Appl. Phys.* 45, 1846 (1974), doi:10.1063/1.1663501
+- **Edition:** 1974
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The measured indirect band gap of silicon over temperature, 1.170 eV at 0 K; HEM plans it as an ab-initio validation reference (Phase C5d).
+- **Terms:** —
+- **Cite as:** Bludau et al. 1974
+
+<a id="hopkins-imaging"></a>
+
+### Partially coherent imaging
+
+- **Standard:** no formal standard. Harold H. Hopkins, "On the diffraction theory of optical images", *Proc. R. Soc. Lond. A* 217, 408 (1953), doi:10.1098/rspa.1953.0071
+- **Edition:** 1953
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Image formation under partially coherent illumination through the transmission cross-coefficients; HEM plans lithography simulation on it (Phase C5d).
+- **Terms:** —
+- **Cite as:** Hopkins 1953
+
+<a id="black-electromigration"></a>
+
+### Black's equation (electromigration)
+
+- **Standard:** no formal standard. J. R. Black, "Electromigration—A brief survey and some recent results", *IEEE Trans. Electron Devices* 16(4), 338 (1969), doi:10.1109/T-ED.1969.16754
+- **Edition:** 1969
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Median time to failure of a conductor from electromigration as a power of current density and an Arrhenius factor of temperature; HEM plans electromigration signoff on it (Phase C5d).
+- **Terms:** —
+- **Cite as:** Black 1969
+
+<a id="quantum-simulation"></a>
+
+### Simulating physics with quantum computers
+
+- **Standard:** no formal standard. R. P. Feynman, "Simulating physics with computers", *Int. J. Theor. Phys.* 21, 467 (1982), doi:10.1007/BF02650179
+- **Edition:** 1982
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The proposal that quantum systems are simulated efficiently by computers built from quantum parts; HEM plans an optional, networked quantum-computer backend for selected calculations (Phases C5d and 15).
+- **Terms:** —
+- **Cite as:** Feynman 1982
+
 ## Release, requirements, identity and integration
 
 Planned uses in Phases 13, C14b and C14c of PLAN.md; HEM does not implement these yet.
