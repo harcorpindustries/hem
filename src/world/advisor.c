@@ -966,7 +966,10 @@ cJSON *hem_advice_apply_calls(const HemScene *s, const HemAdvice *a) {
             cJSON_AddItemToArray(calls, call("item.add", p));
         }
         cJSON *p = cJSON_CreateObject();
+        char rname[80];
+        snprintf(rname, sizeof rname, "%s_heat", a->object);
         cJSON_AddStringToObject(p, "entity", a->object);
+        cJSON_AddStringToObject(p, "region", rname);
         cJSON_AddNumberToObject(p, "cell", cell_for(s, a->object));
         cJSON_AddStringToObject(p, "source_from", a->from);
         cJSON_AddStringToObject(p, "coupling", "time_averaged");
