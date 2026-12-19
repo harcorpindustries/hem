@@ -384,10 +384,11 @@ static void test_setup_operator(void) {
         return;
     }
     char err[512] = "";
-    cJSON *p = cJSON_Parse("{\"region\":\"duct\",\"name\":\"smoke\",\"carrier_from\":\"flow.u\","
-                           "\"options\":{\"species\":[{\"name\":\"s\"}],\"sources\":[{"
-                           "\"species\":\"s\",\"min\":[0,0,0],\"max\":[0.1,0.25,0.25],"
-                           "\"rate\":1000}]}}");
+    cJSON *p =
+        cJSON_Parse("{\"region\":\"duct\",\"name\":\"smoke\",\"carrier_from\":\"flow.u\","
+                    "\"options\":{\"device\":\"cpu\",\"species\":[{\"name\":\"s\"}],\"sources\":[{"
+                    "\"species\":\"s\",\"min\":[0,0,0],\"max\":[0.1,0.25,0.25],"
+                    "\"rate\":1000}]}}");
     cJSON *res = cJSON_CreateObject();
     const int rc = hem_operator_run(hem_operator_find("lagrangian.setup"), doc, p, res, err, 512);
     if (rc != 0) {

@@ -16,7 +16,7 @@
         { "where": "zmax", "type": "periodic" }
       ] },
     { "name": "dye", "kind": "lagrangian", "region": "cavity", "time_step": 0.005,
-      "gravity": "none", "record_interval": 0.25,
+      "gravity": "none", "record_interval": 0.25, "max_particles": 4000,
       "species": [ { "name": "dye", "method": "tracer", "density": 1200, "diameter": 1e-4 } ],
       "sources": [ { "species": "dye", "min": [0.2, 0.5, 0], "max": [0.8, 0.9, 0.03125],
                      "count": 2000 } ],
