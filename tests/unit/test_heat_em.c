@@ -141,11 +141,6 @@ static int find_module(HemWorld *w, const char *name) {
     return -1;
 }
 
-static double er_power_now(HemWorld *w, int em) {
-    HemEmReport r;
-    return hem_em_module_report(w, em, &r) == 0 ? r.power : NAN;
-}
-
 static void test_microwave_slab(void) {
     const double e0 = 1000.0;
     char json[8192];
@@ -192,17 +187,21 @@ static void test_microwave_slab(void) {
     CHECK(fabs(rise - rise_want) < 0.03 * rise_want);
     /* the RMS electric field in front of the slab against the standing wave of the incident and
      * reflected waves: each cell holds the mean of E_x^2 over its four x edges, two at the
-     * cell's lower z face and two at its upper */
+     * cell's lower z face and two at its upper. The difference is taken relative to the
+     * incident RMS amplitude, since near the standing wave's minima the field itself is small. */
     const int fe = hem_world_find_field(w, "em.e_rms");
     const int fj = hem_world_find_field(w, "em.j_rms");
-    CHECK(fe >= 0 && fj >= 0);
-    if (fe >= 0 && fj >= 0) {
+    const int fl = hem_world_find_field(w, "em.loss_density");
+    CHECK(fe >= 0 && fj >= 0 && fl >= 0);
+    if (fe >= 0 && fj >= 0 && fl >= 0) {
         const float *erms = hem_world_field_data(w, fe);
         const float *jr = hem_world_field_data(w, fj);
+        const float *qd = hem_world_field_data(w, fl);
         HemFieldInfo fi;
         hem_world_field_info(w, fe, &fi);
         const HemGridSpec *g = hem_world_region_grid(w, fi.region);
         const size_t nc = (size_t)g->n[0] * g->n[1] * g->n[2];
+        const double inc = e0 / sqrt(2.0);
         double worst = 0.0, worst_z = 0.0, cross = 0.0;
         int compared = 0;
         for (unsigned k = 0; k < g->n[2]; ++k) {
@@ -214,30 +213,46 @@ static void test_microwave_slab(void) {
             const double a = standing_wave(F0, z - 0.5 * g->cell[2], 0.06);
             const double b = standing_wave(F0, z + 0.5 * g->cell[2], 0.06);
             const double want_rms = e0 * sqrt(0.25 * (a * a + b * b));
-            const double rel_e = fabs(erms[q] - want_rms) / want_rms;
+            const double rel_e = fabs(erms[q] - want_rms) / inc;
             if (rel_e > worst) {
                 worst = rel_e;
                 worst_z = z;
             }
-            cross = fmax(cross, fmax(erms[nc + q], erms[2 * nc + q]) / want_rms);
+            cross = fmax(cross, fmax(erms[nc + q], erms[2 * nc + q]) / inc);
             CHECK(jr[q] == 0.0f); /* vacuum carries no current */
             ++compared;
         }
         printf("  slab: RMS E_x in front of the slab against the standing wave at %d cells: "
-               "largest difference %.2e (z = %.4f m); E_y, E_z at most %.1e of it\n",
+               "largest difference %.2e of the incident RMS field (z = %.4f m); E_y, E_z at "
+               "most %.1e of it\n",
                compared, worst, worst_z, cross);
         CHECK(compared >= 15);
         CHECK(worst < 0.03);
         CHECK(cross < 1e-3);
-        /* inside the slab the loss current is sigma E: J_x^2 / sigma summed over the slab is
-         * the absorbed power, within the edge-to-cell averaging */
-        double pj = 0.0;
-        for (size_t q = 0; q < nc; ++q) {
-            pj += (double)jr[q] * jr[q] / SIGMA * g->cell[0] * g->cell[1] * g->cell[2];
+        /* inside the slab, away from its faces, each cell's loss is sigma times the sum of its
+         * mean squares: J_rms^2 / sigma summed over the components is the loss density */
+        double worst_j = 0.0;
+        int inner = 0;
+        for (unsigned k = 0; k < g->n[2]; ++k) {
+            const double z = g->origin[2] + (k + 0.5) * g->cell[2];
+            if (z < 0.0615 || z > 0.0785) {
+                continue;
+            }
+            for (size_t q = (size_t)g->n[0] * g->n[1] * k; q < (size_t)g->n[0] * g->n[1] * (k + 1);
+                 ++q) {
+                double s2 = 0.0;
+                for (int c = 0; c < 3; ++c) {
+                    s2 += (double)jr[c * nc + q] * jr[c * nc + q] / SIGMA;
+                }
+                worst_j = fmax(worst_j, fabs(s2 - qd[q]) / qd[q]);
+                ++inner;
+            }
         }
-        printf("  slab: sum of J_rms^2 / sigma over the slab %.6g W, absorbed %.6g W (%.2e)\n", pj,
-               er_power_now(w, em), (pj - er_power_now(w, em)) / er_power_now(w, em));
-        CHECK(fabs(pj - er_power_now(w, em)) < 0.03 * er_power_now(w, em));
+        printf("  slab: J_rms^2 / sigma against the loss density at %d cells inside the slab: "
+               "largest relative difference %.2e\n",
+               inner, worst_j);
+        CHECK(inner > 200);
+        CHECK(worst_j < 1e-5);
     }
     hem_world_destroy(w);
 }
