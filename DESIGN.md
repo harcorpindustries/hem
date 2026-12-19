@@ -2111,6 +2111,17 @@ cathodes their direction).
   label-2 chevron (`hem_ui_combo_chevron`), not Nuklear's triangle.
 - **Sliders:** a 4 px bar that fills in accent, with a 14 px title-colour knob that turns
   white on hover and accent while dragged.
+- **The Slice slider** (Display, `hem_ui_slider_cells`): a press anywhere on it takes the knob
+  there; while it is dragged the knob follows the pointer exactly and the plane is the cell
+  nearest to it (rounded), so the plane never trails the pointer by a cell, and on release the
+  knob settles on that cell. (Nuklear's own slider moves only by whole steps once the pointer
+  is a step's width from the knob's centre, so its knob trailed the pointer by up to a cell
+  and fell further behind on planes with more cells: the XZ and YZ planes of the demo, 141,
+  against XY's 81.) While it is dragged during a run the recording keeps to its plane (the
+  playback bar stays, offering Recorded plane) and starts again on the plane reached when the
+  slider is let go. `gui.slice_drag_planes_slice` and `_3d` drag it by a scripted pointer on
+  each plane and fail if it leaves the pointer's cell, the bar goes, or a plane drags slower
+  than XY.
 
 ### Property editors
 
@@ -2394,7 +2405,7 @@ layout, preferences and which objects are hidden in the 3D view.
 up to 600 frames spread over the run, at most 256 MiB of GPU memory) so a run can be
 replayed and scrubbed. The solver only runs forward; the timeline replays what was recorded.
 Rebuilding the grid, resetting, or moving the plane while the solver runs starts a new
-recording. Looking at another plane of a paused or finished run keeps it: the bar comes back
+recording (a drag of the Slice slider starts it once, when it is let go). Looking at another plane of a paused or finished run keeps it: the bar comes back
 with the recording when the view returns to its plane.
 
 - **Bar:** one 40 px row of glass (a panel over the viewport, no shadow) along the bottom of
@@ -2416,7 +2427,11 @@ with the recording when the view returns to its plane.
   menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
   right a **Live** status tag (white, pulsing while the solver runs) or, while replaying, a
   **Live** button that returns to the current fields; 16 px, a 1 px divider, 16 px, and the
-  **Focus on the working area** button (maximise; restore while in the mode), the row's last.
+  **Focus on the working area** button (maximise; restore while in the mode), the row's last,
+  drawn whenever the bar is: the row has room for 16 controls (it holds 13 at most, with
+  Recorded plane), and `gui.timeline_button_*` check the button lies inside the bar on the
+  recorded plane, another plane, replaying and in and out of focus mode, at 900 to 2560 px
+  wide and 1x to 2x, in the slice and the 3D view.
   Views without the bar reach the mode from View > Focus on the working area and
   Cmd/Ctrl+Shift+F. The row is padded 8 px. When it is too
   narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing

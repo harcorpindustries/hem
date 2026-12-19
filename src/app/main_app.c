@@ -91,6 +91,7 @@ typedef struct AppArgs {
     double welcome_time;       /* --welcome-time S: the welcome background at S s (< 0: 0) */
     int welcome_motion;        /* --welcome-motion: it moves without the focus too (CI) */
     int drag_slice;            /* --drag-slice: a scripted Slice drag during a run, timed */
+    int drag_pointer;          /* --drag-slice-pointer: the drag by the pointer on the slider */
     int no_drag_budget;        /* --no-drag-budget: without the drag's frame budget (to compare) */
     int ui_size;               /* --ui-size PCT: the interface size for this run */
     int brand_check;           /* --brand-check: check the wordmark's size and room (CI) */
@@ -107,6 +108,7 @@ typedef struct AppArgs {
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
     int focus_toggle_test;     /* --focus-toggle-test: focus mode in and out, every way */
     int gizmo_test;            /* --gizmo-test: the 3D view's gizmo and column, by the pointer */
+    int tl_button_check;       /* --timeline-button-check: the focus button always on the bar */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
     int activity_test;         /* --activity-test: the run activity held and released (CI) */
@@ -129,12 +131,18 @@ static void usage(void) {
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --timeline-marks      with --smoke-test: a loop and three markers on the timeline\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
+        "  --drag-slice-pointer  ... the drag by the pointer on the Display slider; fail if it\n"
+        "                        leaves the pointer's cell or the playback bar goes (CI)\n"
         "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
         "                        the plane and come back; fail if the playback bar goes (CI)\n"
         "  --size-slider-test    open Settings > Appearance on the default settings (the saved\n"
         "                        ones are not read or written), drag the Interface size\n"
         "                        slider, use the sheet's controls and Cmd/Ctrl + and -, then\n"
         "                        exit, non-zero if any did not take effect (CI)\n"
+        "  --timeline-button-check with --smoke-test (at least 150 frames): every frame the\n"
+        "                        playback bar is drawn, its focus button must be inside it, on\n"
+        "                        the recorded plane, another plane, replaying, in and out of\n"
+        "                        focus mode; non-zero if not (CI)\n"
         "  --gizmo-test          with --smoke-test (at least 80 frames) and --view 3d: click the\n"
         "                        gizmo's ends (and the one already looked from), drag it,\n"
         "                        and the Orthographic button; non-zero if one did not act (CI)\n"
@@ -427,8 +435,13 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->focus_toggle_test = 1;
         } else if (strcmp(s, "--gizmo-test") == 0) {
             a->gizmo_test = 1;
+        } else if (strcmp(s, "--timeline-button-check") == 0) {
+            a->tl_button_check = 1;
         } else if (strcmp(s, "--drag-slice") == 0) {
             a->drag_slice = 1;
+        } else if (strcmp(s, "--drag-slice-pointer") == 0) {
+            a->drag_slice = 1;
+            a->drag_pointer = 1;
         } else if (strcmp(s, "--no-drag-budget") == 0) {
             a->no_drag_budget = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
@@ -3087,6 +3100,10 @@ static int drag_script_active(const App *app, const AppArgs *args) {
     return args->drag_slice && app->frame >= DRAG_0 && app->frame < DRAG_1;
 }
 
+static void fake_move(App *app, double fx, double fy);
+static int g_drag_checked, g_drag_missed,
+    g_drag_nobar; /* --drag-slice-pointer: frames, off the pointer */
+
 static void drag_script(App *app, const AppArgs *args) {
     if (!drag_script_active(app, args) || !app->sim.has_setup) {
         return;
@@ -3094,8 +3111,55 @@ static void drag_script(App *app, const AppArgs *args) {
     const HemFdtdSetup *g = &app->sim.setup;
     const int ax = app->w->view.axis;
     const int n = (int)(ax == 0 ? g->nx : (ax == 1 ? g->ny : g->nz));
-    const int k = (int)(app->frame - DRAG_0) % (2 * (n > 1 ? n - 1 : 1));
-    app->w->view.index = k < n ? k : 2 * (n - 1) - k; /* snapped to cells, as the slider is */
+    /* by the pointer it starts where the slider's knob is (a press on the knob drags it),
+     * the scripted index from cell 0 */
+    static int start = -1;
+    if (start < 0) {
+        start = args->drag_pointer ? app->w->view.index : 0;
+    }
+    const int k = (int)(app->frame - DRAG_0 + start) % (2 * (n > 1 ? n - 1 : 1));
+    const int want = k < n ? k : 2 * (n - 1) - k;
+    if (!args->drag_pointer) {
+        app->w->view.index = want; /* snapped to cells, as the slider is */
+        return;
+    }
+    /* --drag-slice-pointer: the pointer, scripted, holds the Display section's Slice slider
+     * and moves along it, a cell a frame, through the same input path as a hand */
+    const HemRect r = app->w->r_slice_slider;
+    if (r.w <= 0.0f) {
+        return;
+    }
+    /* the slider follows the pointer: the cell asked for last frame is the one shown now */
+    /* (moved here this frame, the pointer reaches the UI in the next frame's input, which the
+     * slider takes as the panels are built; a paced frame that only steps the solver can add
+     * one more: one of the last three cells asked must be the one shown) */
+    static int asked[3] = {-1, -1, -1};
+    if (asked[0] >= 0 && app->frame > DRAG_0 + 3) {
+        ++g_drag_checked;
+        const int i = app->w->view.index;
+        if (i != asked[0] && i != asked[1] && i != asked[2]) {
+            ++g_drag_missed;
+            if (g_drag_missed <= 5) {
+                HEM_INFO("slice drag: frame %ld shows cell %d, the pointer asked for %d",
+                         app->frame, i, asked[2]);
+            }
+        }
+    }
+    asked[0] = asked[1];
+    asked[1] = asked[2];
+    asked[2] = want;
+    if (app->frame > DRAG_0 + 3 && app->w->r_timeline.w <= 0.0f) {
+        ++g_drag_nobar; /* the playback bar went away under the drag */
+    }
+    const double cur = app->w->nk->style.slider.cursor_size.x;
+    const double t = n > 1 ? (double)want / (double)(n - 1) : 0.0;
+    fake_move(app, r.x + 0.5 * cur + t * (r.w - cur), r.y + 0.5 * r.h);
+    if (app->frame == DRAG_0) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (app->frame == DRAG_1 - 1) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+        app->w->mouse_fake = 0;
+    }
 }
 
 static int cmp_double(const void *a, const void *b) {
@@ -3133,6 +3197,16 @@ static void drag_time(App *app, const AppArgs *args, int last, int *rc) {
     const int nb = DRAG_BASE1 - DRAG_BASE0;
     const double b50 = pct(base, nb, 0.5), b95 = pct(base, nb, 0.95);
     const double d50 = pct(drag, DRAG_N, 0.5), d95 = pct(drag, DRAG_N, 0.95);
+    if (args->drag_pointer) {
+        HEM_INFO("slice drag: the slider was off the pointer in %d of %d frames; the playback "
+                 "bar was gone in %d",
+                 g_drag_missed, g_drag_checked, g_drag_nobar);
+        if (g_drag_checked < DRAG_N / 2 || g_drag_missed > 0 || g_drag_nobar > 0) {
+            HEM_FAIL("slice drag: the slider must follow the pointer to the cell and the playback "
+                     "bar stay on screen through the drag");
+            *rc = 1;
+        }
+    }
     HEM_INFO("slice drag%s: running %.1f ms median, %.1f ms p95; dragging %.1f ms median, "
              "%.1f ms p95 (%d steps per frame, %.0f Mcell/s)",
              args->no_drag_budget ? " (no frame budget)" : "", b50, b95, d50, d95,
@@ -3141,6 +3215,19 @@ static void drag_time(App *app, const AppArgs *args, int last, int *rc) {
         HEM_FAIL("slice drag: p95 frame time %.1f ms while dragging (running %.1f ms)", d95, b95);
         *rc = 1;
     }
+}
+
+/* The frame's recording. While the Slice slider is dragged the recording keeps to the plane
+ * it has (the bar stays, with Recorded plane), instead of starting again at every cell the
+ * knob passes and leaving the bar off for the whole drag; let go, it starts on the plane
+ * reached, as any move of the plane during a run does. */
+static void timeline_capture(App *app) {
+    const HemTimeline *tl = &app->tl;
+    if (app->w->slice_dragging && tl->count > 0 && tl->axis >= 0) {
+        hem_timeline_capture(&app->tl, &app->sim, tl->axis, tl->index);
+        return;
+    }
+    hem_timeline_capture(&app->tl, &app->sim, app->w->view.axis, app->w->view.index);
 }
 
 /* hem --size-slider-test (gui.size_slider, with --sheet settings:1): the pointer, scripted,
@@ -3474,6 +3561,53 @@ static int gizmo_test(App *app) {
             HEM_FAIL("gizmo test: step %ld changed the projection", k + 1);
             ++fails;
         }
+    }
+    return 0;
+}
+
+/* hem --timeline-button-check (gui.timeline_button_*): every frame the playback bar is on
+ * screen its last control, Focus on the working area, must be drawn and lie inside it (the
+ * bar's row once ran out of widget slots and put it on a row of its own, under the bar, so
+ * the divider ended in empty space). On the way the bar's states change: the recorded plane
+ * (frames up to 60), another plane, so Recorded plane is shown (60), replaying, so Live is a
+ * button (80), focus mode on (100) and off (120). Returns the failures at the end. */
+static int timeline_button_check(App *app, int frames) {
+    static int fails, checked, logged;
+    const long f = app->frame;
+    if (f == 50 && app->sim.state == HEM_SIM_RUNNING) {
+        hem_sim_toggle_run(&app->sim);          /* paused: another plane keeps the recording */
+    } else if (f == 60 && app->sim.has_setup) { /* another plane: the bar offers Recorded plane */
+        app->w->view.axis = (app->w->view.axis + 1) % 3;
+        hem_app_default_view(app);
+    } else if (f == 80 && app->tl.count > 1) { /* replaying: Live becomes a button */
+        hem_timeline_seek(&app->tl, app->tl.count / 2);
+    } else if (f == 100 || f == 120) {
+        hem_app_toggle_focus(app);
+    }
+    const HemRect t = app->w->r_timeline, b = app->w->r_focus_btn;
+    if (t.w > 0.0f) {
+        ++checked;
+        const int inside = b.w > 0.0f && b.x >= t.x - 0.5f && b.y >= t.y - 0.5f &&
+                           b.x + b.w <= t.x + t.w + 0.5f && b.y + b.h <= t.y + t.h + 0.5f;
+        if (!inside) {
+            ++fails;
+            if (++logged <= 5) {
+                HEM_FAIL("timeline button check: frame %ld: the focus button [%.0f %.0f %.0f %.0f] "
+                         "is not inside the bar [%.0f %.0f %.0f %.0f]",
+                         f, (double)b.x, (double)b.y, (double)b.w, (double)b.h, (double)t.x,
+                         (double)t.y, (double)t.w, (double)t.h);
+            }
+        }
+    }
+    if (f == frames - 1) {
+        const int want_bar = app->w->view_mode == 0 || app->w->view_mode == 3;
+        HEM_INFO("timeline button check: %d frames with the bar, %d without the button inside it",
+                 checked, fails);
+        if (want_bar && checked < 20) {
+            HEM_FAIL("timeline button check: the bar was drawn in only %d frames", checked);
+            return 1;
+        }
+        return fails > 0 ? 1 : 0;
     }
     return 0;
 }
@@ -7890,7 +8024,7 @@ static void modal_frame(App *app) {
     hem_world_run_frame(&app->world);
     hem_particles_update(&app->part, &app->sim,
                          app->show_particles && (app->w->view_mode == 0 || app->w->view_mode == 3));
-    hem_timeline_capture(&app->tl, &app->sim, app->w->view.axis, app->w->view.index);
+    timeline_capture(app);
     hem_slice_update(app->w->slice, &app->sim, &app->w->view, app->w->cursor_u, app->w->cursor_v,
                      &app->tl);
     if (app->w->view_mode == 3 && app->prefs.volume.mode != HEM_VOLUME_OFF) {
@@ -8845,7 +8979,7 @@ int main(int argc, char **argv) {
             hem_particles_update(&app.part, &app.sim,
                                  app.show_particles &&
                                      (app.w->view_mode == 0 || app.w->view_mode == 3));
-            hem_timeline_capture(&app.tl, &app.sim, app.w->view.axis, app.w->view.index);
+            timeline_capture(&app);
             hem_sim_settle(&app.sim);
             hem_agent_frame(&app);
             hem_prof_end(HEM_PROF_PACED);
@@ -8935,7 +9069,7 @@ int main(int argc, char **argv) {
             const float y = r.y + r.h * (tree ? 0.3f : 0.35f);
             hem_menu_context_open(&app, tree ? HEM_CTX_TREE : HEM_CTX_VIEW, x, y, 0);
         }
-        hem_timeline_capture(&app.tl, &app.sim, app.w->view.axis, app.w->view.index);
+        timeline_capture(&app);
         hem_prof_end(HEM_PROF_TIMELINE);
         hem_prof_begin(HEM_PROF_SLICE);
         hem_slice_update(app.w->slice, &app.sim, &app.w->view, app.w->cursor_u, app.w->cursor_v,
@@ -8996,6 +9130,10 @@ int main(int argc, char **argv) {
             rc = 1;
         }
         if (args.gizmo_test && gizmo_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.tl_button_check && args.smoke_frames > 0 &&
+            timeline_button_check(&app, args.smoke_frames) > 0) {
             rc = 1;
         }
         if (args.timeline_views_test && timeline_views_test(&app, args.smoke_frames) > 0) {

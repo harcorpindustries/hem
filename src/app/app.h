@@ -85,6 +85,8 @@ typedef struct HemWindow {
     int mouse_fake; /* a scripted pointer (tests): fake_x, fake_y in window coords */
     double fake_x, fake_y;
     HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
+    HemRect r_slice_slider;               /* the Display section's Slice slider, as drawn (tests) */
+    int slice_dragging;                   /* that slider is being dragged */
     HemRect r_focus_btn; /* the focus button beside the view tabs, as drawn (tests) */
     HemRect r_plot;      /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];

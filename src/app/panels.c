@@ -2373,7 +2373,14 @@ static void control_panel(App *app) {
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Slice", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         slider_node(ctx, "Slice", &app->w->view.index, 0, (int)nmax[app->w->view.axis] - 1, NULL);
-        nk_slider_int(ctx, 0, &app->w->view.index, (int)nmax[app->w->view.axis] - 1, 1);
+        {
+            const struct nk_rect sb = nk_widget_bounds(ctx);
+            app->w->r_slice_slider = (HemRect){sb.x, sb.y, sb.w, sb.h};
+        }
+        /* the knob follows the pointer, the plane the nearest cell (DESIGN.md, "Inputs,
+         * sliders, combos"); while it is dragged the recording keeps to its plane */
+        hem_ui_slider_cells(ctx, "slice", &app->w->view.index, 0, (int)nmax[app->w->view.axis] - 1,
+                            &app->w->slice_dragging, s);
         char pos[32];
         hem_format_length(g->origin[app->w->view.axis] + app->w->view.index * d[app->w->view.axis],
                           pos, sizeof pos);
@@ -4186,6 +4193,8 @@ static struct {
 } g_tl_menu;
 
 /* Timeline under the field view: play the recorded frames, scrub, or go back to live. */
+#define HEM_TL_ROW_WIDGETS 16 /* the timeline row's widgets at most, with room to spare */
+
 static void timeline_bar(App *app) {
     HemTimeline *tl = &app->tl;
     HemSim *sim = &app->sim;
@@ -4273,7 +4282,9 @@ static void timeline_bar(App *app) {
         const float scrub_w = inner - used;
         const float row_h = S(HEM_UI_TIMELINE_ROW_H);
         const float cy = (h - row_h) * 0.5f; /* row offset inside the window */
-        nk_layout_space_begin(ctx, NK_STATIC, h, 12);
+        /* room for every widget the row can hold (13 with Recorded plane: Nuklear puts one
+         * past the count on a row of its own, under the bar, where it is never seen) */
+        nk_layout_space_begin(ctx, NK_STATIC, h, HEM_TL_ROW_WIDGETS);
         float x = pad;
         const int at = tl->reviewing ? tl->cursor : tl->count - 1;
         nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));

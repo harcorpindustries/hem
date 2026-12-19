@@ -56,6 +56,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- The Focus on the working area button could vanish from the end of the playback bar, leaving
+  the divider before empty space: with Recorded plane shown (another plane of a paused run)
+  and everything else fitting, the row had one control more than the 12 it was laid out for,
+  and Nuklear put the button on a row of its own under the bar, out of sight. In focus mode
+  that took away the way out on screen. The row now has room for all of them.
+- The Slice slider (Display) follows the pointer: its knob tracks the pointer while dragged
+  and the plane is the cell nearest to it. Before, the slider moved by whole cells only once
+  the pointer was a cell's width from the knob, so the knob trailed and jumped, most on the
+  planes with more cells (the demo's XZ and YZ, 141 cells, against XY's 81: off the pointer's
+  cell in 109 and 94 of 116 frames of a scripted drag, XY in 72; now 0 on every plane).
+- Dragging the Slice slider during a run no longer hides the playback bar for the whole drag:
+  the recording keeps to its plane while the slider is held and starts again on the new plane
+  when it is let go (before, it started again at every cell and the bar was off in 115 of 116
+  frames; now 0).
 - Focus on the working area: leaving it always shows the panels again. In 1.12.0, anything
   that saved the preferences while the mode was on (changing the 3D volume, a splitter, the
   interface size, ...) wrote the hidden panels to `prefs.txt`, so the next launch started

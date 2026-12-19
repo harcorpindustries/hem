@@ -1145,6 +1145,29 @@ if(HEM_BUILD_APP)
   # a Slice drag during a run: frame times against the same run without the drag; fails when
   # the drag's p95 is over 33 ms and 1.5 times the running baseline (main_app.c, drag_time);
   # the _before run reports the same without the drag's frame budget, for comparison
+  # the playback bar's last control, Focus on the working area, is drawn inside the bar in
+  # every state (recorded plane, another plane, replaying, in and out of focus mode), at
+  # window widths 900 to 2560 and scales 1x to 2x, in the slice and the 3D view; and nothing
+  # is checked where a view has no bar (photons)
+  foreach(case 900x640:1 1280x800:1 1600x900:1 2560x1440:1 900x640:1.5 1600x900:1.5 1280x800:2
+               1600x900:2)
+    string(REPLACE ":" ";" _c ${case})
+    list(GET _c 0 _size)
+    list(GET _c 1 _scale)
+    foreach(view slice 3d)
+      add_test(NAME gui.timeline_button_${view}_${_size}_${_scale}x
+               COMMAND hem --smoke-test 150 --smoke-steps 6 --size ${_size} --scale ${_scale}
+                       --view ${view} --timeline-button-check)
+      set_tests_properties(gui.timeline_button_${view}_${_size}_${_scale}x PROPERTIES LABELS
+                           "gui" TIMEOUT 600 ENVIRONMENT
+                           "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    endforeach()
+  endforeach()
+  add_test(NAME gui.timeline_button_photons
+           COMMAND hem --smoke-test 150 --smoke-steps 6 --size 1600x900 --view photons
+                   --timeline-button-check)
+  set_tests_properties(gui.timeline_button_photons PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.slice_drag
            COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
   # the glass's frame cost: the same timing in the slice and the 3D view, glass on and drawn
@@ -1460,6 +1483,16 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the Slice slider dragged by the pointer on YZ, XZ and XY, in the slice and the 3D
+    # view: it follows the pointer to the cell, the playback bar stays, and no plane drags
+    # slower than XY (tests/gui/slice_drag_planes.py)
+    foreach(view slice 3d)
+      add_test(NAME gui.slice_drag_planes_${view}
+               COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/slice_drag_planes.py
+                       $<TARGET_FILE:hem> ${view})
+      set_tests_properties(gui.slice_drag_planes_${view} PROPERTIES LABELS "gui" TIMEOUT 900
+                           ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    endforeach()
     # the 3D view's navigation over MCP: look_from, projection, frame, grid, and the gizmo
     # and its column through the UI tree (their names, the flip, Orthographic)
     add_test(NAME gui.agent_view3d
