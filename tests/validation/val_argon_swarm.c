@@ -28,10 +28,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define NGAS 8.8e22 /* atoms per m^3 (2.7 Torr at 300 K): about 0.1 null-collision tests per step  \
-                     */
-#define N_E 2000    /* macro-electrons */
-#define TD  1e-21   /* V m^2 */
+/* gas atoms per m^3 (2.7 Torr at 300 K): about 0.1 null-collision tests per step */
+#define NGAS 8.8e22
+#define N_E  2000  /* macro-electrons */
+#define TD   1e-21 /* V m^2 */
 
 /* Nakamura and Kurachi (1988), 300 K: E/N (Td), W (m/s) */
 static const double k_nk_en[] = {0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 30.0, 50.0};

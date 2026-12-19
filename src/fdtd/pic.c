@@ -17,6 +17,19 @@
 
 #define PIC_PI 3.14159265358979323846
 
+/* collisions with the gas: the pairs ionisation makes in one part of the threaded test */
+typedef struct HemPicPair {
+    long parent;
+    double v_new[3], v_ion[3]; /* m/s */
+} HemPicPair;
+
+typedef struct HemPicCollPart {
+    HemPicPair *pairs;
+    long n, cap;
+    HemPicCollisions sum;
+} HemPicCollPart;
+
+
 /* hit[] value: absorbed() still to be evaluated (serially) */
 #define PIC_HIT_LATER (-3)
 /* below this many particles the push stays on one thread (unless HEM_THREADS is set) */
@@ -1194,17 +1207,6 @@ static int advance_threaded(HemPic *p, const float *E, const float *H, float *J)
 /* ---- collisions with the gas (pic/mcc_setup.h): the test of each particle in parallel, the
  * pairs ionisation makes added afterwards in particle order, so the store's order and the
  * random numbers (keyed by index and step) do not depend on the thread count */
-
-typedef struct HemPicPair {
-    long parent;
-    double v_new[3], v_ion[3]; /* m/s */
-} HemPicPair;
-
-typedef struct HemPicCollPart {
-    HemPicPair *pairs;
-    long n, cap;
-    HemPicCollisions sum;
-} HemPicCollPart;
 
 typedef struct CollideWork {
     HemPic *p;
