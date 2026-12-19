@@ -71,6 +71,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Opening a modal structures scene held the app for a minute or more: the module finds the
+  modes when it is set up, and each of the subspace iteration's ([Bathe and Wilson 1972](docs/standards.md#subspace-iteration)) solves with `K + s M` ran
+  conjugate gradients, thousands of iterations on a thin plate. The app's Structures example
+  (`examples/world/struct_plate_modes.json`) took 88 s to open on an Apple M3 Pro, and
+  `gui.agent_struct` under the coverage build took up to 240 s to start its agent link. Bodies
+  whose band fits (at most 128 MB, 2e10 operations) now factor `K + s M` once (banded
+  Cholesky) and solve directly: the plate's modes take 1.1 s instead of 51.6 s, the same
+  frequencies to 1e-8 relative (`unit.struct_static` `test_modes_direct`, which also checks
+  the factorisation is used). [MCP 2026-07-28](docs/standards.md#mcp) `struct_report` gives `modal.linear_solver`
+  (`banded_cholesky` or `pcg`).
 - View > Full screen could make the app hang on macOS: it used a monitor mode that switched
   the display's video mode (a display reconfiguration, seconds long, and a Retina display
   dropped to a 1x mode). On macOS full screen is now the system's own, as the window's
