@@ -240,6 +240,22 @@ static void trim(char *s) {
     memmove(s, s + i, n - i + 1);
 }
 
+/* Numbers at the start of s, separated by spaces or tabs: how many were read (at most n). */
+static int numbers(const char *s, double *out, int n) {
+    int k = 0;
+    const char *p = s;
+    while (k < n) {
+        char *end = NULL;
+        const double v = strtod(p, &end);
+        if (end == p) {
+            break;
+        }
+        out[k++] = v;
+        p = end;
+    }
+    return k;
+}
+
 static int is_dashes(const char *s) {
     return strncmp(s, "-----", 5) == 0;
 }
@@ -285,7 +301,7 @@ int mcc_parse_lxcat(const char *text, const char *target, MccSpecies *s, char *e
         }
         const int want = !target || strcmp(first, target) == 0;
         double param = 0.0;
-        if (sscanf(par, "%lf", &param) != 1) {
+        if (numbers(par, &param, 1) != 1) {
             return perr(err, n, "line %d: no number on the parameter line of a %s block", lineno,
                         k_words[w].word);
         }
@@ -305,9 +321,11 @@ int mcc_parse_lxcat(const char *text, const char *target, MccSpecies *s, char *e
             if (is_dashes(line)) {
                 break;
             }
-            double e, sg;
-            if (sscanf(line, "%lf %lf", &e, &sg) != 2 || !isfinite(e) || !isfinite(sg) ||
-                sg < 0.0 || e < 0.0 || (pr.n > 0 && !(e > pr.e[pr.n - 1]))) {
+            double row[2] = {0.0, 0.0};
+            const int got = numbers(line, row, 2);
+            const double e = row[0], sg = row[1];
+            if (got != 2 || !isfinite(e) || !isfinite(sg) || sg < 0.0 || e < 0.0 ||
+                (pr.n > 0 && !(e > pr.e[pr.n - 1]))) {
                 return perr(err, n,
                             "line %d: a table row is not 'energy cross-section' with "
                             "increasing energies and non-negative values",
