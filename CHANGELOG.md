@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
 - A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
   Orthographic", "User view · Perspective") and the grid's spacing.
+- Projects can keep their undo history (`history.json`, docs/hem-format.md): Settings >
+  Projects > Keep the undo history when saving, or `project_save` with `history` true; off by
+  default, so a shared project holds none of your past edits. The project reopens with its
+  undo steps when they lead exactly to the saved scene; otherwise it opens without them, with
+  a warning. Projects without it open as before.
 - Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
   now has a project capability (Core, Modelling, Electronics, Drawings, Project management,
   each physics, World, Generate, Content), a category, an undo label, a default shortcut,
@@ -54,6 +59,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- One undo history for the app and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) (PLAN.md C0.2, docs/suite/cad.md
+  "History"): each step now keeps the change (a pair of JSON ([RFC 8259](docs/standards.md#json)) merge patches), its label, the
+  operator calls that made it, where it came from, when, and the step it follows, instead of
+  a copy of the whole scene. Edit > Undo and Redo name the step ("Undo Set world end time",
+  "Redo Add object plate"). The app's limit of 100 steps is replaced by a memory budget,
+  Settings > Projects > Undo memory (256 MiB by default; MCP `app_control` action `history`
+  `budget_bytes`; hem-mcp `--max-history`): past it the oldest steps are folded away. A
+  one-value edit costs 238 bytes instead of a whole copy of the scene (986 to 1586 bytes on
+  the examples measured). An agent's edit of the app's
+  scene is a step of the app's own history under its operator's label, and MCP `undo` on the
+  app's scene undoes it there. MCP `history` returns each step's label, id, parent, time,
+  site, operators and size, and the bytes held against the budget.
 - The view tabs moved to the top left of the view, in every view; the top-right corner stays
   free (in 3D for the gizmo). The field header sits right of them, the results views' titles
   too.

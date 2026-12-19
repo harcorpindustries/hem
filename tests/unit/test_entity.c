@@ -110,7 +110,7 @@ static int count(const cJSON *o, const char *key) {
 
 static void test_entity_round_trip(void) {
     cJSON *doc = cJSON_Parse(k_doc), *first = cJSON_Duplicate(doc, 1);
-    HemDocHistory *h = hem_doc_history_new(16);
+    HemDocHistory *h = hem_doc_history_new(0);
     CHECK(world_cells_x(doc) == 0); /* a world with no region yet */
 
     /* 1. give the plate a physics aspect: a region on its bounds, a heat source and a heat

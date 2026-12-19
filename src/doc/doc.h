@@ -139,26 +139,74 @@ int hem_operator_run(const HemOperator *op, cJSON *doc, const cJSON *params, cJS
 int hem_operator_run_ctx(const HemOperator *op, cJSON *doc, const cJSON *params, cJSON *result,
                          const HemOpContext *ctx, char *err, size_t err_size);
 
-/* ------------------------------------------------------------------ history */
+/* ------------------------------------------------------------------ history (history.c) */
 
+/* One history for the app and hem-mcp (docs/suite/cad.md, "History"). Each step keeps what made
+ * it (label, operator calls, site, time), the id of the step it follows, and the RFC 7386 merge
+ * patches that redo and undo it. Its memory is counted in bytes: past the budget the oldest
+ * steps are folded into a base snapshot, so the history never holds more than the budget. */
 typedef struct HemDocHistory HemDocHistory;
 
-HemDocHistory *hem_doc_history_new(int max_steps);
+#define HEM_DOC_HISTORY_BUDGET ((size_t)256 << 20) /* bytes: 256 MiB */
+
+/* What made a step: its label ("Add line"), the operator calls ([{op, params}]; NULL when the
+ * step was picked up from a direct edit) and the site that made it ("app", "mcp"). */
+typedef struct HemDocStepInfo {
+    const char *label;
+    const cJSON *calls;
+    const char *site;
+} HemDocStepInfo;
+
+/* A history kept within budget_bytes (0: HEM_DOC_HISTORY_BUDGET). */
+HemDocHistory *hem_doc_history_new(size_t budget_bytes);
 void hem_doc_history_free(HemDocHistory *h);
 void hem_doc_history_clear(HemDocHistory *h);
+/* Change the budget, folding at once what no longer fits (0: the default). */
+void hem_doc_history_set_budget(HemDocHistory *h, size_t budget_bytes);
+size_t hem_doc_history_budget(const HemDocHistory *h);
+/* Bytes held: every step's patches, calls and record, and the base snapshot. */
+size_t hem_doc_history_bytes(const HemDocHistory *h);
+/* Steps folded into the base since the history began. */
+int hem_doc_history_folded(const HemDocHistory *h);
+/* The document before the oldest step kept, as compact JSON (NULL when it is not known). */
+const char *hem_doc_history_base(const HemDocHistory *h);
+/* Pin the site number in the high half of every step id (tests; otherwise random). */
+void hem_doc_history_set_seed(HemDocHistory *h, unsigned seed);
 /* Record a step from the document before and after (nothing when they are equal). Later
- * (undone) steps are dropped. */
+ * (undone) steps are dropped. 0, or -1 when out of memory. */
+int hem_doc_history_record_step(HemDocHistory *h, const HemDocStepInfo *info, const cJSON *before,
+                                const cJSON *after);
 int hem_doc_history_record(HemDocHistory *h, const char *label, const cJSON *before,
                            const cJSON *after);
 int hem_doc_history_can_undo(const HemDocHistory *h);
 int hem_doc_history_can_redo(const HemDocHistory *h);
-/* The patch that undoes / redoes the current step (owned by the history), and its label; the
- * caller applies it and then calls hem_doc_history_moved. NULL when there is nothing. */
+/* The label of the step Undo (undo 1) or Redo (undo 0) would take, or NULL. */
+const char *hem_doc_history_label(const HemDocHistory *h, int undo);
+/* The patch that undoes / redoes the current step (owned by the history, valid until the next
+ * call), and its label; the caller applies it and then calls hem_doc_history_moved. NULL when
+ * there is nothing. */
 const cJSON *hem_doc_history_undo_patch(const HemDocHistory *h, const char **label);
 const cJSON *hem_doc_history_redo_patch(const HemDocHistory *h, const char **label);
 void hem_doc_history_moved(HemDocHistory *h, int undo);
-/* Steps as JSON [{label, done}], oldest first (caller deletes). */
+/* Steps as JSON [{label, done, id, parent, time, site, ops, bytes}], oldest first (caller
+ * deletes). */
 cJSON *hem_doc_history_json(const HemDocHistory *h);
+/* {steps, position, can_undo, can_redo, undo_label, redo_label, bytes, budget_bytes, folded}:
+ * what MCP `history` and app_control answer (caller deletes). */
+cJSON *hem_doc_history_summary(const HemDocHistory *h);
 int hem_doc_history_position(const HemDocHistory *h);
+int hem_doc_history_count(const HemDocHistory *h);
+/* The history as the .hem chunk history.json keeps it (docs/hem-format.md): every step with its
+ * patches and calls, and the position (caller deletes). With max_bytes (0: no limit) the
+ * oldest steps are left out until it fits. */
+cJSON *hem_doc_history_save(const HemDocHistory *h, size_t max_bytes);
+/* Replace h's steps with a saved history whose current document is doc. The steps must lead
+ * to exactly doc (undo back to the base, redo forward again), else it is refused and h is
+ * unchanged. 0, or -1 with the reason. */
+int hem_doc_history_load(HemDocHistory *h, const cJSON *saved, const cJSON *doc, char *err,
+                         size_t err_size);
+/* A label for a change picked up from a direct edit, from what changed: "Add object plate",
+ * "Set world end time", "Rename plate to lid", "Edit materials". */
+void hem_doc_change_label(const cJSON *before, const cJSON *after, char *out, size_t out_size);
 
 #endif
