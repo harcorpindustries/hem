@@ -776,7 +776,14 @@ int hem_features_regenerate(cJSON *doc, char *err, size_t n) {
     HemOptionSet **sets = (HemOptionSet **)calloc((size_t)count, sizeof *sets);
     int *order = (int *)malloc((size_t)count * 2 * sizeof *order);
     HemGraph *g = hem_graph_new();
-    int rc = bodies && sets && order && g ? 0 : ferr(err, n, "out of memory");
+    if (!bodies || !sets || !order || !g) {
+        free(bodies);
+        free(sets);
+        free(order);
+        hem_graph_free(g);
+        return ferr(err, n, "out of memory");
+    }
+    int rc = 0;
     char why[512];
     /* check every call, and find what it reads and writes (with the document as it is) */
     for (int i = 0; rc == 0 && i < count; ++i) {
