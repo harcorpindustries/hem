@@ -37,7 +37,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
   narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
   `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
-
 - A `photons` reference workload in `bench_workloads`: the double slit (`examples/double_slit.json`)
   runs on the GPU with its photon detector, then the detector's CPU stages are timed one by one
   (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV ([RFC 4180](docs/standards.md#csv)) export), each with the
