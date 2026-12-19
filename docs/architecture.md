@@ -80,6 +80,27 @@ the data to keep in sync. The graph is kept whole in three ways:
    before it is stored. A document with a reference to nothing (a region naming a removed
    object, a coupling naming a missing module) is refused, and nothing changes.
 
+The graph also exists as a data structure, `src/doc/graph.c` (`HemGraph`). `hem_graph_from_doc`
+builds it from a scene document with the option schema: every reference option (a region's
+`entity`, a module's `region`, a frame's `parent`, any item's `frame`) and every field option
+(the `module.field` of couplings and outputs) is an edge that runs from the item referred to
+towards the item that refers, and so is an object's `material`. Items are nodes named by their path
+(`regions/r1`, `couplings/0`). The graph gives:
+
+- an order in which each item comes after everything it depends on (Kahn's algorithm);
+- cycles, named along their edges (`frames/b -> frames/a -> frames/b`), for the whole graph,
+  for the part below some changed items, and before an edge is added;
+- the dirty set: the changed items and everything downstream, each once, in order;
+- the dependants of an item, which is what a rename must update and a remove must remove.
+  `unit.graph` checks that the dependants of an object are exactly what `entity.remove`
+  removes (its regions, the modules on them, and their couplings and outputs).
+
+The same module evaluates **node graphs** (`HemNodeGraph`): nodes of a kind with typed input
+and output sockets (number, vector, curve, sketch, body, mesh, field, list), linked output to
+input when the types match and no cycle forms. Evaluation runs only the nodes that changed
+and what is downstream of them. The built-in kinds are `number` and `add` for now; sketches,
+fields and features add theirs (docs/suite/cad.md).
+
 The graph will grow as aspects are added: sketches driving parts, boards referencing outlines,
 renders reading simulated fields. The three rules stay the same.
 

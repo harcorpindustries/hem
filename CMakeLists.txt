@@ -187,6 +187,8 @@ set(HEM_CORE_SOURCES
   src/cad/snap.c
   src/doc/capability.c
   src/scene/scene_design.c
+  src/doc/graph.c
+  src/cad/expr.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
