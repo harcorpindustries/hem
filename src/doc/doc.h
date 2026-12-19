@@ -13,6 +13,7 @@
 
 #include <cJSON.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* ------------------------------------------------------------------ JSON helpers */
 
@@ -37,18 +38,103 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
  * same words property.set refuses it with). Empty when there are none; caller deletes. */
 cJSON *hem_doc_warnings(const cJSON *doc);
 
+/* ------------------------------------------------------------------ stable ids */
+
+/* Design items, sketch entities and constraints have an immutable id beside their name
+ * (docs/suite/cad.md, "Identity"): 16 lower-case hex digits, unique in the document, never
+ * reused. The document's "ids" object holds the site's random seed and the next counter value;
+ * a path segment may name a list item by its id as well as by its name or index. */
+#define HEM_DOC_ID_LEN 16
+
+int hem_doc_is_id(const char *s);
+void hem_doc_id_text(uint64_t id, char out[HEM_DOC_ID_LEN + 1]);
+/* Give the document an "ids" object with this seed when it has none. 0 or -1. */
+int hem_doc_ids_init(cJSON *doc, uint64_t seed);
+/* A new id from the document's seed and counter (created with fallback_seed when absent);
+ * the counter advances, so the change is part of the operator's undo step. 0 or -1. */
+int hem_doc_mint_id(cJSON *doc, uint64_t fallback_seed, char out[HEM_DOC_ID_LEN + 1]);
+/* A seed for a new document: from the clock and the process (not for security). */
+uint64_t hem_doc_new_seed(void);
+
 /* ------------------------------------------------------------------ operators */
+
+/* What is selected, as the property paths every editor and MCP use ("objects/plate",
+ * "sketches/Sketch1/entities/L3"). */
+typedef struct HemSelection {
+    const char *const *paths;
+    int count;
+} HemSelection;
+
+/* Operator flags */
+enum {
+    HEM_OPF_INTERNAL = 1, /* not listed for people (the Tools tab, menus, search) */
+    HEM_OPF_MODAL = 2,    /* an interactive tool in the app that ends in one call */
+    HEM_OPF_NO_UNDO = 4   /* reads only: no undo step */
+};
 
 typedef struct HemOperator {
     const char *name; /* "scene.patch", "item.add", "property.set", ... */
     const char *title;
-    const char *description;
-    const char *params; /* option set id describing the parameters */
+    const char *description; /* one line: the Tools tab, search, op_list */
+    const char *params;      /* option set id describing the parameters */
     /* precondition: 0 when the operator can run on doc with params, else -1 with a message */
     int (*poll)(const cJSON *doc, const cJSON *params, char *err, size_t err_size);
     /* change doc in place; may add to *result (an object) what the caller should know */
     int (*exec)(cJSON *doc, const cJSON *params, cJSON *result, char *err, size_t err_size);
 } HemOperator;
+
+/* An operator's metadata (docs/suite/cad.md, "Operators"), kept beside the operator tables so
+ * they stay as they are: a domain registers a table of these by operator name. Anything left
+ * NULL or 0 takes the default the accessors below give. */
+typedef struct HemOperatorInfo {
+    const char *name;       /* the operator it describes */
+    const char *capability; /* the project capability it belongs to (hem_capability_*) */
+    const char *category;   /* grouping in the Tools tab, menus and search */
+    const char *shortcut;   /* default key, "Cmd+Shift+L" style */
+    const char *label;      /* undo label (NULL: the title) */
+    unsigned flags;         /* HEM_OPF_* */
+    /* Is it relevant to what is selected (the Tools tab lists and ranks by it)? */
+    int (*relevant)(const HemSelection *sel, const cJSON *doc);
+} HemOperatorInfo;
+
+/* The metadata registered for an operator, or NULL (defaults apply). */
+const HemOperatorInfo *hem_operator_info(const HemOperator *op);
+
+/* ------------------------------------------------------------------ capabilities (capability.c) */
+
+/* A project capability: Modelling, Electronics, Drawings, Project management, each physics,
+ * World, Generate, Content, and "core" for what every project has. Operators, panels, menus,
+ * library sections and tools are registered under one; a capability that is off leaves no trace
+ * in the interface, while search still finds its operators. */
+typedef struct HemCapability {
+    const char *id;    /* "core", "modelling", "physics.heat", ... */
+    const char *title; /* "Modelling" */
+    const char *description;
+} HemCapability;
+
+int hem_capability_count(void);
+const HemCapability *hem_capability_at(int index);
+const HemCapability *hem_capability_find(const char *id);
+
+/* The operator's capability, category, undo label and shortcut, with defaults: the capability
+ * and category follow the name's first part ("heat.setup" -> physics.heat, heat). */
+const char *hem_operator_capability(const HemOperator *op);
+const char *hem_operator_category(const HemOperator *op);
+const char *hem_operator_label(const HemOperator *op);
+const char *hem_operator_shortcut(const HemOperator *op);
+unsigned hem_operator_flags(const HemOperator *op);
+/* 1 when the operator belongs with the selection: its own rule, or by default an operator
+ * that takes an "entity" or "path" parameter is relevant when something is selected and the
+ * others when nothing is. */
+int hem_operator_relevant(const HemOperator *op, const HemSelection *sel, const cJSON *doc);
+
+/* How a caller runs operators: which capabilities are on (NULL: all), and a hook told of every
+ * operator that ran (usage counts for Recent tools; NULL: none). */
+typedef struct HemOpContext {
+    int (*capability_on)(const char *capability, void *user);
+    void (*used)(const char *op_name, void *user);
+    void *user;
+} HemOpContext;
 
 /* ------------------------------------------------------------------ entities (entity.c) */
 
@@ -67,6 +153,10 @@ const HemOperator *hem_operator_find(const char *name);
  * On failure doc is unchanged. */
 int hem_operator_run(const HemOperator *op, cJSON *doc, const cJSON *params, cJSON *result,
                      char *err, size_t err_size);
+/* The same with a context: an operator of a capability that is off is refused ("Modelling is
+ * turned off in this project: turn it on to use ..."), and the usage hook hears of each run. */
+int hem_operator_run_ctx(const HemOperator *op, cJSON *doc, const cJSON *params, cJSON *result,
+                         const HemOpContext *ctx, char *err, size_t err_size);
 
 /* ------------------------------------------------------------------ history */
 

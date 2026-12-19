@@ -427,6 +427,12 @@ as it was.
   and `options` with types, defaults, references and flags (`animatable`, `readonly`,
   `advanced`). It is the same description the app's editors and the scene loader use; `set`
   picks one by id. `world_schema` reads the same registry.
+- `op_list` lists every operator with its parameters' JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)), its project capability
+  (`core`, `modelling`, `physics.heat`, ...), category, undo label, default shortcut and
+  whether it is internal (generic edits agents use but the app's Tools tab does not list), and
+  the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
+  operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
+  operators. `op_call` records its undo step under the operator's label.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

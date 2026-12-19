@@ -213,6 +213,9 @@ hem_test_exe(test_cad_solver unit/test_cad_solver.c)
 add_test(NAME unit.cad_solver COMMAND test_cad_solver)
 hem_test_exe(test_cad_snap unit/test_cad_snap.c)
 add_test(NAME unit.cad_snap COMMAND test_cad_snap)
+hem_test_exe(test_doc_ids unit/test_doc_ids.c)
+target_link_libraries(test_doc_ids PRIVATE hem_cjson)
+add_test(NAME unit.doc_ids COMMAND test_doc_ids ${CMAKE_SOURCE_DIR}/examples)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -382,7 +385,10 @@ set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
-set_tests_properties(unit.mcp_doc PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_operator_parity unit/test_operator_parity.c)
+target_link_libraries(test_operator_parity PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.operator_parity COMMAND test_operator_parity ${CMAKE_BINARY_DIR}/op-parity-out)
+set_tests_properties(unit.mcp_doc unit.operator_parity PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_option_parity unit/test_option_parity.c ${CMAKE_SOURCE_DIR}/src/app/inspect.c)
 target_link_libraries(test_option_parity PRIVATE hem_mcp)
 add_test(NAME unit.option_parity COMMAND test_option_parity ${CMAKE_BINARY_DIR}/option-parity-out)
@@ -487,7 +493,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_snap
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_snap unit.doc_ids
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
                      unit.a11y unit.a11y_tree
