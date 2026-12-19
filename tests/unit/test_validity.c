@@ -263,8 +263,9 @@ static HemWorld *build(const char *json, HemScene *s) {
 static void fill(HemWorld *w, const char *field, int comp, double v) {
     const int f = hem_world_find_field(w, field);
     HemFieldInfo fi;
+    memset(&fi, 0, sizeof fi);
     CHECK(f >= 0 && hem_world_field_info(w, f, &fi) == 0);
-    if (f < 0) {
+    if (f < 0 || fi.components < 1) {
         return;
     }
     float *d = hem_world_field_data(w, f);
