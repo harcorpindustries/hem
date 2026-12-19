@@ -293,6 +293,17 @@ exact stages. The file is compiled with floating-point contraction off (no fused
 which the error bounds assume, and a unit test checks that contraction really is off on every
 compiler CI uses.
 
+Built (C1.1). The exact stage scales the inputs by a common power of two (exact), forms the
+coordinate differences as two-term expansions, and expands each determinant by cofactors with
+exact expansion sums and products; the result is exact whenever the largest nonzero
+coordinate is at most 2^200 times the smallest. `unit.cad_predicates` checks every test
+against an independent big-integer evaluation on random, grid-degenerate and few-ulp
+near-degenerate inputs (20 000 cases each), the near-collinear grid where a plain
+floating-point determinant gets 4674 of 65 536 signs wrong, scaling by 2^±300, coordinates
+near the overflow limit and subnormal ones. `bench.cad` on an Apple M-series laptop (one
+core): orient2d 57, orient3d 50, incircle 42, insphere 18 million calls per second when the
+filter decides; 3.7, 0.78, 0.38 and 0.16 million on inputs that need the exact stage.
+
 ### Curves (C1.2)
 
 `src/cad/curve2d.c` and `src/cad/nurbs.c`: lines, circular arcs, circles, ellipses and elliptic
@@ -305,6 +316,37 @@ stated tolerance), and tessellation within a chord and angle tolerance for drawi
 voxelising. NURBS also get knot insertion, degree elevation, and conversion of every conic to
 an exact rational form, so later surfaces and STEP ([ISO 10303](../standards.md#step)) export
 need one representation.
+
+Built (C1.2): `src/cad/nurbs.c` (2D and 3D NURBS: span and basis functions, derivatives of
+rational curves, knot insertion and removal, degree elevation through Bezier pieces, split,
+reversal, exact circular arcs) and `src/cad/curve2d.c` (the four curve kinds and every
+operation above). How each operation works:
+
+- **Intersections.** Two segments are decided with the exact predicates, so touching ends and
+  one-ulp misses come out right; collinear overlaps are reported as a stretch. A line or an arc
+  against an arc is solved in closed form, with a tangency counted once. Anything else is
+  found by subdividing Bezier pieces of the curves' rational forms (a piece lies inside its
+  control hull) and refining each candidate with damped Newton steps on the curves themselves;
+  near a tangency, where the curves stay within the tolerance over a stretch, the candidates
+  merge into one contact.
+- **Offsets.** Exact for lines and arcs (an arc's radius changes); for ellipses and NURBS, the
+  offset points are interpolated by a cubic B-spline (global interpolation with chord-length
+  parameters and averaged knots) with more points until the fit is within the tolerance at four
+  points between every pair of samples. Cusps where the offset distance exceeds the radius of
+  curvature are left for the trim operators (C1.6).
+- **Tessellation.** Arcs get the exact segment count for the chord tolerance; ellipses and
+  NURBS are subdivided until three interior points of each piece lie within the chord
+  tolerance and the tangent turns by at most the angle tolerance.
+
+`unit.cad_curves` checks The NURBS Book's Example 2.3, rational arcs on their circle within
+1e-15 relative, derivatives against central differences, unchanged curves after insertion,
+removal, elevation, split and reversal (within 1e-13), the ellipse perimeter with semi-axes 2
+and 1 (9.688448220547675) within 1e-12, closest points against dense sampling, intersections
+(crossing, touching, one ulp apart, parallel, overlapping, tangent, circle pairs, ellipse with
+line and circle, a spline with a line), offsets within tolerance and tessellation within its
+chord tolerance. `bench.cad`, same laptop: line with circle 2.7 million intersections per
+second, ellipse with circle 3 800 per second, an ellipse tessellated to 1 µm (4 097 points) 318
+times per second.
 
 Tolerances: the model's linear resolution is 1 nm (lengths are metres in binary64; HEM
 designs range from micrometres to kilometres, and 1 nm keeps 1 km parts within binary64's
@@ -391,8 +433,44 @@ face) and stores its geometry in the plane's 2D coordinates, in metres:
    `over_conflicting`, `failed`), the DOF, iterations, the largest residual, the redundant and
    conflicting constraints, and the free points. MCP returns the same block.
 
-A dragged point in the app is solved with the point's target position as a weak goal, so
-dragging moves the free geometry smoothly and stops where constraints hold it.
+A dragged point in the app is first held at the pointer; when that cannot hold, the sketch is
+solved from there without it, so the point stops as close as the constraints allow and the
+free geometry moves as little as possible.
+
+Built (C1.4): `src/cad/sketch.c` (the in-memory sketch: entities, constraints, checks, and the
+side or ends a non-smooth constraint keeps, chosen from the geometry when it is made) and
+`src/cad/solver.c`. Details beyond the outline above:
+
+- **Equations.** Residuals are written once over dual numbers that carry derivatives only for
+  the unknowns a constraint touches, so the Jacobian is exact and cheap. Angle-like rows
+  (parallel, perpendicular, tangent directions, angles) are compared with the angular
+  resolution, the rest with the linear one. Tangency where a line or arc ends on another arc
+  uses the perpendicular-radius form at the shared point (its root is simple, where the
+  distance form's is double), and arcs carry one internal equation each.
+- **Linear algebra.** The Jacobian is kept by rows; J J^T is formed from the overlaps of rows
+  and factored by an envelope Cholesky (each row from its first nonzero), which is narrow for
+  sketches drawn in order. Once within the tolerances, up to three more steps take the
+  residual to rounding level while they still reduce it.
+- **Diagnosis.** The same factorisation in row order finds the dependent rows: a pivot below
+  1e-12 of its diagonal (an independent part under 1e-6 of the row's length) marks the row
+  dependent. An entity's own free DOF is |E| − rank(J) + rank(J without E's columns), worked
+  out only for components that are not fully defined.
+
+`unit.cad_solver` checks a library of reference sketches: a free point (2 DOF) and the
+minimum-movement case (a point 2 m from a fixed origin, held at 1 m, moves straight in to
+(1, 0)); a rectangle (4 DOF, then 1 with only the top edge's points free up and down, then
+fully defined at 30 × 20 mm, then a fifth length redundant, then a wrong fifth length
+conflicting and named, with the geometry left as it was); a triangle whose third side breaks the
+triangle inequality (all three distances named); a circle tangent to a line on the side it was
+drawn; a fillet arc tangent to two perpendicular lines (centre and tangent points exact to
+1e-12 m); concentric, equal and externally tangent circles; angle, equal-length,
+symmetric, midpoint, perpendicular, parallel and collinear constraints; a driven dimension
+that measures without constraining; a point on an ellipse and a line tangent to it; two cubic
+splines joined with G2 (tangent directions within 1e-12, curvatures within 1e-9) and a point on
+a spline; dragging (held where it cannot go, following the free circle where it can); checks
+of bad sketches; and a 201-entity chain solved fully defined. `bench.cad` on the same laptop:
+the 201-entity chain solves in 3.7 ms on average (worst 3.9 ms, 8 iterations); 900 separate
+rectangles (7 200 entities, 900 components) in 50 to 80 ms.
 
 Performance target: a 200-entity sketch solves in under 10 ms on a CI runner, measured by a
 benchmark in `tests/bench/`.
