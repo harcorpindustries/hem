@@ -35,6 +35,7 @@ extern "C" {
 #define HEM_MP     1.67262192595e-27 /* proton mass, kg (CODATA 2022) */
 #define HEM_AMU    1.66053906892e-27 /* atomic mass constant, kg (CODATA 2022) */
 #define HEM_PLANCK 6.62607015e-34    /* Planck constant, J s (exact, SI 2019) */
+#define HEM_KB     1.380649e-23      /* Boltzmann constant, J/K (exact, SI 2019) */
 
 typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ } HemComponent;
 
@@ -293,6 +294,55 @@ typedef struct HemParticleSource {
     double reserved[8]; /* zero; room for new fields within 1.x */
 } HemParticleSource;
 
+/* ---- Monte Carlo collisions with a background gas (particles.collisions) */
+
+#define HEM_MAX_COLLISION_SETS HEM_MAX_SPECIES
+#define HEM_COLLISION_PATH_MAX 1024
+
+/** What the charged species of a collision set is: which processes it has. */
+typedef enum HemCollisionKind {
+    HEM_COLL_ELECTRON = 0, /* elastic, excitation, ionisation */
+    HEM_COLL_ION           /* isotropic elastic, charge exchange (an ion in its parent gas) */
+} HemCollisionKind;
+
+/** Where a set's cross-sections come from. */
+typedef enum HemCrossSections {
+    HEM_XS_ARGON = 0, /* built in: argon from published analytic fits (docs/physics/particles.md) */
+    HEM_XS_LXCAT      /* an LXCat text file the user supplies (electrons; HEM bundles none) */
+} HemCrossSections;
+
+/** The collisions of one charged species with the background gas. */
+typedef struct HemCollisionSet {
+    char species[HEM_NAME_MAX];          /* the colliding species (a species name) */
+    int kind;                            /* HemCollisionKind */
+    int data;                            /* HemCrossSections */
+    char file[HEM_COLLISION_PATH_MAX];   /* LXCat file (resolved when loaded; written relative to
+                                          * the scene's folder when it lies below it) */
+    char target[HEM_NAME_MAX];           /* LXCat target ("Ar"); "" takes every block */
+    char ion_species[HEM_NAME_MAX];      /* electrons: the ion species ionisation makes ("" when
+                                          * ionisation is off) */
+    int elastic, excitation, ionisation; /* electron processes on (1) or off (0) */
+    int isotropic, charge_exchange;      /* ion processes on (1) or off (0) */
+    int pad;
+    double reserved[4]; /* zero; room for new fields within 1.x */
+} HemCollisionSet;
+
+/** A uniform background gas the charged particles collide with (particles.collisions). */
+typedef struct HemCollisions {
+    int enabled;
+    int pad;
+    char gas[HEM_NAME_MAX]; /* the gas's name (reports) */
+    double pressure;        /* Pa; with temperature it sets the density (ideal gas). 0: use
+                             * density */
+    double density;         /* atoms per m^3 (when pressure is 0) */
+    double temperature;     /* K */
+    double mass_amu;        /* mass of one atom, u (argon 39.948) */
+    unsigned seed;          /* random seed of the collisions (Philox key) */
+    int n_sets, cap_sets;
+    HemCollisionSet *sets;
+    double reserved[8]; /* zero; room for new fields within 1.x */
+} HemCollisions;
+
 /** Particle settings and lists (HemScene.particles; NULL in a scene without particles). */
 typedef struct HemParticles {
     HemSpecies *species;
@@ -308,7 +358,10 @@ typedef struct HemParticles {
      * across, so the voltage stays put (a diode with a battery; periodic sides) */
     int hold_voltage;
     int pad;
-    double reserved[7]; /* zero; room for new fields within 1.x */
+    /* Monte Carlo collisions with a background gas, or NULL (takes one of the reserved slots;
+     * since 1.13) */
+    HemCollisions *collisions;
+    double reserved[6]; /* zero; room for new fields within 1.x */
 } HemParticles;
 
 #define HEM_PARTICLES_DEFAULT_MAX 1000000L
@@ -537,6 +590,14 @@ HEM_API int hem_scene_has_particles(const HemScene *s);
 HEM_API int hem_scene_add_species(HemScene *s, const HemSpecies *sp);    /* index or -1 */
 HEM_API int hem_scene_find_species(const HemScene *s, const char *name); /* index or -1 */
 HEM_API int hem_scene_add_particle_source(HemScene *s, const HemParticleSource *src);
+/** The particles' collision block, created with defaults on first use (argon at 1 Torr and
+ *  300 K, no sets, disabled; NULL when out of memory). */
+HEM_API HemCollisions *hem_scene_collisions(HemScene *s);
+/** A collision set with every process of `kind` on and the built-in argon cross-sections. */
+HEM_API void hem_collision_set_defaults(HemCollisionSet *cs, HemCollisionKind kind);
+HEM_API int hem_scene_add_collision_set(HemScene *s, const HemCollisionSet *cs); /* index, -1 */
+/** The gas's number density, 1/m^3: p / (k T) when a pressure is set, else `density`. */
+HEM_API double hem_collisions_density(const HemCollisions *c);
 /** Fill a species from a preset: "electron", "positron", "proton" or "ion" (charge_state
  *  elementary charges, mass_amu atomic mass units). Weight 1. 0 on success. */
 HEM_API int hem_species_preset(const char *preset, int charge_state, double mass_amu,

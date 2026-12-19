@@ -8,10 +8,16 @@
  *   5. Child-Langmuir space-charge-limited current in a planar diode (emission source)
  *   6. beam charge bookkeeping: injected = alive + on the anode + escaped
  *   7. wall heat: the kinetic energy carried into metal comes back as heat on its surface
+ *   8. collisions with a gas (tests/pic_mcc_cases.h): elastic cooling at a constant collision
+ *      frequency against E0 exp(-2 (m / M) nu t) and its energy budget; ionisation in argon
+ *      with the count and energy budgets and a full store; on the GPU the totals against the
+ *      CPU's (REQ-PIC-002 with collisions on: each process's count within 5 standard
+ *      deviations of the difference of two Poisson counts)
  * and, on the GPU, the speed of a one-million-particle plasma (reported, not checked).
  */
 #include "hem/hem.h"
 #include "hem_test.h"
+#include "pic_mcc_cases.h"
 #include "wall_heat_cases.h"
 
 #include <math.h>
@@ -546,6 +552,77 @@ static void test_wall_heat(void) {
     wall_heat_check(g_backend);
 }
 
+/* 8a. Elastic cooling at a constant collision frequency (LXCat file through the scene). */
+static void test_collision_cooling(void) {
+    const MccCoolResult r = mcc_cooling_case(g_backend);
+    CHECK(r.ok);
+    if (!r.ok) {
+        return;
+    }
+    const double err = fabs(r.ratio - r.expected) / r.expected;
+    const double budget = fabs((r.ke0 - r.ke1) - r.heat) / r.ke0;
+    printf("  [%s] elastic cooling: E/E0 %.5f (exact %.5f, error %.2e); collisions %.0f "
+           "(expected %.0f); kinetic energy lost - gas heat = %.2e of E0\n",
+           name(g_backend), r.ratio, r.expected, err, r.collisions, r.expected_collisions, budget);
+    CHECK(err < 1e-2);
+    CHECK(fabs(r.collisions - r.expected_collisions) <
+          1e-2 * r.expected_collisions + 5.0 * sqrt(r.expected_collisions));
+    CHECK(budget < 1e-3);
+    if (g_backend == HEM_BACKEND_GPU) {
+        const MccCoolResult c = mcc_cooling_case(HEM_BACKEND_CPU);
+        CHECK(c.ok);
+        printf("  [gpu] elastic cooling vs CPU: E/E0 %.5f and %.5f, collisions %.0f and %.0f\n",
+               r.ratio, c.ratio, r.collisions, c.collisions);
+        CHECK(c.ok && fabs(r.ratio - c.ratio) < 1e-2 * c.ratio);
+        CHECK(c.ok && mcc_counts_agree(r.collisions, c.collisions));
+    }
+}
+
+static void check_ionisation(const MccIonResult *r, const char *what) {
+    CHECK(r->ok);
+    if (!r->ok) {
+        return;
+    }
+    const double total0 = r->ke0 + r->fe0;
+    const double total1 = r->ke1 + r->fe1 + r->heat + r->inelastic;
+    const double budget = fabs(total1 - total0) / total0;
+    printf("  [%s] %s: %ld -> %ld particles, %.0f collisions, %.0f ionisations, %ld dropped; "
+           "energy budget %.2e of the start\n",
+           name(g_backend), what, r->count0, r->count, r->collisions, r->ionisations, r->dropped,
+           budget);
+    CHECK(r->ionisations > 0.0);
+    CHECK(r->removed == 0);
+    CHECK((double)r->count == (double)r->count0 + 2.0 * r->ionisations - (double)r->dropped);
+    CHECK(r->injected == r->count - r->count0);
+    CHECK(budget < 1e-3);
+    CHECK(r->np_e == 3 && r->np_i == 2);
+}
+
+/* 8b. Ionisation in argon: budgets, then a store that fills up. */
+static void test_collision_ionisation(void) {
+    const MccIonResult r = mcc_ionisation_case(g_backend, 100000, 400);
+    check_ionisation(&r, "ionisation");
+    CHECK(r.dropped == 0);
+    const MccIonResult f = mcc_ionisation_case(g_backend, 9000, 400);
+    check_ionisation(&f, "ionisation, full store");
+    CHECK(f.dropped > 0 && f.count <= 9000);
+    if (g_backend == HEM_BACKEND_GPU) {
+        const MccIonResult c = mcc_ionisation_case(HEM_BACKEND_CPU, 100000, 400);
+        CHECK(c.ok && c.np_e == r.np_e && c.np_i == r.np_i);
+        for (int k = 0; c.ok && k < r.np_e; ++k) {
+            printf("  [gpu] electron process %d: %.0f (CPU %.0f)\n", r.kinds_e[k], r.counts_e[k],
+                   c.counts_e[k]);
+            CHECK(mcc_counts_agree(r.counts_e[k], c.counts_e[k]));
+        }
+        for (int k = 0; c.ok && k < r.np_i; ++k) {
+            printf("  [gpu] ion process %d: %.0f (CPU %.0f)\n", r.kinds_i[k], r.counts_i[k],
+                   c.counts_i[k]);
+            CHECK(mcc_counts_agree(r.counts_i[k], c.counts_i[k]));
+        }
+        CHECK(c.ok && mcc_counts_agree((double)r.count, (double)c.count));
+    }
+}
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--gpu") == 0) {
@@ -561,6 +638,8 @@ int main(int argc, char **argv) {
     RUN_TEST(test_beam_bookkeeping);
     RUN_TEST(test_reproducible);
     RUN_TEST(test_wall_heat);
+    RUN_TEST(test_collision_cooling);
+    RUN_TEST(test_collision_ionisation);
     if (g_backend == HEM_BACKEND_CPU) {
         RUN_TEST(test_emission_format);
     } else {

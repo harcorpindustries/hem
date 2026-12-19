@@ -209,7 +209,7 @@ static cJSON *objects(const HemScene *s, const char *base) {
 }
 
 /* Species, particle sources and settings (written only when the scene has a particle block). */
-static void particles(cJSON *root, const HemParticles *p) {
+static void particles(cJSON *root, const HemParticles *p, const char *base) {
     if (!p) {
         return;
     }
@@ -280,6 +280,47 @@ static void particles(cJSON *root, const HemParticles *p) {
     }
     if (p->hold_voltage) {
         cJSON_AddBoolToObject(o, "hold_voltage", 1);
+    }
+    const HemCollisions *c = p->collisions;
+    if (!c) {
+        return;
+    }
+    cJSON *co = cJSON_AddObjectToObject(o, "collisions");
+    cJSON_AddBoolToObject(co, "enabled", c->enabled != 0);
+    cJSON_AddStringToObject(co, "gas", c->gas);
+    if (c->pressure > 0.0) {
+        cJSON_AddNumberToObject(co, "pressure", c->pressure);
+    } else {
+        cJSON_AddNumberToObject(co, "density", c->density);
+    }
+    cJSON_AddNumberToObject(co, "temperature", c->temperature);
+    cJSON_AddNumberToObject(co, "mass_amu", c->mass_amu);
+    cJSON_AddNumberToObject(co, "seed", (double)c->seed);
+    cJSON *arr = cJSON_AddArrayToObject(co, "sets");
+    for (int i = 0; i < c->n_sets; ++i) {
+        const HemCollisionSet *cs = &c->sets[i];
+        cJSON *e = cJSON_CreateObject();
+        cJSON_AddStringToObject(e, "species", cs->species);
+        cJSON_AddStringToObject(e, "kind", cs->kind == HEM_COLL_ION ? "ion" : "electron");
+        cJSON_AddStringToObject(e, "cross_sections", cs->data == HEM_XS_LXCAT ? "lxcat" : "argon");
+        if (cs->data == HEM_XS_LXCAT) {
+            char rel[HEM_COLLISION_PATH_MAX];
+            relative_to(cs->file, base, rel, sizeof rel);
+            cJSON_AddStringToObject(e, "file", rel);
+            cJSON_AddStringToObject(e, "target", cs->target);
+        }
+        if (cs->kind == HEM_COLL_ION) {
+            cJSON_AddBoolToObject(e, "isotropic", cs->isotropic != 0);
+            cJSON_AddBoolToObject(e, "charge_exchange", cs->charge_exchange != 0);
+        } else {
+            cJSON_AddBoolToObject(e, "elastic", cs->elastic != 0);
+            cJSON_AddBoolToObject(e, "excitation", cs->excitation != 0);
+            cJSON_AddBoolToObject(e, "ionisation", cs->ionisation != 0);
+            if (cs->ionisation) {
+                cJSON_AddStringToObject(e, "ion_species", cs->ion_species);
+            }
+        }
+        cJSON_AddItemToArray(arr, e);
     }
 }
 
@@ -431,7 +472,7 @@ static cJSON *build(const HemScene *s, const char *base) {
         cJSON_AddNumberToObject(o, "stop", s->sparams.f_stop);
         cJSON_AddNumberToObject(o, "points", s->sparams.nfreq);
     }
-    particles(root, s->particles);
+    particles(root, s->particles, base);
     hem_scene_world_write(root, s);
     return root;
 }

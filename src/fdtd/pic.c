@@ -5,6 +5,7 @@
 
 #include "fdtd/fdtd.h"
 #include "io/run_state.h"
+#include "pic/mcc_setup.h"
 #include "platform/pool.h"
 
 #include <limits.h>
@@ -78,6 +79,7 @@ void hem_pic_setup_free(HemPicSetup *ps) {
     free(ps->pec);
     free(ps->src);
     free(ps->emit);
+    mcc_setup_free(ps->mcc);
     free(ps);
 }
 
@@ -263,7 +265,8 @@ int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_
             }
         }
     }
-    if (build_emitters(ps, err, err_size) != 0) {
+    if (build_emitters(ps, err, err_size) != 0 ||
+        mcc_setup_build(scene, ps->dt, &ps->mcc, err, err_size) != 0) {
         hem_pic_setup_free(ps);
         return -1;
     }
@@ -667,6 +670,10 @@ void hem_pic_free(HemPic *p) {
         free(p->jt[t]);
     }
     free(p->jt);
+    for (int t = 0; t < p->ncpart; ++t) {
+        free(p->cpart[t].pairs);
+    }
+    free(p->cpart);
     memset(p, 0, sizeof *p);
 }
 
@@ -691,6 +698,10 @@ int hem_pic_state_get(const HemPic *p, HemState *st, const char *prefix) {
     hem_state_put_f64(st, prefix, "collected", p->collected, at_least1((uint64_t)ps->nshapes));
     hem_state_put_f64(st, prefix, "escaped", &p->escaped, 1);
     hem_state_put_f64(st, prefix, "wall_heat", p->wall_heat, at_least1(ps->nn));
+    if (ps->mcc) {
+        hem_state_put_f64(st, prefix, "collisions", (const double *)&p->coll,
+                          sizeof p->coll / sizeof(double));
+    }
     return st->oom ? -1 : 0;
 }
 
@@ -717,6 +728,11 @@ int hem_pic_state_set(HemPic *p, const HemState *st, const char *prefix, char *e
                         en) != 0 ||
         hem_state_check(st, prefix, "escaped", 0, 8, err, en) != 0 ||
         hem_state_check(st, prefix, "wall_heat", 0, 8 * at_least1(ps->nn), err, en) != 0) {
+        return -1;
+    }
+    /* collision totals: absent in a run saved without collisions (they start at zero) */
+    const int has_coll = hem_state_find(st, prefix, "collisions") != NULL;
+    if (has_coll && hem_state_check(st, prefix, "collisions", 0, sizeof p->coll, err, en) != 0) {
         return -1;
     }
     double *x = (double *)malloc(24 * (n ? n : 1)), *u = (double *)malloc(24 * (n ? n : 1));
@@ -766,6 +782,11 @@ int hem_pic_state_set(HemPic *p, const HemState *st, const char *prefix, char *e
                             err, en);
     (void)hem_state_get_f64(st, prefix, "escaped", &p->escaped, 1, err, en);
     (void)hem_state_get_f64(st, prefix, "wall_heat", p->wall_heat, at_least1(ps->nn), err, en);
+    memset(&p->coll, 0, sizeof p->coll);
+    if (has_coll) {
+        (void)hem_state_get_f64(st, prefix, "collisions", (double *)&p->coll,
+                                sizeof p->coll / sizeof(double), err, en);
+    }
     p->n = (long)n;
     p->injected = (long)counts[1];
     p->removed = (long)counts[2];
@@ -1170,10 +1191,139 @@ static int advance_threaded(HemPic *p, const float *E, const float *H, float *J)
     return 0;
 }
 
+/* ---- collisions with the gas (pic/mcc_setup.h): the test of each particle in parallel, the
+ * pairs ionisation makes added afterwards in particle order, so the store's order and the
+ * random numbers (keyed by index and step) do not depend on the thread count */
+
+typedef struct HemPicPair {
+    long parent;
+    double v_new[3], v_ion[3]; /* m/s */
+} HemPicPair;
+
+typedef struct HemPicCollPart {
+    HemPicPair *pairs;
+    long n, cap;
+    HemPicCollisions sum;
+} HemPicCollPart;
+
+typedef struct CollideWork {
+    HemPic *p;
+    uint32_t step;
+} CollideWork;
+
+static double kinetic(double m, const double v[3]) {
+    return 0.5 * m * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
+static void collide_part(void *arg, int part, int parts) {
+    const CollideWork *w = (const CollideWork *)arg;
+    HemPic *p = w->p;
+    const HemPicSetup *ps = p->ps;
+    const MccSetup *m = ps->mcc;
+    HemPicCollPart *out = &p->cpart[part];
+    long lo, hi;
+    part_range(p->n, part, parts, &lo, &hi);
+    for (long i = lo; i < hi; ++i) {
+        const int s = p->sp[i];
+        const MccSpecies *ms = m->sp[s];
+        if (!ms) {
+            continue;
+        }
+        float r[12];
+        mcc_randoms(m->seed, (uint32_t)i, w->step, 0u, r);
+        if (!((double)r[0] < m->prob[s])) {
+            continue;
+        }
+        mcc_randoms(m->seed, (uint32_t)i, w->step, 1u, r + 4);
+        mcc_randoms(m->seed, (uint32_t)i, w->step, 2u, r + 8);
+        double *u = &p->u[3 * i];
+        const double g = sqrt(1.0 + (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / (HEM_C0 * HEM_C0));
+        const double v[3] = {u[0] / g, u[1] / g, u[2] / g};
+        MccResult res;
+        mcc_collide(ms, &m->gas, ps->dt, v, r, &res);
+        if (res.process < 0) {
+            continue;
+        }
+        velocity_to_u(res.v, u);
+        const MccKind kind = ms->proc[res.process].kind;
+        out->sum.count[s][res.process] += 1.0;
+        const double wt = m->weight[s];
+        if (kind == MCC_EXCITATION || kind == MCC_IONISATION) {
+            out->sum.inelastic[s] += wt * res.lost;
+        } else {
+            out->sum.heat[s] += wt * res.lost;
+        }
+        if (res.made_pair) {
+            /* the ion was a gas atom: the gas gives up its kinetic energy */
+            out->sum.heat[s] -= wt * kinetic(m->gas.mass, res.v_ion);
+            if (out->n == out->cap) {
+                const long cap = out->cap ? 2 * out->cap : 256;
+                HemPicPair *np = (HemPicPair *)realloc(out->pairs, (size_t)cap * sizeof *np);
+                if (!np) {
+                    continue; /* out of memory: the pair is not made (the test still counts) */
+                }
+                out->pairs = np;
+                out->cap = cap;
+            }
+            HemPicPair *pr = &out->pairs[out->n++];
+            pr->parent = i;
+            memcpy(pr->v_new, res.v_new, sizeof pr->v_new);
+            memcpy(pr->v_ion, res.v_ion, sizeof pr->v_ion);
+        }
+    }
+}
+
+void hem_pic_collide(HemPic *p, uint32_t step) {
+    const HemPicSetup *ps = p->ps;
+    const MccSetup *m = ps->mcc;
+    if (!m || p->n == 0) {
+        return;
+    }
+    struct HemPool *pool = pool_for(p);
+    const int parts = hem_pool_size(pool);
+    if (p->ncpart < parts) {
+        HemPicCollPart *np = (HemPicCollPart *)realloc(p->cpart, (size_t)parts * sizeof *np);
+        if (!np) {
+            return; /* out of memory: no collisions this step */
+        }
+        memset(np + p->ncpart, 0, (size_t)(parts - p->ncpart) * sizeof *np);
+        p->cpart = np;
+        p->ncpart = parts;
+    }
+    for (int t = 0; t < parts; ++t) {
+        p->cpart[t].n = 0;
+        memset(&p->cpart[t].sum, 0, sizeof p->cpart[t].sum);
+    }
+    CollideWork w = {p, step};
+    hem_pool_run(pool, collide_part, &w);
+    /* totals and pairs in part order: the same for every thread count of this run */
+    for (int t = 0; t < parts; ++t) {
+        const HemPicCollPart *cp = &p->cpart[t];
+        for (int s = 0; s < ps->nspecies; ++s) {
+            for (int k = 0; k < MCC_MAX_PROCESSES; ++k) {
+                p->coll.count[s][k] += cp->sum.count[s][k];
+            }
+            p->coll.heat[s] += cp->sum.heat[s];
+            p->coll.inelastic[s] += cp->sum.inelastic[s];
+        }
+        for (long k = 0; k < cp->n; ++k) {
+            const HemPicPair *pr = &cp->pairs[k];
+            const int s = p->sp[pr->parent];
+            double x[3], un[3], ui[3];
+            memcpy(x, &p->x[3 * pr->parent], sizeof x); /* push_back may move the arrays */
+            velocity_to_u(pr->v_new, un);
+            velocity_to_u(pr->v_ion, ui);
+            (void)push_back(p, s, x, un);
+            (void)push_back(p, m->ion_of[s], x, ui);
+        }
+    }
+}
+
 void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32_t step) {
     const HemPicSetup *ps = p->ps;
     memset(J, 0, (size_t)(3u * ps->nn) * sizeof(float));
     if (advance_threaded(p, E, H, J) == 0) {
+        hem_pic_collide(p, step);
         inject_beams(p, step);
         emit(p, E, J);
         hold_voltage(ps, J);
@@ -1224,6 +1374,7 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
         }
         ++i;
     }
+    hem_pic_collide(p, step);
     inject_beams(p, step);
     emit(p, E, J);
     hold_voltage(ps, J);

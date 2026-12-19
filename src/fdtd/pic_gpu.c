@@ -22,6 +22,9 @@
 #include "fdtd/fdtd_gpu.h"
 #include "io/run_state.h"
 #include "fdtd/pic.h"
+#include "pic/mcc_setup.h"
+
+#include "embed/pic_mcc_wgsl.h"
 
 #include "hem/hem.h"
 
@@ -101,6 +104,234 @@ static int make_inj(HemFdtdGpu *g, uint64_t vec4s) {
         }
     }
     return pg->inj ? 0 : -1;
+}
+
+/* ------------------------------------------------------------------ collisions with a gas */
+
+/* shaders/pic_mcc.wgsl: kernels, the state words read back and the heat scale */
+enum { MK_SNAPSHOT = 0, MK_COLLIDE, MK_SPAWN, MK_COUNT };
+#define MS_COUNT_OFF          4u
+#define MS_HEAT_OFF           260u
+#define MS_WORDS              (MS_HEAT_OFF + 4u * HEM_MAX_SPECIES)
+#define MCC_HEAT_UNITS_PER_EV 4294967296.0 /* 2^32: 2.3e-10 eV resolution, 1 MeV per collision */
+
+typedef struct GpuMccParams {
+    uint32_t misc[4];
+    float gas[4];
+    float sp[HEM_MAX_SPECIES][4];
+    uint32_t spu[HEM_MAX_SPECIES][4];
+} GpuMccParams;
+
+typedef struct HemPicMccGpu {
+    WGPUBuffer params, tab, pend, state;
+    WGPUComputePipeline pipe[MK_COUNT];
+    WGPUBindGroup bind[MK_COUNT];
+    int ionises;
+    double threshold[HEM_MAX_SPECIES][MCC_MAX_PROCESSES]; /* eV of the inelastic processes */
+    HemPicCollisions coll;                                /* totals of the batches read */
+} HemPicMccGpu;
+
+static void mcc_gpu_destroy(HemPicGpu *pg) {
+    HemPicMccGpu *m = pg->mcc;
+    if (!m) {
+        return;
+    }
+    for (int k = 0; k < MK_COUNT; ++k) {
+        if (m->bind[k]) {
+            wgpuBindGroupRelease(m->bind[k]);
+        }
+        if (m->pipe[k]) {
+            wgpuComputePipelineRelease(m->pipe[k]);
+        }
+    }
+    WGPUBuffer bufs[] = {m->params, m->tab, m->pend, m->state};
+    for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
+        if (bufs[i]) {
+            wgpuBufferRelease(bufs[i]);
+        }
+    }
+    free(m);
+    pg->mcc = NULL;
+}
+
+/* The cross-section tables, the parameters, the pair list and the kernels of the collisions. */
+static int mcc_gpu_init(HemFdtdGpu *g) {
+    HemPicGpu *pg = g->pic;
+    const HemPicSetup *ps = g->s->pic;
+    const MccSetup *ms = ps->mcc;
+    HemPicMccGpu *m = (HemPicMccGpu *)calloc(1, sizeof *m);
+    if (!m) {
+        return hem_fdtd_gpu_fail(g, "out of memory (collisions)");
+    }
+    pg->mcc = m;
+    GpuMccParams p;
+    memset(&p, 0, sizeof p);
+    /* tables: every process's head first, then the data (energies, cross-sections) */
+    uint32_t nproc = 0;
+    uint64_t data_vec4 = 0;
+    for (int s = 0; s < ps->nspecies; ++s) {
+        const MccSpecies *sp = ms->sp[s];
+        for (int k = 0; sp && k < sp->nproc; ++k) {
+            ++nproc;
+            data_vec4 += (2u * (uint64_t)sp->proc[k].n + 3u) / 4u;
+        }
+    }
+    const uint64_t vec4s = (uint64_t)nproc + data_vec4 + 1u;
+    float *tab = (float *)calloc((size_t)vec4s * 4u, sizeof(float));
+    if (!tab) {
+        return hem_fdtd_gpu_fail(g, "out of memory (collisions)");
+    }
+    uint32_t head = 0, data = nproc;
+    for (int s = 0; s < ps->nspecies; ++s) {
+        const MccSpecies *sp = ms->sp[s];
+        if (!sp) {
+            continue;
+        }
+        p.spu[s][0] = head;
+        p.spu[s][1] = (uint32_t)sp->nproc;
+        p.spu[s][2] = ms->ion_of[s] >= 0 ? (uint32_t)ms->ion_of[s] + 1u : 0u;
+        p.spu[s][3] = sp->nproc > 0 && (sp->proc[0].kind == MCC_ISOTROPIC ||
+                                        sp->proc[0].kind == MCC_CHARGE_EXCHANGE);
+        p.sp[s][0] = (float)ms->prob[s];
+        p.sp[s][1] = (float)sp->nu_max;
+        p.sp[s][2] = (float)sp->mass;
+        for (int k = 0; k < sp->nproc; ++k) {
+            const MccProcess *pr = &sp->proc[k];
+            const uint32_t words[4] = {(uint32_t)pr->kind, f32_bits((float)pr->threshold),
+                                       (uint32_t)pr->n, data};
+            memcpy(&tab[4u * head], words, sizeof words);
+            for (int i = 0; i < pr->n; ++i) {
+                tab[4u * data + (uint32_t)i] = (float)pr->e[i];
+                tab[4u * data + (uint32_t)(pr->n + i)] = (float)pr->sigma[i];
+            }
+            if (pr->kind == MCC_EXCITATION || pr->kind == MCC_IONISATION) {
+                m->threshold[s][k] = pr->threshold;
+            }
+            m->ionises |= pr->kind == MCC_IONISATION;
+            data += (2u * (uint32_t)pr->n + 3u) / 4u;
+            ++head;
+        }
+    }
+    const uint64_t cap = (uint64_t)ps->max;
+    const uint64_t pairs = m->ionises ? (cap + 1u) / 2u : 1u;
+    p.misc[0] = (uint32_t)cap;
+    p.misc[1] = pg->free_off;
+    p.misc[2] = ms->seed;
+    p.misc[3] = (uint32_t)pairs;
+    p.gas[0] = (float)ms->gas.density;
+    p.gas[1] = (float)sqrt(1.380649e-23 * ms->gas.temperature / ms->gas.mass);
+    p.gas[2] = (float)ms->gas.mass;
+    p.gas[3] = (float)MCC_HEAT_UNITS_PER_EV;
+    HemGpu *gpu = g->gpu;
+    const WGPUBufferUsage st = WGPUBufferUsage_Storage;
+    if (hem_fdtd_gpu_check_size(g, "the collision tables", vec4s * 16u) != 0 ||
+        hem_fdtd_gpu_check_size(g, "the ionisation pair list", pairs * 48u) != 0) {
+        free(tab);
+        return -1;
+    }
+    m->params = hem_fdtd_gpu_buffer(gpu, "mcc-params", sizeof p, WGPUBufferUsage_Uniform, &p);
+    m->tab = hem_fdtd_gpu_buffer(gpu, "mcc-tables", vec4s * 16u, st, tab);
+    free(tab);
+    m->pend = hem_fdtd_gpu_buffer(gpu, "mcc-pairs", pairs * 48u, st, NULL);
+    m->state =
+        hem_fdtd_gpu_buffer(gpu, "mcc-state", MS_WORDS * 4u, st | WGPUBufferUsage_CopySrc, NULL);
+    if (!m->params || !m->tab || !m->pend || !m->state) {
+        return hem_fdtd_gpu_fail(g, "GPU buffer allocation failed (collisions)");
+    }
+    WGPUShaderModule mod = hem_gpu_shader_module(gpu, "pic_mcc", hem_embed_pic_mcc_wgsl);
+    if (!mod) {
+        return hem_fdtd_gpu_fail(g, "the collision shader did not compile");
+    }
+    static const char *const entry[MK_COUNT] = {"mcc_snapshot", "mcc_collide", "mcc_spawn"};
+    const HemGpuBindSpec b[] = {{0, m->params}, {1, pg->px},  {2, pg->pu},   {3, pg->state},
+                                {4, m->tab},    {5, m->pend}, {6, m->state}, {7, g->counter}};
+    for (int k = 0; k < MK_COUNT; ++k) {
+        WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+        pd.label = hem_sv(entry[k]);
+        pd.compute.module = mod;
+        pd.compute.entryPoint = hem_sv(entry[k]);
+        m->pipe[k] = wgpuDeviceCreateComputePipeline(gpu->device, &pd);
+        if (!m->pipe[k]) {
+            wgpuShaderModuleRelease(mod);
+            return hem_fdtd_gpu_fail(g, "pipeline '%s' failed", entry[k]);
+        }
+    }
+    wgpuShaderModuleRelease(mod);
+    /* each kernel's layout holds only the bindings it uses */
+    const HemGpuBindSpec bn[] = {{0, m->params}, {3, pg->state}, {6, m->state}};
+    const HemGpuBindSpec bp[] = {{0, m->params}, {1, pg->px},  {2, pg->pu},
+                                 {3, pg->state}, {5, m->pend}, {6, m->state}};
+    m->bind[MK_SNAPSHOT] = hem_fdtd_gpu_bind(g, m->pipe[MK_SNAPSHOT], 0, bn, 3);
+    m->bind[MK_COLLIDE] = hem_fdtd_gpu_bind(g, m->pipe[MK_COLLIDE], 0, b, 8);
+    m->bind[MK_SPAWN] = hem_fdtd_gpu_bind(g, m->pipe[MK_SPAWN], 0, bp, 6);
+    for (int k = 0; k < MK_COUNT; ++k) {
+        if (!m->bind[k]) {
+            return hem_fdtd_gpu_fail(g, "collision bind group %d failed", k);
+        }
+    }
+    return 0;
+}
+
+static void mcc_gpu_encode(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
+    HemPicGpu *pg = g->pic;
+    HemPicMccGpu *m = pg->mcc;
+    wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SNAPSHOT]);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_SNAPSHOT], 0, NULL);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, 1, 1, 1);
+    wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_COLLIDE]);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_COLLIDE], 0, NULL);
+    wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);
+    if (m->ionises) {
+        /* at most one pair per particle: the same dispatch size covers the list */
+        wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SPAWN]);
+        wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_SPAWN], 0, NULL);
+        wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);
+    }
+}
+
+/* After a batch: add the batch's counts and heat to the totals and clear them on the GPU. */
+static int mcc_gpu_after(HemFdtdGpu *g) {
+    HemPicGpu *pg = g->pic;
+    HemPicMccGpu *m = pg->mcc;
+    const HemPicSetup *ps = g->s->pic;
+    const MccSetup *ms = ps->mcc;
+    uint32_t w[MS_WORDS];
+    if (hem_fdtd_gpu_read(g, m->state, 0, sizeof w, w) != 0) {
+        return -1;
+    }
+    if (w[2] != 0) {
+        HEM_WARN("collisions: %u heat values were not finite or out of range", w[2]);
+    }
+    for (int s = 0; s < ps->nspecies; ++s) {
+        const MccSpecies *sp = ms->sp[s];
+        if (!sp) {
+            continue;
+        }
+        const double qw = HEM_QE * ms->weight[s];
+        for (int k = 0; k < sp->nproc; ++k) {
+            const double n = (double)w[MS_COUNT_OFF + 16u * (uint32_t)s + (uint32_t)k];
+            m->coll.count[s][k] += n;
+            m->coll.inelastic[s] += n * m->threshold[s][k] * qw;
+        }
+        const uint32_t *h = &w[MS_HEAT_OFF + 4u * (uint32_t)s];
+        const double pos = (double)h[0] + 4294967296.0 * (double)h[1];
+        const double neg = (double)h[2] + 4294967296.0 * (double)h[3];
+        m->coll.heat[s] += (pos - neg) / MCC_HEAT_UNITS_PER_EV * qw;
+    }
+    memset(w, 0, sizeof w);
+    wgpuQueueWriteBuffer(g->gpu->queue, m->state, 0, w, sizeof w);
+    return 0;
+}
+
+int hem_fdtd_gpu_pic_collisions(const HemFdtdGpu *g, HemPicCollisions *out) {
+    memset(out, 0, sizeof *out);
+    if (!g->pic) {
+        return -1;
+    }
+    if (g->pic->mcc) {
+        *out = g->pic->mcc->coll;
+    }
+    return 0;
 }
 
 int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
@@ -348,7 +579,7 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
             return hem_fdtd_gpu_fail(g, "particle bind group %d failed", k);
         }
     }
-    return 0;
+    return ps->mcc ? mcc_gpu_init(g) : 0;
 }
 
 void hem_pic_gpu_destroy(HemFdtdGpu *g) {
@@ -374,6 +605,7 @@ void hem_pic_gpu_destroy(HemFdtdGpu *g) {
             wgpuBufferRelease(*bufs[i]);
         }
     }
+    mcc_gpu_destroy(pg);
     if (pg->host) {
         hem_pic_free(pg->host);
         free(pg->host);
@@ -453,6 +685,9 @@ void hem_pic_gpu_encode_push(HemFdtdGpu *g, WGPUComputePassEncoder pass, uint32_
     HemPicGpu *pg = g->pic;
     set_groups(g, pass, HEM_PK_PUSH);
     wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);
+    if (pg->mcc) {
+        mcc_gpu_encode(g, pass); /* collisions with the gas, before injection (as pic.c) */
+    }
     if (i < g->batch) {
         dispatch_items(g, pass, HEM_PK_INJECT, pg->chunk_cnt[1u + i]);
     }
@@ -511,6 +746,9 @@ int hem_pic_gpu_after(HemFdtdGpu *g) {
         }
     }
     free(w);
+    if (pg->mcc && mcc_gpu_after(g) != 0) {
+        return -1;
+    }
     /* the counters restart; the slot counts stay */
     const size_t zeros = (size_t)(pg->head_words - 2u);
     uint32_t *z = (uint32_t *)calloc(zeros, sizeof(uint32_t));
@@ -677,6 +915,10 @@ int hem_pic_gpu_state_get(HemFdtdGpu *g, HemState *st, const char *prefix) {
     hem_state_put_f64(st, prefix, "gpu_escaped", &pg->escaped, 1);
     hem_state_put_f64(st, prefix, "gpu_collected", pg->collected,
                       (size_t)(ps->nshapes > 0 ? ps->nshapes : 1));
+    if (pg->mcc) {
+        hem_state_put_f64(st, prefix, "gpu_collisions", (const double *)&pg->mcc->coll,
+                          sizeof pg->mcc->coll / sizeof(double));
+    }
     PicPart parts[8];
     memset(parts, 0, sizeof parts);
     const int np = pic_parts(g, pg->hw, parts);
@@ -723,6 +965,12 @@ int hem_pic_gpu_state_set(HemFdtdGpu *g, const HemState *st, const char *prefix,
         hem_state_check(st, prefix, "gpu_collected", 0, 8 * ncol, err, en) != 0) {
         return -1;
     }
+    /* collision totals: absent in a run saved without collisions (they start at zero) */
+    const int has_coll = pg->mcc && hem_state_find(st, prefix, "gpu_collisions") != NULL;
+    if (has_coll &&
+        hem_state_check(st, prefix, "gpu_collisions", 0, sizeof pg->mcc->coll, err, en) != 0) {
+        return -1;
+    }
     /* positions and momenta of the slots in use must be finite (a NaN would spread through
      * the current); the GPU checks every index against its buffers itself */
     const HemStatePart *px = hem_state_find(st, prefix, "gpu_x");
@@ -755,5 +1003,12 @@ int hem_pic_gpu_state_set(HemFdtdGpu *g, const HemState *st, const char *prefix,
     pg->saturated = (long)counts[5];
     (void)hem_state_get_f64(st, prefix, "gpu_escaped", &pg->escaped, 1, err, en);
     (void)hem_state_get_f64(st, prefix, "gpu_collected", pg->collected, ncol, err, en);
+    if (pg->mcc) {
+        memset(&pg->mcc->coll, 0, sizeof pg->mcc->coll);
+        if (has_coll) {
+            (void)hem_state_get_f64(st, prefix, "gpu_collisions", (double *)&pg->mcc->coll,
+                                    sizeof pg->mcc->coll / sizeof(double), err, en);
+        }
+    }
     return 0;
 }

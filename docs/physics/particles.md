@@ -145,32 +145,77 @@ Examples: `examples/world/particles_hopper.json` (sand poured into a box and a s
 and `examples/world/particles_cavity_tracers.json` (tracers carried by a lid-driven cavity's
 flow).
 
-## Monte Carlo collisions (6.2, in progress)
+## Monte Carlo collisions (6.2)
 
-`src/pic/mcc.c` is the collision engine the particle-in-cell solver will call after each push
-(the next pull request wires it into the PIC solver on the CPU and the GPU and into the scene):
+Charged particles of the particle-in-cell solver collide with a uniform background gas
+(`particles.collisions`, [scene-format.md](../scene-format.md#particlescollisions)). The
+collision engine is `src/pic/mcc.c`; `src/pic/mcc_setup.c` builds each species' tables from the
+scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic_mcc.wgsl`.
 
 - **Null collisions** ([Vahedi and Surendra 1995](../standards.md#mcc)): for each charged
   species, `ν_max = n_g max_E (v(E) Σ_k σ_k(E))` over the cross-section tables (piecewise
   linear in energy, zero below a process's threshold, the last value held past the last
-  point). Each step a particle collides with probability `1 − exp(−ν_max Δt)`; the process is
-  picked by the cumulative shares `ν_k(E) / ν_max`, the rest being a null collision. The random
-  numbers are passed in (Philox words keyed by particle and step), so the CPU and the GPU can
-  make the same choices.
-- **Kinematics** (non-relativistic): electron elastic scattering, isotropic, losing
-  `2 (m / M)(1 − cos χ) E`; excitation loses its threshold; ionisation loses its threshold and
-  shares the rest uniformly between the scattered and the new electron, with a new ion at the
-  velocity of a gas atom; ion isotropic scattering in the centre-of-mass frame against a gas
-  atom drawn from the Maxwellian at the gas temperature; charge exchange gives the ion the gas
-  atom's velocity. Every collision reports the energy given to the gas.
-- **Cross-section data**: tables in the LXCat text format
+  point). Each step, after the push and the removal of absorbed particles and before beams are
+  injected, a particle collides with probability `P = 1 − exp(−ν_max Δt)`; the process is
+  picked by the cumulative shares `ν_k(E) / ν_max`, the rest being a null collision. Keep
+  `ν_max Δt` below about 0.1 (the rate is low by about `ν_max Δt / 2`, as `unit.mcc` shows):
+  the step is the field solver's, so a denser gas needs smaller cells.
+- **Random numbers**: twelve per test, three Philox blocks
+  ([Salmon et al. 2011](../standards.md#philox)) with the counter (particle, step, block, 0) and
+  the key (seed, "MCC1"); the second and third blocks are made only for the about `P` of the
+  particles whose first number passes. The CPU keys by the particle's index in its store, which
+  the solver keeps in the same order for every thread count, so a CPU run is the same for any
+  number of threads (the energy totals are summed per thread and may differ in the last bits).
+  The GPU keys by the particle's slot: a run without particles entering or leaving repeats bit
+  for bit, but when particles are made or removed the GPU's free-slot order depends on thread
+  timing, so two GPU runs then draw different samples of the same distributions. CPU and GPU
+  results agree statistically (REQ-PIC-002, REQ-PIC-004).
+- **Kinematics** (non-relativistic: `u = γ v` is turned into `v` and back): electron elastic
+  scattering, isotropic, losing `2 (m / M)(1 − cos χ) E`; excitation loses its threshold;
+  ionisation loses its threshold and shares the rest uniformly between the scattered and the
+  new electron; ion isotropic scattering in the centre-of-mass frame against a gas atom drawn
+  from the Maxwellian at the gas temperature; charge exchange gives the ion the gas atom's
+  velocity.
+- **Ionisation** makes an electron of the colliding species and an ion of `ion_species`, both at
+  the colliding electron's position, so the pair is neutral and the discrete Gauss law still
+  holds; the ion takes the velocity of a gas atom. The scene check requires the ion's charge
+  times weight to be the opposite of the electron's. On the CPU the pairs are added after the
+  collision tests, in particle order; on the GPU the tests write them to a list and a second
+  pass stores them with the same free-slot protocol as injection. A pair that does not fit in
+  `particles.max` is counted as dropped (each particle on its own), so held = start + injected −
+  removed − dropped stays exact.
+- **Energy**: the heat the gas gains (elastic recoil, the energy ions lose or gain in isotropic
+  and charge-exchange collisions, minus the kinetic energy of the gas atoms that became ions) and
+  the energy spent on thresholds are summed per species (the GPU sums the heat in 64-bit fixed
+  point, 2⁻³² eV per unit, and gets the threshold energy from the counts). With the particles'
+  kinetic and field energy they close the energy budget. Ion bombardment of walls stays on the
+  wall-heat path of the solver.
+- **Results**: the solver API's `HemParticleStats` (collisions, ionisations, gas heat, threshold
+  energy) and `hem_solver_collision_counts` (per species and process); the MCP `particles`
+  tool; the `particles.csv` columns of `hem-cli run`. Checkpoints keep the totals.
+
+### Cross-section data
+
+- **Built-in argon** (`cross_sections: "argon"`): tables of 500 points on a logarithmic grid,
+  computed when the run starts from the analytic fits of A. V. Phelps
+  ([Phelps, unpublished](../standards.md#phelps-argon)), copied term by term (`src/pic/mcc_argon.c`):
+  the electron elastic momentum-transfer cross-section Qmel (10⁻⁴ eV to 10 keV, with the
+  Ramsauer minimum near 0.21 eV), the total excitation Qex (threshold 11.5 eV) and the
+  ionisation Qion (threshold 15.8 eV), the set Phelps used in two-term Boltzmann calculations
+  whose ionisation coefficients are within 15 % of Kruithof's measurements from 30 to 300 Td;
+  and for Ar⁺ in argon the isotropic Qi = 21.6 / Erel^0.5 and backward (charge-transfer)
+  Qb = 52 / Erel^0.08 / (1 + 0.08/Erel) / (1 + Erel/1000)^0.3 (10⁻²⁰ m², Erel the
+  centre-of-mass energy, half the ion's energy against an atom at rest), Phelps's revision of
+  the model of J. Appl. Phys. 76, 747 (1994). Elastic electron scattering is treated as
+  isotropic with the momentum-transfer cross-section, the usual choice for swarm conditions.
+- **LXCat files** (`cross_sections: "lxcat"`, electrons): tables in the LXCat text format
   ([Pitchford et al. 2017](../standards.md#lxcat)) are read by `mcc_parse_lxcat` (ELASTIC,
-  EFFECTIVE, EXCITATION and IONIZATION blocks; ATTACHMENT is refused for now). LXCat's terms
-  of use do not allow third parties to redistribute its data, so HEM ships no LXCat tables:
-  the user downloads the database they choose from the LXCat site (accepting its terms) and
-  points HEM at the file. Which data, if any, HEM bundles for argon is an open decision
-  (cross-sections computed from published formulas, or NIST data whose licence is checked
-  first), recorded in PLAN.md item 6.2.
+  EFFECTIVE, EXCITATION and IONIZATION blocks of the chosen target; ATTACHMENT is refused for
+  now); the set's switches keep or drop each kind. Do not combine an EFFECTIVE (total
+  momentum-transfer) block with the inelastic blocks of the same set: the inelastic momentum
+  transfer would count twice. LXCat's terms of use do not allow third parties to redistribute
+  its data, so HEM ships no LXCat tables: download the database you choose from the LXCat site
+  (accepting its terms) and put the file next to the scene.
 
 Verification (`unit.mcc`, statistical checks within four standard deviations, fixed seeds):
 

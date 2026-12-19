@@ -44,6 +44,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
   reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
   `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
+- Charged particles collide with a background gas (PLAN.md 6.2; docs/physics/particles.md):
+  `particles.collisions` sets a uniform gas (name, pressure or density, temperature, atom
+  mass, seed) and one set of processes per charged species, electrons (elastic, excitation,
+  ionisation) or ions (isotropic elastic, charge exchange), with the built-in argon
+  cross-sections or an LXCat file you supply. The null-collision Monte Carlo method
+  ([Vahedi and Surendra 1995](docs/standards.md#mcc)) runs after every push on the CPU (threaded,
+  the same result for any thread count) and on the GPU (`shaders/pic_mcc.wgsl`), with
+  [Philox](docs/standards.md#philox) numbers keyed by particle and step. Ionisation makes an
+  electron and an ion at the electron's place (counted as dropped when the store is full);
+  the heat given to the gas and the energy spent on excitation and ionisation are tallied and
+  kept in checkpoints. The built-in argon set is tabulated from Phelps's analytic fits
+  ([Phelps, unpublished](docs/standards.md#phelps-argon)); HEM bundles no LXCat data. Editors
+  in the particle settings, MCP (`particles` reports collisions per species and process) and
+  `particles.csv` columns in `hem-cli run`. Validated by `unit.pic_backends` and `gpu.pic`
+  (elastic cooling, budgets, GPU against CPU) and the nightly
+  `validation.argon_swarm.cpu` (drift velocity against
+  [Nakamura and Kurachi 1988](docs/standards.md#argon-swarm), compared as a curve by FSV,
+  [IEEE Std 1597.1-2022](docs/standards.md#cem-validation)); requirements REQ-PIC-004
+  and REQ-PIC-005.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 - 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
