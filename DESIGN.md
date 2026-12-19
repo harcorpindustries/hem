@@ -2376,7 +2376,7 @@ modelling tools do, and nothing sits over the scene's top edge but the tabs.
   ray marching (rays start on the near plane, `shaders/volume.wgsl`), the shading's view
   direction and the far-field and TF/SF boxes all follow it. The eye stays outside the scene
   at any zoom. Top and bottom are exact (pitch ±90°): the camera keeps no roll there.
-- **Corner label** (bottom left, above the timeline): "<view> · Perspective|Orthographic",
+- **Corner label** (bottom left, above the timeline): the view, " · ", then Perspective or Orthographic,
   the view one of the six names or "User view" off them ("Top · Orthographic"), and under it,
   dim, the grid's spacing ("Grid 10 mm").
 - **Ground grid:** lines on the XY plane at the domain's floor (z = the domain's lowest z),
