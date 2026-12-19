@@ -13,6 +13,7 @@ typedef struct HemBackdrop {
     int welcome;
     float welcome_scale; /* the window's scale */
     double welcome_t;    /* its time, s: it advances only while it moves */
+    int plain;           /* no dot grid: the 3D view, which has its ground grid instead */
 } HemBackdrop;
 
 int hem_backdrop_init(HemBackdrop *b, HemGpu *gpu, WGPUTextureFormat format);

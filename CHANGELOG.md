@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
+  the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
+  +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
+  with a dark halo so it keeps 3:1 over a bright field. Click a circle to look along that axis
+  from that side; click the side already looked from to see it from the opposite side; drag
+  the gizmo to orbit. The camera eases there, at once under reduce motion. Right-handed axes,
+  Z up ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)): front is −Y.
+- Under the gizmo, one glass column of icon buttons: Perspective / Orthographic, Frame all,
+  Frame selected, then X-ray, Slice and Volume (a popover with the volume's four modes). Every
+  one is named for screen readers, at least 24 px, in Tab order after the gizmo's circles,
+  with a tooltip giving its key.
+- CAD kernel, first piece (PLAN.md Phase C1.1, docs/suite/cad.md): exact geometric
+  predicates `orient2d`, `orient3d`, `incircle` and `insphere` (`src/cad/predicates.c`). A
+  floating-point filter with a proven error bound decides almost every call; near-degenerate
+  inputs are decided exactly with floating-point expansions
+  ([Shewchuk 1997](docs/standards.md#robust-predicates)), so collinear, coplanar, cocircular
+  and cospherical points give exactly zero and a point one ulp off gives the right side.
+  Checked against an independent big-integer evaluation (`unit.cad_predicates`); timed by
+  `bench.cad`.
 - CAD kernel, curves (PLAN.md Phase C1.2, docs/suite/cad.md): line segments, arcs and
   circles, ellipses and elliptic arcs, and NURBS curves of any degree up to 15 with weights
   ([Piegl and Tiller 1997](docs/standards.md#nurbs)), in `src/cad/curve2d.c` and
@@ -18,17 +37,130 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   otherwise), tessellation within chord and angle tolerances, knot insertion and removal,
   degree elevation, and conics as exact rational curves. Tested by `unit.cad_curves`, timed
   by `bench.cad`.
-- CAD kernel, first piece (PLAN.md Phase C1.1, docs/suite/cad.md): exact geometric
-  predicates `orient2d`, `orient3d`, `incircle` and `insphere` (`src/cad/predicates.c`). A
-  floating-point filter with a proven error bound decides almost every call; near-degenerate
-  inputs are decided exactly with floating-point expansions
-  ([Shewchuk 1997](docs/standards.md#robust-predicates)), so collinear, coplanar, cocircular
-  and cospherical points give exactly zero and a point one ulp off gives the right side.
-  Checked against an independent big-integer evaluation (`unit.cad_predicates`); timed by
-  `bench.cad`.
+- An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
+  the shading and the boxes all work in it; saved in projects (`camera.projection`).
+- Frame selected: the object, source or probe selected fills the 3D view.
+- A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
+  green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
+  the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
+- A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
+  Orthographic", "User view · Perspective") and the grid's spacing.
+- Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
+  now has a project capability (Core, Modelling, Electronics, Drawings, Project management,
+  each physics, World, Generate, Content), a category, an undo label, a default shortcut,
+  flags and a rule for when it is relevant to the selection. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` returns them, the list of
+  capabilities, and, given a `selection`, which operators are relevant to it (as the app's
+  Tools tab will list them); `op_call` records its undo step under the operator's label. The
+  core can refuse operators of a capability that is turned off and count each operator run for
+  Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
+  same result through MCP as when called directly.
+- Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
+  top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
+  orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
+  Orthographic, Frame selected and Ground grid have them too.
+- [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
+  `show_slice`, and the state has `view.camera`.
+- Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
+  narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
+  `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
+- A `photons` reference workload in `bench_workloads`: the double slit (`examples/double_slit.json`)
+  runs on the GPU with its photon detector, then the detector's CPU stages are timed one by one
+  (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV ([RFC 4180](docs/standards.md#csv)) export), each with the
+  median, minimum and maximum of the repeated runs and a digest of its output
+  (docs/testing.md, "Reference workloads").
+- Particles on the world engine (PLAN.md Phase 6.1, the shared foundation of the particle
+  methods; docs/physics/particles.md): a new module kind, `lagrangian`, holds particles of
+  several species in one store (binary32 ([IEEE 754-2019](docs/standards.md#ieee-754)), positions relative to the region's origin, 32-bit
+  ids). Species are `tracer` (follows a coupled carrier velocity such as a fluid's `u`, by the
+  midpoint rule) or `ballistic` (a point mass under standard or the environment's gravity, by
+  kick-drift-kick); sources fill a box or a point at the start and feed it at a rate, with a
+  velocity and a uniform spread; faces absorb, reflect or wrap particles. Every step the store
+  is sorted by cell with a stable radix sort and gathered into that order, so neighbours sit
+  together and the order is the same on the CPU and the GPU; random numbers are Philox keyed by
+  each particle's id ([Salmon et al. 2011](docs/standards.md#philox)), so a seed gives the same
+  run on any device. The module publishes `number_density`, `mass_density`,
+  `volume_fraction` and `velocity` on its cells, keeps the count budget (injected = held +
+  removed + dropped), mass, momentum and energy, records frames for replay, and checkpoints
+  bit for bit, so `.hem` projects resume and replay it. CPU and GPU (`device` auto, cpu, gpu;
+  `shaders/particles.wgsl`).
+- `lagrangian.setup` (one undo step: a particle module on an object or region, a flow's
+  velocity coupled in with `carrier_from`) and the MCP ([MCP 2026-07-28](docs/standards.md#mcp))
+  tools `lagrangian_setup`, `lagrangian_report`, `lagrangian_particles` and
+  `lagrangian_frames`; `hem-cli world --lagrangian KEY=VALUE`, `--lg-device` and
+  `--lg-csv FILE.csv`.
+- One particle renderer in the 3D view for charged particles and particle modules: colour by
+  energy (speed), species or particle; Display > Particles follows the latest frame or steps
+  through the recorded ones, the legend lists each module's frame, and the agent link takes
+  `particle_color` `id` and `particle_frame`.
+- The shared GPU numerics scan part of their integer scratch in place
+  (`hem_gpu_num_scan_scratch`), which the particles' radix sort is built on.
+- Examples `examples/world/particles_hopper.json` and
+  `examples/world/particles_cavity_tracers.json`; requirements REQ-PART-001 to REQ-PART-004;
+  tests `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian`, `unit.cli_lagrangian`.
+- PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
+  registry gains the references Phase 6 cites.
+
+### Changed
+
+- The view tabs moved to the top left of the view, in every view; the top-right corner stays
+  free (in 3D for the gizmo). The field header sits right of them, the results views' titles
+  too.
+- The 3D view's toolbar row is gone: its Fit and X, Y, Z buttons are the column's Frame all
+  and the gizmo, and its X-ray, Slice and Volume are the column's last three buttons. Fit (F)
+  in 3D now frames the domain from the same direction instead of going back to the first
+  view.
+- The Focus on the working area button moved from beside the view tabs to the right end of
+  the timeline bar, after Live and a divider. Views without the bar reach it from View > Focus
+  on the working area and Cmd/Ctrl+Shift+F.
+- The 3D view's background is plain dark: the screen-fixed dot grid stays in the slice and
+  the other views, and the 3D view has its ground grid instead.
+- `--more3d` is now `--volume-menu`; new screenshot flags `--ortho` and `--look +x..-z`.
+- The FDTD solver packs its per-node material indices on the GPU with only as many bits as
+  the scene's coefficient entries need (1, 2, 5 or 8 bits per index; 8 to 1 nodes per 32-bit
+  word), so a scene with up to four entries takes 26 bytes per node for E, H and the indices
+  instead of 32 (19 % less), and up to 32 entries 28 bytes. Results are bit-identical: every
+  kernel, the field energy, the slice view and the timeline recording unpack the same indices,
+  and checkpoints, `.hem` projects and recordings keep their formats (`gpu.mat_pack`,
+  `unit.mat_pack`; every `bench_workloads` and `bench_gpu` digest unchanged). On an Apple M3 Pro
+  `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
+  cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
+  (docs/numerics.md "Material indices on the GPU").
+- Photon detectors are faster on the CPU, with the same results: for the same seed the
+  events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
+  1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
+  blocks (each event's random draws depend only on its index), the histogram counts on several
+  threads, and the CSV export formats its lines on several threads with a fast exact `%.9g`.
+  On an Apple M3 Pro (`bench_workloads photons`, medians of five alternating rounds): 10⁷
+  events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
+  and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
+  sampling and export").
 
 ### Fixed
 
+- View > Full screen could make the app hang on macOS: it used a monitor mode that switched
+  the display's video mode (a display reconfiguration, seconds long, and a Retina display
+  dropped to a 1x mode). On macOS full screen is now the system's own, as the window's
+  green button does, and the View menu follows it; elsewhere the window takes its monitor at
+  the current video mode, so no mode switch happens.
+- The Probes plot drew its traces as broken dashes in full screen: each pixel column drew its
+  samples' range and a 1 px slanted join to the next column's middle, and joins that thin
+  dropped out when the frame was shown at another scale. Each column now reaches where the
+  trace left the column before (still every sample's least and greatest kept), so the trace
+  is one unbroken stroke of column bars at every width and scale (`unit.plot_cols`).
+- The Focus on the working area button could vanish from the end of the playback bar, leaving
+  the divider before empty space: with Recorded plane shown (another plane of a paused run)
+  and everything else fitting, the row had one control more than the 12 it was laid out for,
+  and Nuklear put the button on a row of its own under the bar, out of sight. In focus mode
+  that took away the way out on screen. The row now has room for all of them.
+- The Slice slider (Display) follows the pointer: its knob tracks the pointer while dragged
+  and the plane is the cell nearest to it. Before, the slider moved by whole cells only once
+  the pointer was a cell's width from the knob, so the knob trailed and jumped, most on the
+  planes with more cells (the demo's XZ and YZ, 141 cells, against XY's 81: off the pointer's
+  cell in 109 and 94 of 116 frames of a scripted drag, XY in 72; now 0 on every plane).
+- Dragging the Slice slider during a run no longer hides the playback bar for the whole drag:
+  the recording keeps to its plane while the slider is held and starts again on the new plane
+  when it is let go (before, it started again at every cell and the bar was off in 115 of 116
+  frames; now 0).
 - Focus on the working area: leaving it always shows the panels again. In 1.12.0, anything
   that saved the preferences while the mode was on (changing the 3D volume, a splitter, the
   interface size, ...) wrote the hidden panels to `prefs.txt`, so the next launch started

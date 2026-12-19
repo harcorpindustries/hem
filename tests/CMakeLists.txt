@@ -43,6 +43,13 @@ hem_test_exe(test_welcome_bg unit/test_welcome_bg.c ${CMAKE_SOURCE_DIR}/src/app/
 add_test(NAME unit.welcome_bg COMMAND test_welcome_bg)
 hem_test_exe(test_ui_scale unit/test_ui_scale.c ${CMAKE_SOURCE_DIR}/src/app/ui_scale.c)
 add_test(NAME unit.ui_scale COMMAND test_ui_scale)
+# the 3D view's camera: axis views from both sides, perspective and orthographic against the
+# picking rays, the navigation gizmo's layout and hit test, the grid's spacing
+hem_test_exe(test_cam3d unit/test_cam3d.c ${CMAKE_SOURCE_DIR}/src/app/cam3d.c)
+add_test(NAME unit.cam3d COMMAND test_cam3d)
+# the Probes plot's columns: unbroken traces at every width (1x, 2x, full screen)
+hem_test_exe(test_plot_cols unit/test_plot_cols.c ${CMAKE_SOURCE_DIR}/src/app/plot_cols.c)
+add_test(NAME unit.plot_cols COMMAND test_plot_cols)
 # the HARCORP wordmark's sizing: never under its least height, padding shrinks first
 hem_test_exe(test_brand_fit unit/test_brand_fit.c ${CMAKE_SOURCE_DIR}/src/app/brand_fit.c)
 add_test(NAME unit.brand_fit COMMAND test_brand_fit)
@@ -157,6 +164,13 @@ hem_test_exe(test_rigid unit/test_rigid.c)
 target_link_libraries(test_rigid PRIVATE hem_cjson)
 add_test(NAME unit.rigid COMMAND test_rigid ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.rigid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# particles (lagrangian): a projectile and a tracer in solid-body rotation against the exact
+# solutions, the radix sort and cell ranges, Philox words, budgets, reflecting and periodic
+# faces, determinism, checkpoints bit for bit, refusals, lagrangian.setup, tracers in a cavity
+hem_test_exe(test_lagrangian unit/test_lagrangian.c)
+target_link_libraries(test_lagrangian PRIVATE hem_cjson)
+add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -306,7 +320,8 @@ add_test(NAME bench.gpu COMMAND bench_gpu)
 set_tests_properties(bench.gpu PROPERTIES LABELS "bench" TIMEOUT 1800)
 # reference workloads (PLAN.md Phase 12e item 1, Phase 12f): steps/s and Mcell/s per scene
 hem_test_exe(bench_workloads bench/bench_workloads.c)
-target_compile_definitions(bench_workloads PRIVATE HEM_BENCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(bench_workloads PRIVATE HEM_BENCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+                                                   HEM_BENCH_IN_TREE=1)
 add_test(NAME bench.workloads COMMAND bench_workloads --repeat 1)
 set_tests_properties(bench.workloads PROPERTIES LABELS "bench" TIMEOUT 1800)
 # ... and a few steps of each on every GPU job, so the workloads keep loading and running
@@ -344,6 +359,10 @@ hem_test_exe(test_mcp_rigid unit/test_mcp_rigid.c)
 target_link_libraries(test_mcp_rigid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_rigid COMMAND test_mcp_rigid ${CMAKE_BINARY_DIR}/mcp-rigid-out)
 set_tests_properties(unit.mcp_rigid PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_lagrangian unit/test_mcp_lagrangian.c)
+target_link_libraries(test_mcp_lagrangian PRIVATE hem_mcp)
+add_test(NAME unit.mcp_lagrangian COMMAND test_mcp_lagrangian ${CMAKE_BINARY_DIR}/mcp-lagrangian-out)
+set_tests_properties(unit.mcp_lagrangian PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_fluid unit/test_mcp_fluid.c)
 target_link_libraries(test_mcp_fluid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_fluid COMMAND test_mcp_fluid ${CMAKE_BINARY_DIR}/mcp-fluid-out)
@@ -370,7 +389,10 @@ set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
-set_tests_properties(unit.mcp_doc PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_operator_parity unit/test_operator_parity.c)
+target_link_libraries(test_operator_parity PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.operator_parity COMMAND test_operator_parity ${CMAKE_BINARY_DIR}/op-parity-out)
+set_tests_properties(unit.mcp_doc unit.operator_parity PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_option_parity unit/test_option_parity.c ${CMAKE_SOURCE_DIR}/src/app/inspect.c)
 target_link_libraries(test_option_parity PRIVATE hem_mcp)
 add_test(NAME unit.option_parity COMMAND test_option_parity ${CMAKE_BINARY_DIR}/option-parity-out)
@@ -477,7 +499,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
-                     unit.ui_scale unit.brand_fit
+                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json
                      unit.colormap_cvd
@@ -521,6 +543,16 @@ add_test(NAME unit.cli_rigid_refused COMMAND hem-cli world
          --set physics/bodies/time_step=0)
 set_tests_properties(unit.cli_rigid PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_rigid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with particles: an option and the device from the command line, the particle CSV
+# and a checkpoint; an unknown option refused
+add_test(NAME unit.cli_lagrangian COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --until 0.2
+         --lagrangian seed=7 --lg-device cpu --lg-csv ${CMAKE_BINARY_DIR}/cli_lagrangian.csv
+         --save-checkpoint ${CMAKE_BINARY_DIR}/cli_lagrangian.ckpt)
+add_test(NAME unit.cli_lagrangian_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --lagrangian colour=7)
+set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world
@@ -676,6 +708,13 @@ add_test(NAME unit.half_convert COMMAND test_gpu_f16 --convert)
 set_tests_properties(unit.half_convert PROPERTIES LABELS "unit" TIMEOUT 60)
 add_test(NAME gpu.f16_preview COMMAND test_gpu_f16 --gpu)
 set_tests_properties(gpu.f16_preview PROPERTIES LABELS "gpu" TIMEOUT 900)
+# packed material indices on the GPU: layouts and round trips (unit), every layout against the
+# unpacked one bit for bit (gpu)
+hem_test_exe(test_gpu_mat_pack gpu/test_gpu_mat_pack.c)
+add_test(NAME unit.mat_pack COMMAND test_gpu_mat_pack --unit)
+set_tests_properties(unit.mat_pack PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.mat_pack COMMAND test_gpu_mat_pack --gpu ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(gpu.mat_pack PROPERTIES LABELS "gpu" TIMEOUT 900)
 # shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
@@ -706,6 +745,13 @@ hem_test_exe(test_gpu_struct gpu/test_gpu_struct.c)
 target_link_libraries(test_gpu_struct PRIVATE hem_cjson)
 add_test(NAME gpu.struct COMMAND test_gpu_struct)
 set_tests_properties(gpu.struct PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+# particles on the GPU against the CPU reference: the radix sort and cell ranges bit for bit,
+# Philox words bit for bit, a busy box (same counts, positions to single precision), the
+# projectile, and checkpoints bit for bit on the GPU
+hem_test_exe(test_gpu_lagrangian gpu/test_gpu_lagrangian.c)
+target_link_libraries(test_gpu_lagrangian PRIVATE hem_cjson)
+add_test(NAME gpu.lagrangian COMMAND test_gpu_lagrangian)
+set_tests_properties(gpu.lagrangian PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 # fluid flow on the GPU against the CPU reference; Poiseuille in f32 and f16 storage; flow past
 # a cylinder (Strouhal number and drag); checkpoints bit for bit
 hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)
@@ -842,9 +888,10 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_3d_toolbar_zoomed
            COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --zoom3d 9
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_zoomed.png)
-  # the 3D toolbar never reaches out of the view (a11y_check_regions): narrow windows and
-  # interface sizes from 75 % to 200 %, where it folds Fit and X, Y, Z into its More menu and
-  # then its switches to the switch alone; and that menu open
+  # the 3D view's navigation (the gizmo and its column) never reaches out of the view or over
+  # the timeline (a11y_check_regions), and every control in it is named, in Tab order and big
+  # enough: narrow windows and interface sizes from 75 % to 200 %, where the gizmo shrinks and
+  # the column goes to smaller buttons, then two columns
   foreach(case 1024x640:75 1024x640:100 1280x800:100 1440x900:125 1536x960:150
                1600x900:175 2048x1280:200)
     string(REPLACE ":" ";" _c ${case})
@@ -870,11 +917,39 @@ if(HEM_BUILD_APP)
            COMMAND hem --smoke-test 100 --smoke-steps 60 --size 1600x900 --timeline-views-test)
   set_tests_properties(gui.timeline_views PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
-  add_test(NAME gui.smoke_3d_toolbar_more
-           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --more3d
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_more.png)
+  # the 3D view's navigation (DESIGN.md, "3D view navigation"): the Volume popover open; the
+  # top view in orthographic; a narrow window; twice the display scale; and the gizmo and its
+  # column driven by a scripted pointer (each end, the flip, a drag, Orthographic), at once
+  # under reduce motion, at 1x, narrow, 200 % and 2x
+  add_test(NAME gui.smoke_3d_volume_menu
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --volume-menu
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_volume_menu.png)
+  add_test(NAME gui.smoke_3d_top_ortho
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d --look +z
+                   --ortho --smoke-test 40 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_top_ortho.png)
+  add_test(NAME gui.smoke_3d_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d
+                   --smoke-test 40 --smoke-steps 6 --size 900x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_narrow.png)
+  add_test(NAME gui.smoke_3d_2x
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d
+                   --smoke-test 40 --smoke-steps 6 --size 1600x900 --scale 2
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_2x.png)
+  foreach(case 1600x900:100:1 900x640:100:1 1600x900:200:1 1600x900:100:2)
+    string(REPLACE ":" ";" _c ${case})
+    list(GET _c 0 _size)
+    list(GET _c 1 _pct)
+    list(GET _c 2 _scale)
+    add_test(NAME gui.gizmo_${_size}_${_pct}_${_scale}x
+             COMMAND hem --view 3d --smoke-test 90 --smoke-steps 2 --size ${_size}
+                     --ui-size ${_pct} --scale ${_scale} --reduce-motion --gizmo-test)
+    set_tests_properties(gui.gizmo_${_size}_${_pct}_${_scale}x PROPERTIES LABELS "gui"
+                         TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
   set_tests_properties(gui.overlap_3d gui.overlap_3d_narrow gui.smoke_3d_toolbar_zoomed
-                       gui.smoke_3d_toolbar_more PROPERTIES LABELS "gui" TIMEOUT 600
+                       gui.smoke_3d_volume_menu gui.smoke_3d_top_ortho gui.smoke_3d_narrow
+                       gui.smoke_3d_2x PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # focus on the working area and back (DESIGN.md, "Layout"): the button left of the view
   # tabs clicked by a scripted pointer, the View menu's item and Cmd/Ctrl+Shift+F, each twice,
@@ -1120,6 +1195,38 @@ if(HEM_BUILD_APP)
   # a Slice drag during a run: frame times against the same run without the drag; fails when
   # the drag's p95 is over 33 ms and 1.5 times the running baseline (main_app.c, drag_time);
   # the _before run reports the same without the drag's frame budget, for comparison
+  # the playback bar's last control, Focus on the working area, is drawn inside the bar in
+  # every state (recorded plane, another plane, replaying, in and out of focus mode), at
+  # window widths 900 to 2560 and scales 1x to 2x, in the slice and the 3D view; and nothing
+  # is checked where a view has no bar (photons)
+  foreach(case 900x640:1 1280x800:1 1600x900:1 2560x1440:1 900x640:1.5 1600x900:1.5 1280x800:2
+               1600x900:2)
+    string(REPLACE ":" ";" _c ${case})
+    list(GET _c 0 _size)
+    list(GET _c 1 _scale)
+    foreach(view slice 3d)
+      add_test(NAME gui.timeline_button_${view}_${_size}_${_scale}x
+               COMMAND hem --smoke-test 150 --smoke-steps 6 --size ${_size} --scale ${_scale}
+                       --view ${view} --timeline-button-check)
+      set_tests_properties(gui.timeline_button_${view}_${_size}_${_scale}x PROPERTIES LABELS
+                           "gui" TIMEOUT 600 ENVIRONMENT
+                           "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    endforeach()
+  endforeach()
+  # full screen in and out three times (the last in focus mode), in the slice and the 3D
+  # view: each change must come within 10 s and frames go on (a hang hits the time limit)
+  foreach(view slice 3d)
+    add_test(NAME gui.fullscreen_${view}
+             COMMAND hem --smoke-test 1500 --smoke-steps 2 --size 1280x800 --view ${view}
+                     --fullscreen-test)
+    set_tests_properties(gui.fullscreen_${view} PROPERTIES LABELS "gui" TIMEOUT 300
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  add_test(NAME gui.timeline_button_photons
+           COMMAND hem --smoke-test 150 --smoke-steps 6 --size 1600x900 --view photons
+                   --timeline-button-check)
+  set_tests_properties(gui.timeline_button_photons PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.slice_drag
            COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
   # the glass's frame cost: the same timing in the slice and the 3D view, glass on and drawn
@@ -1435,6 +1542,23 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the Slice slider dragged by the pointer on YZ, XZ and XY, in the slice and the 3D
+    # view: it follows the pointer to the cell, the playback bar stays, and no plane drags
+    # slower than XY (tests/gui/slice_drag_planes.py)
+    foreach(view slice 3d)
+      add_test(NAME gui.slice_drag_planes_${view}
+               COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/slice_drag_planes.py
+                       $<TARGET_FILE:hem> ${view})
+      set_tests_properties(gui.slice_drag_planes_${view} PROPERTIES LABELS "gui" TIMEOUT 900
+                           ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    endforeach()
+    # the 3D view's navigation over MCP: look_from, projection, frame, grid, and the gizmo
+    # and its column through the UI tree (their names, the flip, Orthographic)
+    add_test(NAME gui.agent_view3d
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_view3d.py
+                     $<TARGET_FILE:hem>)
+    set_tests_properties(gui.agent_view3d PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the same over MCP: app_control's layout focus and the button through the UI tree
     add_test(NAME gui.focus_toggle_mcp
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/focus_toggle_mcp.py

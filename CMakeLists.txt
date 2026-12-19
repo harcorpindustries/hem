@@ -51,6 +51,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/acoustics.wgsl
   shaders/lbm.wgsl
   shaders/struct.wgsl
+  shaders/particles.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
   data/materials/library.json
@@ -87,6 +88,7 @@ set(HEM_CORE_SOURCES
   src/scene/mesh_gate.c
   src/scene/checks.c
   src/fdtd/fdtd_setup.c
+  src/fdtd/mat_pack.c
   src/fdtd/conformal.c
   src/fdtd/thin.c
   src/fdtd/fdtd_cpu.c
@@ -163,6 +165,11 @@ set(HEM_CORE_SOURCES
   src/rigid/rigid_setup.c
   src/rigid/rigid_dyn.c
   src/rigid/rigid_module.c
+  src/particles/particles_options.c
+  src/particles/particles_ops.c
+  src/particles/particles_core.c
+  src/particles/particles_gpu.c
+  src/particles/particles_module.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -175,6 +182,7 @@ set(HEM_CORE_SOURCES
   src/world/module_em.c
   src/world/module_particles.c
   src/world/frames.c
+  src/doc/capability.c
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
@@ -286,6 +294,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_fluid.c
   src/mcp/tools_struct.c
   src/mcp/tools_rigid.c
+  src/mcp/tools_lagrangian.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
   src/mcp/tools_validation.c
@@ -370,6 +379,8 @@ if(HEM_BUILD_APP)
     src/app/start.c
     src/app/timeline.c
     src/app/timeline_marks.c
+    src/app/cam3d.c
+    src/app/plot_cols.c
     src/app/view3d.c
     src/app/volume.c
     src/app/welcome_bg.c
