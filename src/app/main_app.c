@@ -1450,6 +1450,12 @@ static void compute_layout(App *app) {
             app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, th};
             app->w->r_probes = (HemRect){app->w->r_right.x, body_y + th + gap, right, avail - th};
         }
+        if (!hem_app_cap_on(app, "physics.em")) {
+            /* the Probes panel plots the electromagnetic probes: with Electromagnetics off it
+             * is not there, and the Simulation panel takes the column */
+            app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, body_h};
+            app->w->r_probes = (HemRect){0, 0, 0, 0};
+        }
     }
 
     /* narrow viewports: the field header goes under the view tabs, the timeline above the

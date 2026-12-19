@@ -1349,7 +1349,9 @@ principles 1 and 6 and the component sections.
 Built so far: rules A.1 to A.3 and A.5 for what exists today (the capabilities are in the
 document; a capability that is off leaves no view tab, scene-tree group, menu item, Insert row
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
-this"; **File > Capabilities** and MCP set them with one operator). These rules set
+this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
+too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
+with one operator). These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it

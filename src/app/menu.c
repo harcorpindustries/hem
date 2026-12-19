@@ -1953,7 +1953,10 @@ static void menu_refresh(App *app, int index) {
         refresh_recent(app);
     }
     if (index == MENU_EDIT && app->sim.has_scene) {
-        hem_checks_run(&app->sim.scene, &app->checks); /* Fixes lists what is wrong now */
+        hem_checks_run(&app->sim.scene, &app->checks);
+        if (!hem_app_cap_on(app, "physics.em")) {
+            app->checks.n = 0; /* the pre-run checks are the electromagnetic run's */
+        } /* Fixes lists what is wrong now */
         app->checks_frame = app->frame;
     }
 }
