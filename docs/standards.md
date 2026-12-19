@@ -2406,6 +2406,149 @@ Planned uses in Part C and Phase 13 of PLAN.md; HEM does not implement these yet
 - **Terms:** —
 - **Cite as:** Bendsøe and Sigmund 2003
 
+<a id="iso-astm-52900"></a>
+
+### Additive manufacturing terminology
+
+- **Standard:** ISO/ASTM 52900, *Additive manufacturing—General principles—Fundamentals and vocabulary*
+- **Edition:** ISO/ASTM 52900:2021 (Edition 2)
+- **Status:** current (reviewed and confirmed 2025)
+- **Last checked:** 2026-12-20
+- **Clause:** Clause 3 (terms and definitions)
+- **Definition:** The vocabulary of additive manufacturing: the seven process categories (powder bed fusion, directed energy deposition, material extrusion and the others), build orientation, layer, support and related terms; HEM's manufacturing text uses its terms (Phases C3 and C15).
+- **Terms:** —
+- **Cite as:** ISO/ASTM 52900:2021
+
+<a id="iso-13314"></a>
+
+### Compression test for porous and cellular metals
+
+- **Standard:** ISO 13314, *Mechanical testing of metals—Ductility testing—Compression test for porous and cellular metals*
+- **Edition:** ISO 13314:2011 (Edition 1)
+- **Status:** current (reviewed and confirmed 2022)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Quasi-static compression of porous and cellular metal specimens (porosity of 50 % or more) to measure plateau stress, first maximum compressive strength and energy absorption; HEM compares its lattice results with data measured this way (Phase C15).
+- **Terms:** —
+- **Cite as:** ISO 13314:2011
+
+<a id="am-bench"></a>
+
+### Additive manufacturing benchmark measurements
+
+- **Standard:** no formal standard. L. Levine et al., "Outcomes and conclusions from the 2018 AM-Bench measurements, challenge problems, modeling submissions, and conference", Integrating Materials and Manufacturing Innovation 9, 1–15 (2020), doi:10.1007/s40192-019-00164-1; the measurement data published by NIST
+- **Edition:** 2018 benchmark set
+- **Status:** no formal standard (published benchmark)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured part distortion, residual stress and melt-pool data from laser powder bed fusion builds, published as challenge problems for model validation; HEM validates its print distortion prediction against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Levine et al. 2020
+
+<a id="tpms"></a>
+
+### Triply periodic minimal surfaces
+
+- **Standard:** no formal standard. A. H. Schoen, *Infinite periodic minimal surfaces without self-intersections*, NASA Technical Note TN D-5541 (1970)
+- **Edition:** 1970
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Surfaces of zero mean curvature that repeat in three directions (the gyroid, Schwarz P and D surfaces and others), used as sheet and network lattices; HEM approximates them by level sets of trigonometric functions (Phase C15).
+- **Terms:** —
+- **Cite as:** Schoen 1970
+
+<a id="aperiodic-tilings"></a>
+
+### Aperiodic tilings and quasicrystals
+
+- **Standard:** no formal standard. N. G. de Bruijn, "Algebraic theory of Penrose's non-periodic tilings of the plane", Indagationes Mathematicae 84(1), 39–66 (1981); D. Smith, J. S. Myers, C. S. Kaplan and C. Goodman-Strauss, "An aperiodic monotile", Combinatorial Theory 4(1), 6 (2024); D. Shechtman, I. Blech, D. Gratias and J. W. Cahn, "Metallic phase with long-range orientational order and no translational symmetry", Phys. Rev. Lett. 53, 1951–1953 (1984)
+- **Edition:** 1981, 2024, 1984
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Tilings that cover the plane with no translational period (Penrose tilings by the pentagrid and cut-and-project methods, single-tile aperiodic sets) and their three-dimensional quasi-crystalline counterparts; HEM generates them as patterns and lattices (Phase C15).
+- **Terms:** —
+- **Cite as:** de Bruijn 1981; Smith et al. 2024; Shechtman et al. 1984
+
+<a id="rotation-minimising-frames"></a>
+
+### Rotation-minimising frames
+
+- **Standard:** no formal standard. W. Wang, B. Jüttler, D. Zheng and Y. Liu, "Computation of rotation minimizing frames", ACM Trans. Graph. 27(1), 2 (2008), doi:10.1145/1330511.1330513
+- **Edition:** 2008
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Moving frames along a curve that do not twist about the tangent, computed by the double-reflection method; HEM uses them for sweeps along splines (Phase C15).
+- **Terms:** —
+- **Cite as:** Wang et al. 2008
+
+<a id="level-sets"></a>
+
+### Level sets and narrow-band signed distance fields
+
+- **Standard:** no formal standard. S. Osher and R. Fedkiw, *Level Set Methods and Dynamic Implicit Surfaces*, Springer (2003), doi:10.1007/b98879; D. Adalsteinsson and J. A. Sethian, "A fast level set method for propagating interfaces", J. Comput. Phys. 118(2), 269–277 (1995)
+- **Edition:** 2003, 1995
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A surface held as the zero level of a signed distance function, stored and updated only in a thin band of cells around the surface; the basis of HEM's field geometry kernel (Phase C15).
+- **Terms:** —
+- **Cite as:** Osher and Fedkiw 2003; Adalsteinsson and Sethian 1995
+
+<a id="fast-sweeping"></a>
+
+### Fast sweeping for distance fields
+
+- **Standard:** no formal standard. H. Zhao, "A fast sweeping method for eikonal equations", Math. Comp. 74(250), 603–627 (2005), doi:10.1090/S0025-5718-04-01678-3
+- **Edition:** 2005
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Solving the eikonal equation |∇d| = 1 by Gauss–Seidel sweeps in alternating directions, used to restore a true distance field after an operation; HEM's re-distancing step (Phase C15).
+- **Terms:** —
+- **Cite as:** Zhao 2005
+
+<a id="isosurface-extraction"></a>
+
+### Isosurface extraction
+
+- **Standard:** no formal standard. W. E. Lorensen and H. E. Cline, "Marching cubes: a high resolution 3D surface construction algorithm", Computer Graphics 21(4), 163–169 (1987); T. Ju, F. Losasso, S. Schaefer and J. Warren, "Dual contouring of Hermite data", ACM Trans. Graph. 21(3), 339–346 (2002)
+- **Edition:** 1987, 2002
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Building a triangle mesh of a field's zero level from its samples, with sharp edges and corners kept when the field's gradients are used; HEM's mesh output and the first step of field to B-rep conversion (Phase C15).
+- **Terms:** —
+- **Cite as:** Lorensen and Cline 1987; Ju et al. 2002
+
+<a id="homogenisation"></a>
+
+### Homogenisation of periodic structures
+
+- **Standard:** no formal standard. A. Bensoussan, J.-L. Lions and G. Papanicolaou, *Asymptotic Analysis for Periodic Structures*, North-Holland (1978); B. Hassani and E. Hinton, "A review of homogenization and topology optimization I", Computers & Structures 69(6), 707–717 (1998)
+- **Edition:** 1978, 1998
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Effective properties of a periodic material (stiffness, conductivity, permeability) computed from unit-cell problems with periodic boundary conditions; HEM computes lattice properties this way (Phase C15).
+- **Terms:** —
+- **Cite as:** Bensoussan et al. 1978; Hassani and Hinton 1998
+
+<a id="cellular-solids"></a>
+
+### Cellular solids
+
+- **Standard:** no formal standard. L. J. Gibson and M. F. Ashby, *Cellular Solids: Structure and Properties*, 2nd ed., Cambridge University Press (1997), doi:10.1017/CBO9781139878326
+- **Edition:** 2nd ed. (1997)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Scaling laws for the stiffness and strength of foams and lattices with relative density (bending- and stretching-dominated structures); HEM checks its lattice results against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Gibson and Ashby 1997
+
 ## Electronics design, manufacturing and EMC
 
 Planned uses in Phases C4, C5, C5b and C5c of PLAN.md; HEM does not implement these yet.
