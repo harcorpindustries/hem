@@ -15,7 +15,7 @@ static const char *const k_comps[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "
 static const char *const k_cmaps[] = {"auto", "night", "diverging", "viridis", "cividis"};
 static const char *const k_volume[] = {"off", "cloud", "iso", "both"};
 static const char *const k_quality[] = {"low", "medium", "high"};
-static const char *const k_pcolor[] = {"energy", "species"};
+static const char *const k_pcolor[] = {"energy", "species", "id"};
 static const char *const k_show[] = {"both", "signal", "spectrum"};
 static const char *const k_panels[] = {"open", "collapsed", "hidden"};
 static const char *const k_wins[] = {"view", "scene", "simulation", "log"};
@@ -131,6 +131,7 @@ cJSON *hem_app_settings_capture(const App *app) {
     cJSON_AddBoolToObject(pa, "show", app->show_particles != 0);
     cJSON_AddStringToObject(pa, "color", pick(k_pcolor, COUNT(k_pcolor), app->particle_color));
     cJSON_AddNumberToObject(pa, "slab", app->particle_slab > 0 ? app->particle_slab : 0);
+    cJSON_AddNumberToObject(pa, "frame", app->particle_frame >= 0 ? app->particle_frame : -1);
     cJSON *fl = cJSON_AddObjectToObject(s, "flow");
     cJSON_AddStringToObject(fl, "quantity", app->fv.quantity);
     cJSON_AddStringToObject(fl, "axis",
@@ -230,6 +231,10 @@ void hem_app_settings_apply(App *app, const cJSON *s) {
     get_bool(pa, "show", &app->show_particles);
     get_enum(pa, "color", k_pcolor, COUNT(k_pcolor), &app->particle_color);
     get_int(pa, "slab", &app->particle_slab);
+    get_int(pa, "frame", &app->particle_frame);
+    if (app->particle_frame < -1) {
+        app->particle_frame = -1;
+    }
     const cJSON *fl = item(s, "flow");
     if (fl) {
         const char *q = cJSON_GetStringValue(item(fl, "quantity"));

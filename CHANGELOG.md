@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Particles on the world engine (PLAN.md Phase 6.1, the shared foundation of the particle
+  methods; docs/physics/particles.md): a new module kind, `lagrangian`, holds particles of
+  several species in one store (binary32 ([IEEE 754-2019](docs/standards.md#ieee-754)), positions relative to the region's origin, 32-bit
+  ids). Species are `tracer` (follows a coupled carrier velocity such as a fluid's `u`, by the
+  midpoint rule) or `ballistic` (a point mass under standard or the environment's gravity, by
+  kick-drift-kick); sources fill a box or a point at the start and feed it at a rate, with a
+  velocity and a uniform spread; faces absorb, reflect or wrap particles. Every step the store
+  is sorted by cell with a stable radix sort and gathered into that order, so neighbours sit
+  together and the order is the same on the CPU and the GPU; random numbers are Philox keyed by
+  each particle's id ([Salmon et al. 2011](docs/standards.md#philox)), so a seed gives the same
+  run on any device. The module publishes `number_density`, `mass_density`,
+  `volume_fraction` and `velocity` on its cells, keeps the count budget (injected = held +
+  removed + dropped), mass, momentum and energy, records frames for replay, and checkpoints
+  bit for bit, so `.hem` projects resume and replay it. CPU and GPU (`device` auto, cpu, gpu;
+  `shaders/particles.wgsl`).
+- `lagrangian.setup` (one undo step: a particle module on an object or region, a flow's
+  velocity coupled in with `carrier_from`) and the MCP ([MCP 2026-07-28](docs/standards.md#mcp))
+  tools `lagrangian_setup`, `lagrangian_report`, `lagrangian_particles` and
+  `lagrangian_frames`; `hem-cli world --lagrangian KEY=VALUE`, `--lg-device` and
+  `--lg-csv FILE.csv`.
+- One particle renderer in the 3D view for charged particles and particle modules: colour by
+  energy (speed), species or particle; Display > Particles follows the latest frame or steps
+  through the recorded ones, the legend lists each module's frame, and the agent link takes
+  `particle_color` `id` and `particle_frame`.
+- The shared GPU numerics scan part of their integer scratch in place
+  (`hem_gpu_num_scan_scratch`), which the particles' radix sort is built on.
+- Examples `examples/world/particles_hopper.json` and
+  `examples/world/particles_cavity_tracers.json`; requirements REQ-PART-001 to REQ-PART-004;
+  tests `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian`, `unit.cli_lagrangian`.
+- PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
+  registry gains the references Phase 6 cites.
+
 ## [1.12.0] - 2026-12-19
 
 ### Added
