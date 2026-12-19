@@ -178,6 +178,7 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
+  src/doc/capability.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c

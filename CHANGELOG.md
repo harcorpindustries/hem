@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
+  now has a project capability (Core, Modelling, Electronics, Drawings, Project management,
+  each physics, World, Generate, Content), a category, an undo label, a default shortcut,
+  flags and a rule for when it is relevant to the selection. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` returns them, the list of
+  capabilities, and, given a `selection`, which operators are relevant to it (as the app's
+  Tools tab will list them); `op_call` records its undo step under the operator's label. The
+  core can refuse operators of a capability that is turned off and count each operator run for
+  Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
+  same result through MCP as when called directly.
+
 ### Fixed
 
 - Focus on the working area: leaving it always shows the panels again. In 1.12.0, anything
