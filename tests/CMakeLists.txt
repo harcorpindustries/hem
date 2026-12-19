@@ -198,6 +198,8 @@ add_test(NAME unit.doc COMMAND test_doc)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
+add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -292,6 +294,10 @@ add_test(NAME bench.numerics COMMAND bench_numerics)
 add_test(NAME bench.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
          $<TARGET_FILE:bench_numerics>)
 set_tests_properties(bench.numerics bench.numerics_workgroup PROPERTIES LABELS "bench" TIMEOUT 1800)
+# timings of the CAD kernel's exact predicates
+hem_test_exe(bench_cad bench/bench_cad.c)
+add_test(NAME bench.cad COMMAND bench_cad)
+set_tests_properties(bench.cad PROPERTIES LABELS "bench" TIMEOUT 600)
 # timings of the GPU solver (label "bench"; .github/workflows/bench.yml compares two refs)
 hem_test_exe(bench_gpu bench/bench_gpu.c)
 add_test(NAME bench.gpu COMMAND bench_gpu)
@@ -467,7 +473,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
