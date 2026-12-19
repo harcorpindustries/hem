@@ -1712,6 +1712,38 @@ float hem_menu_bar_width(App *app) {
     return w;
 }
 
+/* The menu bar in the accessibility tree only (macOS, where the menus are in the system menu
+ * bar): a menu item per title, at no width, that opens and closes the menu in the window. */
+static void menu_bar_tree(App *app, struct nk_rect r, float h) {
+    struct nk_context *ctx = app->w->nk;
+    HemA11yNode *bar = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_BAR, "Menus", nk_rect(r.x, r.y, 0, r.h));
+    if (!bar) {
+        return;
+    }
+    hem_a11y_ui_enter(bar);
+    int open_at = -1;
+    for (int i = 0; i < N_MENUS; ++i) {
+        const struct nk_rect t = nk_rect(r.x, r.y + (r.h - h) * 0.5f, 0, h);
+        app->w->menu_title[i] = (HemRect){t.x, t.y, t.w, t.h}; /* where its menu opens */
+        const int open = app->w->menu_open == i + 1;
+        HemA11yNode *mi = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_ITEM, k_titles[i], t);
+        if (mi) {
+            mi->expanded = (signed char)open;
+            mi->actions = HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+            if (hem_a11y_ui_take(
+                    mi, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL)) {
+                open_at = open ? N_MENUS : i;
+            }
+        }
+    }
+    hem_a11y_ui_close();
+    if (open_at == N_MENUS) {
+        hem_menu_close(app);
+    } else if (open_at >= 0) {
+        hem_menu_open(app, open_at, 1);
+    }
+}
+
 void hem_menu_bar_draw(App *app, struct nk_rect r) {
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -1719,7 +1751,12 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
     const float h = S(HEM_UI_MENU_ROW);
     float x = r.x;
     if (app->native_menu) {
+        /* the titles are in the system menu bar; the window draws none and takes no pointer
+         * on them, but the tree keeps the same menu bar as elsewhere, so agents and tree
+         * readers find the same menus on every platform: a title used there opens its menu
+         * in the window, from the bar's place, as from the keyboard */
         app->w->menu_count = 0;
+        menu_bar_tree(app, r, h);
         return;
     }
     app->w->menu_count = N_MENUS;

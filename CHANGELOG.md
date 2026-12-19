@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- On macOS the app's accessibility tree had no menu bar, since the menus are in the system
+  menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
+  unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,
+  File to Help; a title used through it (`app_ui_act` `click`) opens its menu in the window
+  with the same rows. Test: `gui.agent_ui_tree` checks every title and opens File >
+  Settings through the tree on every platform.
 - View > Full screen could make the app hang on macOS: it used a monitor mode that switched
   the display's video mode (a display reconfiguration, seconds long, and a Retina display
   dropped to a 1x mode). On macOS full screen is now the system's own, as the window's
