@@ -3749,7 +3749,7 @@ static void fit_path_tail(const struct nk_user_font *f, const char *path, char *
     for (size_t cut = 1; cut < len; ++cut) {
         const char *tail = path + cut;
         if (((unsigned char)*tail & 0xC0u) == 0x80u) { /* token-lint: ok: UTF-8 bit mask */
-            continue; /* not the start of a character */
+            continue;                                  /* not the start of a character */
         }
         snprintf(out, size, "%s%s", k_dots, tail);
         if (f->width(f->userdata, f->height, out, (int)strlen(out)) <= width) {
@@ -3806,9 +3806,8 @@ static void mesh_dialog(App *app, struct nk_context *ctx, const struct nk_rect f
     y += line;
     for (int i = 0; i < shown; ++i) {
         fit_path_tail(f, g->outside[i], cut, sizeof cut, tw - S(HEM_UI_S4));
-        nk_draw_text(cv, nk_rect(card.x + pad + S(HEM_UI_S4), y, tw - S(HEM_UI_S4), f->height),
-                     cut, (int)strlen(cut), f, hem_nk(HEM_COL_NONE, 0),
-                     hem_nk(HEM_COL_TEXT, 255));
+        nk_draw_text(cv, nk_rect(card.x + pad + S(HEM_UI_S4), y, tw - S(HEM_UI_S4), f->height), cut,
+                     (int)strlen(cut), f, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT, 255));
         hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, g->outside[i], card);
         y += line;
     }
@@ -3858,100 +3857,100 @@ void hem_confirm_dialog(App *app) {
         if (app->confirm_kind == HEM_CONFIRM_MESHES) {
             mesh_dialog(app, ctx, full);
         } else {
-        const float w = S(HEM_UI_DIALOG_W), h = S(HEM_UI_DIALOG_H);
-        const struct nk_rect card = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
-        hem_ui_glass(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, HEM_GLASS_SHADOW);
-        hem_ui_glass_text(1);
-        hem_ui_audit_overlay(card, HEM_UI_OVERLAY_MODAL);
-        hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, NULL);
-        const char *name = app->current_path;
-        for (const char *p = app->current_path; *p; ++p) {
-            if (*p == '/' || *p == '\\') {
-                name = p + 1;
+            const float w = S(HEM_UI_DIALOG_W), h = S(HEM_UI_DIALOG_H);
+            const struct nk_rect card = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
+            hem_ui_glass(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, HEM_GLASS_SHADOW);
+            hem_ui_glass_text(1);
+            hem_ui_audit_overlay(card, HEM_UI_OVERLAY_MODAL);
+            hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, NULL);
+            const char *name = app->current_path;
+            for (const char *p = app->current_path; *p; ++p) {
+                if (*p == '/' || *p == '\\') {
+                    name = p + 1;
+                }
             }
-        }
-        const int reset = app->confirm_kind == HEM_CONFIRM_RESET;
-        const int recover = app->confirm_kind == HEM_CONFIRM_RECOVER;
-        char title[160];
-        if (recover) {
-            snprintf(title, sizeof title, "Recover unsaved work?");
-        } else if (reset) {
-            snprintf(title, sizeof title, "Discard the run at step %u?",
-                     hem_sim_step_index(&app->sim));
-        } else if (name[0]) {
-            snprintf(title, sizeof title, "Save changes to %.100s?", name);
-        } else {
-            snprintf(title, sizeof title, "Save changes to this scene?");
-        }
-        const struct nk_user_font *tf =
-            hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
-        const struct nk_user_font *f = ctx->style.font;
-        nk_draw_text(cv,
-                     nk_rect(card.x + S(HEM_UI_SHEET_PAD), card.y + S(HEM_UI_SHEET_PAD),
-                             w - 2 * S(HEM_UI_SHEET_PAD), tf->height),
-                     title, (int)strlen(title), tf, hem_nk(HEM_COL_NONE, 0),
-                     hem_nk(HEM_COL_TITLE, 255));
-        const char *body = recover  ? "HEM closed before your last changes were saved."
-                           : !reset ? "Your edits are lost if you don't save them."
-                           : app->scene_dirty
-                               ? "Edits are applied; the fields restart from zero."
-                               : "Fields, probe traces and recording restart from zero.";
-        nk_draw_text(cv,
-                     nk_rect(card.x + S(HEM_UI_SHEET_PAD), card.y + S(HEM_UI_DIALOG_BODY_Y),
-                             w - 2 * S(HEM_UI_SHEET_PAD), f->height),
-                     body, (int)strlen(body), f, hem_nk(HEM_COL_NONE, 0),
-                     hem_nk(HEM_COL_TEXT_DIM, 255));
-        hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, title);
-        hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, body, card);
-        nk_layout_space_begin(ctx, NK_STATIC, full.h, 3);
-        const float bh = S(HEM_UI_DIALOG_BTN_H), by = card.y + h - S(HEM_UI_SHEET_PAD) - bh;
-        float bx = card.x + w - S(HEM_UI_S6);
-        const float bw[3] = {S(HEM_UI_DIALOG_BTN_W), S(HEM_UI_DIALOG_BTN_W_WIDE),
-                             S(HEM_UI_DIALOG_BTN_W)};
-        if (recover) { /* Recover (primary), Discard (danger) and Not now */
-            bx -= bw[0];
-            nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
-            if (hem_ui_button(ctx, "Recover", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
-                              app->w->scale)) {
-                app->confirm_choice = 1;
+            const int reset = app->confirm_kind == HEM_CONFIRM_RESET;
+            const int recover = app->confirm_kind == HEM_CONFIRM_RECOVER;
+            char title[160];
+            if (recover) {
+                snprintf(title, sizeof title, "Recover unsaved work?");
+            } else if (reset) {
+                snprintf(title, sizeof title, "Discard the run at step %u?",
+                         hem_sim_step_index(&app->sim));
+            } else if (name[0]) {
+                snprintf(title, sizeof title, "Save changes to %.100s?", name);
+            } else {
+                snprintf(title, sizeof title, "Save changes to this scene?");
             }
-            bx -= S(HEM_UI_S2) + bw[1];
-            nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
-            if (hem_ui_button(ctx, "Discard", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
-                              app->w->scale)) {
-                app->confirm_choice = 2;
+            const struct nk_user_font *tf =
+                hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+            const struct nk_user_font *f = ctx->style.font;
+            nk_draw_text(cv,
+                         nk_rect(card.x + S(HEM_UI_SHEET_PAD), card.y + S(HEM_UI_SHEET_PAD),
+                                 w - 2 * S(HEM_UI_SHEET_PAD), tf->height),
+                         title, (int)strlen(title), tf, hem_nk(HEM_COL_NONE, 0),
+                         hem_nk(HEM_COL_TITLE, 255));
+            const char *body = recover  ? "HEM closed before your last changes were saved."
+                               : !reset ? "Your edits are lost if you don't save them."
+                               : app->scene_dirty
+                                   ? "Edits are applied; the fields restart from zero."
+                                   : "Fields, probe traces and recording restart from zero.";
+            nk_draw_text(cv,
+                         nk_rect(card.x + S(HEM_UI_SHEET_PAD), card.y + S(HEM_UI_DIALOG_BODY_Y),
+                                 w - 2 * S(HEM_UI_SHEET_PAD), f->height),
+                         body, (int)strlen(body), f, hem_nk(HEM_COL_NONE, 0),
+                         hem_nk(HEM_COL_TEXT_DIM, 255));
+            hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, title);
+            hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, body, card);
+            nk_layout_space_begin(ctx, NK_STATIC, full.h, 3);
+            const float bh = S(HEM_UI_DIALOG_BTN_H), by = card.y + h - S(HEM_UI_SHEET_PAD) - bh;
+            float bx = card.x + w - S(HEM_UI_S6);
+            const float bw[3] = {S(HEM_UI_DIALOG_BTN_W), S(HEM_UI_DIALOG_BTN_W_WIDE),
+                                 S(HEM_UI_DIALOG_BTN_W)};
+            if (recover) { /* Recover (primary), Discard (danger) and Not now */
+                bx -= bw[0];
+                nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
+                if (hem_ui_button(ctx, "Recover", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                                  app->w->scale)) {
+                    app->confirm_choice = 1;
+                }
+                bx -= S(HEM_UI_S2) + bw[1];
+                nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+                if (hem_ui_button(ctx, "Discard", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                                  app->w->scale)) {
+                    app->confirm_choice = 2;
+                }
+            } else if (reset) { /* Discard (danger) and Cancel */
+                bx -= bw[1];
+                nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+                const char *go = app->pending == HEM_PENDING_RESET  ? "Reset"
+                                 : app->pending == HEM_PENDING_STEP ? "Apply"
+                                                                    : "Run again";
+                if (hem_ui_button(ctx, go, HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                                  app->w->scale)) {
+                    app->confirm_choice = 2;
+                }
+            } else {
+                bx -= bw[0];
+                nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
+                if (hem_ui_button(ctx, "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                                  app->w->scale)) {
+                    app->confirm_choice = 1;
+                }
+                bx -= S(HEM_UI_S2) + bw[1];
+                nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+                if (hem_ui_button(ctx, "Don't save", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                                  app->w->scale)) {
+                    app->confirm_choice = 2;
+                }
             }
-        } else if (reset) { /* Discard (danger) and Cancel */
-            bx -= bw[1];
-            nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
-            const char *go = app->pending == HEM_PENDING_RESET  ? "Reset"
-                             : app->pending == HEM_PENDING_STEP ? "Apply"
-                                                                : "Run again";
-            if (hem_ui_button(ctx, go, HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
-                              app->w->scale)) {
-                app->confirm_choice = 2;
+            bx -= S(HEM_UI_S2) + bw[2];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[2], bh));
+            if (hem_ui_button(ctx, recover ? "Not now" : "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                              HEM_COL_ACCENT, app->w->scale)) {
+                app->confirm_choice = 3;
             }
-        } else {
-            bx -= bw[0];
-            nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
-            if (hem_ui_button(ctx, "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
-                              app->w->scale)) {
-                app->confirm_choice = 1;
-            }
-            bx -= S(HEM_UI_S2) + bw[1];
-            nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
-            if (hem_ui_button(ctx, "Don't save", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
-                              app->w->scale)) {
-                app->confirm_choice = 2;
-            }
-        }
-        bx -= S(HEM_UI_S2) + bw[2];
-        nk_layout_space_push(ctx, nk_rect(bx, by, bw[2], bh));
-        if (hem_ui_button(ctx, recover ? "Not now" : "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY,
-                          HEM_COL_ACCENT, app->w->scale)) {
-            app->confirm_choice = 3;
-        }
-        nk_layout_space_end(ctx);
+            nk_layout_space_end(ctx);
         }
     }
     hem_ui_glass_text(0);

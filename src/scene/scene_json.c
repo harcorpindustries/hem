@@ -21,9 +21,9 @@
 typedef struct Ctx {
     char *err;
     size_t err_size;
-    const char *base; /* directory of the scene file, with trailing separator, or "" */
-    int type_error;   /* a key had the wrong JSON type (its message is kept) */
-    int schema;       /* schema_version of the document */
+    const char *base;  /* directory of the scene file, with trailing separator, or "" */
+    int type_error;    /* a key had the wrong JSON type (its message is kept) */
+    int schema;        /* schema_version of the document */
     HemMeshGate *gate; /* a document's mesh policy (mesh_gate.h), or NULL: text the caller
                           trusts, mesh paths as given */
 } Ctx;
@@ -420,8 +420,7 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
                     return fail(c, "object '%s': cannot open mesh '%s'", sh.name, file);
                 }
                 if (at == HEM_MESH_PLACE_NOT_FILE) {
-                    return fail(c, "object '%s': mesh '%s' is not a regular file", sh.name,
-                                file);
+                    return fail(c, "object '%s': mesh '%s' is not a regular file", sh.name, file);
                 }
                 if (at == HEM_MESH_PLACE_OUTSIDE) {
                     hem_mesh_gate_add(c->gate, path);

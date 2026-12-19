@@ -206,11 +206,11 @@ typedef struct App {
      * load_path does with them (HemMeshAsk), and the document the "Load mesh files from
      * outside?" dialog asks about */
     int mesh_next;
-    char mesh_doc[512];   /* "" while the dialog is a test's, with nothing to open */
-    int mesh_doc_mode;    /* its load_mode */
+    char mesh_doc[512];    /* "" while the dialog is a test's, with nothing to open */
+    int mesh_doc_mode;     /* its load_mode */
     HemMeshGate mesh_gate; /* the files: how many, and the resolved paths */
-    int mesh_answer;      /* the dialog's last answer: 1 load once, 3 don't load */
-    long mesh_frame;      /* frame the dialog opened on */
+    int mesh_answer;       /* the dialog's last answer: 1 load once, 3 don't load */
+    long mesh_frame;       /* frame the dialog opened on */
 
     HemCheckReport checks; /* pre-run checks on the in-memory scene */
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */

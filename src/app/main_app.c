@@ -944,8 +944,7 @@ static void ask_meshes(App *app, const char *doc, int mode, const HemMeshGate *g
     app->confirm_choice = 0;
     char list[1200];
     hem_mesh_gate_list(g, list, sizeof list);
-    HEM_WARN("%s names mesh files outside its folder: %s (asking whether to load them)", doc,
-             list);
+    HEM_WARN("%s names mesh files outside its folder: %s (asking whether to load them)", doc, list);
 }
 
 /* After an open: say which outside mesh files were left out, or loaded this once. */
@@ -5974,8 +5973,7 @@ static int recovery_answer(App *app, int choice, char *err, size_t err_size) {
         const int peeked = hem_project_peek(app->recover_path, &info, err, err_size) == 0;
         /* this session's own autosave, in the settings folder: its mesh files are the ones
          * the user had open, wherever they were */
-        rc = peeked ? project_open(app, app->recover_path, 0, HEM_MESHES_ALLOW, err, err_size)
-                    : -1;
+        rc = peeked ? project_open(app, app->recover_path, 0, HEM_MESHES_ALLOW, err, err_size) : -1;
         if (rc == 0) {
             /* the work belongs to its own file (or to none) and is not saved there yet */
             hem_utf8_copy(app->current_path, sizeof app->current_path, info.origin);

@@ -265,8 +265,7 @@ int mcp_project_open_into(McpCall *c, const char *abs, const char *id, const cJS
      * allow_outside_meshes is given, for this open only (mesh_gate.h) */
     HemMeshGate gate;
     memset(&gate, 0, sizeof gate);
-    gate.policy =
-        mcp_arg_bool(args, "allow_outside_meshes", 0) ? HEM_MESH_ALLOW : HEM_MESH_REFUSE;
+    gate.policy = mcp_arg_bool(args, "allow_outside_meshes", 0) ? HEM_MESH_ALLOW : HEM_MESH_REFUSE;
     HemScene checked;
     if (hem_scene_parse_json_in_gated(pr.scene, abs, &checked, &gate, err, sizeof err) != 0) {
         hem_project_free(&pr);

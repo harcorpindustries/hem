@@ -552,8 +552,8 @@ static int t_scene_open(McpCall *c, const cJSON *args, McpResult *r) {
         char err[2048];
         HemMeshGate gate;
         memset(&gate, 0, sizeof gate);
-        gate.policy = mcp_arg_bool(args, "allow_outside_meshes", 0) ? HEM_MESH_ALLOW
-                                                                     : HEM_MESH_REFUSE;
+        gate.policy =
+            mcp_arg_bool(args, "allow_outside_meshes", 0) ? HEM_MESH_ALLOW : HEM_MESH_REFUSE;
         if (hem_scene_load_json_gated(abs, &s, &gate, err, sizeof err) != 0) {
             return mcp_fail(r, "%s", err);
         }

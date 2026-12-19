@@ -1956,8 +1956,7 @@ static int project_save_cmd(const char *in, const char *out, int level, int refe
         /* its mesh files are checked (and loaded) before any is copied into the new project */
         HemScene chk;
         HemMeshGate g;
-        if (hem_scene_parse_json_in_gated(pr.scene, in, &chk, doc_gate(&g), err, sizeof err) !=
-            0) {
+        if (hem_scene_parse_json_in_gated(pr.scene, in, &chk, doc_gate(&g), err, sizeof err) != 0) {
             HEM_FAIL("%s: %s", in, err);
             hem_project_free(&pr);
             return 1;
