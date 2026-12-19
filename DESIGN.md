@@ -579,7 +579,17 @@ navigation, the selection pill and the corner label over the view ("One tool, no
   mode always shows them). It lasts for the session: `prefs.txt`, whenever it is saved in
   the mode, keeps the panels' states from before it, never the hidden ones. Showing or
   hiding a panel by hand, Reset layout or opening a project ends the mode where it is. **Full screen** (View menu, F11, Ctrl+Cmd+F
-  on macOS) puts the window on the whole monitor and back. View > Reset layout restores
+  on macOS, MCP `layout` `fullscreen`) puts the window on the whole monitor and back. On
+  macOS it is the system's own full screen, the same as the window's green button: the
+  window moves to a Space of its own with the system's animation and the display keeps its
+  mode ([platform HIG](docs/standards.md#platform-hig), going full screen); the View menu's
+  tick follows the window's state, also when the green button changed it. Elsewhere the
+  window takes the monitor it is on at that monitor's current video mode, so no mode change
+  happens. (Until 1.13.0 macOS used the monitor mode too: it switched the display's video
+  mode, a reconfiguration of the displays that stalled the app for seconds, long enough to
+  look hung, and left a Retina display at a 1x mode.) `gui.fullscreen_slice`, `_3d` enter
+  and leave it three times, the last time in focus mode, and fail if a change does not come
+  within 10 s or frames stop. View > Reset layout restores
   every size and state.
 - **Display scale:** every size is multiplied by the display scale: the framebuffer to
   window ratio on macOS (Retina), the monitor content scale on Windows and X11 (where the

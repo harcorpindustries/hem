@@ -47,6 +47,9 @@ add_test(NAME unit.ui_scale COMMAND test_ui_scale)
 # picking rays, the navigation gizmo's layout and hit test, the grid's spacing
 hem_test_exe(test_cam3d unit/test_cam3d.c ${CMAKE_SOURCE_DIR}/src/app/cam3d.c)
 add_test(NAME unit.cam3d COMMAND test_cam3d)
+# the Probes plot's columns: unbroken traces at every width (1x, 2x, full screen)
+hem_test_exe(test_plot_cols unit/test_plot_cols.c ${CMAKE_SOURCE_DIR}/src/app/plot_cols.c)
+add_test(NAME unit.plot_cols COMMAND test_plot_cols)
 # the HARCORP wordmark's sizing: never under its least height, padding shrinks first
 hem_test_exe(test_brand_fit unit/test_brand_fit.c ${CMAKE_SOURCE_DIR}/src/app/brand_fit.c)
 add_test(NAME unit.brand_fit COMMAND test_brand_fit)
@@ -473,7 +476,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
-                     unit.ui_scale unit.cam3d unit.brand_fit
+                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json
                      unit.colormap_cvd
@@ -1162,6 +1165,15 @@ if(HEM_BUILD_APP)
                            "gui" TIMEOUT 600 ENVIRONMENT
                            "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     endforeach()
+  endforeach()
+  # full screen in and out three times (the last in focus mode), in the slice and the 3D
+  # view: each change must come within 10 s and frames go on (a hang hits the time limit)
+  foreach(view slice 3d)
+    add_test(NAME gui.fullscreen_${view}
+             COMMAND hem --smoke-test 1500 --smoke-steps 2 --size 1280x800 --view ${view}
+                     --fullscreen-test)
+    set_tests_properties(gui.fullscreen_${view} PROPERTIES LABELS "gui" TIMEOUT 300
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   endforeach()
   add_test(NAME gui.timeline_button_photons
            COMMAND hem --smoke-test 150 --smoke-steps 6 --size 1600x900 --view photons

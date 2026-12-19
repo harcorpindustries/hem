@@ -109,6 +109,7 @@ typedef struct AppArgs {
     int focus_toggle_test;     /* --focus-toggle-test: focus mode in and out, every way */
     int gizmo_test;            /* --gizmo-test: the 3D view's gizmo and column, by the pointer */
     int tl_button_check;       /* --timeline-button-check: the focus button always on the bar */
+    int fullscreen_test;       /* --fullscreen-test: full screen in and out, frames go on */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
     int activity_test;         /* --activity-test: the run activity held and released (CI) */
@@ -139,6 +140,8 @@ static void usage(void) {
         "                        ones are not read or written), drag the Interface size\n"
         "                        slider, use the sheet's controls and Cmd/Ctrl + and -, then\n"
         "                        exit, non-zero if any did not take effect (CI)\n"
+        "  --fullscreen-test     with --smoke-test (at least 400 frames): full screen in and out\n"
+        "                        three times; non-zero if a change does not come (CI)\n"
         "  --timeline-button-check with --smoke-test (at least 150 frames): every frame the\n"
         "                        playback bar is drawn, its focus button must be inside it, on\n"
         "                        the recorded plane, another plane, replaying, in and out of\n"
@@ -437,6 +440,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->gizmo_test = 1;
         } else if (strcmp(s, "--timeline-button-check") == 0) {
             a->tl_button_check = 1;
+        } else if (strcmp(s, "--fullscreen-test") == 0) {
+            a->fullscreen_test = 1;
         } else if (strcmp(s, "--drag-slice") == 0) {
             a->drag_slice = 1;
         } else if (strcmp(s, "--drag-slice-pointer") == 0) {
@@ -1694,9 +1699,37 @@ void hem_app_toggle_focus(App *app) {
     }
 }
 
+/* Full screen (View > Full screen, F11, Ctrl+Cmd+F, MCP layout fullscreen). On macOS the
+ * system's own full screen, as the green button does: the window gets a Space of its own and
+ * the display keeps its mode (the platform's interface guidelines, going full screen).
+ * glfwSetWindowMonitor there switched the display's video mode (CGDisplaySetDisplayMode, to a
+ * non-Retina mode of the same point size), a reconfiguration of every display that stalled the app
+ * for seconds, longer on some displays, and left the picture at the wrong scale. Elsewhere the
+ * monitor the window is on, at its current video mode, so no mode change happens either. */
+static GLFWmonitor *fullscreen_monitor(GLFWwindow *w) {
+    int n = 0, wx = 0, wy = 0, ww = 0, wh = 0;
+    GLFWmonitor **mons = glfwGetMonitors(&n);
+    glfwGetWindowPos(w, &wx, &wy);
+    glfwGetWindowSize(w, &ww, &wh);
+    const int cx = wx + ww / 2, cy = wy + wh / 2;
+    for (int i = 0; i < n; ++i) {
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(mons[i], &mx, &my);
+        const GLFWvidmode *m = glfwGetVideoMode(mons[i]);
+        if (m && cx >= mx && cx < mx + m->width && cy >= my && cy < my + m->height) {
+            return mons[i];
+        }
+    }
+    return glfwGetPrimaryMonitor();
+}
+
 void hem_app_toggle_fullscreen(App *app) {
+    if (hem_glfw_native_fullscreen(app->w->window) >= 0) {
+        hem_glfw_toggle_native_fullscreen(app->w->window); /* app->fullscreen follows it */
+        return;
+    }
     if (!app->fullscreen) {
-        GLFWmonitor *mon = glfwGetPrimaryMonitor();
+        GLFWmonitor *mon = fullscreen_monitor(app->w->window);
         const GLFWvidmode *mode = mon ? glfwGetVideoMode(mon) : NULL;
         if (!mode) {
             HEM_WARN("full screen: no monitor found");
@@ -3608,6 +3641,64 @@ static int timeline_button_check(App *app, int frames) {
             return 1;
         }
         return fails > 0 ? 1 : 0;
+    }
+    return 0;
+}
+
+/* hem --fullscreen-test (gui.fullscreen_*): full screen in and out three times through View >
+ * Full screen's code, each change waited for (on macOS the system's full screen comes after
+ * its animation) and then 20 more frames drawn at the new size, in the view the run was
+ * started in, the third time in focus mode too. It fails if a change does not come within 10
+ * s; a hang (frames stop), as View > Full screen's display mode switch once caused, trips the
+ * CI test's time limit. */
+static int fullscreen_test(App *app, int frames) {
+    static int toggles, fails, want = -1;
+    static long since;
+    static double t_change;
+    const long f = app->frame;
+    if (f < 20 || toggles > 6) {
+        return 0;
+    }
+    /* the change shows (macOS sets the window's full-screen mark as its animation starts)
+     * then settles: 20 frames and 1.5 s at the new size before the next one */
+    static double t_state;
+    if (want >= 0 && app->fullscreen == want && t_state < t_change) {
+        t_state = glfwGetTime();
+    }
+    if (want < 0 || (app->fullscreen == want && f - since >= 20 && t_state >= t_change &&
+                     glfwGetTime() - t_state >= 1.5)) {
+        if (want >= 0) {
+            HEM_INFO("full screen test: %s full screen in %.2f s, %ld frames drawn since "
+                     "(window %dx%d)",
+                     want ? "entered" : "left", glfwGetTime() - t_change, f - since, app->w->win_w,
+                     app->w->win_h);
+        }
+        if (toggles == 6) {
+            ++toggles;
+            HEM_INFO("full screen test: 6 changes, %d problem(s)", fails);
+            return fails;
+        }
+        if (toggles == 4 && !app->focus) {
+            hem_app_toggle_focus(app); /* the last round in focus mode */
+        }
+        want = !app->fullscreen;
+        hem_app_toggle_fullscreen(app);
+        ++toggles;
+        since = f;
+        t_change = glfwGetTime();
+    } else if (app->fullscreen != want) {
+        since = f; /* frames are counted from the change itself */
+        if (glfwGetTime() - t_change > 10.0) {
+            HEM_FAIL("full screen test: change %d (%s) did not happen within 10 s", toggles,
+                     want ? "enter" : "leave");
+            ++fails;
+            toggles = 7;
+            return 1;
+        }
+    }
+    if (f == frames - 1 && toggles <= 6) {
+        HEM_FAIL("full screen test: only %d changes in %d frames", toggles, frames);
+        return 1;
     }
     return 0;
 }
@@ -6769,6 +6860,12 @@ static void window_toggle(App *app, HemWinKind kind, int view_mode) {
  * live (macOS; nothing elsewhere): App.w's window, on or off. */
 static void live_transaction(App *app, int on) {
     hem_glfw_surface_sync_scale(app->w->window); /* Retina: frames at their real size */
+    if (app->win_index == 0) {
+        const int nf = hem_glfw_native_fullscreen(app->w->window);
+        if (nf >= 0) {
+            app->fullscreen = nf; /* the system's full screen: also the green button's */
+        }
+    }
     if (app->w->live.transaction != on) {
         hem_glfw_surface_transaction(app->w->window, on, HEM_COL_BG);
         app->w->live.transaction = on;
@@ -9130,6 +9227,10 @@ int main(int argc, char **argv) {
             rc = 1;
         }
         if (args.gizmo_test && gizmo_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.fullscreen_test && args.smoke_frames > 0 &&
+            fullscreen_test(&app, (int)args.smoke_frames) > 0) {
             rc = 1;
         }
         if (args.tl_button_check && args.smoke_frames > 0 &&

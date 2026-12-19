@@ -7,6 +7,8 @@
 #include "app/app.h"
 #include "project/recorder.h"
 #include "app/inspect.h"
+#include "app/plot_cols.h"
+#include "app/ui_drawdata.h"
 #include "doc/doc.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -2026,6 +2028,25 @@ static void props_panel(App *app) {
 
 /* -------------------------------------------------------------- control panel */
 
+/* The Probes plot's trace p as plot units (-1 .. 1; in dB of its peak with plot_db). */
+typedef struct TraceSrc {
+    const float *hist;
+    uint32_t np, p;
+    float peak;
+    int db;
+} TraceSrc;
+
+static float trace_sample(const void *user, uint32_t n) {
+    const TraceSrc *t = (const TraceSrc *)user;
+    float v = t->hist[(size_t)n * t->np + t->p] / t->peak;
+    if (t->db) {
+        const float a = fabsf(v);
+        v = a > 1e-6f ? 1.0f + 20.0f * log10f(a) / 60.0f : -1.0f;
+        v = v < -1.0f ? -1.0f : v * 2.0f - 1.0f;
+    }
+    return isfinite(v) ? v : 0.0f;
+}
+
 static void oscilloscope(App *app, float height) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
@@ -2097,44 +2118,26 @@ static void oscilloscope(App *app, float height) {
         if (peak <= 0.0f) {
             continue;
         }
-        const int cols = (int)b.w;
+        /* one column per pixel, each its samples' least to greatest and reaching where the
+         * trace left the column before (plot_cols.h): vertical bars that always meet, so
+         * the trace is unbroken at any width and scale */
+        const int cols = (int)b.w < HEM_PLOT_COLS_MAX ? (int)b.w : HEM_PLOT_COLS_MAX;
+        static float clo[HEM_PLOT_COLS_MAX], chi[HEM_PLOT_COLS_MAX];
+        const TraceSrc src = {sim->probe_hist, np, (uint32_t)p, peak, app->plot_db};
+        hem_plot_columns(trace_sample, &src, have, total, cols, clo, chi);
         const struct nk_color col = hem_nk(k_trace_colors[p], HEM_A_TRACE);
-        float prev_y = 0.0f;
-        for (int x = 0; x < cols; ++x) {
-            uint32_t n0 = (uint32_t)((double)x / cols * total);
-            uint32_t n1 = (uint32_t)((double)(x + 1) / cols * total);
-            if (n0 >= have) {
-                break;
+        const float yc = b.y + b.h * 0.5f, amp = b.h * 0.45f;
+        const float w = HEM_UI_HAIRLINE * app->w->scale; /* at least a device pixel */
+        const float cw = b.w / (float)cols;
+        for (int x = 0; x < cols && clo[x] <= chi[x]; ++x) {
+            const float px = b.x + ((float)x + 0.5f) * cw;
+            float y0 = yc - chi[x] * amp, y1 = yc - clo[x] * amp;
+            if (y1 - y0 < w) { /* a flat stretch: a dot as tall as the line is wide */
+                const float m = 0.5f * (y0 + y1);
+                y0 = m - 0.5f * w;
+                y1 = m + 0.5f * w;
             }
-            if (n1 > have) {
-                n1 = have;
-            }
-            if (n1 <= n0) {
-                n1 = n0 + 1;
-            }
-            float lo = 1e30f, hi = -1e30f;
-            for (uint32_t n = n0; n < n1; ++n) {
-                float v = sim->probe_hist[(size_t)n * np + (uint32_t)p] / peak;
-                if (app->plot_db) {
-                    float a = fabsf(v);
-                    v = a > 1e-6f ? 1.0f + 20.0f * log10f(a) / 60.0f : -1.0f;
-                    v = v < -1.0f ? -1.0f : v * 2.0f - 1.0f;
-                }
-                lo = v < lo ? v : lo;
-                hi = v > hi ? v : hi;
-            }
-            const float yc = b.y + b.h * 0.5f;
-            const float amp = b.h * 0.45f;
-            float ylo = yc - hi * amp, yhi = yc - lo * amp;
-            float px = b.x + (float)x + 0.5f;
-            if (x > 0) {
-                nk_stroke_line(cv, px - 1.0f, prev_y, px, 0.5f * (ylo + yhi),
-                               HEM_UI_HAIRLINE * app->w->scale, col);
-            }
-            if (yhi - ylo > 1.0f) {
-                nk_stroke_line(cv, px, ylo, px, yhi, HEM_UI_HAIRLINE_PX, col);
-            }
-            prev_y = 0.5f * (ylo + yhi);
+            hem_vec_stroke_line(cv, px, y0, px, y1, fmaxf(w, cw), col);
         }
     }
     {

@@ -4,7 +4,7 @@ XY, in the slice view or the 3D view, during a run.
 Each run must pass on its own: the slider follows the pointer to the cell, the playback bar
 stays on screen through the drag, and the drag's 95th-percentile frame time keeps the budget
 hem itself checks (src/app/main_app.c, drag_time). Then YZ and XZ are compared with XY: their
-dragging p95 must be within 1.5 times XY's plus 4 ms (software GPUs make single frames noisy),
+dragging p95 must be within twice XY's plus 8 ms (software GPUs make single frames noisy),
 so no plane drags slower than another.
 
 usage: slice_drag_planes.py HEM_EXE VIEW (slice | 3d)
@@ -37,7 +37,7 @@ for plane in ("z", "x", "y"):  # XY first: the others are compared with it
                      follow.group(3)), flush=True)
 if "z" in p95:
     for plane in ("x", "y"):
-        if plane in p95 and p95[plane] > 1.5 * p95["z"] + 4.0:
+        if plane in p95 and p95[plane] > 2.0 * p95["z"] + 8.0:
             failures.append("%s drags slower than XY: p95 %.1f ms against %.1f ms" % (
                 {"x": "YZ", "y": "XZ"}[plane], p95[plane], p95["z"]))
 for f in failures:

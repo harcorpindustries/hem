@@ -56,6 +56,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- View > Full screen could make the app hang on macOS: it used a monitor mode that switched
+  the display's video mode (a display reconfiguration, seconds long, and a Retina display
+  dropped to a 1x mode). On macOS full screen is now the system's own, as the window's
+  green button does, and the View menu follows it; elsewhere the window takes its monitor at
+  the current video mode, so no mode switch happens.
+- The Probes plot drew its traces as broken dashes in full screen: each pixel column drew its
+  samples' range and a 1 px slanted join to the next column's middle, and joins that thin
+  dropped out when the frame was shown at another scale. Each column now reaches where the
+  trace left the column before (still every sample's least and greatest kept), so the trace
+  is one unbroken stroke of column bars at every width and scale (`unit.plot_cols`).
 - The Focus on the working area button could vanish from the end of the playback bar, leaving
   the divider before empty space: with Recorded plane shown (another plane of a paused run)
   and everything else fitting, the row had one control more than the 12 it was laid out for,
