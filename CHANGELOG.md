@@ -71,6 +71,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- A run with frames over 50 ms got a second frame drawn after each of them on macOS, so slow
+  frames got slower under load: the tick that keeps a run going while a menu of the menu bar
+  is open (DESIGN.md, "Frames during system loops") counted the time since the loop last
+  started a frame, which a slow frame alone passes, and on macOS it fires in every wait for
+  events. It now acts only once the loop has been inside one wait for 50 ms. Test:
+  `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
+  frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
+  profile lists the tick's frames.
 - View > Full screen could make the app hang on macOS: it used a monitor mode that switched
   the display's video mode (a display reconfiguration, seconds long, and a Retina display
   dropped to a 1x mode). On macOS full screen is now the system's own, as the window's
