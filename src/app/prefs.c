@@ -152,16 +152,16 @@ void hem_prefs_load(HemPrefs *p) {
             int k[5] = {0};
             int got = 0; /* the ten numbers, each checked (no sscanf: CERT ERR34-C) */
             const char *q = comma ? comma + 1 : NULL;
-            for (int f = 0; q && f < 10; ++f) {
+            for (int fi = 0; q && fi < 10; ++fi) {
                 char *end = NULL;
                 const double d = strtod(q, &end);
-                if (end == q || (*end != ',' && f < 9) || !(d > -1e6 && d < 1e6)) {
+                if (end == q || (*end != ',' && fi < 9) || !(d > -1e6 && d < 1e6)) {
                     break;
                 }
-                if (f < 5) {
-                    lv[f] = (float)d;
+                if (fi < 5) {
+                    lv[fi] = (float)d;
                 } else {
-                    k[f - 5] = (int)d;
+                    k[fi - 5] = (int)d;
                 }
                 ++got;
                 q = *end == ',' ? end + 1 : end;
