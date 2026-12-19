@@ -858,6 +858,17 @@ static cJSON *coupling_item(const char *from, const char *to, int kind, int tran
     return it;
 }
 
+/* One world.dismissed entry, {id, key}, from its "id|key" form. */
+static cJSON *dismissed_entry(const char *d) {
+    const char *bar = strchr(d, '|');
+    char id[HEM_DISMISSED_MAX];
+    snprintf(id, sizeof id, "%.*s", (int)(bar ? bar - d : (long)strlen(d)), d);
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddStringToObject(e, "id", id);
+    cJSON_AddStringToObject(e, "key", bar ? bar + 1 : "-");
+    return e;
+}
+
 /* The dismissed list with or without one entry, as a property.set call. */
 static cJSON *dismissed_call(const HemScene *s, const HemAdvice *a, int keep) {
     cJSON *list = cJSON_CreateArray();
@@ -868,13 +879,13 @@ static cJSON *dismissed_call(const HemScene *s, const HemAdvice *a, int keep) {
         const int same =
             bar && (size_t)(bar - d) == strlen(a->id) && strncmp(d, a->id, bar - d) == 0;
         if (!same) {
-            cJSON_AddItemToArray(list, cJSON_CreateString(d));
+            cJSON_AddItemToArray(list, dismissed_entry(d));
         }
     }
     if (keep) {
         char e[HEM_DISMISSED_MAX];
         snprintf(e, sizeof e, "%s|%s", a->id, a->key);
-        cJSON_AddItemToArray(list, cJSON_CreateString(e));
+        cJSON_AddItemToArray(list, dismissed_entry(e));
     }
     cJSON *p = cJSON_CreateObject();
     cJSON_AddStringToObject(p, "path", "world/dismissed");
