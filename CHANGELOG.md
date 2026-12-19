@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
+- The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
+  of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
+  ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
+  selection, all tools by category, a tool search that also lists the tools of a capability that
+  is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
+  context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
+  and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
 - Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
   top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
   orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
