@@ -23,7 +23,7 @@
 #include <string.h>
 
 HemMatPack hem_mat_pack_for(uint32_t n_coef, uint32_t force_bits) {
-    static const uint32_t bits[4] = {1u, 2u, 5u, 8u}, log2[4] = {3u, 2u, 1u, 0u};
+    static const uint32_t bits[4] = {1u, 2u, 5u, 8u}, shift[4] = {3u, 2u, 1u, 0u};
     HemMatPack f = {8u, 0u};
     if (force_bits != 1u && force_bits != 2u && force_bits != 5u && force_bits != 8u) {
         force_bits = 0u; /* not a width: choose */
@@ -31,7 +31,7 @@ HemMatPack hem_mat_pack_for(uint32_t n_coef, uint32_t force_bits) {
     for (int k = 0; k < 4; ++k) {
         if (force_bits ? force_bits == bits[k] : n_coef <= (1u << bits[k])) {
             f.bits = bits[k];
-            f.log2 = log2[k];
+            f.log2 = shift[k];
             break;
         }
     }

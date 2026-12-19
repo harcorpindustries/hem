@@ -63,7 +63,7 @@ static void test_unit(void) {
         for (uint64_t n = 1; n <= 37; n += 3) {
             uint32_t ids[37], back = 0;
             const uint64_t words = hem_mat_pack_words(f, n);
-            CHECK(words == (n + (1u << f.log2) - 1u) >> f.log2);
+            CHECK(words == (n + ((uint64_t)1 << f.log2) - 1u) >> f.log2);
             uint32_t packed[40];
             memset(packed, 0xA5, sizeof packed);
             for (uint64_t c = 0; c < n; ++c) {
@@ -77,15 +77,17 @@ static void test_unit(void) {
             }
             CHECK(back == 0);
             CHECK(packed[words] == 0xA5A5A5A5u); /* nothing written past the words */
-            if (f.bits != 8u && (n & ((1u << f.log2) - 1u))) {
+            if (f.bits != 8u && (n & (((uint64_t)1 << f.log2) - 1u))) {
                 /* the unused slots of the last word are zero */
-                const uint32_t used = 3u * f.bits * (uint32_t)(n & ((1u << f.log2) - 1u));
+                const uint32_t used = 3u * f.bits * (uint32_t)(n & (((uint64_t)1 << f.log2) - 1u));
                 CHECK((packed[words - 1] >> used) == 0u);
             }
         }
         if (f.bits != 8u) {
             /* an index that does not fit is refused */
-            uint32_t big[2] = {0u, (1u << f.bits) << 8}, out[2];
+            uint32_t big[2], out[2];
+            big[0] = 0u;
+            big[1] = (1u << f.bits) << 8;
             CHECK(hem_mat_pack(f, big, 2, out) == -1);
             big[1] = 1u << 24; /* byte 3 is not an index */
             CHECK(hem_mat_pack(f, big, 2, out) == -1);

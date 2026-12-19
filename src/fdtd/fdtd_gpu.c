@@ -134,11 +134,14 @@ char *hem_fdtd_half_variant(const char *wgsl) {
 }
 
 char *hem_fdtd_mat_variant(const char *wgsl, HemMatPack f) {
-    char bits[64], log2[64];
+    char bits[64], shift[64];
     snprintf(bits, sizeof bits, "const MAT_BITS: u32 = %uu; // @mat-bits", f.bits);
-    snprintf(log2, sizeof log2, "const MAT_LOG2: u32 = %uu; // @mat-log2", f.log2);
-    const char *const edits[4] = {"const MAT_BITS: u32 = 8u; // @mat-bits", bits,
-                                  "const MAT_LOG2: u32 = 0u; // @mat-log2", log2};
+    snprintf(shift, sizeof shift, "const MAT_LOG2: u32 = %uu; // @mat-log2", f.log2);
+    const char *edits[4];
+    edits[0] = "const MAT_BITS: u32 = 8u; // @mat-bits";
+    edits[1] = bits;
+    edits[2] = "const MAT_LOG2: u32 = 0u; // @mat-log2";
+    edits[3] = shift;
     return hem_gpu_wgsl_edit(wgsl, NULL, edits, 2);
 }
 
