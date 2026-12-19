@@ -265,6 +265,17 @@ exact stages. The file is compiled with floating-point contraction off (no fused
 which the error bounds assume, and a unit test checks that contraction really is off on every
 compiler CI uses.
 
+Built (C1.1). The exact stage scales the inputs by a common power of two (exact), forms the
+coordinate differences as two-term expansions, and expands each determinant by cofactors with
+exact expansion sums and products; the result is exact whenever the largest nonzero
+coordinate is at most 2^200 times the smallest. `unit.cad_predicates` checks every test
+against an independent big-integer evaluation on random, grid-degenerate and few-ulp
+near-degenerate inputs (20 000 cases each), the near-collinear grid where a plain
+floating-point determinant gets 4674 of 65 536 signs wrong, scaling by 2^±300, coordinates
+near the overflow limit and subnormal ones. `bench.cad` on an Apple M-series laptop (one
+core): orient2d 57, orient3d 50, incircle 42, insphere 18 million calls per second when the
+filter decides; 3.7, 0.78, 0.38 and 0.16 million on inputs that need the exact stage.
+
 ### Curves (C1.2)
 
 `src/cad/curve2d.c` and `src/cad/nurbs.c`: lines, circular arcs, circles, ellipses and elliptic
