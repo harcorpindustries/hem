@@ -1236,6 +1236,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** 29148
 - **Cite as:** ISO/IEC/IEEE 29148:2018
 
+<a id="iso-21502"></a>
+
+### Project management
+
+- **Standard:** ISO 21502, *Project, programme and portfolio management—Guidance on project management*
+- **Edition:** 2020 (1st edition; replaced ISO 21500:2012)
+- **Status:** revision in progress (ISO/CD 21502, Edition 2; the 2020 edition applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Practices for managing a project of any kind and size (life cycle, decision gates, scope, schedule, risk, stakeholders, deliverables); HEM plans its project-management capability's words to follow it (DESIGN.md, PLAN.md Phase 12g).
+- **Terms:** 21502
+- **Cite as:** ISO 21502:2020
+
 <a id="iso-42010"></a>
 
 ### Architecture description
