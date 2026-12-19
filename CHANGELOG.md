@@ -47,6 +47,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
   the shading and the boxes all work in it; saved in projects (`camera.projection`).
 - Frame selected: the object, source or probe selected fills the 3D view.
+- The document's dependency graph (PLAN.md Phase C0.4, docs/architecture.md, "One dependency
+  graph"): `src/doc/graph.c` builds a graph of a scene's items from the option schema's
+  references (regions to objects, modules to regions, frames to parents, couplings and outputs
+  to modules, objects to materials), orders it, names any cycle along its edges, and gives the
+  items downstream of a change, each once, in order. It also evaluates node graphs with typed
+  sockets (number, vector, curve, sketch, body, mesh, field, list), re-running only the nodes
+  that changed and what depends on them. Tested by `unit.graph`.
 - A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
   green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
   the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
