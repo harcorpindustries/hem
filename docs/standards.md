@@ -74,6 +74,19 @@ Rules:
 - **Terms:** —
 - **Cite as:** ISO 80000-1:2022
 
+<a id="iso-80000-2"></a>
+
+### Mathematics: signs, symbols and coordinate systems
+
+- **Standard:** ISO 80000-2, *Quantities and units—Part 2: Mathematics*
+- **Edition:** ISO 80000-2:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** the coordinate-systems clause (Cartesian, cylindrical and spherical coordinates)
+- **Definition:** Mathematical signs and symbols, and coordinate systems; Cartesian axes x, y and z form a right-handed system, so the 3D view's axes and gizmo keep that orientation.
+- **Terms:** right-handed
+- **Cite as:** ISO 80000-2:2019
+
 <a id="space-time-quantities"></a>
 
 ### Space and time quantities
@@ -981,6 +994,86 @@ Rules:
 - **Terms:** Dzhanibekov
 - **Cite as:** Ashbaugh et al. 1991
 
+## Geometry and design (CAD)
+
+<a id="robust-predicates"></a>
+
+### Exact adaptive geometric predicates
+
+- **Standard:** no formal standard. J. R. Shewchuk, "Adaptive precision floating-point arithmetic and fast robust geometric predicates", *Discrete & Computational Geometry* 18(3), 305–363 (1997)
+- **Edition:** 1997
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** Sections 2–4 (expansion arithmetic, adaptive orient and in-circle tests)
+- **Definition:** Orientation and in-circle tests whose sign is exact for floating-point inputs: a fast filtered evaluation with an error bound, and exact expansion arithmetic only when the filter cannot decide.
+- **Terms:** —
+- **Cite as:** Shewchuk 1997
+
+<a id="nurbs"></a>
+
+### NURBS curves and surfaces
+
+- **Standard:** no formal standard. L. Piegl and W. Tiller, *The NURBS Book*, 2nd edition, Springer (1997); the representation is also the one ISO 10303-42 uses for B-spline geometry
+- **Edition:** 2nd edition (1997)
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** Chapters 2–5 (B-spline basis, rational curves, fundamental algorithms)
+- **Definition:** Non-uniform rational B-splines: piecewise rational polynomial curves and surfaces defined by control points, weights, a degree and a knot vector; they represent conics and free-form shapes exactly in one form.
+- **Terms:** NURBS
+- **Cite as:** Piegl and Tiller 1997
+
+<a id="levenberg-marquardt"></a>
+
+### Levenberg–Marquardt method
+
+- **Standard:** no formal standard. K. Levenberg, *Q. Appl. Math.* 2, 164–168 (1944); D. W. Marquardt, *J. SIAM* 11(2), 431–441 (1963); Jorge J. Moré, "The Levenberg–Marquardt algorithm: implementation and theory", *Lecture Notes in Mathematics* 630, 105–116 (1978)
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A damped Gauss–Newton method for nonlinear least squares: the damping moves each step between a Gauss–Newton step and a short gradient step until the residual falls.
+- **Terms:** —
+- **Cite as:** Levenberg 1944, Marquardt 1963, Moré 1978
+
+<a id="persistent-naming"></a>
+
+### Persistent naming of topology
+
+- **Standard:** no formal standard. J. Kripac, "A mechanism for persistently naming topological entities in history-based parametric solid models", *Computer-Aided Design* 29(2), 113–122 (1997)
+- **Edition:** 1997
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Naming generated faces, edges and vertices by the operations and source elements that made them, so references to them survive when the model is regenerated.
+- **Terms:** —
+- **Cite as:** Kripac 1997
+
+<a id="crdt"></a>
+
+### Conflict-free replicated data types
+
+- **Standard:** no formal standard. M. Shapiro, N. Preguiça, C. Baquero and M. Zawirski, "Conflict-free replicated data types", *Stabilization, Safety, and Security of Distributed Systems* (SSS 2011), LNCS 6976, 386–400 (2011)
+- **Edition:** 2011
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Data structures that several sites edit at the same time without coordination, whose copies converge to the same state once every site has seen every operation.
+- **Terms:** —
+- **Cite as:** Shapiro et al. 2011
+
+<a id="technical-drawings"></a>
+
+### Technical drawings and dimensioning
+
+- **Standard:** ISO 128-1, *Technical product documentation (TPD)—General principles of representation—Part 1: Introduction and fundamental requirements*; ISO 129-1, *Technical product documentation (TPD)—Presentation of dimensions and tolerances—Part 1: General principles*
+- **Edition:** ISO 128-1:2020; ISO 129-1:2018
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** How views, lines, sections and dimensions are drawn on engineering drawings; used by Phase C3b drawings and the Sketcher's dimension display.
+- **Terms:** —
+- **Cite as:** ISO 128-1:2020, ISO 129-1:2018
+
 ## Other physics references (future phases)
 
 <a id="fluid-benchmarks"></a>
@@ -1366,6 +1459,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** 29148
 - **Cite as:** ISO/IEC/IEEE 29148:2018
 
+<a id="iso-21502"></a>
+
+### Project management
+
+- **Standard:** ISO 21502, *Project, programme and portfolio management—Guidance on project management*
+- **Edition:** 2020 (1st edition; replaced ISO 21500:2012)
+- **Status:** revision in progress (ISO/CD 21502, Edition 2; the 2020 edition applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Practices for managing a project of any kind and size (life cycle, decision gates, scope, schedule, risk, stakeholders, deliverables); HEM plans its project-management capability's words to follow it (DESIGN.md, PLAN.md Phase 12g).
+- **Terms:** 21502
+- **Cite as:** ISO 21502:2020
+
 <a id="iso-42010"></a>
 
 ### Architecture description
@@ -1430,6 +1536,22 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** The 25 weakness types behind the most severe published vulnerabilities of the past year; HEM's static analysis reports findings against them.
 - **Terms:** CWE Top 25
 - **Cite as:** 2025 CWE Top 25
+
+<a id="cwe"></a>
+
+### Common Weakness Enumeration (CWE)
+
+- **Standard:** no formal standard. MITRE, *Common Weakness Enumeration (CWE) List*: CWE-22
+  "Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')", CWE-59
+  "Improper Link Resolution Before File Access ('Link Following')" and CWE-200 "Exposure of
+  Sensitive Information to an Unauthorized Actor"
+- **Edition:** the CWE List's latest version (an entry keeps its number and meaning across versions)
+- **Status:** no formal standard (a maintained list)
+- **Last checked:** 2026-12-19
+- **Clause:** the entries CWE-22, CWE-59 and CWE-200
+- **Definition:** Named weakness types: a path from input that leaves the folder it is meant for (CWE-22), a link followed out of that folder (CWE-59), and information that reaches someone who should not have it (CWE-200). HEM's mesh-path rule (docs/scene-format.md, "Security") addresses these three.
+- **Terms:** CWE-22, CWE-59, CWE-200
+- **Cite as:** CWE List
 
 <a id="ssdf"></a>
 
@@ -1993,3 +2115,1202 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Matrices that show how an image looks with protan, deutan or tritan colour-vision deficiency; HEM's CI applies them to screenshots and colour maps.
 - **Terms:** colour-vision deficiency, color vision deficiency
 - **Cite as:** Machado et al. 2009
+
+## Design suite: CAD, manufacturing, 3D content and design optimisation
+
+Planned uses in Part C and Phase 13 of PLAN.md; HEM does not implement these yet.
+
+<a id="step-ap210"></a>
+
+### STEP AP210 (electronic assembly, interconnect and packaging)
+
+- **Standard:** ISO 10303-210, *Industrial automation systems and integration—Product data representation and exchange—Part 210: Application protocol: Electronic assembly, interconnect and packaging design*
+- **Edition:** ISO 10303-210:2021 (Edition 4)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The STEP application protocol for printed boards and assemblies: stack-up, layout, components and connectivity; HEM plans it as a board export to mechanical tools (Phase C5).
+- **Terms:** —
+- **Cite as:** ISO 10303-210
+
+<a id="step-nc"></a>
+
+### STEP-NC (ISO 10303-238)
+
+- **Standard:** ISO 10303-238, *Industrial automation systems and integration—Product data representation and exchange—Part 238: Application protocol: Model based integrated manufacturing*
+- **Edition:** ISO 10303-238:2022 (Edition 3)
+- **Status:** current; revision in progress (ISO/DIS 10303-238, Edition 4; the 2022 edition applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Machining described by features, operations and tools rather than axis moves; HEM plans it as a CAM export beside G-code (Phase C3).
+- **Terms:** —
+- **Cite as:** ISO 10303-238
+
+<a id="idx"></a>
+
+### ECAD/MCAD collaboration (IDX)
+
+- **Standard:** prostep ivip, Recommendation PSI 5, *ECAD/MCAD Collaboration* (the IDX exchange based on the EDMD schema)
+- **Edition:** IDX schema V6.0 (2025); latest edition of PSI 5
+- **Status:** no formal standard (industry recommendation)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Incremental exchange of board outlines, component placements, keep-outs and proposed changes between board and mechanical design; HEM plans it for board/enclosure exchange with external tools (Phase C5).
+- **Terms:** —
+- **Cite as:** ProSTEP iViP EDMD
+
+<a id="jt"></a>
+
+### JT file format
+
+- **Standard:** ISO 14306, *Industrial automation systems and integration—JT file format specification for 3D visualization* (ISO 14306-3 for JT version 2, ISO 14306-4 for JT version 3)
+- **Edition:** ISO 14306-3:2025; ISO 14306-4:2026 (Edition 1)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A compact format for 3D product visualisation with tessellated and exact geometry, product structure and PMI; HEM plans its import and export (Phase C3).
+- **Terms:** —
+- **Cite as:** ISO 14306
+
+<a id="asme-y14-41"></a>
+
+### Digital product definition data practices (ASME)
+
+- **Standard:** ASME Y14.41, *Digital Product Definition Data Practices*
+- **Edition:** ASME Y14.41-2026 (latest edition; replaces Y14.41-2019)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Rules for showing dimensions, tolerances and annotations directly on a 3D model (model-based definition); HEM plans assisted drawing creation from the model's semantic PMI to follow it (Phase C3b).
+- **Terms:** —
+- **Cite as:** ASME Y14.41
+
+<a id="iso-16792"></a>
+
+### Digital product definition data practices (ISO)
+
+- **Standard:** ISO 16792, *Technical product documentation—Digital product definition data practices*
+- **Edition:** ISO 16792:2021 (Edition 3)
+- **Status:** current; revision in progress (Edition 4 draft; the 2021 edition applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The ISO counterpart of ASME Y14.41 for annotated 3D models; HEM plans to follow it where a drawing uses ISO rules (Phase C3b).
+- **Terms:** —
+- **Cite as:** ISO 16792
+
+<a id="din-6935"></a>
+
+### Cold bending of flat steel products
+
+- **Standard:** DIN 6935, *Kaltbiegen von Flacherzeugnissen aus Stahl* (Cold bending of flat rolled steel products), with Supplements 1 and 2
+- **Edition:** DIN 6935:2011-10
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Bend allowance and minimum bend radii for sheet and strip steel through a correction factor; HEM plans it as one of the sheet-metal bend-allowance methods (Phase C2).
+- **Terms:** —
+- **Cite as:** DIN 6935:2011
+
+<a id="iso-4762"></a>
+
+### Hexagon socket head cap screws
+
+- **Standard:** ISO 4762, *Hexagon socket head cap screws*
+- **Edition:** ISO 4762:2004 (Edition 4); confirmed 2023
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Dimensions of metric socket head cap screws; HEM plans it in the standard-fastener library used to fill holes (Phase C3).
+- **Terms:** —
+- **Cite as:** ISO 4762:2004
+
+<a id="asme-b18"></a>
+
+### ASME B18 fastener series
+
+- **Standard:** ASME B18 series of fastener standards, for example ASME B18.3, *Socket Cap, Shoulder, and Set Screws, and Hex and Spline Keys (Inch Series)*
+- **Edition:** latest edition of each part (ASME B18.3-2026 as listed by ASME, to be confirmed against the publisher)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Dimensions of inch-series bolts, screws, nuts and washers; HEM plans it in the standard-fastener library (Phase C3).
+- **Terms:** —
+- **Cite as:** ASME B18
+
+<a id="asme-b36-10"></a>
+
+### Welded and seamless wrought steel pipe
+
+- **Standard:** ASME B36.10, *Welded and Seamless Wrought Steel Pipe* (published as B36.10M until 2018)
+- **Edition:** ASME B36.10-2022
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Outside diameters, wall thicknesses and schedules of steel pipe; HEM plans it as the pipe-size table for pipe routing (Phase C3).
+- **Terms:** —
+- **Cite as:** ASME B36.10-2022
+
+<a id="asme-b31-3"></a>
+
+### Process piping
+
+- **Standard:** ASME B31.3, *Process Piping* (ASME Code for Pressure Piping, B31)
+- **Edition:** ASME B31.3-2024
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Design, materials, fabrication and testing rules for process piping; HEM plans its design checks for routed pipe (Phase C3).
+- **Terms:** —
+- **Cite as:** ASME B31.3-2024
+
+<a id="iso-13399"></a>
+
+### Cutting tool data
+
+- **Standard:** ISO 13399 series, *Cutting tool data representation and exchange* (Part 1: Overview, fundamental principles and general information model)
+- **Edition:** ISO 13399-1:2006 (Edition 1, with Amendment 1); latest edition of each part
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A neutral data model for cutting tools, holders and inserts; HEM plans it for CAM tool libraries (Phase C3).
+- **Terms:** —
+- **Cite as:** ISO 13399
+
+<a id="iso-6983"></a>
+
+### Numerical control program format (G-code)
+
+- **Standard:** ISO 6983-1, *Automation systems and integration—Numerical control of machines—Program format and definitions of address words—Part 1: Data format for positioning, line motion and contouring control systems*
+- **Edition:** ISO 6983-1:2009 (Edition 2); confirmed 2025
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The word-address program format (G and M codes) read by machine-tool controllers; HEM plans its CAM post-processors to write it (Phase C3).
+- **Terms:** —
+- **Cite as:** ISO 6983-1:2009
+
+<a id="3mf"></a>
+
+### 3MF (3D Manufacturing Format)
+
+- **Standard:** 3MF Consortium, *3MF Core Specification*, with the *Beam Lattice Extension* and the *Volumetric Extension*; the core suite is also ISO/IEC 25422:2025
+- **Edition:** Core 1.4.0 (2025); Beam Lattice 1.2.0 (2025); Volumetric 1.0.0 (2025)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A package format for 3D printing with meshes, materials, colours, beam lattices and volumetric (field) data; HEM plans lattice and graded-material export through it (Phases C3 and C15).
+- **Terms:** —
+- **Cite as:** 3MF Core 1.4.0
+
+<a id="iso-astm-52910"></a>
+
+### Additive manufacturing design: requirements and guidelines
+
+- **Standard:** ISO/ASTM 52910, *Additive manufacturing—Design—Requirements, guidelines and recommendations*
+- **Edition:** ISO/ASTM 52910:2018 (Edition 1)
+- **Status:** current; revision in progress (ISO/ASTM DIS 52910; the 2018 edition applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Design rules for parts made by additive manufacturing (overhangs, minimum features, orientation, trapped material); HEM plans its 3D-print checks and topology-optimisation constraints to follow it (Phases C6 and C15).
+- **Terms:** —
+- **Cite as:** ISO/ASTM 52910:2018
+
+<a id="iso-astm-52911"></a>
+
+### Additive manufacturing design for powder bed fusion
+
+- **Standard:** ISO/ASTM 52911, *Additive manufacturing—Design*: Part 1, laser-based powder bed fusion of metals; Part 2, laser-based powder bed fusion of polymers; Part 3, electron beam powder bed fusion of metals
+- **Edition:** ISO/ASTM 52911-1:2019, 52911-2:2019, 52911-3:2023
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Process-specific design rules for powder bed fusion; HEM plans manufacturing constraints in topology optimisation to follow them (Phase C15).
+- **Terms:** —
+- **Cite as:** ISO/ASTM 52911
+
+<a id="openvdb"></a>
+
+### OpenVDB sparse volumes
+
+- **Standard:** no formal standard. Academy Software Foundation, *OpenVDB* library and `.vdb` file format
+- **Edition:** release 14.0.0 (2026)
+- **Status:** no formal standard (open specification)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A hierarchical sparse voxel grid and its file format for volumes such as smoke, fog and level sets; HEM plans volume import and export in it (Phase C6).
+- **Terms:** —
+- **Cite as:** OpenVDB 14.0
+
+<a id="osl"></a>
+
+### Open Shading Language
+
+- **Standard:** no formal standard. Academy Software Foundation, *Open Shading Language* (language specification shipped with each release)
+- **Edition:** release 1.16 (2026)
+- **Status:** no formal standard (open specification)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A C-like language for programmable shaders in renderers; HEM plans OSL shader nodes in its path tracer (Phase C8).
+- **Terms:** —
+- **Cite as:** OSL 1.16
+
+<a id="openusd"></a>
+
+### OpenUSD
+
+- **Standard:** Alliance for OpenUSD, *OpenUSD Core Specification*
+- **Edition:** version 1.0 (ratified 2025-12-17); version 1.1 in work
+- **Status:** current; revision in progress (Core Specification 1.1)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Universal Scene Description: layered scene data with references, variants and composition; HEM plans USD import and export with export hooks (Phase C13).
+- **Terms:** —
+- **Cite as:** OpenUSD Core 1.0
+
+<a id="x3d"></a>
+
+### X3D
+
+- **Standard:** ISO/IEC 19775-1, *Computer graphics, image processing and environmental data representation—Extensible 3D (X3D)—Part 1: Architecture and base components* (X3D 4.0)
+- **Edition:** ISO/IEC 19775-1:2023 (Edition 4)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** An open scene format for interactive 3D on the web; HEM plans its import and export (Phase C13).
+- **Terms:** —
+- **Cite as:** ISO/IEC 19775-1:2023
+
+<a id="iso-14067"></a>
+
+### Carbon footprint of products
+
+- **Standard:** ISO 14067, *Greenhouse gases—Carbon footprint of products—Requirements and guidelines for quantification*
+- **Edition:** ISO 14067:2018 (Edition 1)
+- **Status:** current; revision in progress (ISO/WD 14067, Edition 2; the 2018 edition applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** How to quantify the greenhouse-gas emissions of a product over its life cycle or part of it (for example cradle to gate); HEM plans its carbon estimate to follow it (Part C).
+- **Terms:** —
+- **Cite as:** ISO 14067:2018
+
+<a id="topology-optimisation"></a>
+
+### Topology optimisation
+
+- **Standard:** no formal standard. M. P. Bendsøe and O. Sigmund, *Topology Optimization: Theory, Methods, and Applications*, Springer (2003), doi:10.1007/978-3-662-05086-6
+- **Edition:** 2003
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-19
+- **Clause:** Chapter 1 (density method, SIMP)
+- **Definition:** Finding where material should be inside a design domain to best meet an objective under constraints, by density or level-set methods; HEM plans it on its adjoint solvers (Phase C15).
+- **Terms:** —
+- **Cite as:** Bendsøe and Sigmund 2003
+
+## Electronics design, manufacturing and EMC
+
+Planned uses in Phases C4, C5, C5b and C5c of PLAN.md; HEM does not implement these yet.
+
+<a id="gerber"></a>
+
+### Gerber Layer Format
+
+- **Standard:** no formal standard. *The Gerber Layer Format Specification* (open specification, with X2 attributes and X3 component data)
+- **Edition:** revision 2026.05
+- **Status:** no formal standard (open specification)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The image format for printed-board copper, mask, legend and drill layers, with attributes for the function of each object and the placed components; HEM plans its board outputs and CAM viewer on it (Phase C5).
+- **Terms:** —
+- **Cite as:** Gerber Layer Format 2026.05
+
+<a id="odbpp"></a>
+
+### ODB++ design format
+
+- **Standard:** no formal standard. *ODB++ Design Format Specification* (vendor specification, freely available)
+- **Edition:** release 8.1 update 4 (2024)
+- **Status:** no formal standard (vendor specification)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A single structured database of a board for fabrication and assembly: layers, drills, netlist, components and stack-up; HEM plans it as a board output and CAM-viewer input (Phase C5).
+- **Terms:** —
+- **Cite as:** ODB++ 8.1
+
+<a id="ipc-2581"></a>
+
+### IPC-2581 (manufacturing description data)
+
+- **Standard:** IPC, *IPC-2581, Generic Requirements for Printed Board Assembly Products Manufacturing Description Data and Transfer Methodology*
+- **Edition:** IPC-2581C (2020)
+- **Status:** current; revision in progress (IPC-2581 version 4.0.0 at ballot; revision C applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** An open XML description of a board and its assembly for fabrication, assembly and test, with control over what is exported; HEM plans it as a board output (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-2581C
+
+<a id="ipc-d-356"></a>
+
+### IPC-D-356 (bare board test data)
+
+- **Standard:** IPC, *IPC-D-356, Bare Substrate Electrical Test Data Format*
+- **Edition:** IPC-D-356B (2002)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A netlist format with test-point locations for electrical test of bare boards (flying probe, bed of nails); HEM plans it for test-point outputs (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-D-356B
+
+<a id="ipc-2221"></a>
+
+### IPC-2221 (printed board design, generic)
+
+- **Standard:** IPC, *IPC-2221, Generic Standard on Printed Board Design*
+- **Edition:** IPC-2221C (2023)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Generic design rules for printed boards: materials, clearances, conductor sizing, holes and lands; HEM plans board rules and checks to follow it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-2221C
+
+<a id="ipc-2222"></a>
+
+### IPC-2222 (rigid organic printed boards)
+
+- **Standard:** IPC, *IPC-2222, Sectional Design Standard for Rigid Organic Printed Boards*
+- **Edition:** IPC-2222B (2020)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Design rules specific to rigid organic boards, used with IPC-2221; HEM plans board rules to follow it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-2222B
+
+<a id="ipc-2223"></a>
+
+### IPC-2223 (flexible and rigid-flex boards)
+
+- **Standard:** IPC, *IPC-2223, Sectional Design Standard for Flexible/Rigid-Flexible Printed Boards*
+- **Edition:** IPC-2223F (2026)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Design rules for flexible and rigid-flex boards: bend radii, transition zones, stack-ups; HEM plans rigid-flex design to follow it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-2223F
+
+<a id="ipc-2226"></a>
+
+### IPC-2226 (HDI boards)
+
+- **Standard:** IPC, *IPC-2226, Sectional Design Standard for High Density Interconnect (HDI) Printed Boards*
+- **Edition:** IPC-2226A (2017)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Design rules for high-density interconnect boards: microvia types, build-up structures and their limits; HEM plans HDI stack-ups to follow it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-2226A
+
+<a id="ipc-6012"></a>
+
+### IPC-6012 (rigid board qualification)
+
+- **Standard:** IPC, *IPC-6012, Qualification and Performance Specification for Rigid Printed Boards*
+- **Edition:** IPC-6012F (2023)
+- **Status:** current; revision in progress (amendment F-Am1 and revision G in draft; revision F applies until they are published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Performance classes (1, 2, 3) and acceptance requirements for fabricated rigid boards; HEM plans fabrication classes in board rules from it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-6012F
+
+<a id="ipc-6013"></a>
+
+### IPC-6013 (flexible board qualification)
+
+- **Standard:** IPC, *IPC-6013, Qualification and Performance Specification for Flexible/Rigid-Flexible Printed Boards*
+- **Edition:** IPC-6013F (2026)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Performance classes and acceptance requirements for fabricated flexible and rigid-flex boards; HEM plans fabrication classes in rigid-flex rules from it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-6013F
+
+<a id="ipc-7352"></a>
+
+### Land pattern design (IPC-7352, formerly IPC-7351)
+
+- **Standard:** IPC, *IPC-7352, Generic Guideline for Land Pattern Design* (replaces IPC-7351B, *Generic Requirements for Surface Mount Design and Land Pattern Standard*, and IPC-7251)
+- **Edition:** IPC-7352 (2023)
+- **Status:** current (IPC-7351B is superseded by it)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Land patterns for surface-mount and through-hole parts computed from package dimensions and tolerances, at most, nominal and least density levels; HEM plans its footprint generator and land-pattern checks on it (Phases C5 and C5c).
+- **Terms:** —
+- **Cite as:** IPC-7352
+
+<a id="ipc-2152"></a>
+
+### IPC-2152 (current-carrying capacity)
+
+- **Standard:** IPC, *IPC-2152, Standard for Determining Current Carrying Capacity in Printed Board Design*
+- **Edition:** IPC-2152 (2009)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Charts and method relating conductor size, current and temperature rise on printed boards; HEM plans trace and via current checks against it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-2152
+
+<a id="ipc-4761"></a>
+
+### IPC-4761 (via protection)
+
+- **Standard:** IPC, *IPC-4761, Design Guide for Protection of Printed Board Via Structures*
+- **Edition:** IPC-4761 (2006)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The via protection types (tented, plugged, filled, capped and their combinations, types I to VII); HEM plans via fill and protection settings to use them (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-4761
+
+<a id="ipc-a-610"></a>
+
+### IPC-A-610 (acceptability of assemblies)
+
+- **Standard:** IPC, *IPC-A-610, Acceptability of Electronic Assemblies*
+- **Edition:** IPC-A-610J (2024)
+- **Status:** current; revision in progress (revision K in final draft; revision J applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Visual acceptance criteria for soldered electronic assemblies by product class; HEM plans assembly checks and drawings to refer to it (Phase C5).
+- **Terms:** —
+- **Cite as:** IPC-A-610J
+
+<a id="ipc-1752"></a>
+
+### IPC-1752 (materials declaration)
+
+- **Standard:** IPC, *IPC-1752, Materials Declaration Management Standard*
+- **Edition:** IPC-1752C (2026)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** An XML format for declaring the substances and materials in a product; HEM plans BOM materials declarations in it (Phase C5c).
+- **Terms:** —
+- **Cite as:** IPC-1752C
+
+<a id="ipc-whma-a-620"></a>
+
+### IPC/WHMA-A-620 (cable and harness assemblies)
+
+- **Standard:** IPC and WHMA, *IPC/WHMA-A-620, Requirements and Acceptance for Cable and Wire Harness Assemblies*
+- **Edition:** IPC/WHMA-A-620F (2025)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Workmanship and acceptance criteria for crimps, splices, shields, bundles and harness assemblies by product class; HEM plans harness design checks to refer to it (Phase C5b).
+- **Terms:** —
+- **Cite as:** IPC/WHMA-A-620F
+
+<a id="sae-as50881"></a>
+
+### SAE AS50881 (aerospace wiring)
+
+- **Standard:** SAE International, *AS50881, Wiring Aerospace Vehicle*
+- **Edition:** AS50881H (2023)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Selection, installation and protection of electrical wiring in aerospace vehicles; HEM plans aerospace harness checks to follow it (Phase C5b).
+- **Terms:** —
+- **Cite as:** SAE AS50881H
+
+<a id="vda-kbl-vec"></a>
+
+### Harness data exchange (KBL and VEC)
+
+- **Standard:** VDA 4964, *Harness Description List (KBL)*, and VDA 4968, *Vehicle Electric Container (VEC)* (also prostep ivip PSI 21)
+- **Edition:** KBL 2.5 SR-1; VEC 2.2.0 (2025)
+- **Status:** current (KBL receives maintenance fixes only; VEC is actively maintained)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** XML formats for exchanging wiring harness data (connectors, wires, routing, variants) between design and manufacturing; HEM plans harness exchange through them (Phase C5b).
+- **Terms:** —
+- **Cite as:** VDA 4964, VDA 4968
+
+<a id="ibis"></a>
+
+### IBIS (I/O buffer models)
+
+- **Standard:** IBIS Open Forum, *I/O Buffer Information Specification (IBIS)* (began as ANSI/EIA-656)
+- **Edition:** version 8.0 (2025)
+- **Status:** no formal standard (open specification, maintained by a standards forum)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Behavioural models of integrated-circuit drivers and receivers (and, with AMI, of SerDes equalisation) for signal-integrity simulation; HEM plans IBIS and IBIS-AMI models in its circuit and SI tools (Phase C4).
+- **Terms:** —
+- **Cite as:** IBIS 8.0
+
+<a id="vhdl-ams"></a>
+
+### VHDL-AMS
+
+- **Standard:** IEEE 1076.1, *IEEE Standard VHDL Analog and Mixed-Signal Extensions* (also IEC/IEEE 61691-6:2021)
+- **Edition:** IEEE 1076.1-2017
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** VHDL extended with continuous-time quantities and equations for analogue and mixed-signal models; HEM plans behavioural models in it (Phase C4).
+- **Terms:** —
+- **Cite as:** IEEE 1076.1-2017
+
+<a id="verilog-ams"></a>
+
+### Verilog-AMS
+
+- **Standard:** Accellera Systems Initiative, *Verilog-AMS Language Reference Manual*
+- **Edition:** VAMS-2023
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Verilog extended for analogue and mixed-signal behaviour; its analogue subset, Verilog-A, is the usual form of compact device models; HEM plans compact and behavioural models in it (Phase C4).
+- **Terms:** —
+- **Cite as:** Verilog-AMS 2023
+
+<a id="systemverilog"></a>
+
+### SystemVerilog
+
+- **Standard:** IEEE 1800, *IEEE Standard for SystemVerilog—Unified Hardware Design, Specification, and Verification Language*
+- **Edition:** IEEE 1800-2023
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The hardware description and verification language that contains Verilog; HEM plans digital simulation of subsets of it (Phase C4).
+- **Terms:** —
+- **Cite as:** IEEE 1800-2023
+
+<a id="ieee-315"></a>
+
+### IEEE 315 (graphic symbols)
+
+- **Standard:** IEEE 315 (ANSI Y32.2), *Graphic Symbols for Electrical and Electronics Diagrams*, with supplement 315A-1986
+- **Edition:** IEEE 315-1975, reaffirmed 1993
+- **Status:** inactive-reserved (since 2019; no replacement, still the common reference for the North American symbol style)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The North American graphic symbols for schematic diagrams; HEM plans it as one of the alternate symbol styles (Phase C4).
+- **Terms:** —
+- **Cite as:** IEEE 315-1975
+
+<a id="iec-60617"></a>
+
+### IEC 60617 (graphical symbols for diagrams)
+
+- **Standard:** IEC 60617, *Graphical symbols for diagrams* (database standard)
+- **Edition:** IEC 60617 DB (continuously updated; 2026 release)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The international graphical symbols for electrical diagrams; HEM plans it as the IEC symbol style for schematics (Phase C4).
+- **Terms:** —
+- **Cite as:** IEC 60617
+
+<a id="jedec-jesd51"></a>
+
+### JEDEC JESD51 (package thermal measurement)
+
+- **Standard:** JEDEC, *JESD51, Methodology for the Thermal Measurement of Component Packages (Single Semiconductor Device)*, and the JESD51 series
+- **Edition:** JESD51 (1995) and the latest edition of each part of the series
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Test environments and figures of merit (junction-to-ambient, junction-to-case, junction-to-board) for component packages, and compact thermal models; HEM plans package models for junction temperatures from them (Phase C5).
+- **Terms:** —
+- **Cite as:** JEDEC JESD51
+
+<a id="jedec-ddr"></a>
+
+### JEDEC JESD79 (DDR SDRAM)
+
+- **Standard:** JEDEC, *JESD79 series, DDR SDRAM standards* (JESD79-5, *DDR5 SDRAM*, the latest generation)
+- **Edition:** JESD79-5D (2025); latest edition of each generation
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Electrical, timing and signal-quality requirements for DDR memory interfaces, including the receiver eye masks; HEM plans memory-channel compliance checks against them (Phase C5).
+- **Terms:** —
+- **Cite as:** JEDEC JESD79
+
+<a id="cispr-32"></a>
+
+### CISPR 32 (emissions of multimedia equipment)
+
+- **Standard:** IEC CISPR 32, *Electromagnetic compatibility of multimedia equipment—Emission requirements*
+- **Edition:** CISPR 32:2015+AMD1:2019 (Edition 2.1)
+- **Status:** current; revision in progress (Edition 3.0 at final approval; Edition 2.1 applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Limits and measurement set-ups for conducted and radiated emissions of multimedia equipment; HEM plans EMC pre-compliance results compared with its limit lines (Part C).
+- **Terms:** —
+- **Cite as:** CISPR 32:2015+AMD1:2019
+
+<a id="fcc-15"></a>
+
+### FCC Part 15 (radio frequency devices)
+
+- **Standard:** United States, Code of Federal Regulations, Title 47, Part 15, *Radio Frequency Devices*
+- **Edition:** current as amended (eCFR, checked 2026-12-19)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** US limits on unintentional and intentional radiators, including conducted and radiated emission limits; HEM plans EMC pre-compliance results compared with its limit lines (Part C).
+- **Terms:** —
+- **Cite as:** 47 CFR Part 15
+
+<a id="iec-61000-4"></a>
+
+### IEC 61000-4 (immunity test techniques)
+
+- **Standard:** IEC 61000-4 series, *Electromagnetic compatibility (EMC)—Part 4: Testing and measurement techniques* (for example 61000-4-2, electrostatic discharge; 61000-4-3, radiated RF field immunity)
+- **Edition:** IEC 61000-4-2:2025 (Edition 3); IEC 61000-4-3:2020 (Edition 4); latest edition of each part
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Standard immunity test set-ups and levels (ESD, radiated and conducted RF, fast transients, surges); HEM plans simulated immunity set-ups from them (Part C).
+- **Terms:** —
+- **Cite as:** IEC 61000-4
+
+## Integrated circuits and multiscale device simulation
+
+Planned uses in Phase C5d of PLAN.md; HEM does not implement these yet.
+
+<a id="vhdl"></a>
+
+### VHDL
+
+- **Standard:** IEEE 1076, *IEEE Standard for VHDL Language Reference Manual* (also IEC 61691-1-1:2023)
+- **Edition:** IEEE 1076-2019
+- **Status:** revision in progress (IEEE P1076, PAR approved 2026-03-26; the 2019 edition applies)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The VHSIC hardware description language for describing, simulating and synthesising digital hardware; HEM plans an editor, simulation and synthesis for it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1076-2019
+
+<a id="verilog"></a>
+
+### Verilog
+
+- **Standard:** IEEE 1364, *IEEE Standard for Verilog Hardware Description Language*
+- **Edition:** IEEE 1364-2005
+- **Status:** superseded (merged into IEEE 1800 from IEEE 1800-2009; IEEE 1800-2023 is the current text)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The hardware description language that IEEE 1800 SystemVerilog now contains; HEM reads designs written to it through its IEEE 1800 support (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1364-2005
+
+<a id="upf"></a>
+
+### Power intent (UPF)
+
+- **Standard:** IEEE 1801, *IEEE Standard for Design and Verification of Low-Power, Energy-Aware Electronic Systems* (the Unified Power Format)
+- **Edition:** IEEE 1801-2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A format for the power intent of a design: power domains, supply networks, isolation, retention and level shifting; HEM plans to read, write and check it through the chip flow (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1801-2024
+
+<a id="ip-xact"></a>
+
+### IP-XACT
+
+- **Standard:** IEEE 1685, *IEEE Standard for IP-XACT, Standard Structure for Packaging, Integrating, and Reusing IP within Tool Flows* (also IEC 62014-4:2025)
+- **Edition:** IEEE 1685-2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** XML descriptions of intellectual-property blocks for integration: components, bus interfaces, address maps and registers; HEM plans to read and write them (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1685-2022
+
+<a id="sdf"></a>
+
+### Standard Delay Format
+
+- **Standard:** IEEE 1497, *IEEE Standard for Standard Delay Format (SDF) for the Electronic Design Process*; adopted as IEC/IEEE 61523-3:2004
+- **Edition:** IEEE 1497-2001 (as IEC/IEEE 61523-3:2004)
+- **Status:** inactive-reserved under its own number (2021-03-25); the dual-logo IEC/IEEE 61523-3 is active
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A text format for the delays and timing checks of a netlist, used to back-annotate logic simulation and timing analysis; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1497
+
+<a id="spef"></a>
+
+### Delay and power calculation, parasitic exchange
+
+- **Standard:** IEEE 1481, *IEEE Standard for Integrated Circuit (IC) Open Library Architecture (OLA)* (contains the Standard Parasitic Exchange Format); also IEC 61523-1:2023
+- **Edition:** IEEE 1481-2019
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A library architecture for delay and power calculation, and the text format for a chip's extracted resistances, capacitances and inductances; HEM plans parasitic output in it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1481-2019
+
+<a id="jtag"></a>
+
+### Boundary scan (test access port)
+
+- **Standard:** IEEE 1149.1, *IEEE Standard for Test Access Port and Boundary-Scan Architecture*
+- **Edition:** IEEE 1149.1-2013
+- **Status:** inactive-reserved (2024-03-21); no newer edition published, so the 2013 edition applies
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The test access port, its controller and the boundary-scan register for testing chips and their board connections; HEM plans boundary-scan insertion and description (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1149.1-2013
+
+<a id="ieee-1500"></a>
+
+### Embedded core test
+
+- **Standard:** IEEE 1500, *IEEE Standard Testability Method for Embedded Core-based Integrated Circuits*
+- **Edition:** IEEE 1500-2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Test wrappers and a core test language for testing embedded cores inside a system on chip; HEM plans core wrapper insertion (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1500-2022
+
+<a id="ijtag"></a>
+
+### Embedded instrument access (IJTAG)
+
+- **Standard:** IEEE 1687, *IEEE Standard for Access and Control of Instrumentation Embedded within a Semiconductor Device*
+- **Edition:** IEEE 1687-2014
+- **Status:** inactive-reserved (2025-03-27); revision in progress (IEEE P1687), so the 2014 edition applies
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A network and description languages for reaching on-chip instruments through a test access port; HEM plans instrument networks and their descriptions (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1687-2014
+
+<a id="oasis"></a>
+
+### OASIS mask layout format
+
+- **Standard:** SEMI P39, *Specification for OASIS®—Open Artwork System Interchange Standard*
+- **Edition:** SEMI P39-0416
+- **Status:** current (a revision was proposed in 2024; P39-0416 applies)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A compact binary format for hierarchical integrated-circuit mask layout; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** SEMI P39-0416
+
+<a id="ucie"></a>
+
+### UCIe (chiplet interconnect)
+
+- **Standard:** UCIe Consortium, *Universal Chiplet Interconnect Express (UCIe) Specification*
+- **Edition:** version 4.0 (2026-11)
+- **Status:** current (published specification of an industry consortium, available on request)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A die-to-die interconnect for chiplets in one package: physical layer, protocols, bump maps and management; HEM plans die-to-die interfaces checked against it (Phase C5d).
+- **Terms:** —
+- **Cite as:** UCIe 4.0
+
+<a id="ieee-2401"></a>
+
+### Chip, package and board co-design format
+
+- **Standard:** IEEE 2401, *IEEE Standard Format for LSI-Package-Board Interoperable Design* (also IEC 63055:2023)
+- **Edition:** IEEE 2401-2019
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A common format for the netlist, components, rules and geometry of a chip, its package and its board, for co-design across them; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 2401-2019
+
+<a id="jedec-jep122"></a>
+
+### JEDEC JEP122 (semiconductor failure mechanisms)
+
+- **Standard:** JEDEC, *JEP122, Failure Mechanisms and Models for Semiconductor Devices*
+- **Edition:** JEP122H (2016)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Failure mechanisms of chips (electromigration, stress migration, dielectric breakdown, bias-temperature instability, hot carriers and others) with their models and acceleration factors; HEM plans reliability and aging signoff on them (Phase C5d).
+- **Terms:** —
+- **Cite as:** JEDEC JEP122H
+
+<a id="irds"></a>
+
+### IRDS (device roadmap)
+
+- **Standard:** IEEE, *International Roadmap for Devices and Systems (IRDS)*, More Moore chapter
+- **Edition:** 2024 Edition
+- **Status:** no formal standard (roadmap published by IEEE)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Projected logic and memory device parameters (dimensions, supply voltages, currents) for future technology generations; HEM plans its device sets as short-channel simulation benchmarks (Phase C5d).
+- **Terms:** —
+- **Cite as:** IRDS 2024
+
+<a id="iscas-85"></a>
+
+### ISCAS-85 benchmark circuits
+
+- **Standard:** no formal standard. F. Brglez and H. Fujiwara, "A neutral netlist of 10 combinational benchmark circuits and a target translator in Fortran", *Proc. IEEE Int. Symp. Circuits and Systems* (1985)
+- **Edition:** 1985
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ten published combinational circuits used to compare logic simulation, test-pattern generation and fault coverage; HEM plans to validate its test flow on them (Phase C5d).
+- **Terms:** —
+- **Cite as:** Brglez and Fujiwara 1985
+
+<a id="dft"></a>
+
+### Density functional theory
+
+- **Standard:** no formal standard. P. Hohenberg and W. Kohn, "Inhomogeneous electron gas", *Phys. Rev.* 136, B864 (1964), doi:10.1103/PhysRev.136.B864; W. Kohn and L. J. Sham, "Self-consistent equations including exchange and correlation effects", *Phys. Rev.* 140, A1133 (1965), doi:10.1103/PhysRev.140.A1133; W. Kohn, "Nobel Lecture: Electronic structure of matter—wave functions and density functionals", *Rev. Mod. Phys.* 71, 1253 (1999), doi:10.1103/RevModPhys.71.1253 (the exponential cost of exact many-electron wave functions); K. Lejaeghere et al., "Reproducibility in density functional theory calculations of solids", *Science* 351, aad3000 (2016), doi:10.1126/science.aad3000 (the Δ gauge)
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ground-state electronic structure from the electron density through the Kohn–Sham equations; HEM plans it for small systems (Phase 8e) and as level 1 of its multiscale chip simulation (Phase C5d), checked with the Δ gauge.
+- **Terms:** —
+- **Cite as:** Hohenberg and Kohn 1964; Kohn and Sham 1965
+
+<a id="tight-binding"></a>
+
+### Tight-binding band structure
+
+- **Standard:** no formal standard. J. C. Slater and G. F. Koster, "Simplified LCAO method for the periodic potential problem", *Phys. Rev.* 94, 1498 (1954), doi:10.1103/PhysRev.94.1498; P. Vogl, H. P. Hjalmarson and J. D. Dow, "A semi-empirical tight-binding theory of the electronic structure of semiconductors", *J. Phys. Chem. Solids* 44, 365 (1983), doi:10.1016/0022-3697(83)90064-1 (the sp3s\* parameters)
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Band structures from a few atomic orbitals per atom with fitted hopping parameters; HEM plans it for atomistic device transport (Phases 8e and C5d).
+- **Terms:** —
+- **Cite as:** Slater and Koster 1954
+
+<a id="negf"></a>
+
+### Non-equilibrium Green's functions and ballistic conductance
+
+- **Standard:** no formal standard. S. Datta, *Quantum Transport: Atom to Transistor*, Cambridge University Press (2005), doi:10.1017/CBO9781139164313; B. J. van Wees et al., "Quantized conductance of point contacts in a two-dimensional electron gas", *Phys. Rev. Lett.* 60, 848 (1988), doi:10.1103/PhysRevLett.60.848
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Quantum transport through a device between contacts from its Green's functions and self-energies; a perfect channel conducts 2e²/h per mode (Landauer); HEM plans it for single devices (Phase C5d).
+- **Terms:** —
+- **Cite as:** Datta 2005
+
+<a id="ballistic-mosfet"></a>
+
+### Ballistic MOSFET limit
+
+- **Standard:** no formal standard. K. Natori, "Ballistic metal-oxide-semiconductor field effect transistor", *J. Appl. Phys.* 76, 4879 (1994), doi:10.1063/1.357263; M. Lundstrom, "Elementary scattering theory of the Si MOSFET", *IEEE Electron Device Lett.* 18(7), 361 (1997), doi:10.1109/55.596937
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The drain current of a transistor with no scattering in its channel, and how scattering reduces it; HEM plans it as a validation case for its device levels (Phase C5d).
+- **Terms:** —
+- **Cite as:** Natori 1994; Lundstrom 1997
+
+<a id="stillinger-weber"></a>
+
+### Stillinger–Weber potential
+
+- **Standard:** no formal standard. F. H. Stillinger and T. A. Weber, "Computer simulation of local order in condensed phases of silicon", *Phys. Rev. B* 31, 5262 (1985), doi:10.1103/PhysRevB.31.5262
+- **Edition:** 1985
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A two- and three-body interatomic potential for silicon; HEM plans it for molecular dynamics of silicon processing and its validation (Phases 8e and C5d).
+- **Terms:** —
+- **Cite as:** Stillinger and Weber 1985
+
+<a id="kinetic-monte-carlo"></a>
+
+### Kinetic Monte Carlo
+
+- **Standard:** no formal standard. A. B. Bortz, M. H. Kalos and J. L. Lebowitz, "A new algorithm for Monte Carlo simulation of Ising spin systems", *J. Comput. Phys.* 17, 10 (1975), doi:10.1016/0021-9991(75)90060-1
+- **Edition:** 1975
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Rejection-free simulation of rare atomic events chosen in proportion to their rates, with the clock advanced by the total rate; HEM plans it for growth, diffusion and etch at atomic scale (Phase C5d).
+- **Terms:** —
+- **Cite as:** Bortz, Kalos and Lebowitz 1975
+
+<a id="deal-grove"></a>
+
+### Deal–Grove oxidation
+
+- **Standard:** no formal standard. B. E. Deal and A. S. Grove, "General relationship for the thermal oxidation of silicon", *J. Appl. Phys.* 36, 3770 (1965), doi:10.1063/1.1713945
+- **Edition:** 1965
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The linear–parabolic law for the growth of thermal silicon dioxide; HEM plans it as an oxidation model and validation case (Phase C5d).
+- **Terms:** —
+- **Cite as:** Deal and Grove 1965
+
+<a id="scharfetter-gummel"></a>
+
+### Scharfetter–Gummel discretisation
+
+- **Standard:** no formal standard. D. L. Scharfetter and H. K. Gummel, "Large-signal analysis of a silicon Read diode oscillator", *IEEE Trans. Electron Devices* 16(1), 64 (1969), doi:10.1109/T-ED.1969.16566
+- **Edition:** 1969
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The exponentially fitted discretisation of the drift–diffusion current that keeps carrier densities positive; HEM plans its device solver on it (Phases 8b and C5d).
+- **Terms:** —
+- **Cite as:** Scharfetter and Gummel 1969
+
+<a id="semiconductor-devices"></a>
+
+### Semiconductor device physics
+
+- **Standard:** no formal standard. S. M. Sze, Yiming Li and Kwok K. Ng, *Physics of Semiconductor Devices*, 4th ed., Wiley (2021)
+- **Edition:** 4th ed. (2021)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The standard analytic results for diodes, MOS capacitors and transistors used as device validation references (Phase C5d).
+- **Terms:** —
+- **Cite as:** Sze, Li and Ng 2021
+
+<a id="silicon-gap"></a>
+
+### Silicon band gap
+
+- **Standard:** no formal standard. W. Bludau, A. Onton and W. Heinke, "Temperature dependence of the band gap of silicon", *J. Appl. Phys.* 45, 1846 (1974), doi:10.1063/1.1663501
+- **Edition:** 1974
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The measured indirect band gap of silicon over temperature, 1.170 eV at 0 K; HEM plans it as an ab-initio validation reference (Phase C5d).
+- **Terms:** —
+- **Cite as:** Bludau et al. 1974
+
+<a id="hopkins-imaging"></a>
+
+### Partially coherent imaging
+
+- **Standard:** no formal standard. Harold H. Hopkins, "On the diffraction theory of optical images", *Proc. R. Soc. Lond. A* 217, 408 (1953), doi:10.1098/rspa.1953.0071
+- **Edition:** 1953
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Image formation under partially coherent illumination through the transmission cross-coefficients; HEM plans lithography simulation on it (Phase C5d).
+- **Terms:** —
+- **Cite as:** Hopkins 1953
+
+<a id="black-electromigration"></a>
+
+### Black's equation (electromigration)
+
+- **Standard:** no formal standard. J. R. Black, "Electromigration—A brief survey and some recent results", *IEEE Trans. Electron Devices* 16(4), 338 (1969), doi:10.1109/T-ED.1969.16754
+- **Edition:** 1969
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Median time to failure of a conductor from electromigration as a power of current density and an Arrhenius factor of temperature; HEM plans electromigration signoff on it (Phase C5d).
+- **Terms:** —
+- **Cite as:** Black 1969
+
+<a id="quantum-simulation"></a>
+
+### Simulating physics with quantum computers
+
+- **Standard:** no formal standard. R. P. Feynman, "Simulating physics with computers", *Int. J. Theor. Phys.* 21, 467 (1982), doi:10.1007/BF02650179
+- **Edition:** 1982
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The proposal that quantum systems are simulated efficiently by computers built from quantum parts; HEM plans an optional, networked quantum-computer backend for selected calculations (Phases C5d and 15).
+- **Terms:** —
+- **Cite as:** Feynman 1982
+
+## Release, requirements, identity and integration
+
+Planned uses in Phases 13, C14b and C14c of PLAN.md; HEM does not implement these yet.
+
+<a id="iso-3534-3"></a>
+
+### Design of experiments vocabulary
+
+- **Standard:** ISO 3534-3, *Statistics—Vocabulary and symbols—Part 3: Design of experiments*
+- **Edition:** ISO 3534-3:2013 (Edition 3); confirmed 2024
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Terms for designed experiments: factors, levels, factorial and fractional factorial designs, response surfaces; HEM plans its design-of-experiments tools to use them (Phase 13).
+- **Terms:** —
+- **Cite as:** ISO 3534-3:2013
+
+<a id="iso-10007"></a>
+
+### Configuration management (ISO)
+
+- **Standard:** ISO 10007, *Quality management—Guidelines for configuration management*
+- **Edition:** ISO 10007:2017 (Edition 3); confirmed 2023
+- **Status:** current; revision in progress (ISO/WD 10007, Edition 4; the 2017 edition applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Identifying, controlling, recording and auditing the configuration of a product through its life; HEM plans release and change management to follow it (Phase C14b).
+- **Terms:** —
+- **Cite as:** ISO 10007:2017
+
+<a id="eia-649"></a>
+
+### Configuration management (SAE)
+
+- **Standard:** SAE EIA-649, *Configuration Management Standard*
+- **Edition:** EIA-649C (2019)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The consensus principles of configuration management (planning, identification, change control, status accounting, verification); HEM plans release and change workflows to follow it (Phase C14b).
+- **Terms:** —
+- **Cite as:** SAE EIA-649C
+
+<a id="reqif"></a>
+
+### Requirements Interchange Format (ReqIF)
+
+- **Standard:** Object Management Group, *Requirements Interchange Format (ReqIF)*
+- **Edition:** version 1.2 (formal/16-07-01, 2016)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** An XML format for exchanging requirements, their attributes and relations between tools; HEM plans requirements import and export through it (Phase C14b).
+- **Terms:** —
+- **Cite as:** ReqIF 1.2
+
+<a id="saml"></a>
+
+### SAML 2.0
+
+- **Standard:** OASIS, *Security Assertion Markup Language (SAML) V2.0*
+- **Edition:** OASIS Standard (2005) with Approved Errata 05 (2012)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** An XML framework for single sign-on, in which an identity provider sends signed assertions about a user to a service; HEM plans it for single sign-on (Phase C14c).
+- **Terms:** —
+- **Cite as:** SAML 2.0
+
+<a id="oidc"></a>
+
+### OpenID Connect
+
+- **Standard:** OpenID Foundation, *OpenID Connect Core 1.0* (also published as ISO/IEC 26131:2024 and ITU-T X.1285)
+- **Edition:** Core 1.0 incorporating errata set 2 (2023); ISO/IEC 26131:2024
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** An identity layer on OAuth 2.0 in which a provider issues signed ID tokens about the signed-in user; HEM plans it for single sign-on (Phase C14c).
+- **Terms:** —
+- **Cite as:** OpenID Connect Core 1.0
+
+<a id="scim"></a>
+
+### SCIM 2.0
+
+- **Standard:** IETF RFC 7643, *System for Cross-domain Identity Management: Core Schema*, and RFC 7644, *System for Cross-domain Identity Management: Protocol*
+- **Edition:** RFC 7643 and RFC 7644 (2015), as updated by later RFCs
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A REST protocol and schema for creating, updating and removing user accounts and groups across systems; HEM plans it for user provisioning (Phase C14c).
+- **Terms:** —
+- **Cite as:** RFC 7643, RFC 7644
+
+<a id="oauth2"></a>
+
+### OAuth 2.0
+
+- **Standard:** IETF RFC 6749, *The OAuth 2.0 Authorization Framework*
+- **Edition:** RFC 6749 (2012), as updated by later RFCs
+- **Status:** current; revision in progress (OAuth 2.1, draft-ietf-oauth-v2-1; RFC 6749 applies until it is published)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Delegated authorisation in which a client gets a scoped access token instead of a user's password; HEM plans it for its web API (Phase C14c).
+- **Terms:** —
+- **Cite as:** RFC 6749
+
+<a id="openapi"></a>
+
+### OpenAPI Specification
+
+- **Standard:** OpenAPI Initiative, *OpenAPI Specification*
+- **Edition:** version 3.2.0 (2025)
+- **Status:** no formal standard (open specification)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A machine-readable description of HTTP APIs: paths, operations, parameters, schemas and security; HEM plans its web API description to be generated in it (Phase C14c).
+- **Terms:** —
+- **Cite as:** OpenAPI 3.2
+
+<a id="oslc"></a>
+
+### OSLC Core
+
+- **Standard:** OASIS, *OSLC Core Version 3.0* (Open Services for Lifecycle Collaboration)
+- **Edition:** OASIS Standard (2021)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Linked-data conventions for connecting engineering lifecycle tools (requirements, change, quality, configuration); HEM plans integration connectors to use it where the other side supports it (Phase C14c).
+- **Terms:** —
+- **Cite as:** OSLC Core 3.0
+
+<a id="iso-27001"></a>
+
+### Information security management
+
+- **Standard:** ISO/IEC 27001, *Information security, cybersecurity and privacy protection—Information security management systems—Requirements*
+- **Edition:** ISO/IEC 27001:2022 (Edition 3) with Amendment 1:2024
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Requirements for an information security management system; HEM plans the security of its sharing and hosting features to be managed per it (Phase C14c).
+- **Terms:** —
+- **Cite as:** ISO/IEC 27001:2022
+
+<a id="nsga-ii"></a>
+
+### NSGA-II multi-objective optimisation
+
+- **Standard:** no formal standard. K. Deb, A. Pratap, S. Agarwal and T. Meyarivan, "A fast and elitist multiobjective genetic algorithm: NSGA-II", *IEEE Transactions on Evolutionary Computation* 6(2), 182–197 (2002), doi:10.1109/4235.996017
+- **Edition:** 2002
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A genetic algorithm that ranks candidates by non-dominated sorting and crowding distance to approximate a Pareto front; HEM plans multi-objective optimisation of this class (Phase 13).
+- **Terms:** —
+- **Cite as:** Deb et al. 2002

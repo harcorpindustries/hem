@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
+  the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
+  +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
+  with a dark halo so it keeps 3:1 over a bright field. Click a circle to look along that axis
+  from that side; click the side already looked from to see it from the opposite side; drag
+  the gizmo to orbit. The camera eases there, at once under reduce motion. Right-handed axes,
+  Z up ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)): front is −Y.
+- Under the gizmo, one glass column of icon buttons: Perspective / Orthographic, Frame all,
+  Frame selected, then X-ray, Slice and Volume (a popover with the volume's four modes). Every
+  one is named for screen readers, at least 24 px, in Tab order after the gizmo's circles,
+  with a tooltip giving its key.
+- An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
+  the shading and the boxes all work in it; saved in projects (`camera.projection`).
+- Frame selected: the object, source or probe selected fills the 3D view.
+- A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
+  green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
+  the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
+- A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
+  Orthographic", "User view · Perspective") and the grid's spacing.
+- Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
+  top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
+  orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
+  Orthographic, Frame selected and Ground grid have them too.
+- [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
+  `show_slice`, and the state has `view.camera`.
+- Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
+  narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
+  `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
+- A `photons` reference workload in `bench_workloads`: the double slit (`examples/double_slit.json`)
+  runs on the GPU with its photon detector, then the detector's CPU stages are timed one by one
+  (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV ([RFC 4180](docs/standards.md#csv)) export), each with the
+  median, minimum and maximum of the repeated runs and a digest of its output
+  (docs/testing.md, "Reference workloads").
 - Particles on the world engine (PLAN.md Phase 6.1, the shared foundation of the particle
   methods; docs/physics/particles.md): a new module kind, `lagrangian`, holds particles of
   several species in one store (binary32 ([IEEE 754-2019](docs/standards.md#ieee-754)), positions relative to the region's origin, 32-bit
@@ -46,6 +79,113 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
+
+### Changed
+
+- The view tabs moved to the top left of the view, in every view; the top-right corner stays
+  free (in 3D for the gizmo). The field header sits right of them, the results views' titles
+  too.
+- The 3D view's toolbar row is gone: its Fit and X, Y, Z buttons are the column's Frame all
+  and the gizmo, and its X-ray, Slice and Volume are the column's last three buttons. Fit (F)
+  in 3D now frames the domain from the same direction instead of going back to the first
+  view.
+- The Focus on the working area button moved from beside the view tabs to the right end of
+  the timeline bar, after Live and a divider. Views without the bar reach it from View > Focus
+  on the working area and Cmd/Ctrl+Shift+F.
+- The 3D view's background is plain dark: the screen-fixed dot grid stays in the slice and
+  the other views, and the 3D view has its ground grid instead.
+- `--more3d` is now `--volume-menu`; new screenshot flags `--ortho` and `--look +x..-z`.
+- The FDTD solver packs its per-node material indices on the GPU with only as many bits as
+  the scene's coefficient entries need (1, 2, 5 or 8 bits per index; 8 to 1 nodes per 32-bit
+  word), so a scene with up to four entries takes 26 bytes per node for E, H and the indices
+  instead of 32 (19 % less), and up to 32 entries 28 bytes. Results are bit-identical: every
+  kernel, the field energy, the slice view and the timeline recording unpack the same indices,
+  and checkpoints, `.hem` projects and recordings keep their formats (`gpu.mat_pack`,
+  `unit.mat_pack`; every `bench_workloads` and `bench_gpu` digest unchanged). On an Apple M3 Pro
+  `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
+  cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
+  (docs/numerics.md "Material indices on the GPU").
+- Photon detectors are faster on the CPU, with the same results: for the same seed the
+  events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
+  1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
+  blocks (each event's random draws depend only on its index), the histogram counts on several
+  threads, and the CSV export formats its lines on several threads with a fast exact `%.9g`.
+  On an Apple M3 Pro (`bench_workloads photons`, medians of five alternating rounds): 10⁷
+  events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
+  and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
+  sampling and export").
+
+### Fixed
+
+- View > Full screen could make the app hang on macOS: it used a monitor mode that switched
+  the display's video mode (a display reconfiguration, seconds long, and a Retina display
+  dropped to a 1x mode). On macOS full screen is now the system's own, as the window's
+  green button does, and the View menu follows it; elsewhere the window takes its monitor at
+  the current video mode, so no mode switch happens.
+- The Probes plot drew its traces as broken dashes in full screen: each pixel column drew its
+  samples' range and a 1 px slanted join to the next column's middle, and joins that thin
+  dropped out when the frame was shown at another scale. Each column now reaches where the
+  trace left the column before (still every sample's least and greatest kept), so the trace
+  is one unbroken stroke of column bars at every width and scale (`unit.plot_cols`).
+- The Focus on the working area button could vanish from the end of the playback bar, leaving
+  the divider before empty space: with Recorded plane shown (another plane of a paused run)
+  and everything else fitting, the row had one control more than the 12 it was laid out for,
+  and Nuklear put the button on a row of its own under the bar, out of sight. In focus mode
+  that took away the way out on screen. The row now has room for all of them.
+- The Slice slider (Display) follows the pointer: its knob tracks the pointer while dragged
+  and the plane is the cell nearest to it. Before, the slider moved by whole cells only once
+  the pointer was a cell's width from the knob, so the knob trailed and jumped, most on the
+  planes with more cells (the demo's XZ and YZ, 141 cells, against XY's 81: off the pointer's
+  cell in 109 and 94 of 116 frames of a scripted drag, XY in 72; now 0 on every plane).
+- Dragging the Slice slider during a run no longer hides the playback bar for the whole drag:
+  the recording keeps to its plane while the slider is held and starts again on the new plane
+  when it is let go (before, it started again at every cell and the bar was off in 115 of 116
+  frames; now 0).
+- Focus on the working area: leaving it always shows the panels again. In 1.12.0, anything
+  that saved the preferences while the mode was on (changing the 3D volume, a splitter, the
+  interface size, ...) wrote the hidden panels to `prefs.txt`, so the next launch started
+  with every panel hidden and the mode off; the maximise button then went in and out of the
+  mode with nothing to bring back, and only View > Reset layout showed the panels. Now
+  `prefs.txt` keeps the panels' states from before the mode, and leaving the mode opens the
+  panels when every one was hidden (which also mends a `prefs.txt` already written so).
+  Opening a project while in the mode now takes the project's panels as they are saved.
+- Cmd/Ctrl shortcuts (Cmd/Ctrl+Shift+F, Cmd/Ctrl+K, ...), the function keys (F1, Shift+F10,
+  F11) and the Menu key did nothing while the pointer rested over a panel, the view or a
+  button (on macOS too: the system menu bar hands its shortcuts to the same handler), so
+  Cmd/Ctrl+Shift+F could not leave the mode with the pointer still on the button; they now
+  work wherever the pointer is. Plain keys still act only away from the controls.
+
+### Security
+
+- Mesh paths in scene files and projects are confined to the document's own folder
+  ([CWE-22](docs/standards.md#cwe) path traversal, CWE-59 link following, CWE-200 exposure).
+  Before, a scene or project from someone else could name any file on the computer (an
+  absolute path, `..`, or a link leading out of its folder); HEM read it as a mesh, and Save
+  (which embeds mesh files by default) copied its bytes into the project, so sharing the
+  project shared the file. Now a mesh path from a document is followed only when, resolved
+  with every link (`realpath`, `GetFinalPathNameByHandleW` on Windows), it lies in the
+  document's folder or below it, or is one of a project's embedded meshes (their cached copies
+  are checked against their SHA-256). Any other file is "outside":
+  - the app asks "Load mesh files from outside the folder?", naming the document and each
+    resolved path; **Don't load** is the default (Enter, Esc) and opens the document without
+    those mesh objects, with a notice and the paths in the log; **Load once** loads them for
+    that open only (nothing is remembered, and no setting allows them always);
+  - `hem-cli` (`run`, `sparams`, `world`, `project save` and `export-scene`) refuses with an
+    error naming each file, unless the command has `--allow-outside-meshes`;
+  - MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `scene_open`, `project_open` and `app_control`'s `open` refuse likewise unless the call
+    has `allow_outside_meshes: true` (also in the option set `op.project.open`, shared with
+    the app's File > Open); `--root` still bounds every path;
+  - `hem_scene_load_json` (SDK) refuses them; `hem_scene_parse_json` of text the caller
+    trusts is unchanged.
+  Paths the user picks (Insert > Mesh) are not limited. Saving embeds only mesh files this
+  session loaded with permission; any other path in a scene's text fails the save instead of
+  being copied.
+- Mesh files must be regular files: a device (`/dev/zero`, `NUL`), a pipe, a socket or a
+  folder is refused at once, wherever the path comes from, and is never waited on. The size
+  limits are unchanged.
+- docs/scene-format.md and docs/hem-format.md have a "Security" section: no executable
+  content, digests give integrity but not authenticity (projects are not signed or
+  encrypted), the mesh-path rule, and what a shared project carries.
 
 ## [1.12.0] - 2026-12-19
 

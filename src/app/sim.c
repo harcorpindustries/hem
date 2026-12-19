@@ -146,10 +146,10 @@ int hem_sim_apply(HemSim *sim) {
     return hem_sim_reset(sim);
 }
 
-int hem_sim_load_file(HemSim *sim, const char *path) {
+int hem_sim_load_file(HemSim *sim, const char *path, HemMeshGate *gate) {
     char err[512];
     HemScene scene;
-    if (hem_scene_load_json(path, &scene, err, sizeof err) != 0) {
+    if (hem_scene_load_json_gated(path, &scene, gate, err, sizeof err) != 0) {
         HEM_FAIL("scene: %s", err);
         snprintf(sim->error, sizeof sim->error, "%s", err);
         return -1;
@@ -157,10 +157,10 @@ int hem_sim_load_file(HemSim *sim, const char *path) {
     return adopt_scene(sim, &scene, path);
 }
 
-int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file) {
+int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file, HemMeshGate *gate) {
     char err[512];
     HemScene scene;
-    if (hem_scene_parse_json_in(json, file, &scene, err, sizeof err) != 0) {
+    if (hem_scene_parse_json_in_gated(json, file, &scene, gate, err, sizeof err) != 0) {
         HEM_FAIL("scene: %s", err);
         snprintf(sim->error, sizeof sim->error, "%s", err);
         return -1;

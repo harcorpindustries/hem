@@ -54,6 +54,10 @@ static const HemOption k_open[] = {
       "open: the project as it was saved, its run paused where it stopped; resume: the same, "
       "and the run goes on; replay: its recording plays from the first frame.",
       NULL),
+    P("allow_outside_meshes", HEM_OPT_BOOL, "", 0, 0, 0.0, NULL, NULL,
+      "Also load mesh files the project or scene names outside its own folder, for this open "
+      "only. Off: they are refused and the error names each one (the app asks the user).",
+      NULL),
 };
 
 /* ------------------------------------------------------------------ settings.json */
@@ -91,6 +95,10 @@ static const HemOption k_camera[] = {
     P("pitch", HEM_OPT_NUMBER, "rad", -2.0, 2.0, 0.0, NULL, NULL, "Tilt of the 3D view.", NULL),
     P("distance", HEM_OPT_NUMBER, "m", 0.0, BIG, 1.0, NULL, NULL,
       "Distance of the 3D camera from its target.", NULL),
+    P("projection", HEM_OPT_ENUM, "", 0, 0, 0.0, "perspective", "perspective|orthographic",
+      "The 3D view's projection (orthographic keeps the perspective view's height at the "
+      "target).",
+      NULL),
 };
 
 static const HemOption k_volume[] = {

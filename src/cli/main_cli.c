@@ -22,6 +22,7 @@
 #include "platform/activity.h"
 #include "project/project.h"
 #include "project/recorder.h"
+#include "scene/mesh_gate.h"
 #include "scene/scene_json.h"
 
 #include <cJSON.h>
@@ -80,6 +81,8 @@ static void usage(void) {
            "                   [--component Ex|Ey|Ez|Hx|Hy|Hz|E|H] [--format png|csv]\n"
            "                   (.hem project files, docs/hem-format.md; run, sparams and world\n"
            "                   also take a project in place of a scene)\n"
+           "       (run, sparams, world and project: --allow-outside-meshes also loads mesh\n"
+           "                   files the scene or project names outside its own folder)\n"
            "       hem-cli gpu-tune [--show|--forget] [--json]\n"
            "                   (time the field update workgroup shapes on this GPU and\n"
            "                   cache the fastest; runs once by itself on each new GPU)\n\n"
@@ -88,6 +91,9 @@ static void usage(void) {
            "  --gpu-info       print the selected GPU adapter and limits\n"
            "  --gpu-selftest   run a compute self-test on the GPU (exit 0 on success)\n"
            "  --verbose        debug logging\n"
+           "  --allow-outside-meshes  load mesh files a scene or project names outside its\n"
+           "                   own folder, for this command only (default: refused, the\n"
+           "                   error names each file; docs/scene-format.md, \"Security\")\n"
            "  --help           this text\n\n"
            "run options:\n"
            "  -o FILE          probe time series CSV (default: probes.csv)\n"
@@ -363,17 +369,44 @@ static int arg_double(const char *cmd, const char *flag, const char *v, double l
     return 0;
 }
 
-/* A scene file, or a project's scene (relative mesh paths from the project's folder). */
+/* --allow-outside-meshes: mesh files a document names outside its own folder load too, for
+ * this command only (scene/mesh_gate.h); otherwise they are refused, by name. */
+static int g_allow_outside_meshes;
+
+static HemMeshGate *doc_gate(HemMeshGate *g) {
+    memset(g, 0, sizeof *g);
+    g->policy = g_allow_outside_meshes ? HEM_MESH_ALLOW : HEM_MESH_REFUSE;
+    return g;
+}
+
+/* Say which outside mesh files a document loaded with --allow-outside-meshes. */
+static void say_outside(const HemMeshGate *g, const char *doc) {
+    if (g->n_outside > 0) {
+        char list[2048];
+        hem_mesh_gate_list(g, list, sizeof list);
+        HEM_WARN("%s: loaded mesh files outside its folder (--allow-outside-meshes): %s", doc,
+                 list);
+    }
+}
+
+/* A scene file, or a project's scene (relative mesh paths from the project's folder; mesh
+ * files outside it only with --allow-outside-meshes). */
 static int load_scene_any(const char *path, HemScene *scene, char *err, size_t n) {
+    HemMeshGate g;
+    int rc;
     if (!hem_project_is_file(path)) {
-        return hem_scene_load_json(path, scene, err, n);
+        rc = hem_scene_load_json_gated(path, scene, doc_gate(&g), err, n);
+    } else {
+        HemProject pr;
+        if (hem_project_load(path, &pr, NULL, NULL, 0, err, n) != 0) {
+            return -1;
+        }
+        rc = hem_scene_parse_json_in_gated(pr.scene, path, scene, doc_gate(&g), err, n);
+        hem_project_free(&pr);
     }
-    HemProject pr;
-    if (hem_project_load(path, &pr, NULL, NULL, 0, err, n) != 0) {
-        return -1;
+    if (rc == 0) {
+        say_outside(&g, path);
     }
-    const int rc = hem_scene_parse_json_in(pr.scene, path, scene, err, n);
-    hem_project_free(&pr);
     return rc;
 }
 
@@ -620,7 +653,7 @@ static int cmd_run(int argc, char **argv) {
         return 2;
     }
 
-    char err[512];
+    char err[2048];
     HemScene scene;
     if (load_scene_any(scene_path, &scene, err, sizeof err) != 0) {
         HEM_FAIL("scene: %s", err);
@@ -872,7 +905,7 @@ static int cmd_sparams(int argc, char **argv) {
         fprintf(stderr, "sparams: missing scene file\n");
         return 2;
     }
-    char err[512];
+    char err[2048];
     HemScene scene;
     if (load_scene_any(scene_path, &scene, err, sizeof err) != 0) {
         HEM_FAIL("scene: %s", err);
@@ -1672,6 +1705,20 @@ static int cmd_world(int argc, char **argv) {
         return 1;
     }
     int rc = 0;
+    {
+        /* the document's mesh files, checked before anything reads them (mesh_gate.h) */
+        HemMeshGate g;
+        HemScene chk;
+        char cerr[2048] = "";
+        if (hem_scene_parse_json_in_gated(json, scene_path, &chk, doc_gate(&g), cerr,
+                                          sizeof cerr) != 0) {
+            HEM_FAIL("world: %s", cerr);
+            free(json);
+            return 1;
+        }
+        say_outside(&g, scene_path);
+        hem_scene_free(&chk);
+    }
     for (int e = 0; rc == 0 && e < nedits; ++e) {
         const char *flag = edits[e][0], *arg = edits[e][1];
         char buf[512];
@@ -1716,8 +1763,10 @@ static int cmd_world(int argc, char **argv) {
     }
     HemScene scene;
     memset(&scene, 0, sizeof scene);
-    char err[1024] = "";
-    if (rc == 0 && hem_scene_parse_json(json, &scene, err, sizeof err) != 0) {
+    char err[2048] = "";
+    HemMeshGate gate;
+    if (rc == 0 && hem_scene_parse_json_in_gated(json, scene_path, &scene, doc_gate(&gate), err,
+                                                 sizeof err) != 0) {
         HEM_FAIL("world: %s", err);
         rc = -1;
     }
@@ -1994,7 +2043,7 @@ static int project_info_cmd(const char *path, int verify, int as_json) {
 /* project save: a scene file becomes a project; a project is written again (its settings
  * and layout kept) */
 static int project_save_cmd(const char *in, const char *out, int level, int reference_meshes) {
-    char err[1024] = "";
+    char err[2048] = "";
     HemProject pr;
     hem_project_init(&pr);
     if (hem_project_is_file(in)) {
@@ -2002,11 +2051,21 @@ static int project_save_cmd(const char *in, const char *out, int level, int refe
             HEM_FAIL("%s: %s", in, err);
             return 1;
         }
+        /* its mesh files are checked (and loaded) before any is copied into the new project */
+        HemScene chk;
+        HemMeshGate g;
+        if (hem_scene_parse_json_in_gated(pr.scene, in, &chk, doc_gate(&g), err, sizeof err) != 0) {
+            HEM_FAIL("%s: %s", in, err);
+            hem_project_free(&pr);
+            return 1;
+        }
+        say_outside(&g, in);
+        hem_scene_free(&chk);
         pr.info.has_run = pr.info.has_recording = 0; /* only what is copied */
         pr.info.autosave = 0;
     } else {
         HemScene s;
-        if (hem_scene_load_json(in, &s, err, sizeof err) != 0) {
+        if (load_scene_any(in, &s, err, sizeof err) != 0) {
             HEM_FAIL("%s: %s", in, err);
             return 1;
         }
@@ -2033,7 +2092,7 @@ static int project_save_cmd(const char *in, const char *out, int level, int refe
 }
 
 static int project_export_cmd(const char *in, const char *out) {
-    char err[1024] = "";
+    char err[2048] = "";
     HemScene s;
     if (load_scene_any(in, &s, err, sizeof err) != 0) {
         HEM_FAIL("%s: %s", in, err);
@@ -2332,6 +2391,17 @@ int main(int argc, char **argv) {
     /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
     hem_cmdline_utf8(&argc, &argv);
 #endif
+    /* --allow-outside-meshes, anywhere on the line: for every command that opens a document */
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--allow-outside-meshes") == 0) {
+            g_allow_outside_meshes = 1;
+            for (int k = i; k + 1 < argc; ++k) {
+                argv[k] = argv[k + 1];
+            }
+            --argc;
+            --i;
+        }
+    }
     if (argc >= 2 && strcmp(argv[1], "gpu-tune") == 0) {
         return cmd_gpu_tune(argc - 2, argv + 2);
     }

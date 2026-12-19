@@ -305,10 +305,11 @@ The box includes its faces.
 Reading a scene or an STL file checks every seek and read; a file cut short is refused with
 a message.
 
-A relative `file` path is resolved against the directory of the scene file. When a scene is
-parsed from a string (`hem_scene_parse_json`), it is resolved against the current working
-directory. A path that starts with `/` or `\`, or has `:` as its second character, is
-absolute. `hem_scene_save_json` writes the path relative to the saved file (with `/`
+A relative `file` path is resolved against the directory of the scene file. A scene file or
+project may name only mesh files in its own folder or below it ([Security](#security)). When a
+scene is parsed from a string (`hem_scene_parse_json`, text the caller trusts), it is resolved
+against the current working directory. On POSIX systems a path that starts with `/` is
+absolute; on Windows also one that starts with `\` or has `:` as its second character. `hem_scene_save_json` writes the path relative to the saved file (with `/`
 separators) when the mesh is in the same folder or below it, and absolute otherwise, so a
 folder with a scene and its meshes can be moved.
 
@@ -450,7 +451,9 @@ How it works:
   of bandwidth around the frequency (with the DFT convention `E(f) = sum E(t) e^(-j 2 pi f t)
   dt`).
 - Photons are drawn with probability proportional to `|S_n| dA`, each at a uniform position
-  inside its cell, from a seeded generator that gives the same events on every platform.
+  inside its cell, from a seeded generator that gives the same events on every platform and
+  for any number of CPU threads (photon `i` always takes draws `3i + 1` to `3i + 3` of one
+  sequence; see [numerics](numerics.md#photon-detectors-sampling-and-export)).
 - The energy through the detector divided by the photon energy `h f` gives the number of
   photons per hertz that the simulated wave carries.
 
@@ -816,6 +819,48 @@ What the modules see around them. Strict at every level.
                  "every": 1, "file": "temperature.csv" } ]
 }
 ```
+
+## Security
+
+A scene file, like a project ([docs/hem-format.md](hem-format.md#security)), may come from
+anyone, so HEM reads it as data and nothing else:
+
+- **No executable content.** A scene holds numbers, names and choices only. Nothing in it is
+  run, evaluated or loaded as code, and it names no program, script or URL to fetch.
+- **Mesh files stay in the document's folder.** A mesh object's `file` is followed only when
+  the path, resolved with every symbolic link and every `.` and `..` (`realpath`;
+  `GetFinalPathNameByHandleW` on Windows), lies in the folder of the scene file or project, or
+  below it. This closes path traversal ([CWE-22](standards.md#cwe)) and link following
+  (CWE-59): `../`, an absolute path elsewhere, a drive letter or network share elsewhere, and a
+  link inside the folder that leads out of it are all "outside". A project's embedded meshes
+  are allowed too: their copies in the mesh cache are named by their SHA-256 and checked
+  against it ([docs/hem-format.md](hem-format.md#project-contents)).
+- **Outside files only when the person opening it says so, for that open.** The app shows
+  "Load mesh files from outside the folder?" naming the document and the resolved path of each
+  file; **Don't load** is the default (Enter and Esc), and the scene then opens without those
+  mesh objects, with a notice and a line in the log. **Load once** loads them for this open
+  only; nothing is remembered, and there is no setting that allows them always. `hem-cli`
+  refuses them with an error that names each file, unless the command has
+  `--allow-outside-meshes`; MCP's `scene_open` and `project_open` (and `app_control`'s
+  `open` and `project_open`) refuse them unless the call has `allow_outside_meshes: true`
+  (also in the option set `op.project.open`). The MCP server's `--root` still bounds every
+  path, allowed or not.
+- **Mesh files are regular files.** A device (`/dev/zero`, `NUL`), a pipe, a socket or a
+  folder is never read as a mesh, wherever the path comes from; the file is opened without
+  waiting on it and checked on the open handle. The size limits stay: 1 GiB for an STL file,
+  512 MiB for a mesh embedded in a project.
+- **Privacy.** A project embeds the bytes of its mesh files when it is saved, so sharing it
+  shares them. HEM embeds only a file it loaded as a mesh in this session with permission (from
+  the document's folder, picked by the user in Insert > Mesh, or allowed for that open); any
+  other path in the scene text fails the save, so opening and saving someone else's document
+  cannot copy other files of yours into it (CWE-200). Saved paths can show folder and user
+  names: use `meshes: embed` (the default) to share a project, and look at what a scene names
+  before sending it.
+
+The rule applies to paths that come from a document. Paths the user picks in the app (Insert >
+Mesh) and the mesh paths an MCP client writes in a scene's JSON (`scene_open` with `json`,
+item edits) are the user's or the client's own choice and are not limited to a folder (the
+MCP `--root` still applies to the latter).
 
 ## Minimal example
 
