@@ -1,0 +1,460 @@
+# CAD in HEM: the document foundation (Phase C0) and 2D sketching (Phase C1)
+
+This note is the design of the first stretch of the CAD track of [PLAN.md](../../PLAN.md),
+Part C: Phase C0 (the one document, operators, history, the dependency graph, selection and
+snapping) and Phase C1 (the geometry kernel's first stage and the Sketcher). The pull-request
+breakdown, with acceptance tests, is in PLAN.md under Phase C0 and Phase C1.
+
+It is an explanation of how the pieces fit, and why. Option keys, operators and MCP
+([MCP 2026-07-28](../standards.md#mcp)) tools are listed in their reference pages
+([scene-format.md](../scene-format.md), [mcp.md](../mcp.md)) as they are built.
+
+## Goals and capability target
+
+- **The design is the simulation input.** A sketch, a datum plane or a variable is part of the
+  same document as the materials, regions and physics modules: one file, one undo history, one
+  dependency graph, one set of operators, one MCP surface. Nothing is exported to be simulated.
+- **Capability target.** The CAD track aims at no less than what the leading cloud-based
+  parametric CAD tools offer, feature for feature, and later the electronics track at no less
+  than the leading PCB design tools. On top of that HEM adds **computational design**:
+  node-based and code-based parametric and generative design, user-defined custom features,
+  implicit (field-driven) modelling, lattices and triply periodic minimal surfaces, topology
+  optimisation, and generative design with HEM's own physics solvers in the loop. A separate
+  gap list (its own PLAN.md pull request) turns that target into items; this note makes sure
+  the foundation can carry all of it.
+- **Professional numerics.** Geometric decisions (which side, does it cross, is it inside)
+  are exact; constraint solving reports why a sketch cannot be solved, not only that it
+  cannot.
+- **No behaviour change for what exists.** Scenes and `.hem` projects without design data load,
+  run and save exactly as before (tested byte for byte, see "Migration").
+
+## What exists today
+
+The C0 base shipped in 1.5 and is described in [architecture.md](../architecture.md):
+
+| Piece | Where | What it does now |
+| --- | --- | --- |
+| Document | `src/doc/doc.c` | The scene in its JSON ([RFC 8259](../standards.md#json)) form; property paths (`objects/plate/size`); RFC 7386 merge patches and diffs |
+| Operators | `src/doc/ops.c`, `src/doc/entity.c`, `*_ops.c` per module | A constant registry of named operators: parameters as an option set (`op.*`), a precondition (`poll`) and an `exec` that runs on a copy, so a failure changes nothing |
+| Option schema | `src/schema/` | Every key: type, SI unit ([SI Brochure 9th ed.](../standards.md#si-units)), range, default, flags, references (`HEM_OPT_REF`) |
+| Entities and aspects | `src/doc/entity.c` | An object joined with its material, placement, physics regions, modules and couplings; rename and remove follow references |
+| History in hem-mcp | `HemDocHistory` (`src/doc/doc.c`) | Up to 1000 steps per stored scene, each a pair of merge patches; `batch` is one step |
+| History in the app | `src/app/history.c` | Up to 100 full scene states as JSON text; edits are picked up when the pointer is let go |
+| MCP | `src/mcp/tools_doc.c` | `op_list`, `op_call`, `batch`, `prop_get`, `prop_set`, `entity_get`, undo and redo |
+| Project file | `src/io/hemfile.c`, `src/project/` | The `.hem` container: the scene is one chunk, with settings, layout, meshes and run state |
+
+What is missing for CAD:
+
+1. **Identity.** Items are found by name. A name is for people and can change; references to
+   geometry must survive renames, regeneration and (later) concurrent edits by several people.
+2. **Operator metadata.** Operators have no category, flags, undo label or UI hints, and the
+   app's menu commands are a separate list (`HemCommand`). Operators cannot be defined by the
+   document itself (custom features).
+3. **One history.** The app and hem-mcp keep two kinds of history (states and patches), neither
+   records *which operator* made a step, neither is bounded by memory, and neither can branch.
+4. **Evaluation.** References are followed on rename and remove, and values derived from a
+   referenced item are computed where used. There is no graph that re-evaluates dependent
+   items in order when an input changes, and nothing to evaluate yet (no expressions, no
+   constraints).
+5. **Shared editing tools.** Selection is a convention (property paths) but not a shared
+   service; there is no snapping or precise input that the 3D view, the Sketcher and later
+   editors share.
+6. **Geometry.** HEM has shapes for simulation (boxes, spheres, cylinders, wires, sheets, STL
+   meshes); it has no curves, no exact predicates and no constraint solver.
+
+## Design principles
+
+1. **One document, extended, not replaced.** Design data goes into new top-level sections of
+   the same JSON document (`variables`, `datums`, `sketches`; later `features`, `bodies`,
+   `graphs`, `feature_types`). The scene loader validates them through the option schema like
+   every other section, so the app's inspector, the MCP tools and the docs describe them with
+   no extra code.
+2. **Everything is an operator.** Every edit of design data, from adding a line to trimming a
+   curve or setting a dimension, is an operator with an option set for its parameters. MCP
+   reaches every operator through `op_call` and `batch` (generated from the registry, so
+   parity holds by construction) and CI checks it.
+3. **The stored document is the evaluated document.** Operators re-evaluate what they change
+   (solve the sketch, evaluate the expressions) before the step is committed, so the document
+   on disk always holds consistent, solved geometry. Opening a file never has to re-solve to
+   show it, and a file written by HEM can be checked by re-evaluating it.
+4. **Stable identities, readable names.** Every design item has an immutable `id` and a
+   `name`. References are stored by `id`; paths and tools accept either.
+5. **Exact where it decides, floating point where it measures.** Predicates are exact; lengths,
+   angles and coordinates are IEEE 754 binary64 ([IEEE 754-2019](../standards.md#ieee-754))
+   on the CPU. The GPU sees binary32 copies only for drawing and simulation, after the
+   floating origin of Phase 1.1b.
+6. **Pure core, thin editors.** `src/cad/` and `src/doc/` know nothing about the app; the
+   app and hem-mcp are clients. Everything is testable on CI runners without a GPU.
+
+## The document model (C0)
+
+### Identity: ids and names
+
+- Every item of a design section, and every sketch entity and constraint inside a sketch, has
+  an `id`: 16 lower-case hex digits, unique in the document, never reused, never changed. An
+  operator that creates an item mints the id from the document's `id_seed` (a 64-bit site
+  number drawn at random when the document is created) and a per-document counter, so two
+  people editing copies of one document mint different ids without talking to each other,
+  and tests can pin the seed to get the same ids every run.
+- `name` stays what people see and type (`Sketch1`, `L3`, `width`). Names are unique per list
+  and can be changed; `entity.rename` and the design operators rewrite only names, never ids.
+- References inside design data are stored by id (`"plane": "9f2c...e1"`). `hem_doc_get` and
+  every tool accept a name or an id in a path segment, and the inspector shows names.
+- Existing scene items (objects, materials, regions, frames) keep their name-based references
+  and gain no id until a design item first refers to one. Then the operator adds an `id` key to
+  that item. Scenes without design data are therefore written exactly as before.
+
+### Persistent naming of generated topology
+
+Sketch entities are stored, so their ids are simply kept. Geometry that is *generated* (the
+faces and edges of a body built by an extrude in Phase C2, the pieces of a trimmed curve, the
+copies of a pattern) has no stored record of its own, yet features, dimensions, drawings and
+simulation boundary conditions refer to it. HEM names generated topology the way the
+persistent-naming literature describes ([Kripac 1997](../standards.md#persistent-naming)):
+by its history, not by its index.
+
+- A generated element's name is the id of the operation that made it, the ids of the source
+  elements it came from, and its role: `extrude(F7).side(L3)`, `extrude(F7).cap(end)`,
+  `fillet(F9).face(E4,E5)`.
+- When a source splits (a line trimmed into two, a face cut by a boolean), the pieces keep the
+  parent's name plus a split key that is stable under small changes (the order of the pieces
+  along the parent's parameter, then the neighbouring elements' names).
+- A reference that no longer matches exactly is resolved by the closest match (same role and
+  sources, then geometric similarity) and flagged in the feature tree for the user to accept;
+  it is never silently re-pointed.
+- In C1, trims, splits, offsets, mirrors and patterns already follow this rule: the kept piece
+  keeps its id, new pieces get new ids with `origin: {op, from}` recording their lineage, so a
+  constraint or dimension on the kept piece survives the trim.
+
+### Aspects and geometry representations
+
+An entity's **shape aspect** can be any of several representations, each with conversions
+that are explicit nodes in the graph, never hidden copies:
+
+| Representation | Phase | Notes |
+| --- | --- | --- |
+| Primitive shapes (box, sphere, cylinder, wire, sheet) | today | Unchanged |
+| Mesh (triangles) | today (STL); C6 | Embedded or referenced, as in `.hem` today |
+| Curves: lines, arcs, conics, NURBS ([Piegl and Tiller 1997](../standards.md#nurbs)) | C1 | Sketches; later 3D curves |
+| B-rep (solids, shells, faces, loops, edges, vertices) | C1 stage 2, C2 | Exact, with persistent names |
+| Implicit fields (signed distance and other scalar fields) | C1 stage 1 (SDF), later | Field-driven modelling, lattices, TPMS; evaluated on the GPU |
+| Voxels | today (simulation grids) | The world's grids already voxelise shapes |
+
+Simulation modules keep reading shapes through the scene loader as today. A CAD body becomes
+simulation input through the same path: tessellated (B-rep, NURBS) or sampled (fields) to the
+grid by the existing voxeliser and conformal code, with the tessellation tolerance an option.
+
+### Operators (C0.1)
+
+`HemOperator` (internal, `src/doc/doc.h`) gains, at the end of the struct so every existing
+table stays valid:
+
+- `category` (`sketch`, `datum`, `design`, `scene`, `physics`, ...) for the palette and menus;
+- `flags`: `HEM_OPF_INTERNAL` (not listed for people), `HEM_OPF_NEEDS_SELECTION`,
+  `HEM_OPF_MODAL` (an interactive tool in the app that ends in one operator call),
+  `HEM_OPF_NO_UNDO` (reads only);
+- `label`: the undo label, with parameters filled in ("Add line", "Set D3 to 25 mm").
+
+Registries:
+
+- **Constant tables** as today, one per domain (`hem_sketch_operators` in `src/cad/`).
+- **Document-defined operators (custom features).** A document can define operator types in a
+  `feature_types` section: a name, an option set written in JSON (the same schema language as
+  the built-in sets, so the inspector and MCP describe custom parameters with no code), and a
+  body. The body is a node graph (below) or, later, a script in a sandboxed language chosen with
+  a licence check (decision recorded when C2 custom features are built). A call of a custom
+  feature is stored in the feature tree like any built-in feature and regenerates when its
+  inputs change. `hem_operator_find` looks in the constant tables, then in the document.
+- **The app's commands.** Menu commands that edit the document become operators one at a
+  time, starting with the cheap ones (rename, duplicate, delete, add item); the command palette
+  lists every operator of a listed category next to the menu commands. Commands that only
+  change the view or the layout stay commands.
+- **Parity, generated.** `op_list` describes every operator from its option set. A CI test
+  (`unit.operator_parity`) walks the registry: every operator has a known option set or none,
+  every `op.*` set belongs to an operator, every operator runs through MCP `op_call` on a
+  fixture document and gives the same document as running it directly, and every operator in a
+  listed category is reachable from the app (palette or editor).
+
+### History: operation-based, bounded, branchable (C0.2)
+
+One history type, `HemDocHistory`, serves the app and hem-mcp. Each step records:
+
+- the operator calls that made it (`[{op, params}]`, one call or a batch), its label, time and
+  site (who made it);
+- the redo and undo merge patches (RFC 7386), as today;
+- the id of the step it follows.
+
+That gives three things at once:
+
+1. **Bounded memory.** Steps are counted in bytes (the patches' size). Past a budget (a
+   preference, 256 MiB by default) the oldest steps are folded into a base snapshot. The app's
+   history keeps its pick-up rule (a drag is one step) but records patches and the operator
+   label instead of whole states, so "Undo Add line" names what it undoes.
+2. **Version history with branches and merges, later.** Because steps point at their parent,
+   a history is a tree. Saving a named version is a pointer to a step; a branch is a second
+   child; merging replays one branch's operator calls on the other (operators address items
+   by id, so most calls replay unchanged) and falls back to a three-way merge of the JSON by
+   id for the rest, reporting a conflict per property path when both sides changed the same
+   value. This lands with Phase C14 (collaboration); C0.2 stores what it needs.
+3. **Real-time multi-user editing, later.** Operation-based steps on stable ids are what
+   replicated editing needs: each site applies its own operations at once and the others' in
+   a causal order, and concurrent edits of different items commute. The approach follows the
+   conflict-free replicated data type literature ([Shapiro et al. 2011](../standards.md#crdt)) for lists
+   and maps, with re-execution of operators (not patches) for edits that touch the same item.
+   Nothing in C0 or C1 assumes a single writer: no operator depends on list positions to
+   find an item, and ids never collide across sites.
+
+The `.hem` project keeps the history in a chunk of its own (optional, off by default for
+sharing), so a project reopens with its undo steps and named versions.
+
+### The dependency graph (C0.4)
+
+`src/doc/graph.c` is one directed graph over document items, built from the document:
+
+- **Nodes**: variables, datums, sketches, and later features, bodies, node graphs, materials,
+  regions, physics modules, couplings, outputs and simulation results.
+- **Edges**: every reference the option schema declares (`HEM_OPT_REF` options: a sketch's
+  plane, a datum's base, a region's entity), every variable an expression names, and edges a
+  node declares itself (a node graph's links).
+- **Evaluation**: an operator's changes mark nodes dirty; the graph re-evaluates the dirty
+  nodes and everything downstream in topological order (Kahn's algorithm), each node once.
+  A change that would make a cycle is refused with the cycle named
+  (`width -> D3 -> Sketch1 -> width`).
+- **Kinds of evaluation**: expressions (CPU), sketch solves (CPU), and later features (CPU),
+  tessellation (CPU), node graphs (CPU or GPU per node), fields (GPU), simulations (the world
+  scheduler). The graph only orders and schedules; each node kind brings its evaluator.
+- **Rename and remove** use the same edges, so the hand-written rules of `src/doc/entity.c`
+  become one generic rule: an item's dependants are updated (rename) or removed or flagged
+  (remove) by walking its in-edges.
+
+**Node graphs (visual programming).** A node graph is a document item whose nodes have typed
+sockets (number, vector, curve, sketch, body, mesh, field, point set, list) and whose links are
+edges of the same dependency graph, so a node graph that reads a sketch dimension or a
+simulation result re-evaluates when that changes. The node types are operators with a
+functional form (inputs to outputs, no side effects), so every node is also callable through
+MCP and every operator with a functional form is available as a node. Implicit geometry is a
+field-valued socket type evaluated on the GPU; lattices, TPMS and topology optimisation are
+node types over fields. The graph evaluator lands in C0.4; node graphs as an editor later
+(Phase 12c "one node system").
+
+### Selection, snapping and precise input (C0.5)
+
+- **Selection** becomes a shared service of the open document: a list of references (path or
+  id, plus an optional sub-element such as `L3.start`), with the selection's history for
+  re-select. MCP reads and sets it (`selection_get`, `selection_set`).
+- **Snapping** (`src/doc/snap.c`): given a pointer ray or 2D point, candidate geometry and a
+  screen tolerance, return the best snap: grid, end point, mid point, centre, quadrant,
+  intersection, nearest on curve, perpendicular, tangent, horizontal or vertical alignment to
+  another point, extension of a line. Priority order and tolerance are options. The Sketcher
+  is the first client; the 3D view's move, rotate and scale handles and measure tool
+  (Phase 12.1, later steps) use the same module.
+- **Precise input**: every length or angle field takes an expression with units
+  (`25 mm`, `width/2 + 3 mm`, `30 deg`), parsed by `src/cad/expr.c` (C1.3), also for transform
+  input in the 3D view.
+
+## The geometry kernel, stage 1 (C1)
+
+### Exact predicates (C1.1)
+
+`src/cad/predicates.c` gives orientation and in-circle tests whose sign is always correct for
+binary64 inputs: `orient2d`, `orient3d`, `incircle`, `insphere`, built on floating-point
+expansion arithmetic with adaptive precision after
+[Shewchuk 1997](../standards.md#robust-predicates). A fast filter answers almost every call
+with one floating-point evaluation and an error bound; only near-degenerate inputs go to the
+exact stages. The file is compiled with floating-point contraction off (no fused multiply-add),
+which the error bounds assume, and a unit test checks that contraction really is off on every
+compiler CI uses.
+
+### Curves (C1.2)
+
+`src/cad/curve2d.c` and `src/cad/nurbs.c`: lines, circular arcs, circles, ellipses and elliptic
+arcs, and NURBS curves of any degree with weights ([Piegl and Tiller 1997](../standards.md#nurbs)).
+For each: evaluation with derivatives, length, tangent and curvature, closest point, bounding
+box, splitting at a parameter, reversal, intersections (curve with curve: closed forms for
+lines and conics, subdivision and Newton for NURBS, with endpoints and tangencies decided by
+the exact predicates), offsets (exact for lines, arcs and circles; NURBS approximated within a
+stated tolerance), and tessellation within a chord and angle tolerance for drawing and
+voxelising. NURBS also get knot insertion, degree elevation, and conversion of every conic to
+an exact rational form, so later surfaces and STEP ([ISO 10303](../standards.md#step)) export
+need one representation.
+
+Tolerances: the model's linear resolution is 1 nm (lengths are metres in binary64; HEM
+designs range from micrometres to kilometres, and 1 nm keeps 1 km parts within binary64's
+relative precision with ample margin); angular resolution 1e-12 rad. Both are document
+options, checked against the model's size.
+
+### The Sketcher's data (C1.5, editing operators C1.6)
+
+A sketch lies on a plane (a datum plane, a built-in plane `XY`, `YZ`, `ZX`, or later a planar
+face) and stores its geometry in the plane's 2D coordinates, in metres:
+
+```json
+{
+  "name": "Sketch1", "id": "5d0e3a91c07b2f44", "plane": "XY",
+  "entities": [
+    {"name": "P1", "id": "...", "kind": "point", "at": [0, 0]},
+    {"name": "P2", "id": "...", "kind": "point", "at": [0.04, 0]},
+    {"name": "L1", "id": "...", "kind": "line", "points": ["P1", "P2"]},
+    {"name": "C1", "id": "...", "kind": "circle", "center": "P1", "radius": 0.01,
+     "construction": true}
+  ],
+  "constraints": [
+    {"name": "K1", "id": "...", "kind": "horizontal", "of": ["L1"]},
+    {"name": "D1", "id": "...", "kind": "distance", "of": ["P1", "P2"],
+     "value": "width", "driving": true}
+  ],
+  "solve": {"status": "under", "dof": 2, "...": "read-only, written by the solver"}
+}
+```
+
+(References are shown by name here for reading; the file stores ids.)
+
+- **Entities**: point, line, arc (centre, start, end), circle, ellipse and elliptic arc,
+  NURBS spline (control points with weights, degree, knots; or an interpolating spline
+  through points), and composite tools that create several entities with their constraints in
+  one operator: polyline, rectangle (corner, centre, three-point), slot (straight and arc),
+  regular polygon, fillet and chamfer between two curves, and text (outlines from a font, later
+  with Phase C13b). Any entity can be **construction** geometry (used by constraints, not by
+  features). Points are entities of their own, so coincidence can be a shared point or a
+  constraint, and every degree of freedom (DOF) belongs to a point or a scalar.
+- **Geometric constraints**: coincident, point on curve, horizontal, vertical, parallel,
+  perpendicular, tangent (and smooth G1 joins), curvature continuity (G2) between splines,
+  concentric, equal (length or radius), symmetric about a line, midpoint, collinear, fix, and
+  "on projected geometry" for references to other sketches and datums.
+- **Dimensional constraints**: distance (point to point, point to line, line to line),
+  horizontal and vertical distance, length, radius, diameter, angle, arc length, with a value
+  that is an expression over document variables with units. A dimension is **driving**
+  (constrains the geometry) or **driven** (a measured reference, read-only).
+- **Variables** (`variables` section): a name, an expression and a unit; usable in any
+  dimension, any datum's offset and, later, any feature parameter or any numeric option of the
+  scene (a region's cell size can follow `wall_thickness / 4`).
+- **Reference geometry** (`datums` section): planes (fixed, offset from a plane, through three
+  points, through a line at an angle, normal to a curve at a point), axes (fixed, two points,
+  intersection of two planes), points (fixed, on a curve, centre of a circle), and coordinate
+  systems; each can be placed in a world reference frame (`frames[]`, Phase 1.1b), so a
+  sketch can sit in a rotating or moving frame like any object.
+- **Editing operators**: trim, extend, split, offset (with arcs at the corners or extended
+  lines), mirror (with a symmetric constraint option), linear and circular patterns, move,
+  rotate, scale and copy with constraints kept where they still hold, convert to and from
+  construction, project geometry from another sketch or datum.
+
+### The constraint solver (C1.4)
+
+`src/cad/solver.c`:
+
+1. **Decompose.** The sketch's equations and unknowns form a bipartite graph; it is split into
+   connected components, and each component into blocks solved in order where possible, so a
+   large sketch solves many small systems.
+2. **Solve.** Each block is a system of residual equations `F(x) = 0` (one or two per
+   constraint, written with exact derivatives by forward-mode automatic differentiation).
+   The solver takes Gauss–Newton steps of minimum norm (so an under-constrained sketch moves as
+   little as possible from where it was drawn) with Levenberg–Marquardt damping
+   ([Levenberg 1944, Marquardt 1963, Moré 1978](../standards.md#levenberg-marquardt)) when a
+   step does not reduce the residual, on the sketch scaled to unit size. It stops when every
+   residual is below the linear and angular resolution, or reports failure.
+3. **Diagnose.** At the solution, the rank of the Jacobian (from a rank-revealing
+   factorisation with a tolerance tied to the resolution) gives the remaining degrees of
+   freedom (`dof = unknowns - rank`). Rows that depend on others are **redundant**; if the
+   residual of a redundant set is zero they are reported as redundant (consistent), otherwise
+   as **conflicting**, with the smallest set of constraints whose removal makes the sketch
+   solvable. Each point's own remaining DOF (0, 1 or 2) comes from the Jacobian's null space,
+   so the app can colour fully defined geometry and say which points are free.
+4. **Report.** The `solve` block of the sketch: status (`well`, `under`, `over_redundant`,
+   `over_conflicting`, `failed`), the DOF, iterations, the largest residual, the redundant and
+   conflicting constraints, and the free points. MCP returns the same block.
+
+A dragged point in the app is solved with the point's target position as a weak goal, so
+dragging moves the free geometry smoothly and stops where constraints hold it.
+
+Performance target: a 200-entity sketch solves in under 10 ms on a CI runner, measured by a
+benchmark in `tests/bench/`.
+
+### Stage 1 beyond sketches
+
+PLAN.md's stage 1 also lists mesh and signed-distance geometry. C1.8 adds the SDF primitives
+and smooth booleans as field nodes (CPU reference and GPU), so sketches can be extruded into
+fields before exact B-rep arrives in stage 2, and the simulation grid can be filled from a
+field with the existing voxeliser.
+
+## Files and migration
+
+- **Scene format.** The design sections are new top-level keys. A document that has any of
+  them is written with `schema_version` 3; HEM versions before the change refuse it with their
+  existing "unsupported schema_version" message instead of dropping the design data. A
+  document without them is written as version 1 or 2, exactly as now.
+- **`.hem` projects.** The design sections are part of the scene chunk; the history chunk is
+  new and optional. Older projects open unchanged.
+- **The C structs.** `HemScene` keeps the design sections as validated JSON text in a pointer
+  that takes one of its reserved slots (`design`), as `HemPhysicsSpec.config` does for module
+  settings, so the public struct size and ABI do not change (checked by `api.abi`).
+  `src/cad/` parses it into its own structures when it evaluates.
+- **No behaviour change.** A test loads every example scene and every test fixture, saves it
+  and compares bytes with the file from the previous release (`unit.design_migration`); the
+  validation suite, the GPU-vs-CPU tests and the `.hem` resume tests run unchanged.
+
+## The app: proposed placement of the Sketcher
+
+DESIGN.md has a structure for editors and workspaces but no workspace switcher yet. Proposed,
+to be confirmed by the user before the Sketcher's app pull request:
+
+- **Scene tree**: a new **Design** group above Materials, with Variables, Datums and Sketches.
+  Selecting a sketch shows its properties (plane, solve status, DOF); **Edit sketch** (double
+  click, Enter, or the context menu) opens it.
+- **Sketch view**: a working-area tab that appears while a sketch is open (and in view
+  windows), looking straight at the sketch plane in 2D, with the 3D view's grid and the
+  navigation of the slice view (pan, zoom, no orbit).
+- **Tools**: a floating toolbar at the top left of the view (as the 3D view's toolbar): select,
+  line, arc, circle, ellipse, spline, rectangle, slot, polygon, then trim, extend, offset,
+  mirror, pattern, then constraint and dimension tools, then construction toggle. Each tool is
+  an icon button with its name as tooltip and accessible name, and each is also a command in
+  the palette with a shortcut.
+- **Constraints and dimensions** are drawn as small glyphs and dimension lines in the view;
+  a dimension's value is edited in place with the expression field.
+- **Status**: the bottom bar shows the solve status and DOF ("Fully defined", "2 degrees of
+  freedom", "Over-defined: D3 conflicts with K7"), with **Show free points** and a list of
+  conflicting constraints in Properties.
+- **Colour**: fully defined geometry in the text colour, free geometry in accent, conflicting
+  constraints in the error tone, construction geometry dashed; never colour alone: status text
+  and glyph shapes say the same (WCAG 2.2 ([WCAG 2.2](../standards.md#wcag)) 1.4.1).
+- **Finish sketch** closes the Sketch view and returns to the previous view; the 3D view draws
+  sketches as curves on their planes.
+
+## Order of the work, and why
+
+1. **Plan (this note).**
+2. **C1.1 predicates, C1.2 curves, C0.4 dependency graph and C1.3 expressions first.** They
+   are pure libraries with no dependency on the app, so they can be built and tested at full
+   depth while other work changes the app's files (the 3D view, the panels and focus mode are
+   being changed by other pull requests now), and everything after them needs them.
+3. **C0.1 operator metadata and C0.3 ids** next: small changes to `src/doc/` that the Sketcher's
+   operators rely on.
+4. **C1.4 solver**, then **C1.5 the design sections in the document** (option sets, loader,
+   operators, MCP, `.hem`): from here, sketches exist for agents and in files, without UI.
+5. **C1.6 editing operators**, **C0.2 one history** and **C0.5 selection and snapping** (the last two touch the app).
+6. **C1.7 the Sketcher in the app**, after the 3D navigation work has merged; **C0.6 custom features** once the graph evaluates node graphs.
+7. **C1.8 SDF stage 1, C1.9 integration test.**
+
+## Later stages
+
+- **C1 stage 2**: exact B-rep topology and booleans (union, subtract, intersect), fillets and
+  chamfers, with persistent names.
+- **C1 stage 3**: healing imported geometry (STEP, IGES), tolerant modelling.
+- **C2**: parametric features with the feature tree (rollback, reorder, suppress,
+  configurations), custom features from `feature_types`, the gap list's full feature set.
+- **C3, C3b**: assemblies, drawings to the drawing standards (ISO 128 and ISO 129-1
+  ([ISO 128-1:2020, ISO 129-1:2018](../standards.md#technical-drawings))), manufacturing.
+- **C14**: branches, merges and real-time collaboration on the operation-based history.
+
+## Standards and references
+
+| Topic | Reference |
+| --- | --- |
+| Floating-point arithmetic | [IEEE 754-2019](../standards.md#ieee-754) |
+| Exact adaptive predicates | [Shewchuk 1997](../standards.md#robust-predicates) |
+| NURBS | [Piegl and Tiller 1997](../standards.md#nurbs) |
+| Nonlinear least squares | [Levenberg 1944, Marquardt 1963, Moré 1978](../standards.md#levenberg-marquardt) |
+| Persistent naming | [Kripac 1997](../standards.md#persistent-naming) |
+| Replicated editing | [Shapiro et al. 2011](../standards.md#crdt) |
+| CAD exchange (later) | [ISO 10303](../standards.md#step) |
+| Technical drawings (later) | [ISO 128-1:2020, ISO 129-1:2018](../standards.md#technical-drawings) |
+| Units and right-handed axes | [SI Brochure 9th ed.](../standards.md#si-units), [ISO 80000-2:2019](../standards.md#iso-80000-2) |
