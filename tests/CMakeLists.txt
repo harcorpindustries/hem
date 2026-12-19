@@ -198,6 +198,9 @@ add_test(NAME unit.doc COMMAND test_doc)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+hem_test_exe(test_graph unit/test_graph.c)
+target_link_libraries(test_graph PRIVATE hem_cjson)
+add_test(NAME unit.graph COMMAND test_graph)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -467,7 +470,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.graph
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
