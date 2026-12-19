@@ -1349,7 +1349,9 @@ principles 1 and 6 and the component sections.
 Built so far: rules A.1 to A.3 and A.5 for what exists today (the capabilities are in the
 document; a capability that is off leaves no view tab, scene-tree group, menu item, Insert row
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
-this"; **File > Capabilities** and MCP set them with one operator), and rule B's side panel
+this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
+too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
+with one operator), and rule B's side panel
 tabs and Tools tab (B.1 to B.6 for today's operators: **Project** and **Tools** tabs, the
 tools for the selection with their one line and shortcut, Your recent for this session,
 Favourites kept in `prefs.txt`, All tools by category, folded; a tool's settings in the panel
