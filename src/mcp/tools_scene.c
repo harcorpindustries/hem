@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "scene/checks.h"
+#include "scene/mesh_gate.h"
 
 /* ------------------------------------------------------------------ store */
 
@@ -545,9 +546,15 @@ static int t_scene_open(McpCall *c, const cJSON *args, McpResult *r) {
         if (path && check_scene_meshes(srv, abs, r) != 0) {
             return -1;
         }
+        /* the file's mesh paths stay in its folder unless allow_outside_meshes is given (for
+         * this open only; mesh_gate.h); --root bounds them either way */
         HemScene s;
-        char err[1024];
-        if (hem_scene_load_json(abs, &s, err, sizeof err) != 0) {
+        char err[2048];
+        HemMeshGate gate;
+        memset(&gate, 0, sizeof gate);
+        gate.policy = mcp_arg_bool(args, "allow_outside_meshes", 0) ? HEM_MESH_ALLOW
+                                                                     : HEM_MESH_REFUSE;
+        if (hem_scene_load_json_gated(abs, &s, &gate, err, sizeof err) != 0) {
             return mcp_fail(r, "%s", err);
         }
         char *text = hem_scene_to_json(&s);
@@ -1414,7 +1421,10 @@ const McpTool mcp_tools_scene[] = {
      "'example':{'type':'string','description':'Example name, see the examples tool'},"
      "'json':{'description':'Scene as an object or as JSON text'},"
      "'id':{'type':'string','description':'Scene id to use'},"
-     "'include_json':{'type':'boolean','description':'Also return the full scene JSON'}}}",
+     "'include_json':{'type':'boolean','description':'Also return the full scene JSON'},"
+     "'allow_outside_meshes':{'type':'boolean','default':false,'description':'Also load mesh "
+     "files the scene or project names outside its own folder, for this open only (default: "
+     "refused, the error names each file)'}}}",
      MCP_FILES, t_scene_open},
     {"scene_list", "List open scenes", "List the open scenes with a summary of each.",
      "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_scene_list},

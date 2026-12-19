@@ -1288,6 +1288,22 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** CWE Top 25
 - **Cite as:** 2025 CWE Top 25
 
+<a id="cwe"></a>
+
+### Common Weakness Enumeration (CWE)
+
+- **Standard:** no formal standard. MITRE, *Common Weakness Enumeration (CWE) List*: CWE-22
+  "Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')", CWE-59
+  "Improper Link Resolution Before File Access ('Link Following')" and CWE-200 "Exposure of
+  Sensitive Information to an Unauthorized Actor"
+- **Edition:** the CWE List's latest version (an entry keeps its number and meaning across versions)
+- **Status:** no formal standard (a maintained list)
+- **Last checked:** 2026-12-19
+- **Clause:** the entries CWE-22, CWE-59 and CWE-200
+- **Definition:** Named weakness types: a path from input that leaves the folder it is meant for (CWE-22), a link followed out of that folder (CWE-59), and information that reaches someone who should not have it (CWE-200). HEM's mesh-path rule (docs/scene-format.md, "Security") addresses these three.
+- **Terms:** CWE-22, CWE-59, CWE-200
+- **Cite as:** CWE List
+
 <a id="ssdf"></a>
 
 ### Secure Software Development Framework (SSDF)

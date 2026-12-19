@@ -9,6 +9,8 @@
 #include "io/slice_image.h"
 #include "mcp/internal.h"
 #include "project/project.h"
+#include "scene/mesh_gate.h"
+#include "scene/scene_json.h"
 #include "schema/options.h"
 
 #include <cJSON.h>
@@ -254,13 +256,26 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
 int mcp_project_open_into(McpCall *c, const char *abs, const char *id, const cJSON *args,
                           McpResult *r) {
     McpServer *srv = c->srv;
-    (void)args;
     HemProject pr;
-    char warning[512] = "", err[1024] = "";
+    char warning[512] = "", err[2048] = "";
     if (hem_project_load(abs, &pr, NULL, warning, sizeof warning, err, sizeof err) != 0) {
         return mcp_fail(r, "%s", err);
     }
-    cJSON *doc = cJSON_Parse(pr.scene);
+    /* the project's mesh paths stay in its folder (or are its embedded copies) unless
+     * allow_outside_meshes is given, for this open only (mesh_gate.h) */
+    HemMeshGate gate;
+    memset(&gate, 0, sizeof gate);
+    gate.policy =
+        mcp_arg_bool(args, "allow_outside_meshes", 0) ? HEM_MESH_ALLOW : HEM_MESH_REFUSE;
+    HemScene checked;
+    if (hem_scene_parse_json_in_gated(pr.scene, abs, &checked, &gate, err, sizeof err) != 0) {
+        hem_project_free(&pr);
+        return mcp_fail(r, "%s", err);
+    }
+    char *norm = hem_scene_to_json(&checked);
+    hem_scene_free(&checked);
+    cJSON *doc = norm ? cJSON_Parse(norm) : NULL;
+    free(norm);
     if (!doc) {
         hem_project_free(&pr);
         return mcp_fail(r, "the project's scene is not valid JSON");

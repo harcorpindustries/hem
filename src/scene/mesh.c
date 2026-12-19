@@ -4,21 +4,15 @@
  * Triangles are binned on a 2D (y, z) grid, and the sorted crossings of the last few
  * grid lines are cached, so voxelising a row of nodes costs one ray.
  */
-#if defined(__linux__)
-#define _XOPEN_SOURCE 700 /* realpath on glibc */
-#endif
-
 #include "hem/scene.h"
+
+#include "scene/mesh_gate.h"
 
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#if !defined(_WIN32)
-#define HEM_MAX_PATH_LEN 4096
-#endif
 
 #define LINE_CACHE 8
 
@@ -145,9 +139,14 @@ static HemMesh *parse_ascii(const char *text, size_t len) {
 }
 
 HemMesh *hem_mesh_load_stl(const char *path, char *err, size_t err_size) {
-    FILE *f = fopen(path, "rb");
+    /* a regular file only: never a device (/dev/zero, NUL), a pipe or a folder */
+    char why[64];
+    FILE *f = hem_open_regular(path, why, sizeof why);
     if (!f) {
-        set_err(err, err_size, "cannot open mesh", path);
+        set_err(err, err_size,
+                strcmp(why, "not a regular file") == 0 ? "mesh is not a regular file"
+                                                       : "cannot open mesh",
+                path);
         return NULL;
     }
     long len = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
@@ -191,15 +190,18 @@ HemMesh *hem_mesh_load_stl(const char *path, char *err, size_t err_size) {
         set_err(err, err_size, "not a valid STL file (or empty)", path);
         return NULL;
     }
-    /* remember an absolute path so saved scenes keep working from any directory */
+    /* remember the resolved path, so saved scenes keep working from any directory and a
+     * project may embed this file (mesh_gate.h) */
+    if (hem_path_resolve(path, m->path, sizeof m->path) != 0) {
 #if defined(_WIN32)
-    if (!_fullpath(m->path, path, sizeof m->path)) {
-        snprintf(m->path, sizeof m->path, "%s", path);
-    }
+        if (!_fullpath(m->path, path, sizeof m->path)) {
+            snprintf(m->path, sizeof m->path, "%s", path);
+        }
 #else
-    char abs[HEM_MAX_PATH_LEN];
-    snprintf(m->path, sizeof m->path, "%s", realpath(path, abs) ? abs : path);
+        snprintf(m->path, sizeof m->path, "%s", path);
 #endif
+    }
+    hem_mesh_mark_loaded(m->path);
     return m;
 }
 

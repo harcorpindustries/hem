@@ -222,6 +222,8 @@
 #define HEM_UI_DIALOG_BTN_H       30.0f /* ... its buttons */
 #define HEM_UI_DIALOG_BTN_W       96.0f
 #define HEM_UI_DIALOG_BTN_W_WIDE  108.0f
+#define HEM_UI_DIALOG_W_PATHS     600.0f /* ... asking about files: room for their paths */
+#define HEM_UI_DIALOG_PATHS_MAX   4      /* ... paths listed before "and N more" */
 #define HEM_UI_AGENT_W            392.0f /* the agent card */
 #define HEM_UI_AGENT_PAD          14.0f  /* ... its padding */
 #define HEM_UI_AGENT_ROW          22.0f  /* ... a row of its details */

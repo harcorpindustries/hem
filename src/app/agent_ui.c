@@ -199,7 +199,7 @@ static int queue_action(App *app, HemWindow *w, const UiArgs *a, char *err, size
         /* the same lock as app_control: the user is answering a question about the scene */
         snprintf(err, n,
                  "the app is waiting for the user to answer a dialog (%s); try again shortly",
-                 app->confirm_kind == HEM_CONFIRM_RESET ? "discard the run?" : "save changes?");
+                 hem_confirm_question(app));
         return -1;
     }
     const HemA11yTree *t = hem_a11y_ui_tree(w->a11y_ui);
