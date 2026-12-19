@@ -373,11 +373,11 @@ static void test_setup_operator(void) {
     const char *base =
         "{\"schema_version\":2,\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},"
         "\"time\":{\"steps\":1},"
-        "\"materials\":[{\"name\":\"air\",\"eps_r\":1,\"fluid\":{\"density\":1.2,"
-        "\"viscosity\":1.8e-5}}],"
+        "\"materials\":[{\"name\":\"air\",\"eps_r\":1,\"fluid\":{\"density\":1200,"
+        "\"viscosity\":12}}],"
         "\"regions\":[{\"name\":\"duct\",\"min\":[0,0,0],\"max\":[1,0.25,0.25],\"cell\":0.0625}],"
         "\"physics\":[{\"name\":\"flow\",\"kind\":\"fluid\",\"region\":\"duct\","
-        "\"background\":\"air\"}]}";
+        "\"background\":\"air\",\"velocity_scale\":1}]}";
     cJSON *doc = cJSON_Parse(base);
     CHECK(doc != NULL);
     if (!doc) {
