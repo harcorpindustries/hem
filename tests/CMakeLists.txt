@@ -164,6 +164,13 @@ hem_test_exe(test_rigid unit/test_rigid.c)
 target_link_libraries(test_rigid PRIVATE hem_cjson)
 add_test(NAME unit.rigid COMMAND test_rigid ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.rigid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# particles (lagrangian): a projectile and a tracer in solid-body rotation against the exact
+# solutions, the radix sort and cell ranges, Philox words, budgets, reflecting and periodic
+# faces, determinism, checkpoints bit for bit, refusals, lagrangian.setup, tracers in a cavity
+hem_test_exe(test_lagrangian unit/test_lagrangian.c)
+target_link_libraries(test_lagrangian PRIVATE hem_cjson)
+add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -344,6 +351,10 @@ hem_test_exe(test_mcp_rigid unit/test_mcp_rigid.c)
 target_link_libraries(test_mcp_rigid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_rigid COMMAND test_mcp_rigid ${CMAKE_BINARY_DIR}/mcp-rigid-out)
 set_tests_properties(unit.mcp_rigid PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_lagrangian unit/test_mcp_lagrangian.c)
+target_link_libraries(test_mcp_lagrangian PRIVATE hem_mcp)
+add_test(NAME unit.mcp_lagrangian COMMAND test_mcp_lagrangian ${CMAKE_BINARY_DIR}/mcp-lagrangian-out)
+set_tests_properties(unit.mcp_lagrangian PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_fluid unit/test_mcp_fluid.c)
 target_link_libraries(test_mcp_fluid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_fluid COMMAND test_mcp_fluid ${CMAKE_BINARY_DIR}/mcp-fluid-out)
@@ -521,6 +532,16 @@ add_test(NAME unit.cli_rigid_refused COMMAND hem-cli world
          --set physics/bodies/time_step=0)
 set_tests_properties(unit.cli_rigid PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_rigid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with particles: an option and the device from the command line, the particle CSV
+# and a checkpoint; an unknown option refused
+add_test(NAME unit.cli_lagrangian COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --until 0.2
+         --lagrangian seed=7 --lg-device cpu --lg-csv ${CMAKE_BINARY_DIR}/cli_lagrangian.csv
+         --save-checkpoint ${CMAKE_BINARY_DIR}/cli_lagrangian.ckpt)
+add_test(NAME unit.cli_lagrangian_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --lagrangian colour=7)
+set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world
@@ -713,6 +734,13 @@ hem_test_exe(test_gpu_struct gpu/test_gpu_struct.c)
 target_link_libraries(test_gpu_struct PRIVATE hem_cjson)
 add_test(NAME gpu.struct COMMAND test_gpu_struct)
 set_tests_properties(gpu.struct PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+# particles on the GPU against the CPU reference: the radix sort and cell ranges bit for bit,
+# Philox words bit for bit, a busy box (same counts, positions to single precision), the
+# projectile, and checkpoints bit for bit on the GPU
+hem_test_exe(test_gpu_lagrangian gpu/test_gpu_lagrangian.c)
+target_link_libraries(test_gpu_lagrangian PRIVATE hem_cjson)
+add_test(NAME gpu.lagrangian COMMAND test_gpu_lagrangian)
+set_tests_properties(gpu.lagrangian PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 # fluid flow on the GPU against the CPU reference; Poiseuille in f32 and f16 storage; flow past
 # a cylinder (Strouhal number and drag); checkpoints bit for bit
 hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)

@@ -15,6 +15,7 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | --- | --- | --- |
 | Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers); within a workgroup through subgroup operations where the GPU has them ([Subgroup reductions](#subgroup-reductions)) |
 | Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
+| The same scan in place on part of the integer scratch (`hem_gpu_num_scan_scratch`, recorded, nothing read back), and the scratch itself for a module's kernels (`hem_gpu_num_scratch`): the particles' stable radix sort by cell ([particles](physics/particles.md)) | `src/particles/particles_core.c` (the same passes) | one flag, scan and scatter per key bit; the same permutation as the CPU, bit for bit |
 | Random numbers | `philox.h`: Philox4x32-10 ([Salmon et al. 2011](standards.md#philox)) | the same function; bit-identical words |
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |

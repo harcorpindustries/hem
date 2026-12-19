@@ -242,6 +242,7 @@ flowchart TB
     ac["acoustics<br/>src/acoustics"]
     st["structures<br/>src/struct"]
     rb["rigid bodies<br/>src/rigid"]
+    pt["particles<br/>src/particles"]
     fl["fluid flow<br/>src/fluid"]
     thermo["thermodynamic properties<br/>src/thermo"]
     num["GPU numerics<br/>src/numerics"]
@@ -264,6 +265,7 @@ flowchart TB
   world --> ac
   world --> st
   world --> rb
+  world --> pt
   world --> fl
   heat --> thermo
   fl --> thermo
@@ -271,6 +273,7 @@ flowchart TB
   heat --> num
   ac --> num
   st --> num
+  pt --> num
   fl --> num
   num --> gpu
   em --> gpu

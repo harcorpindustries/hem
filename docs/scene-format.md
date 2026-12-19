@@ -731,7 +731,9 @@ acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `
 `forces`, `probes`, `planes`, ...; docs/physics/fluids.md) and `struct` (structural mechanics:
 `analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
 docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
-`bodies`, `joints`, ...; docs/physics/rigid.md). `world_schema` (MCP) lists
+`bodies`, `joints`, ...; docs/physics/rigid.md) and `lagrangian` (particles: `time_step`,
+`gravity`, `device`, `seed`, `max_particles`, `species`, `sources`, `boundaries`,
+`record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
 ### couplings
