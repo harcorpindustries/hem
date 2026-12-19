@@ -74,6 +74,19 @@ Rules:
 - **Terms:** —
 - **Cite as:** ISO 80000-1:2022
 
+<a id="iso-80000-2"></a>
+
+### Mathematics: coordinate systems
+
+- **Standard:** ISO 80000-2, *Quantities and units—Part 2: Mathematics*
+- **Edition:** ISO 80000-2:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** Coordinate systems (Cartesian coordinates)
+- **Definition:** Cartesian coordinates x, y, z in a right-handed system: the 3D view's axes, with Z up.
+- **Terms:** —
+- **Cite as:** ISO 80000-2:2019
+
 <a id="space-time-quantities"></a>
 
 ### Space and time quantities

@@ -115,6 +115,7 @@ cJSON *hem_app_settings_capture(const App *app) {
     cJSON_AddNumberToObject(cam, "yaw", w->v3d.yaw);
     cJSON_AddNumberToObject(cam, "pitch", w->v3d.pitch);
     cJSON_AddNumberToObject(cam, "distance", w->v3d.dist > 0.0 ? w->v3d.dist : 1.0);
+    cJSON_AddStringToObject(cam, "projection", w->v3d.ortho ? "orthographic" : "perspective");
     const HemVolumeSettings *vs = &app->prefs.volume;
     cJSON *vo = cJSON_AddObjectToObject(s, "volume");
     cJSON_AddStringToObject(vo, "mode", pick(k_volume, COUNT(k_volume), vs->mode));
@@ -197,6 +198,12 @@ void hem_app_settings_apply(App *app, const cJSON *s) {
         get_double(cam, "yaw", &w->v3d.yaw);
         get_double(cam, "pitch", &w->v3d.pitch);
         get_double(cam, "distance", &w->v3d.dist);
+        const char *pj = cJSON_GetStringValue(item(cam, "projection"));
+        if (pj) { /* older projects have none: perspective */
+            w->v3d.ortho = strcmp(pj, "orthographic") == 0;
+        }
+        w->v3d.pitch = fmax(-0.5 * HEM_CAM3D_PI, fmin(0.5 * HEM_CAM3D_PI, w->v3d.pitch));
+        w->v3d.anim = 0;
         /* the camera is the project's: the view keeps it instead of framing the domain anew */
         if (app->sim.has_scene) {
             w->v3d.framed = 1;
