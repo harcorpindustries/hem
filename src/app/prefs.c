@@ -242,7 +242,9 @@ void hem_prefs_save(const HemPrefs *p) {
             (double)L->right_w, (double)L->log_h);
     fprintf(f, "layout_split_left=%.4f\nlayout_split_right=%.4f\n", (double)L->split_left,
             (double)L->split_right);
-    fprintf(f, "layout_left=%d\nlayout_right=%d\nlayout_log=%d\n", L->left, L->right, L->log);
+    /* the focus mode's hidden panels are for now: the states to come back to are kept */
+    const HemLayout *K = p->layout_kept ? p->layout_kept : L;
+    fprintf(f, "layout_left=%d\nlayout_right=%d\nlayout_log=%d\n", K->left, K->right, K->log);
     const HemVolumeSettings *V = &p->volume;
     fprintf(f, "volume_mode=%d\nvolume_threshold=%.3f\nvolume_opacity=%.3f\n", V->mode,
             (double)V->threshold, (double)V->opacity);

@@ -2854,9 +2854,11 @@ static void focus_button(App *app) {
     const HemRect tabs = hem_results_tabs_rect(app);
     const float bs = S(HEM_UI_VIEW_TABS_H); /* one row of the tabs, wrapped or not */
     const struct nk_rect r = nk_rect(tabs.x - S(HEM_UI_GAP) - bs, tabs.y, bs, bs);
+    app->w->r_focus_btn = (HemRect){0};
     if (r.x < app->w->r_view.x + S(HEM_UI_INSET)) {
         return;
     }
+    app->w->r_focus_btn = (HemRect){r.x, r.y, r.w, r.h};
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewfocus", r, NK_WINDOW_NO_SCROLLBAR)) {
