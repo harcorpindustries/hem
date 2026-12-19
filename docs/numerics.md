@@ -25,6 +25,7 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | Matrix-free conjugate gradients for any symmetric positive definite operator a module supplies (an apply callback and a diagonal or own preconditioner): the voxel finite elements of structural statics | `krylov.c` (double) | `hem_gpu_pcg_*` (float; the operator recorded by the module's own kernels, scalars on the GPU, one readback per ten iterations, true-residual confirmation) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
 | Far-field ([IEEE Std 145-2025](standards.md#far-field)) (near-to-far-field) sums over the six faces for many directions at once (`hem_nf2ff_rcs_many`) | `src/fdtd/nf2ff.c`: complex matrix products, `cblas_zgemm` from Accelerate on macOS, a plain loop elsewhere (see "Far-field transform" below) | — |
+| Photon detector events (`hem_photon_sample`, `hem_photon_histogram`, `hem_photon_write_csv`): sampling with a guide table and counter-based blocks, threaded histogram and CSV ([RFC 4180](standards.md#csv)) formatting, bit-identical to the single-threaded versions | `src/fdtd/photons.c` (see "Photon detectors: sampling and export" below) | — |
 | Complex FFT of 2^k points (`hem_fft`: source spectra for DFT decimation, auralisation) | `fft.c`: vDSP from Apple's Accelerate framework on macOS, a portable radix-2 transform elsewhere (see "FFT" below) | — |
 | Queued steps: a stepper that reads nothing back submits each step (`hem_gpu_num_submit` gives the submit's index) and waits only for the step a few submits back (`hem_gpu_num_wait`), so the GPU always has the next step queued and the queue stays short | — | `wgpuQueueSubmitForIndex`, `wgpuDevicePoll` on that index |
 
@@ -84,6 +85,64 @@ scene's box with random face data: the largest relative difference is about 1e-1
 of five): one at a time 315 ms; batched 28 ms with Accelerate (11x), 207 ms with the plain loop
 (1.5x). Writing the CSV of the eight-frequency sphere scene of the GPU benchmark went from
 2549 ms to 461 ms.
+
+## Photon detectors: sampling and export
+
+A photon detector ([scene format](scene-format.md#photon_detector)) turns its flux map into
+detection events on the CPU (`src/fdtd/photons.c`). Three parts of that work were made faster
+in 1.13 without changing a single output bit: for the same seed the events, the histogram
+counts and the CSV ([RFC 4180](standards.md#csv)) file's bytes are those of 1.12.
+
+- **Sampling.** Event `i` takes draws `3i + 1` (the cell), `3i + 2` and `3i + 3` (the
+  position inside it) of one splitmix64 sequence. The generator's state after `m` draws is the
+  seed's state plus `m` times its constant, so any event can start the sequence on its own: 131
+  072 events or more are cut into fixed blocks of 65 536 that the CPU's threads take one at a
+  time, and the result does not depend on which thread ran a block. The cell is still the
+  first whose running sum of weights exceeds the first draw times the total; a guide table
+  (one entry per cell: the first cell whose running sum exceeds `j` times the total over the
+  table's size) narrows the search to the cells of one entry, both ends are checked against
+  the draw, and when a check fails (rounding, a NaN) the full binary search runs, so the cell
+  found is always the one the binary search over all cells finds. A Walker or Vose alias
+  table would give O(1) draws too, but it maps a draw to a different cell, so the same seed
+  would give other events; it is not used. The mapping to metres (`hem_solver_detector_hits`)
+  is done in the same pass, with the same expression as before.
+- **Histogram.** Each thread counts its share of the events; the counts are whole numbers,
+  so adding them gives the same doubles as counting one by one.
+- **CSV export.** The lines are formatted in blocks of 4096 into memory, on several threads,
+  and written in order, instead of one `fprintf` per line. A number is formatted directly
+  when one multiplication or division by an exact power of ten gives its nine significant
+  digits with a single rounding and that rounding cannot change the ninth digit (the scaled
+  value is not within 10⁻⁶ of a half); every other value (zero, infinities, NaN, very small or
+  large exponents, values next to a half) goes through the C library's `snprintf("%.9g")`.
+  `unit.photons` compares the two on 2 million values (random bit patterns, every decade,
+  positions in metres, the neighbours of halves and powers of ten).
+
+`unit.photons` checks the sampler, the histogram and the CSV writer against copies of the
+1.12 functions (maps with dark cells, a single bright cell, NaN and infinite weights, a range
+of 10²⁸⁰, long dark runs; counts on one thread and on several) and against digests recorded
+with 1.12.
+
+Measured with the `photons` reference workload (`bench_workloads --repeat 3 photons`,
+[testing](testing.md#reference-workloads-speed)), 1.12 and this version alternating, five rounds
+each, Apple M3 Pro (6 performance and 6 efficiency cores), Release build. A browser used 50 to
+150 % of a core during the runs. The table gives the median of the five round medians, with
+the range of the round medians:
+
+| Stage | 1.12 | 1.13 | Change |
+| --- | --- | --- | --- |
+| Sampling 10⁶ events | 127 ms (123 to 138) | 11.2 ms (10.2 to 15.2) | 11x faster |
+| Sampling 10⁷ events | 1340 ms (1284 to 1561) | 82.9 ms (78.8 to 101) | 16x faster |
+| Histogram of 10⁷ events, 60 bins | 32.5 ms (31.4 to 33.1) | 7.5 ms (5.4 to 9.7) | 4.3x faster |
+| CSV export of 10⁷ events (sampling and writing, 0.3 GB) | 18.6 s (18.2 to 19.1) | 0.85 s (0.75 to 0.89) | 22x faster |
+| Flux map, 300 x 4 cells | 0.015 ms | 0.015 ms | unchanged |
+| DFT readback and one flux map | 1.68 ms | 1.69 ms | unchanged |
+
+Every digest of the workload (fields, flux map, events, histogram, CSV bytes) was equal in all
+ten runs. The flux map was left as it is: 15 µs for this detector, about 13 ms for a
+1000 x 1000 one at the same rate, small beside the DFT readback, so threads or Accelerate
+would not pay. Writing one round of the CSV file while the next is formatted was also tried
+and was not faster (medians 764, 627 and 762 ms against 742, 691 and 760 ms without it, three
+alternating rounds), so it was removed.
 
 ## Subgroup reductions
 
