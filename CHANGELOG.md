@@ -68,6 +68,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
   cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
   (docs/numerics.md "Material indices on the GPU").
+- Photon detectors are faster on the CPU, with the same results: for the same seed the
+  events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
+  1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
+  blocks (each event's random draws depend only on its index), the histogram counts on several
+  threads, and the CSV export formats its lines on several threads with a fast exact `%.9g`.
+  On an Apple M3 Pro (`bench_workloads photons`, medians of five alternating rounds): 10⁷
+  events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
+  and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
+  sampling and export").
 
 ### Fixed
 
