@@ -123,6 +123,9 @@ typedef struct HemFdtdSetup {
     /* per material: (Ca, Cb, Da, Db) */
     float *coef;
     uint32_t n_coef;
+    /* bits per index in the GPU copy of mat_e / mat_h (mat_pack.c): 0 chooses the fewest that
+     * hold n_coef entries (the default); 1, 2, 5 or 8 forces that width where it fits */
+    uint32_t mat_bits;
 
     uint32_t nsrc;
     uint32_t *src_idx; /* index into E (component block offset included) */
@@ -176,6 +179,26 @@ void hem_fdtd_node_pos(const HemFdtdSetup *s, HemComponent comp, uint32_t i, uin
 
 /** Bytes of GPU memory the solver needs (fields + materials + tables). */
 uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s);
+
+/** GPU layout of mat_e / mat_h (mat_pack.c): `bits` per component index (1, 2, 5 or 8), three
+ *  per node, 2^log2 nodes per 32-bit word. bits 8, log2 0 is the setup's own layout. */
+typedef struct HemMatPack {
+    uint32_t bits, log2;
+} HemMatPack;
+/** The narrowest layout that holds `n_coef` entries, or `force_bits` (1, 2, 5, 8) where it
+ *  holds them; 0 = choose. */
+HemMatPack hem_mat_pack_for(uint32_t n_coef, uint32_t force_bits);
+/** The layout of this setup's GPU copy. */
+static inline HemMatPack hem_fdtd_mat_pack(const HemFdtdSetup *s) {
+    return hem_mat_pack_for(s->n_coef, s->mat_bits);
+}
+/** 32-bit words holding `n` nodes in layout `f`. */
+uint64_t hem_mat_pack_words(HemMatPack f, uint64_t n);
+/** Pack `n` setup words (`ids`) into hem_mat_pack_words(f, n) words of `out`. -1 when an index
+ *  does not fit in f.bits (out is then not valid). */
+int hem_mat_pack(HemMatPack f, const uint32_t *ids, uint64_t n, uint32_t *out);
+/** Node `c`'s setup word (byte 0/1/2 = x/y/z index) from packed `words`. */
+uint32_t hem_mat_unpack(HemMatPack f, const uint32_t *words, uint64_t c);
 
 /* ------------------------------------------------------------ CPU reference */
 
