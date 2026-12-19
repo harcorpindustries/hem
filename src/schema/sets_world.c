@@ -396,13 +396,10 @@ static const HemOption k_output[] = {
 /* one set, as designated initializers: id, title, location, description, options, count,
  * strict */
 #define S(i, t, loc, d, opts, n, st)                                                               \
-    {.id = (i),                                                                                    \
-     .title = (t),                                                                                 \
-     .location = (loc),                                                                            \
-     .description = (d),                                                                           \
-     .options = (opts),                                                                            \
-     .count = (n),                                                                                 \
-     .strict = (st)}
+    {                                                                                              \
+        .id = (i), .title = (t), .location = (loc), .description = (d), .options = (opts),         \
+        .count = (n), .strict = (st)                                                               \
+    }
 
 /* custom features (docs/suite/cad.md, C0.6; src/doc/feature.h) */
 static const HemOption k_feature_type[] = {
