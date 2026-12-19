@@ -22,6 +22,8 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 - **One material and asset system.** One library holds materials, parts, components, rigs, environments, brushes and presets, each usable in any context.
 - **One command system, one undo, one MCP.** Every action in every domain is an operator; undo, macros, scripting, plugins and MCP work identically everywhere, and an agent can chain steps across domains in one transaction.
 - **Workspaces are only layouts.** "Model", "Board", "Animate" or "Simulate" are arrangements of editors over the same document, never separate modes that lock data away.
+- **Engineering models in every domain.** In every field (electronics, chips, heat and flow, acoustics, optics, structures, chemistry, the world layer and content), engineering knowledge is captured as generators that create a design from requirements, check it with HEM's own physics and regenerate it; they use the same node graphs, scripts, operator registry and MCP everywhere (owner decision, 2026-12-20; Phase C15, "Engineering models in every domain").
+- **One design, every physics.** One design is reasoned about across every physics and discipline at once: couplings are wired where physics interact, every module speaks the same named fields, generators and optimisers span domains, and lifecycle, cost and carbon sit beside performance (owner decision, 2026-12-20; Phase 13b).
 
 **Rule: every phase ships integrated.** Each phase states its integration points with the rest of HEM (which aspects it adds to objects, which nodes, which operators, which fields it reads and writes) and adds at least one **cross-domain integration test** to CI—for example: sketch a heatsink in CAD → place it on a PCB → run a thermal simulation with the board's real power map → render it with the simulated temperature as a colour → animate a camera move → export a 3D print; or sculpt a character → rig and animate it → simulate its cloth and hair with the physics modules → film it with a physical camera → edit, grade and deliver the shot.
 
@@ -29,7 +31,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), optimised by use (12e), Apple Silicon speed (12f), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), optimised by use (12e), Apple Silicon speed (12f), automation and MCP, cross-domain design (13b), quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C15 (CAD, electronics, harnesses (C5b), components and
   supply chain (C5c), integrated-circuit design and multiscale device simulation from atoms to
   the packaged chip (C5d), 3D content creation, rendering, animation, VFX, compositing, assets,
@@ -139,6 +141,7 @@ Physics run on wildly different time scales: EM steps are femto- to picoseconds;
 - **Implicit coupling** (stiff two-way, for example, conjugate heat transfer fluid ⇄ solid): iterate the exchange within a step until the interface flux converges (Picard, later Aitken relaxation).
 - **Field transfer between grids**: conservative (volume-weighted) for sources and fluxes so energy is conserved; trilinear for state values; mismatched staggering handled in one GPU transfer kernel library.
 - **Energy bookkeeping**: every coupling reports energy sent and received per exchange; a world-level budget shows leaks (a built-in check, also used in tests).
+- **Couplings found, not only declared**: when modules share an object, the coupler wires the couplings the field registry shows and proposes the ones whose effect depends on size, with an estimate (Phase 13b item 13b.1).
 
 ### 1.5 Materials v2
 
@@ -1094,7 +1097,73 @@ Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; t
   (Phase C15) are the variables of every sweep, design of experiments, optimisation and
   uncertainty study above; headless batches (item C15.11), gradients through the field geometry
   kernel and the adjoint solvers (item C15.15), and Pareto fronts with robustness (item C15.20).
+- **Cross-domain design**: generators, optimisation and uncertainty studies that span several physics and disciplines at once, reduced and system models, lifecycle, cost and carbon objectives (Phase 13b).
 - Plugin SDK: see Part F (stable C ABI, every plugin feature exposed in the app and through MCP).
+
+## Phase 13b—Cross-domain design
+
+Owner decision, 2026-12-20: HEM mixes all its fields so that one design is reasoned about
+across every physics and every discipline at once, the way an engineer who knows every field
+would. This is "One universal tool" applied to the physics and the engineering knowledge, not
+only to the data: the same object is a part, a heat source, a radiator, a load path, a cost and
+a carbon footprint, and a change made for one reason is checked against all the others.
+
+It builds on what is already planned and adds no side system: the world, field registry,
+coupler and scheduler of Phase 1, the physics of Phases 2–8e, the world layer of Phase 7, the
+optimisation and uncertainty studies of Phase 13, the engineering models and generators of
+Phase C15 (items C15.1–C15.44), and requirements as live checks (Phase 12g.13). It is not a
+capability of its own (DESIGN.md, "One tool, not a bundle"): its views and checks appear with
+the capabilities a project has on, and a coupling that needs a capability that is off is
+suggested, never turned on by itself (DESIGN.md rule A.4).
+
+Every item is local first. Live connections to measured data and online life-cycle data are in
+"Networked and account features (last)" (Phase 15). Each item is one pull request with UI and
+MCP ([MCP 2026-07-28](docs/standards.md#mcp)) parity, docs, a CHANGELOG entry and tests;
+tolerances are stated and never loosened; energy budgets close where the physics conserves
+energy (Phase 1.4). Requirement IDs go into [docs/requirements.md](docs/requirements.md) with
+their tests when each item is built; the test names below are the planned ones.
+
+| Item | Content | Acceptance tests | Base |
+| --- | --- | --- | --- |
+| 13b.1 Coupled by default where physics interact | When two modules that are on share an object, the coupler (Phase 1.4) wires the couplings whose fields one provides and the other reads (losses → heat; heat → material properties → EM detuning; heat → stress → deformation → EM geometry; flow ↔ heat; vibration ↔ acoustics ↔ structure; particles ↔ fields). Couplings whose effect depends on size are estimated first with dimensionless measures (temperature rise, frequency shift against bandwidth, deformation against wavelength, energy exchanged against the budget) and proposed with the estimate in words; the person or the agent accepts, and the choice is one undo step. Every accepted coupling reports energy sent and received | `unit.coupling_detect`: on fixtures (a powered antenna on a lossy substrate, a heated board in a duct, a panel in a sound field) the detector lists the expected couplings and no others, with estimates within 10 % of the coupled run; `validation.coupled_detuning`: a dielectric resonator heated by its own losses shifts in frequency by the analytic −½ Δε/ε f within 2 %, and a dipole's resonance moves with thermal expansion by the analytic 1/(1 + αΔT) within 2 %; the world energy budget closes within the Phase 1 tolerance on both | Phase 1.4, Phases 2, 3, 4 and 5 |
+| 13b.2 Shared fields as the common language | Every module reads and writes named fields from one vocabulary (temperature, stress, strain, displacement, density, velocity, pressure, current density, loss density, species, dose and the rest), each with one quantity and unit per ISO 80000 ([ISO 80000-1:2022](docs/standards.md#iso-80000-1)), so any domain's output is any other domain's input; generators read fields as inputs (item C15.8) and write them as outputs | `unit.field_vocabulary`: every registered field names a quantity and unit from the vocabulary, wiring refuses a unit mismatch with the reason, a generator takes `heat.T` from a run as its input and regenerates when the run changes | Phase 1.2, C15.8 |
+| 13b.3 Cross-domain generators and co-optimisation | One engineering model spanning domains: an antenna with its radome, its thermal mount, its board, its enclosure and its mast in wind, generated and optimised jointly with multi-objective and uncertainty studies (Phase 13); gradients through coupled adjoints where every module in the chain has one, gradient-free methods elsewhere | `validation.coupled_adjoint`: the gradient of a coupled EM → heat objective against central finite differences within 1e-2 relative; `integration.antenna_system`: the joint optimisation finds at least one design that dominates the design made by optimising each domain alone in turn, and repeats bit for bit from the same seed | C15.15, C15.20, C15.28, Phase 13 |
+| 13b.4 System level: reduced models and system models | Reduced-order models ([Benner et al. 2015](docs/standards.md#model-reduction)) and surrogates generated from the full physics, each with a stated error bound and the parameter range it was trained on, so whole products, assemblies and fleets run fast; system models (block diagrams, control loops, state machines) coupled to the 3D physics by co-simulation; models exchanged through the Functional Mock-up Interface ([FMI 3.0.2](docs/standards.md#fmi)), import and export, for co-simulation and model exchange; system models written in the Modelica language ([Modelica 3.7](docs/standards.md#modelica)) read as an interchange, a subset first, with a report of what is not supported | `validation.rom_bounds`: a reduced model of a Phase 2 plate and of a Phase 3 duct stays within its stated bound against the full model at 100 random parameter points, and the bound is never exceeded; `unit.fmi`: the published reference units of the FMI project import and reproduce their reference results within their stated tolerances, and an exported unit passes the specification's checks; `validation.cosim_loop`: a PI temperature controller around a Phase 2 heater gives the analytic closed-loop step response of the first-order plant within 1 % | Phases 2, 3 and 13, C4 behavioural models |
+| 13b.5 Lifecycle | Manufacturing (process simulation, print distortion of item C15.18, moulding and machining as they arrive), operation in its environment from the world layer (weather, terrain, sun, sea; Phase 7), ageing, fatigue ([Miner 1945](docs/standards.md#fatigue-damage)) and reliability from the simulated load histories, and end of life; cost and carbon as design objectives beside performance, carbon per [ISO 14067:2018](docs/standards.md#iso-14067) and the life-cycle assessment framework and requirements of [ISO 14040:2006](docs/standards.md#iso-14040) and [ISO 14044:2006](docs/standards.md#iso-14044) (goal and scope, functional unit, system boundary, inventory, impact assessment, interpretation, each recorded); inventory data comes from local libraries with every source recorded | `validation.fatigue`: the damage sum of a block-loading history equals the analytic Miner sum, and the life under a simulated wind history matches a hand calculation from the same S–N curve within 1 %; `unit.lca`: a fixture bill of materials rolls up to the hand-calculated inventory and carbon footprint exactly, and the study records functional unit, system boundary, cut-off and data quality; `integration.lifecycle_objectives`: cost and carbon appear with performance on one Pareto front and move when the material or process changes | C15.18, C15.20, Phases 5, 7 and C5c |
+| 13b.6 Analogies across physics | The shared numerics library (Phase 1.9) recognises the mathematical forms the modules share (diffusion, waves, transport, potential problems, eigenproblems), so one solver, one set of verification methods (manufactured solutions and grid convergence, [Celik et al. 2008](docs/standards.md#gci)) and one set of generators serve every domain with that form; documented in [docs/numerics.md](docs/numerics.md), "Shared mathematical forms" | `unit.form_registry`: every module equation names its form; heat conduction and species diffusion with mapped coefficients give bit-identical fields through the one diffusion operator; one manufactured-solution test per form runs for every module that uses it and shows the expected order of accuracy | Phase 1.9 |
+| 13b.7 Knowledge layer | Each engineering model and each module states its physics assumptions, validity limits (frequency, size against wavelength, Reynolds and Knudsen numbers, temperature range, small strain), the standards it follows and its validation evidence; credibility recorded per [NASA-STD-7009B](docs/standards.md#nasa-7009) and [ASME V&V 40-2018](docs/standards.md#vv-40); HEM warns when a design leaves a model's validity range (a lumped model used above its frequency limit) and suggests the higher-fidelity domain, in the health list and through MCP | `unit.validity_warn`: a lumped inductor whose size exceeds a tenth of the wavelength at the run's highest frequency raises a warning naming the limit and offering the 3D EM model; each limit type triggers on a fixture just outside it and not just inside; `unit.model_card`: every shipped model type and module has assumptions, limits, standards and evidence filled in (a CI check) | C15.1, Phase 12g.11 |
+| 13b.8 Digital twin (later) | A design linked to measured data to calibrate its models (parameter estimation with uncertainty, Phase 13 Bayesian methods), terms per [ISO/IEC 30173:2023](docs/standards.md#digital-twin) and, for manufacturing, [ISO 23247-1:2021](docs/standards.md#digital-twin); local first, from files (CSV, [Touchstone 2.1](docs/standards.md#touchstone) and the other formats HEM reads); live connections are in "Networked and account features (last)" | `validation.calibration`: synthetic measurements from a known model with noise; calibration recovers the parameters within two standard errors; a new measurement file re-calibrates and the provenance records both files | Phase 13, Phase 11 |
+| 13b.9 The agent as a cross-domain collaborator | Through MCP the agent sees all domains of the document at once: it lists couplings and their estimates, proposes cross-domain trade-offs, runs coupled studies and explains results with their evidence (validation report, assumptions, validity limits, standards); every step is an operator in the one history, visible and undoable (Phase 12c item 7) | `integration.mcp_polymath`: an MCP session on the 13b.10 fixture lists the couplings, proposes and applies a trade-off, runs a coupled study, reads the evidence and undoes each step in order; every answer equals a direct C API call | 13b.1–13b.7, Phase 13 |
+| 13b.10 Flagship cross-domain integration test | A drone: airframe structure, propulsion aerodynamics and acoustics, motor electromagnetics and heat, battery chemistry and heat, the flight-controller board's EM and thermal behaviour, antenna coverage over terrain in weather, manufacturing, cost and carbon, in one document; each part checked against its validation basis, energy budgets closing, run through the app and through MCP only | `integration.drone` in CI at reduced size and nightly at full size: every sub-result within the tolerance of its own validation case, the world energy budget closes, app and MCP runs give identical results | 13b.1–13b.9, C15.44 |
+
+**Everything through MCP.** Each item's operators, options, results and reports come from the
+operator registry and option schema, so the parity checks (`unit.option_parity`,
+`unit.operator_parity`) cover them. What each item adds:
+
+| Item | Reachable through MCP |
+| --- | --- |
+| 13b.1 | Detected couplings with estimates and reasons; accept, reject and edit a coupling; energy sent and received per coupling |
+| 13b.2 | The field vocabulary; read and write any field; wire any output to any input |
+| 13b.3 | Cross-domain model types, joint objectives, coupled gradients, fronts and uncertainty results |
+| 13b.4 | Build, validate and run reduced models with their bounds; system models; FMI import and export; Modelica import with its report |
+| 13b.5 | Manufacturing, operation, fatigue, reliability, cost and carbon studies; the life-cycle study record |
+| 13b.6 | The form of each equation; the shared solvers and verification runs per form |
+| 13b.7 | Assumptions, limits, standards and evidence of any model; validity warnings and suggested models |
+| 13b.8 | Measured data sets, calibration runs, calibrated parameters and their uncertainty |
+| 13b.9 | The tools above, which are the agent's tools |
+| 13b.10 | The whole drone study |
+
+MCP acceptance tests, run in CI on the software adapters with MCP only and compared with direct
+C API runs: `integration.mcp_couplings` (13b.1, 13b.2), `integration.mcp_cooptimise` (13b.3),
+`integration.mcp_system` (13b.4), `integration.mcp_lifecycle` (13b.5),
+`integration.mcp_knowledge` (13b.6, 13b.7), `integration.mcp_twin` (13b.8),
+`integration.mcp_polymath` (13b.9) and `integration.drone` (13b.10).
+
+Order: 13b.2 and 13b.1 with the next module coupling after Phase 1 (the field registry and
+coupler exist); 13b.6 and 13b.7 alongside, since every later item uses them; 13b.3 after the
+Phase 13 adjoint solvers and C15.20; 13b.4 and 13b.5 after Phase 13 studies and Phase 7; 13b.9
+as each tool lands; 13b.10 when its parts exist; 13b.8 last among the local items, with its live
+part in Phase 15.
 
 ## Phase 14—Quality, safety, security
 
@@ -1354,6 +1423,7 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Libraries**: symbols, footprints and 3D models linked per part; library editor; part parameters (manufacturer, MPN, ratings), supplier data fields; import of common library formats.
 - **Circuit simulation**: SPICE-class analog simulator in C (DC operating point, DC sweep, AC, transient, noise, Monte Carlo, temperature sweeps) with standard device models (R, L, C, sources, diodes, BJTs, MOSFETs incl. BSIM-class models, transmission lines, controlled sources, behavioural sources); digital logic simulation (event-driven, Verilog subset) and mixed-signal; **S-parameter blocks from HEM's EM solver** inside the circuit (a board trace or antenna simulated in 3D becomes a circuit element).
 - RF tools: Smith chart, matching-network synthesis, filter design (lumped and distributed), transmission-line calculators, link budgets.
+- **Generators**: power stages, filters, matching networks, regulator and bias networks and clock trees generated from specifications and checked in simulation are Phase C15 items C15.25, C15.26 and C15.33–C15.35.
 - Power: power-tree, regulator/thermal checks.
 - **Schematic, complete**: signal harnesses (named bundles of mixed signals through the
   hierarchy); alternate symbol views (for example IEEE/IEC graphic styles per
@@ -1381,6 +1451,7 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Analysis with HEM's own solvers** (the reason this belongs here): impedance and crosstalk (2D field solver + 3D FDTD), signal integrity (eye diagrams, S-parameters of nets and connectors), power integrity (PDN impedance, IR drop via DC solver), EMI/EMC radiation (FDTD of the whole board in its enclosure), antenna design on board, **thermal** (Phase 2: component power → board temperature), **mechanical** (Phase 5: warpage, vibration), drop tests.
 - **Outputs**: Gerber X2/X3, Excellon drill, ODB++, IPC-2581, IPC-D-356 netlists, pick-and-place, BOM, assembly drawings, fabrication drawings, 3D board export (STEP) to the CAD side of the same document (enclosure fit checks live).
 - Integrated-circuit design, from atoms to the packaged chip, is Phase C5d; FPGA flows stay a later pack.
+- **Generators and physics in the loop**: layout with thermal, signal-integrity, power-integrity and EMC checks in the loop, gradient and topology optimisation of copper, antennas, matching networks, filters and tapers, periodic structures (metamaterials, frequency-selective surfaces, band-gap structures, via fences), aperiodic antenna arrays and graded structures are Phase C15 items C15.27–C15.32.
 - **Stack-up, complete**: a dielectric library with frequency-dependent permittivity and loss
   (wideband Debye / Djordjevic–Sarkar) and copper roughness (Huray), impedance profiles
   (single-ended, differential, coplanar) that set the trace width per layer while routing, at
@@ -1544,7 +1615,8 @@ changes.
 - **Analogue and custom layout**: schematic-driven layout from Phase C4 schematics, parameterised
   cells written in the Phase C15 feature language, device matching (common-centroid,
   interdigitation, dummies, guard rings), symmetric and constraint-driven routing, layout-dependent
-  effects shown while editing, and the post-layout result simulated in one step.
+  effects shown while editing, and the post-layout result simulated in one step; parameterised
+  analogue cells sized from specifications with their layout generated are Phase C15 item C15.36.
 - **Physical verification**: design rule checks (live while editing and in batch), layout versus
   schematic, antenna, density and fill, electrical rule checks, latch-up and electrostatic
   discharge path checks; the rules are written in HEM's rule language (the Phase C15 design rules
@@ -1942,7 +2014,8 @@ How it fits what is already planned:
   their design variables (items C15.11, C15.15 and C15.20).
 
 Items C15.1–C15.13 adopt the approach; C15.14–C15.23 go further; C15.24 is the cross-domain
-integration test. Each item is one pull request with UI and MCP parity, docs, a CHANGELOG entry
+integration test. Items C15.25–C15.44 (below, "Engineering models in every domain") take the
+same models to every other field. Each item is one pull request with UI and MCP parity, docs, a CHANGELOG entry
 and tests; tolerances are stated and never loosened; requirement IDs go into
 docs/requirements.md with the tests when an item is built.
 
@@ -2028,6 +2101,89 @@ Order: C15.1 and C15.2 follow C1.8 and C0.6 in suite track B; C15.3–C15.10 and
 C15.2; C15.11, C15.21 and C15.22 follow C15.1; C15.14, C15.17 and C15.18 need the heat, fluid
 and structures modules (shipped); C15.15 needs the Phase 13 adjoint solvers; C15.16 needs C1
 stage 2; C15.19 needs Phase C14b; C15.24 closes the set.
+
+#### Engineering models in every domain (owner decision, 2026-12-20)
+
+Owner decision, 2026-12-20: engineering models are a **cross-cutting principle**, not a CAD
+feature. In every field HEM covers, engineering knowledge is captured as **generators**: model
+types (item C15.1) that create a design from requirements, check it with HEM's own physics, and
+regenerate it when a requirement, an input or a check result changes. They are built from the
+same pieces everywhere: the one node system and the feature language (Phase C0 items C0.4 and
+C0.6, Phase C14 scripting), the one operator registry and option schema, the field geometry
+kernel where geometry is volumetric (item C15.2) and the exact kernels of Phases C1 and C5 where
+it is not, the optimisers and uncertainty studies of Phase 13, and MCP
+([MCP 2026-07-28](docs/standards.md#mcp)) with the same parity as the app. A generator in one
+domain can feed a generator in another (Phase 13b). Generators are local; where a generator can
+use live supplier data (real parts in stock), that path is in "Networked and account features
+(last)" (Phase 15) and the local component library (Phase C5c) is used until then.
+
+Every generator item below meets the same bar as items C15.1–C15.24: one pull request each, UI
+and MCP parity, docs, a CHANGELOG entry, tests with stated tolerances that are never loosened,
+and each generated design carries its checks, its assumptions and validity limits (Phase 13b
+item 13b.7) and its verification and validation report per
+[ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20). Requirement IDs go into
+docs/requirements.md with the tests when an item is built; the test names below are the planned
+ones.
+
+**Electronics and boards (Phases C4, C5 and C5c).**
+
+| Item | Content | Acceptance tests | Base |
+| --- | --- | --- | --- |
+| C15.25 Power-stage generator | From specifications (input range, output voltage and current, ripple, transient step, efficiency, area, cost) the generator chooses a topology (buck, boost, buck-boost, flyback and the other common converter families, or a linear regulator where dissipation allows), computes component values from the published design equations ([Erickson and Maksimović 2020](docs/standards.md#power-electronics)), selects parts from the local component library (Phase C5c) with derating, and lays out the stage with loop-area, copper-width ([IPC-2152](docs/standards.md#ipc-2152)) and placement rules; with the networked phase it can pick real parts in stock instead | `validation.gen_power_stage`: on fixture specifications the chosen topology matches the expected one for each input-output range; inductor and capacitor values equal the analytic design equations to binary64 rounding; the Phase C4 switching simulation (periodic operating point) meets the ripple and efficiency targets, with the ripple within 5 % of the analytic value; the hot-loop area and every trace width meet the layout rules; no part runs above its derated rating | C15.1, Phases C4, C5 and C5c |
+| C15.26 Filter, matching-network, regulator-bias and clock-tree generators | Lumped and distributed filters (Butterworth, Chebyshev, elliptic, Bessel; low-pass, high-pass, band-pass, band-stop) from masks; matching networks (L, π, T, stubs, multi-section transformers) from load data or measured S-parameter files ([Kurokawa 1965](docs/standards.md#s-parameters)); low-dropout regulators and transistor bias networks from operating points; board clock trees (fan-out buffers, terminations, matched delays from the stack-up's propagation speed); each from the textbook synthesis procedures ([Pozar 2012](docs/standards.md#microwave-engineering)) and then checked in circuit and field simulation | `validation.gen_filters`: prototype element values equal the tabulated ladder coefficients for orders 1–10; the simulated response meets its mask; a matching network's reflection at the design frequency below 1e-3 and its bandwidth within the Bode–Fano limit; a regulator's phase margin at least 45° in the Phase C4 AC analysis; a clock tree's skew from the field solver's delays within its budget | C15.1, Phases C4 and C5 |
+| C15.27 Physics-in-the-loop board layout | Placement and routing generators that run the board's physics on each candidate: junction temperatures from Phase 2 ([JEDEC JESD51](docs/standards.md#jedec-jesd51) package models), signal-integrity eye openings against the link's mask ([JEDEC JESD79](docs/standards.md#jedec-ddr)), power-integrity IR drop and PDN impedance, and EMC pre-checks of radiated emissions against the limits of [CISPR 32:2015+AMD1:2019](docs/standards.md#cispr-32) with the uncertainty of a pre-check stated; each check a goal of the C15.14 loop | `integration.gen_board_loop`: a fixture board whose first placement fails a temperature, an eye and an IR-drop goal is changed by the generator until all three pass within a run budget; the run history is identical on a repeat; each final check agrees with a full-resolution run within its stated tolerance | C15.14, Phases 2 and C5 |
+| C15.28 Gradient optimisation of RF structures | Antennas, matching networks, filters and impedance tapers optimised with gradients from the adjoint FDTD of Phase 13 through the field kernel (item C15.15) and the board geometry ([Lalau-Keraly et al. 2013](docs/standards.md#em-inverse-design)) | `validation.gen_rf_adjoint`: objective gradients against central finite differences within 1e-2 relative for three parameters each on a patch antenna and a stepped filter; an optimised impedance taper's reflection within 0.5 dB of the [Klopfenstein 1956](docs/standards.md#klopfenstein-taper) optimum for the same length and band | C15.15, Phase 13 adjoint methods |
+| C15.29 Free-form and topology-optimised copper and antennas | Density and level-set topology optimisation ([Bendsøe and Sigmund 2003](docs/standards.md#topology-optimisation)) of copper layers, antennas and shields with manufacturing constraints from the stack-up (minimum width and gap, annular ring, no islands) | `validation.gen_topo_copper`: a topology-optimised antenna meets its matching band (reflection below −10 dB) in a full-resolution run at twice the grid density; every output passes DRC; the result regenerates identically from the same seed | C15.28, Phase C5 rules |
+| C15.30 Periodic electromagnetic structures | Metamaterials ([Smith et al. 2000](docs/standards.md#metamaterials)), frequency-selective surfaces ([Munk 2000](docs/standards.md#frequency-selective-surfaces)), electromagnetic band-gap structures ([Sievenpiper et al. 1999](docs/standards.md#ebg)) and via fences, from a unit-cell library and from targets (pass band, stop band, isolation), with periodic (Floquet) unit-cell runs and band diagrams | `validation.gen_periodic_em`: a mushroom surface's band-gap centre within 5 % of the published lumped estimate and of a full-array run; a dipole frequency-selective surface's resonance within 2 % of a full-array run; a via fence's isolation within 1 dB of a full-wave run of the whole board | C15.1, C15.3, Phase 0 FDTD |
+| C15.31 Aperiodic antenna arrays | Element positions from random, non-uniform and aperiodic-tiling layouts (item C15.4), which suppress the grating lobes of periodic arrays at large spacings ([Lo 1964; Pierro et al. 2005](docs/standards.md#aperiodic-arrays)); thinning and position optimisation for peak side-lobe level, beam width and scan range, with mutual coupling from the FDTD solver | `validation.gen_aperiodic_array`: at a mean spacing of 2 wavelengths, a periodic array shows its grating lobe and the aperiodic layouts show none above their stated side-lobe level; the side-lobe statistics of random layouts agree with the published theory over 1000 seeds; patterns of the array factor and of the full FDTD run agree per [IEEE Std 1597.1-2022](docs/standards.md#cem-validation) FSV | C15.4, Phase 0 far field |
+| C15.32 Graded structures | Tapered lines (exponential, triangular, Klopfenstein) and graded via density and copper weight driven by a field (item C15.8), such as current density or temperature | `unit.gen_graded`: an exponential taper's impedance profile equals the analytic one within 0.5 %; graded vias keep every via's current within the [IPC-2152](docs/standards.md#ipc-2152) limit for the set temperature rise on a fixture plane | C15.6, C15.8, Phase C5 |
+| C15.33 Requirement-traced component values | Every generated component value links to the equation that produced it and the requirement it serves (item C15.19); a changed requirement recomputes the value and re-runs the affected checks | `unit.gen_traced_values`: a changed ripple requirement changes the inductor value by the analytic ratio, its trace names the equation and the requirement, and the checks that depend on it are marked out of date then re-run | C15.19, C15.25 |
+| C15.34 Topology and part exploration | Batches (item C15.11) over topologies, parts and layouts with multi-objective ranking ([Deb et al. 2002](docs/standards.md#nsga-ii)) on efficiency, cost, area, temperature and emissions, shown in the design-space explorer | `integration.gen_explore`: a 200-variant power-stage batch gives the same Pareto set through the app, the CLI and MCP; on a fixture with a known front the set matches it exactly | C15.11, C15.20, C15.25 |
+| C15.35 Agent-authored generators | The C15.21 authoring tools used to write new generators in any domain (node graphs or scripts), with tests and validity limits written alongside; a generated generator is an ordinary versioned model type | `integration.mcp_gen_author`: an MCP session writes the C15.25 buck path from an empty document; its outputs equal the shipped generator's on the fixtures; undo removes each step in order | C15.21, C15.25 |
+
+**Chips (Phase C5d).**
+
+| Item | Content | Acceptance tests | Base |
+| --- | --- | --- | --- |
+| C15.36 Parameterised analogue cells and layout generators | Current mirrors, differential pairs, cascodes, resistor and capacitor arrays, bias cells and other common analogue building blocks as model types: sizing from specifications (gain, bandwidth, offset, noise, area) on the level 5 compact models, and layout with common-centroid and interdigitated matching, dummies and guard rings, checked by DRC, LVS and post-layout simulation | `validation.gen_analog_cells`: on the test process kit each generated cell passes DRC and LVS; matched devices share their centroid exactly (in database units); post-layout simulation meets the specification; Monte Carlo offset within 10 % of the area-scaled estimate ([Pelgrom et al. 1989](docs/standards.md#mos-matching)) from the kit's mismatch data | C15.1, Phase C5d |
+
+**Other domains.**
+
+| Item | Content | Acceptance tests | Base |
+| --- | --- | --- | --- |
+| C15.37 Heat and flow generators | Heat sinks (plate, pin and lattice fins), cold plates, manifolds and lattice heat exchangers from targets (thermal resistance, pressure drop, flow, envelope, mass), with conjugate heat transfer in the loop | `validation.gen_thermal`: a straight fin's heat rate within 1 % of the analytic fin solution with tip convection ([Bergman et al. 2017](docs/standards.md#heat-transfer-textbook)); a generated plate-fin heat sink meets its thermal-resistance target in a full-resolution Phase 2/4 run; a manifold's outlet flows within 5 % of each other when uniformity is the goal | C15.12, C15.14, Phases 2 and 4 |
+| C15.38 Acoustic generators | Metamaterial and resonator absorbers, mufflers (expansion chambers, resonators, perforated elements) and room treatment from targets (absorption band, transmission loss, reverberation time) | `validation.gen_acoustic`: a Helmholtz resonator's resonance and an expansion chamber's transmission loss within 2 % and 0.5 dB of the analytic plane-wave results ([Munjal 2014](docs/standards.md#ducts-and-mufflers)); a treated room's reverberation time from the Phase 3 solver within the [ISO 3382-1:2009](docs/standards.md#reverberation-time) just-noticeable difference of its target, with absorbers characterised per [ISO 354:2003](docs/standards.md#sound-absorption) | C15.1, Phase 3 |
+| C15.39 Optical generators | Metasurfaces (phase profiles from unit-cell libraries) ([Yu et al. 2011](docs/standards.md#metamaterials)), inverse-designed photonic devices ([Molesky et al. 2018](docs/standards.md#em-inverse-design)) and lens stacks from focal length, field and aberration targets | `validation.gen_optics`: a metalens's focal length within 1 % of its design and its spot within 10 % of the diffraction limit in an FDTD run; an inverse-designed splitter's transmission within 2 % of the published device; a lens stack's paraxial focal length equal to the matrix-optics result to binary64 rounding | C15.28, Phase 8d |
+| C15.40 Structural generators | Compliant mechanisms and crash structures (crush tubes, crash boxes, lattice energy absorbers) from motion, force and energy targets | `validation.gen_structures`: the compliant force-inverter benchmark ([Sigmund 1997](docs/standards.md#compliant-mechanisms)) reaches the published output displacement within 5 %; a square tube's mean crushing force within 15 % of the published theory ([Wierzbicki and Abramowicz 1983](docs/standards.md#crash-structures)) | C15.29, Phase 5 |
+| C15.41 Chemistry generators | Reactor channels, mixers and catalyst lattices from conversion, residence time and pressure-drop targets | `validation.gen_reactors`: a first-order reaction in a generated plug-flow channel reaches the analytic conversion 1 − exp(−kτ) within 1 % ([Levenspiel 1999](docs/standards.md#reaction-engineering)); a channel's laminar pressure drop within 1 % of the analytic Poiseuille value | C15.3, C15.14, Phases 4 and 8 |
+| C15.42 World generators | Antenna placement and coverage-optimised networks over terrain, buildings and weather, from coverage, capacity and exposure targets | `validation.gen_coverage`: on a fixture with a known optimal placement the generator finds it; path loss of each link within the stated tolerance of the ITU-R methods ([ITU-R P.525-5](docs/standards.md#itu-r-propagation) and the others of Phase 7.5) | C15.11, Phase 7 |
+| C15.43 Procedural content | The same graphs make content assets (buildings, props, vegetation, terrain features, cables) with levels of detail, so an engineering generator and a content generator share nodes | `unit.gen_content`: a generated asset hashes the same on a re-run (item C15.22); every level of detail is watertight where the asset is closed; the same node used in an engineering and a content graph gives the same geometry | C15.2, Phase C6 |
+| C15.44 Cross-domain integration | A power stage generated from specifications (C15.25) on a generated board layout (C15.27) heats a generated heat sink (C15.37) in its enclosure; the heat sink's mass and the board's emissions are requirements; changing the output current regenerates all three | `integration.gen_every_domain` in CI at reduced size, through the app and through MCP only, with identical results | C15.25, C15.27, C15.37 |
+
+**Everything through MCP.** Every generator is a model type, so the C15.1 tools (`op_call`,
+`model_run`, `model_batch`) create, run and read it, and the parity checks
+(`unit.option_parity`, `unit.operator_parity`) cover every new option and operator. What each
+group adds:
+
+| Items | Reachable through MCP |
+| --- | --- |
+| C15.25, C15.26 | Specifications, topology choice and its reasons, computed values with their equations, part choices with derating, layout rules and every check |
+| C15.27 | Goals, run budgets, each iteration's placement, temperatures, eyes, IR drops and emission estimates |
+| C15.28–C15.32 | Objectives, gradients, unit-cell runs and band diagrams, array layouts and patterns, graded fields |
+| C15.33, C15.34 | Requirement traces of values; batch tables and Pareto sets |
+| C15.35 | The generator authoring session |
+| C15.36 | Cell specifications, sizing, layouts and their DRC, LVS and simulation results |
+| C15.37–C15.43 | Each generator's targets, outputs, checks and validation report |
+
+MCP acceptance tests, run in CI on the software adapters with MCP only:
+`integration.mcp_gen_electronics` (C15.25–C15.34), `integration.mcp_gen_author` (C15.35),
+`integration.mcp_gen_chip` (C15.36) and `integration.mcp_gen_domains` (C15.37–C15.43); each
+compares its results with a direct C API run.
+
+Order: C15.25, C15.26 and C15.33 follow C15.1 and the Phase C4 simulator; C15.27 follows
+C15.14 and Phase C5; C15.28–C15.32 follow C15.15 and the Phase 13 adjoint FDTD; C15.34 and
+C15.35 follow C15.11 and C15.21; C15.36 follows Phase C5d's analogue layout; C15.37–C15.43
+follow their physics phases; C15.44 closes the set.
 
 ### Later packs (listed so nothing is forgotten)
 
@@ -2155,14 +2311,14 @@ Planned:
 | then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) with Phase 12d (modular, fast and reliable) as the base; the rest of Phase 11b; Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
 | when hardware allows | Phase 12f Windows and Linux speed round (on hold until a Windows or Linux machine with a real GPU is available) |
-| later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
+| later | Phases 8, 9–13 by priority; Phase 13b cross-domain design alongside them (13b.1, 13b.2, 13b.6 and 13b.7 first, since the rest build on them); 2.0 only if a breaking change becomes unavoidable |
 
 Parallel tracks (the user's choice is to keep Part C a parallel track; track B started on 2026-12-19, the others are not started):
 
 | Track | Content |
 | --- | --- |
 | suite track A | C6–C9: polygon modelling, sculpting, UVs/texturing/materials, rendering |
-| suite track B | C1–C3: CAD kernel, sketcher, parametric parts, assemblies, drawings, CAM/3D printing; started 2026-12-19 with the rest of C0 and C1 ([docs/suite/cad.md](docs/suite/cad.md)); then the computational engineering models and field geometry kernel of Phase C15 (items C15.1–C15.24, owner decision 2026-12-20) |
+| suite track B | C1–C3: CAD kernel, sketcher, parametric parts, assemblies, drawings, CAM/3D printing; started 2026-12-19 with the rest of C0 and C1 ([docs/suite/cad.md](docs/suite/cad.md)); then the computational engineering models and field geometry kernel of Phase C15 (items C15.1–C15.24, owner decision 2026-12-20), and the generators in every domain (items C15.25–C15.44) as their physics and design phases arrive |
 | suite track C | C4–C5: schematics, circuit simulation, PCB layout and verification with HEM's EM/thermal solvers; then C5b and C5c; then C5d integrated circuits (RTL to signoff and mask data first, on the C4 simulator and the existing EM, heat and stress modules; device, process and atomistic levels as Phases 8b and 8e arrive). All of C5d is local except its optional quantum-computer backend, which is in "Networked and account features (last)" below |
 | suite track D | C10–C14: rigging/animation, VFX simulation, compositing/2D/tracking, assets, collaboration |
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
@@ -2189,10 +2345,14 @@ Built last, in this order of need:
 - the web API and webhooks;
 - PLM, ERP and issue-tracker connectors;
 - access from a browser, phones and tablets;
-- live supply-chain data (price, stock, lifecycle) for components;
+- live supply-chain data (price, stock, lifecycle) for components, and generators that pick real
+  parts in stock with it (Phase C15, item C15.25; the local component library comes first);
 - online asset libraries (Phase C13);
 - online sharing of computational engineering model libraries (Phase C15, item C15.23; local
   libraries come first);
+- live connections from a design to measured data for digital twins (Phase 13b, item 13b.8;
+  calibration from local files comes first), and online life-cycle inventory data (item 13b.5;
+  local libraries come first);
 - the optional quantum-computer backend for selected quantum-chemistry and materials
   calculations (Phase C5d), which reaches a quantum computer through a network service.
 

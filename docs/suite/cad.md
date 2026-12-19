@@ -535,6 +535,13 @@ homogenised properties, print compensation, requirement links, rationale and mod
 The full list, including physics in the loop, lattice homogenisation, print distortion
 compensation, requirements links and model libraries, is in PLAN.md, Phase C15.
 
+Engineering models are not only for volumetric parts. The same model types are the generators
+of every other domain (PLAN.md Phase C15, "Engineering models in every domain", items
+C15.25–C15.44): power stages, filters and board layouts on the exact geometry of Phases C1 and
+C5, analogue cells on the mask geometry of Phase C5d, and heat sinks, absorbers, metasurfaces,
+compliant mechanisms and reactor channels on this kernel. A generator in one domain can feed one
+in another (PLAN.md Phase 13b).
+
 ## Files and migration
 
 - **Scene format.** The design sections are new top-level keys. A document that has any of
