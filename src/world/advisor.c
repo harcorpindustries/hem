@@ -17,9 +17,11 @@
 #include "world/advisor.h"
 
 #include "doc/doc.h"
+#include "hem/hem.h"
 #include "world/quantities.h"
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -381,6 +383,20 @@ static void fmt_si(double v, const char *unit, char *out, size_t n) {
     }
 }
 
+/* snprintf through a buffer of its own: the arguments may be other fields of the same item */
+static void setf(char *dst, size_t n, const char *fmt, ...) HEM_PRINTF_LIKE(3, 4);
+static void setf(char *dst, size_t n, const char *fmt, ...) {
+    char tmp[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(tmp, sizeof tmp, fmt, ap);
+    va_end(ap);
+    size_t len = strlen(tmp);
+    len = len < n ? len : n - 1;
+    memcpy(dst, tmp, len);
+    dst[len] = 0;
+}
+
 static HemAdvice *add(HemAdviceReport *r, HemAdviceClass cls) {
     if (r->n >= HEM_ADVICE_MAX) {
         return NULL;
@@ -410,13 +426,13 @@ static void rise_words(const Ctx *c, double p, double dt, const char *obj, char 
     char pw[32];
     fmt_si(p, "W", pw, sizeof pw);
     if (c->t_end > 0.0) {
-        snprintf(out, n,
-                 "about %s into '%s'; it warms by about %.3g K by the end of the run "
-                 "(%.3g s)",
-                 pw, obj, dt, c->t_end);
+        setf(out, n,
+             "about %s into '%s'; it warms by about %.3g K by the end of the run "
+             "(%.3g s)",
+             pw, obj, dt, c->t_end);
     } else {
-        snprintf(out, n, "about %s into '%s'; it settles about %.3g K above its surroundings", pw,
-                 obj, dt);
+        setf(out, n, "about %s into '%s'; it settles about %.3g K above its surroundings", pw, obj,
+             dt);
     }
 }
 
@@ -469,34 +485,33 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
             if (!a) {
                 return;
             }
-            snprintf(a->from, sizeof a->from, "%s.%s", from->p->name,
-                     which == 0 ? "loss_density" : "wall_heat");
-            snprintf(a->to, sizeof a->to, "%s.source", heat->p->name);
-            snprintf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
-            snprintf(a->object, sizeof a->object, "%s", first_object(c, &g));
-            snprintf(a->title, sizeof a->title, "%s heat '%s'",
-                     which == 0 ? "EM losses" : "Particle impacts", a->object);
+            setf(a->from, sizeof a->from, "%s.%s", from->p->name,
+                 which == 0 ? "loss_density" : "wall_heat");
+            setf(a->to, sizeof a->to, "%s.source", heat->p->name);
+            setf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
+            setf(a->object, sizeof a->object, "%s", first_object(c, &g));
+            setf(a->title, sizeof a->title, "%s heat '%s'",
+                 which == 0 ? "EM losses" : "Particle impacts", a->object);
             a->kind = HEM_COUPLE_TIME_AVERAGED;
             a->transfer = HEM_TRANSFER_CONSERVATIVE;
             a->power = p;
-            snprintf(a->measure, sizeof a->measure, "temperature_rise");
+            setf(a->measure, sizeof a->measure, "temperature_rise");
             a->value = isnan(p) ? NAN : rise(c, p, g.rcv, g.area);
             if (isnan(p)) {
-                snprintf(a->estimate, sizeof a->estimate,
-                         "the power is not estimated before the run (no continuous plane "
-                         "wave); the coupling reports it");
+                setf(a->estimate, sizeof a->estimate,
+                     "the power is not estimated before the run (no continuous plane "
+                     "wave); the coupling reports it");
             } else {
                 rise_words(c, p, a->value, a->object, a->estimate, sizeof a->estimate);
             }
-            snprintf(a->reason, sizeof a->reason,
-                     "%s and %s share '%s': %s publishes a heat source (%s) and %s reads one.%s",
-                     from->p->name, heat->p->name, a->object, from->p->name, a->from, heat->p->name,
-                     a->cls == HEM_ADVICE_WIRED
-                         ? " Wired when the world is built; Not now leaves them apart."
-                     : both ? " Only one coupling can feed it: choose one."
-                            : " Automatic couplings are off for this scene.");
-            snprintf(a->action, sizeof a->action, "%s",
-                     a->cls == HEM_ADVICE_WIRED ? "Keep" : "Couple");
+            setf(a->reason, sizeof a->reason,
+                 "%s and %s share '%s': %s publishes a heat source (%s) and %s reads one.%s",
+                 from->p->name, heat->p->name, a->object, from->p->name, a->from, heat->p->name,
+                 a->cls == HEM_ADVICE_WIRED
+                     ? " Wired when the world is built; Not now leaves them apart."
+                 : both ? " Only one coupling can feed it: choose one."
+                        : " Automatic couplings are off for this scene.");
+            setf(a->action, sizeof a->action, "%s", a->cls == HEM_ADVICE_WIRED ? "Keep" : "Couple");
             order_key(a->power, a->key);
         }
         /* heat into temperature-dependent EM materials */
@@ -544,25 +559,25 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
                 if (!a) {
                     return;
                 }
-                snprintf(a->from, sizeof a->from, "%s.T", heat->p->name);
-                snprintf(a->to, sizeof a->to, "%s.temperature", em->p->name);
-                snprintf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
-                snprintf(a->object, sizeof a->object, "%s", first_object(c, &g));
-                snprintf(a->title, sizeof a->title, "Temperature changes '%s' for EM", mat);
+                setf(a->from, sizeof a->from, "%s.T", heat->p->name);
+                setf(a->to, sizeof a->to, "%s.temperature", em->p->name);
+                setf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
+                setf(a->object, sizeof a->object, "%s", first_object(c, &g));
+                setf(a->title, sizeof a->title, "Temperature changes '%s' for EM", mat);
                 a->kind = HEM_COUPLE_DIRECT;
                 a->transfer = HEM_TRANSFER_TRILINEAR;
-                snprintf(a->measure, sizeof a->measure, "property_change");
+                setf(a->measure, sizeof a->measure, "property_change");
                 a->value = rel;
-                snprintf(a->estimate, sizeof a->estimate,
-                         "a rise of about %.3g K changes its permittivity or conductivity by "
-                         "about %.2g %%; a resonance would move by about half the permittivity "
-                         "change",
-                         dt, 100.0 * rel);
-                snprintf(a->reason, sizeof a->reason,
-                         "'%s' has temperature-dependent EM properties and %s heats it; "
-                         "without this coupling %s solves at the starting temperature.",
-                         mat, heat->p->name, em->p->name);
-                snprintf(a->action, sizeof a->action, "Couple");
+                setf(a->estimate, sizeof a->estimate,
+                     "a rise of about %.3g K changes its permittivity or conductivity by "
+                     "about %.2g %%; a resonance would move by about half the permittivity "
+                     "change",
+                     dt, 100.0 * rel);
+                setf(a->reason, sizeof a->reason,
+                     "'%s' has temperature-dependent EM properties and %s heats it; "
+                     "without this coupling %s solves at the starting temperature.",
+                     mat, heat->p->name, em->p->name);
+                setf(a->action, sizeof a->action, "Couple");
                 order_key(rel, a->key);
             }
         }
@@ -603,27 +618,27 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
                     if (!a) {
                         return;
                     }
-                    snprintf(a->from, sizeof a->from, "%s.T", heat->p->name);
-                    snprintf(a->to, sizeof a->to, "%s.temperature", m->p->name);
-                    snprintf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
-                    snprintf(a->object, sizeof a->object, "%s", obj);
-                    snprintf(a->title, sizeof a->title, "Thermal stress in '%s'", obj);
+                    setf(a->from, sizeof a->from, "%s.T", heat->p->name);
+                    setf(a->to, sizeof a->to, "%s.temperature", m->p->name);
+                    setf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
+                    setf(a->object, sizeof a->object, "%s", obj);
+                    setf(a->title, sizeof a->title, "Thermal stress in '%s'", obj);
                     a->kind = HEM_COUPLE_DIRECT;
                     a->transfer = HEM_TRANSFER_TRILINEAR;
-                    snprintf(a->measure, sizeof a->measure, "stress_over_yield");
+                    setf(a->measure, sizeof a->measure, "stress_over_yield");
                     a->value = ratio;
                     char ps[32];
                     fmt_si(sig, "Pa", ps, sizeof ps);
-                    snprintf(a->estimate, sizeof a->estimate,
-                             "a rise of about %.3g K would stress it by up to about %s if "
-                             "restrained (%.2g of its yield strength)",
-                             dt, ps, ratio);
-                    snprintf(a->reason, sizeof a->reason,
-                             "%s heats '%s' and %s computes its stresses at a fixed "
-                             "temperature; coupled, the expansion and its stress follow the "
-                             "temperature.",
-                             heat->p->name, obj, m->p->name);
-                    snprintf(a->action, sizeof a->action, "Couple");
+                    setf(a->estimate, sizeof a->estimate,
+                         "a rise of about %.3g K would stress it by up to about %s if "
+                         "restrained (%.2g of its yield strength)",
+                         dt, ps, ratio);
+                    setf(a->reason, sizeof a->reason,
+                         "%s heats '%s' and %s computes its stresses at a fixed "
+                         "temperature; coupled, the expansion and its stress follow the "
+                         "temperature.",
+                         heat->p->name, obj, m->p->name);
+                    setf(a->action, sizeof a->action, "Couple");
                     order_key(ratio, a->key);
                 }
             } else if (strcmp(m->p->kind, "acoustics") == 0 && !fed(c, m, "temperature")) {
@@ -633,24 +648,24 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
                     if (!a) {
                         return;
                     }
-                    snprintf(a->from, sizeof a->from, "%s.T", heat->p->name);
-                    snprintf(a->to, sizeof a->to, "%s.temperature", m->p->name);
-                    snprintf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
-                    snprintf(a->object, sizeof a->object, "%s", first_object(c, &g));
-                    snprintf(a->title, sizeof a->title, "Sound speed follows temperature");
+                    setf(a->from, sizeof a->from, "%s.T", heat->p->name);
+                    setf(a->to, sizeof a->to, "%s.temperature", m->p->name);
+                    setf(a->id, sizeof a->id, "couple:%s>%s", a->from, a->to);
+                    setf(a->object, sizeof a->object, "%s", first_object(c, &g));
+                    setf(a->title, sizeof a->title, "Sound speed follows temperature");
                     a->kind = HEM_COUPLE_DIRECT;
                     a->transfer = HEM_TRANSFER_TRILINEAR;
-                    snprintf(a->measure, sizeof a->measure, "sound_speed_change");
+                    setf(a->measure, sizeof a->measure, "sound_speed_change");
                     a->value = rel;
-                    snprintf(a->estimate, sizeof a->estimate,
-                             "a rise of about %.3g K changes the speed of sound by about %.2g %% "
-                             "(c follows the square root of T)",
-                             dt, 100.0 * rel);
-                    snprintf(a->reason, sizeof a->reason,
-                             "%s and %s share '%s'; %s takes its sound speed from the ambient "
-                             "temperature unless a temperature is coupled in.",
-                             heat->p->name, m->p->name, a->object, m->p->name);
-                    snprintf(a->action, sizeof a->action, "Couple");
+                    setf(a->estimate, sizeof a->estimate,
+                         "a rise of about %.3g K changes the speed of sound by about %.2g %% "
+                         "(c follows the square root of T)",
+                         dt, 100.0 * rel);
+                    setf(a->reason, sizeof a->reason,
+                         "%s and %s share '%s'; %s takes its sound speed from the ambient "
+                         "temperature unless a temperature is coupled in.",
+                         heat->p->name, m->p->name, a->object, m->p->name);
+                    setf(a->action, sizeof a->action, "Couple");
                     order_key(rel, a->key);
                 }
             } else if (strcmp(m->p->kind, "fluid") == 0 && !fed(c, m, "wall_temperature") &&
@@ -659,25 +674,25 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
                 if (!a) {
                     return;
                 }
-                snprintf(a->from, sizeof a->from, "%s.T", heat->p->name);
-                snprintf(a->to, sizeof a->to, "%s.wall_temperature", m->p->name);
-                snprintf(a->id, sizeof a->id, "conjugate:%s<>%s", heat->p->name, m->p->name);
-                snprintf(a->object, sizeof a->object, "%s", first_object(c, &g));
-                snprintf(a->title, sizeof a->title, "Flow cools '%s'", a->object);
+                setf(a->from, sizeof a->from, "%s.T", heat->p->name);
+                setf(a->to, sizeof a->to, "%s.wall_temperature", m->p->name);
+                setf(a->id, sizeof a->id, "conjugate:%s<>%s", heat->p->name, m->p->name);
+                setf(a->object, sizeof a->object, "%s", first_object(c, &g));
+                setf(a->title, sizeof a->title, "Flow cools '%s'", a->object);
                 a->kind = HEM_COUPLE_DIRECT;
                 a->transfer = HEM_TRANSFER_TRILINEAR;
-                snprintf(a->measure, sizeof a->measure, "temperature_rise");
+                setf(a->measure, sizeof a->measure, "temperature_rise");
                 a->value = dt;
-                snprintf(a->estimate, sizeof a->estimate,
-                         "'%s' would sit about %.3g K above its surroundings; the flow carries "
-                         "that heat away and its temperature follows",
-                         a->object, dt);
-                snprintf(a->reason, sizeof a->reason,
-                         "%s and %s share '%s': coupled both ways (conjugate heat transfer), "
-                         "the solid's temperature sets the walls of the flow and the flow's "
-                         "wall heat leaves the solid.",
-                         heat->p->name, m->p->name, a->object);
-                snprintf(a->action, sizeof a->action, "Couple both ways");
+                setf(a->estimate, sizeof a->estimate,
+                     "'%s' would sit about %.3g K above its surroundings; the flow carries "
+                     "that heat away and its temperature follows",
+                     a->object, dt);
+                setf(a->reason, sizeof a->reason,
+                     "%s and %s share '%s': coupled both ways (conjugate heat transfer), "
+                     "the solid's temperature sets the walls of the flow and the flow's "
+                     "wall heat leaves the solid.",
+                     heat->p->name, m->p->name, a->object);
+                setf(a->action, sizeof a->action, "Couple both ways");
                 order_key(dt, a->key);
             }
         }
@@ -697,23 +712,23 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
                 if (!a) {
                     return;
                 }
-                snprintf(a->module_kind, sizeof a->module_kind, "struct");
-                snprintf(a->from, sizeof a->from, "%s.T", heat->p->name);
-                snprintf(a->object, sizeof a->object, "%s", s->shapes[g.obj[k]].name);
-                snprintf(a->id, sizeof a->id, "suggest:struct@%s", a->object);
-                snprintf(a->title, sizeof a->title, "Thermal stress in '%s'", a->object);
-                snprintf(a->measure, sizeof a->measure, "stress_over_yield");
+                setf(a->module_kind, sizeof a->module_kind, "struct");
+                setf(a->from, sizeof a->from, "%s.T", heat->p->name);
+                setf(a->object, sizeof a->object, "%s", s->shapes[g.obj[k]].name);
+                setf(a->id, sizeof a->id, "suggest:struct@%s", a->object);
+                setf(a->title, sizeof a->title, "Thermal stress in '%s'", a->object);
+                setf(a->measure, sizeof a->measure, "stress_over_yield");
                 a->value = q;
                 char ps[32];
                 fmt_si(st, "Pa", ps, sizeof ps);
-                snprintf(a->estimate, sizeof a->estimate,
-                         "a rise of about %.3g K would stress it by up to about %s if "
-                         "restrained (%.2g of its yield strength)",
-                         dt, ps, q);
-                snprintf(a->reason, sizeof a->reason,
-                         "%s heats '%s' enough for its expansion to matter; Structures is off.",
-                         heat->p->name, a->object);
-                snprintf(a->action, sizeof a->action, "Turn on Structures");
+                setf(a->estimate, sizeof a->estimate,
+                     "a rise of about %.3g K would stress it by up to about %s if "
+                     "restrained (%.2g of its yield strength)",
+                     dt, ps, q);
+                setf(a->reason, sizeof a->reason,
+                     "%s heats '%s' enough for its expansion to matter; Structures is off.",
+                     heat->p->name, a->object);
+                setf(a->action, sizeof a->action, "Turn on Structures");
                 order_key(q, a->key);
                 break;
             }
@@ -739,20 +754,20 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
             if (!a) {
                 return;
             }
-            snprintf(a->module_kind, sizeof a->module_kind, "heat");
-            snprintf(a->from, sizeof a->from, "%s.loss_density", em ? em->p->name : "em");
-            snprintf(a->object, sizeof a->object, "%s", s->shapes[o].name);
-            snprintf(a->id, sizeof a->id, "suggest:heat@%s", a->object);
-            snprintf(a->title, sizeof a->title, "EM losses heat '%s'", a->object);
-            snprintf(a->measure, sizeof a->measure, "temperature_rise");
+            setf(a->module_kind, sizeof a->module_kind, "heat");
+            setf(a->from, sizeof a->from, "%s.loss_density", em ? em->p->name : "em");
+            setf(a->object, sizeof a->object, "%s", s->shapes[o].name);
+            setf(a->id, sizeof a->id, "suggest:heat@%s", a->object);
+            setf(a->title, sizeof a->title, "EM losses heat '%s'", a->object);
+            setf(a->measure, sizeof a->measure, "temperature_rise");
             a->value = dt;
             a->power = p;
             rise_words(c, p, dt, a->object, a->estimate, sizeof a->estimate);
-            snprintf(a->reason, sizeof a->reason,
-                     "The field deposits power in '%s', a lossy material with thermal "
-                     "properties; Heat is off, so its temperature is not followed.",
-                     a->object);
-            snprintf(a->action, sizeof a->action, "Turn on Heat");
+            setf(a->reason, sizeof a->reason,
+                 "The field deposits power in '%s', a lossy material with thermal "
+                 "properties; Heat is off, so its temperature is not followed.",
+                 a->object);
+            setf(a->action, sizeof a->action, "Turn on Heat");
             order_key(dt, a->key);
         }
         const double pb = beam_power(s);
@@ -794,20 +809,20 @@ static void advise(const Ctx *c, HemAdviceReport *r) {
             if (!a) {
                 return;
             }
-            snprintf(a->module_kind, sizeof a->module_kind, "heat");
-            snprintf(a->from, sizeof a->from, "%s.wall_heat", pa ? pa->p->name : "particles");
-            snprintf(a->object, sizeof a->object, "%s", s->shapes[o].name);
-            snprintf(a->id, sizeof a->id, "suggest:heat@%s", a->object);
-            snprintf(a->title, sizeof a->title, "The beam heats '%s'", a->object);
-            snprintf(a->measure, sizeof a->measure, "temperature_rise");
+            setf(a->module_kind, sizeof a->module_kind, "heat");
+            setf(a->from, sizeof a->from, "%s.wall_heat", pa ? pa->p->name : "particles");
+            setf(a->object, sizeof a->object, "%s", s->shapes[o].name);
+            setf(a->id, sizeof a->id, "suggest:heat@%s", a->object);
+            setf(a->title, sizeof a->title, "The beam heats '%s'", a->object);
+            setf(a->measure, sizeof a->measure, "temperature_rise");
             a->value = dt;
             a->power = pb;
             rise_words(c, pb, dt, a->object, a->estimate, sizeof a->estimate);
-            snprintf(a->reason, sizeof a->reason,
-                     "The particle beam lands on '%s', which has thermal properties; Heat is "
-                     "off, so its temperature is not followed.",
-                     a->object);
-            snprintf(a->action, sizeof a->action, "Turn on Heat");
+            setf(a->reason, sizeof a->reason,
+                 "The particle beam lands on '%s', which has thermal properties; Heat is "
+                 "off, so its temperature is not followed.",
+                 a->object);
+            setf(a->action, sizeof a->action, "Turn on Heat");
             order_key(dt, a->key);
         }
     }
@@ -1027,6 +1042,7 @@ int hem_advice_run_calls(HemScene *s, const cJSON *calls, char *err, size_t n) {
         cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version", cJSON_CreateNumber(2));
         char *out = cJSON_PrintUnformatted(doc);
         HemScene t;
+        memset(&t, 0, sizeof t);
         rc = out && hem_scene_parse_json(out, &t, err, n) == 0 ? 0 : -1;
         cJSON_free(out);
         if (rc == 0) {
