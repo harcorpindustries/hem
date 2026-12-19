@@ -333,7 +333,7 @@ static void test_after_steps(void) {
     world_case("temperature past boiling", heat, t_boil, 1, boil, 2);
 
     const char *fl = "{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"r\",\"device\":\"cpu\","
-                     "\"thermal\":\"boussinesq\",\"velocity_scale\":1}";
+                     "\"thermal\":\"boussinesq\",\"velocity_scale\":0.05}";
     const double c = air_c(293.15);
     const char *mach[] = {"fluid.low_mach"}, *bous[] = {"fluid.boussinesq"};
     Set f_in[] = {{"fl.u", 0, 0.29 * c}, {"fl.T", 0, 293.15 * 1.09}};
