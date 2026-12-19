@@ -114,6 +114,15 @@ yet.
 - There is one history per document. The app, MCP and scripts all record steps in it, and
   `batch` records several operators as one step.
 
+## Identity
+
+Design items get a stable id beside their name (`hem_doc_mint_id`): 16 hex digits from the
+document's seed and counter (`ids`), unique in the document and, with a random seed per
+document, across copies edited apart. References between design items are stored by id, so a
+rename changes one key. Paths accept an id wherever they accept a name. The scene keeps the
+design sections the solvers do not read in `HemScene.design` (`src/scene/scene_design.c`), so
+a document round-trips through the struct, the app's history and `.hem` files unchanged.
+
 ## One selection
 
 A selection is a list of **property paths** into the document (`objects/plate`,
