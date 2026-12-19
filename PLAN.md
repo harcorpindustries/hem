@@ -621,9 +621,11 @@ The 3D view's navigation, as the user approved it for v1.13:
   grid and every view keep X, Y and Z right-handed.
 
 Later, each as its own step: move, rotate and scale handles with snapping; a measure tool
-(distance and angle); fly and walk navigation for the world layer (Phase 7). Not planned: pie
-menus and dense shortcut schemes, since they are hard to discover and hard to use with a
-keyboard or a screen reader.
+(distance and angle); fly and walk navigation for the world layer (Phase 7). Pie menus come
+only as an **optional** mode, off by default (owner decision, 2026-12-19): every pie item is
+also in the normal menus, the command search and on the keyboard, and the pie menus themselves
+are keyboard-navigable and named for screen readers. Dense shortcut schemes stay not planned,
+since they are hard to discover and hard to use with a keyboard or a screen reader.
 
 Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as each item is built.
 
@@ -689,11 +691,10 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
    customisable keymaps saved per person, and an optional keymap that follows common industry
    conventions.
 
-   *Open decision (owner), not planned work:* radial ("pie") menus are "Not planned" in Phase
-   12.1 for accessibility, and that decision stands. The design-suite breadth target (Part C)
-   would need them as an **optional** mode, off by default, with every entry also in the normal
-   menus, the command palette and the accessibility tree. The owner keeps or changes the 12.1
-   decision; until then nothing here is built.
+   **Pie menus** as an **optional** mode, off by default (owner decision, Phase 12.1), with
+   accessible alternatives always present: every pie item is also in the normal menus, the
+   command search and on the keyboard, and the pie menus themselves are keyboard-navigable and
+   named for screen readers.
 10. **Charts and probes to explore.** Every chart (probe traces, S-parameters, spectra,
     far-field plots) zooms with scroll or pinch, pans by dragging, box-zooms with a modifier and
     resets on double-click; hover shows exact values with units; clicks drop markers, and two
