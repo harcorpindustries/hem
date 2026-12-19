@@ -262,7 +262,7 @@ try:
         pan = st.get("panels", {})
         check(pan.get("presets") == ["Simulate", "Model", "Results"],
               "the presets offered: %s" % pan.get("presets"))
-        scene0 = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        scene0 = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                             sort_keys=True)
         undo0 = st.get("can_undo")
         res, _, _ = call("app_control", {"action": "layout", "preset": "Results"})
@@ -275,7 +275,7 @@ try:
         st = status()
         check(st.get("view", {}).get("mode") == "3d" and
               st.get("panels", {}).get("side_tab") == "tools", "Model: 3D and the Tools tab")
-        scene1 = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        scene1 = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                             sort_keys=True)
         check(scene0 == scene1 and st.get("can_undo") == undo0,
               "a preset changes no document data and adds no undo step")
