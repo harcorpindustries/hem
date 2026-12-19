@@ -5,8 +5,9 @@
 // A: the particle state, structure of arrays over `cap` slots:
 //    x [3 cap] | v [3 cap] | species [cap] (u32 bits) | id [cap] (u32 bits)
 // B: the same layout, the target of the gather (the host swaps A and B after it)
-// C: the model: a header (below), then the carrier velocity [3 ncell], the gravity [3 ncell]
-//    and the deposits [10 ncell]
+// C: the model: a header (below), then the carrier velocity [3 ncell], the gravity [3 ncell],
+//    the deposits [10 ncell], the carrier density [ncell], the impulse on the carrier summed over
+//    the window [3 ncell] and each particle's drag impulse of the step [3 cap]
 // U: integer work: keys, vals, keys2, vals2, flags [cap each], cell ranges [ncell + 3],
 //    counters (held, dropped, removed per species), then the scan's scratch
 //
@@ -47,8 +48,20 @@ const H_CARRIER: u32 = 57u;
 const H_GRAVITY: u32 = 58u;
 const H_DEPOSIT: u32 = 59u;
 const H_NSPECIES: u32 = 60u;
+// droplets (16 each): drag law, material density, diameter, Stokes relaxation time
+const H_DRAG: u32 = 64u;
+const H_RHOP: u32 = 80u;
+const H_DIAM: u32 = 96u;
+const H_TAUS: u32 = 112u;
+const H_RHOF: u32 = 128u; // carrier density and viscosity (no field)
+const H_MUF: u32 = 129u;
+const H_CRHO: u32 = 130u;
+const H_FACC: u32 = 131u;
+const H_IMP: u32 = 132u;
 
 const TRACER: u32 = 0u;
+const DROPLET: u32 = 2u;
+const DRAG_STOKES: u32 = 1u;
 const ABSORB: u32 = 0u;
 const REFLECT: u32 = 1u;
 const PERIODIC: u32 = 2u;
@@ -208,6 +221,40 @@ fn sample(off: u32, x: vec3<f32>) -> vec3<f32> {
     return out;
 }
 
+// a scalar field at x (pt_sample1)
+fn sample1(off: u32, x: vec3<f32>) -> f32 {
+    let n = vec3<u32>(P.nx, P.ny, P.nz);
+    let ax = axis_cells(x.x, P.ga.x, n.x);
+    let ay = axis_cells(x.y, P.ga.y, n.y);
+    let az = axis_cells(x.z, P.ga.z, n.z);
+    let i0 = vec3<u32>(bitcast<u32>(ax.x), bitcast<u32>(ay.x), bitcast<u32>(az.x));
+    let i1 = vec3<u32>(bitcast<u32>(ax.y), bitcast<u32>(ay.y), bitcast<u32>(az.y));
+    let t = vec3<f32>(ax.z, ay.z, az.z);
+    var out = 0.0;
+    for (var e = 0u; e < 8u; e++) {
+        let ii = select(i0.x, i1.x, (e & 1u) != 0u);
+        let jj = select(i0.y, i1.y, (e & 2u) != 0u);
+        let kk = select(i0.z, i1.z, (e & 4u) != 0u);
+        let wx = select(1.0 - t.x, t.x, (e & 1u) != 0u);
+        let wy = select(1.0 - t.y, t.y, (e & 2u) != 0u);
+        let wz = select(1.0 - t.z, t.z, (e & 4u) != 0u);
+        let wt = wx * wy * wz;
+        out = out + wt * C[off + ii + n.x * (jj + n.y * kk)];
+    }
+    return out;
+}
+
+// the drag factor Cd Re / 24 (pt_drag_factor)
+fn drag_factor(law: u32, re: f32) -> f32 {
+    if (law == DRAG_STOKES || !(re > 0.0)) {
+        return 1.0;
+    }
+    if (re > 1000.0) {
+        return re * (0.44 / 24.0);
+    }
+    return 1.0 + 0.15 * pow(re, 0.687);
+}
+
 fn gravity_at(x: vec3<f32>) -> vec3<f32> {
     if ((P.u1 & 2u) != 0u) {
         return sample(hdr(H_GRAVITY), x);
@@ -280,7 +327,40 @@ fn pt_push(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     let dt = P.ga.w;
     let half = 0.5 * P.ga.w;
     let sp = species_of(i);
-    if (hdr(H_METHOD + sp) == TRACER) {
+    var imp = vec3<f32>(0.0, 0.0, 0.0);
+    let method = hdr(H_METHOD + sp);
+    if (method == DROPLET) {
+        // the exact exponential relaxation over the step (pt_droplet_step)
+        var u = vec3<f32>(0.0, 0.0, 0.0);
+        if ((P.u1 & 1u) != 0u) {
+            u = sample(hdr(H_CARRIER), x);
+        }
+        var rf = C[H_RHOF];
+        if ((P.u1 & 8u) != 0u) {
+            rf = sample1(hdr(H_CRHO), x);
+        }
+        let g = gravity_at(x);
+        let r = u - v;
+        let r2 = r.x * r.x + r.y * r.y + r.z * r.z;
+        let re = rf * sqrt(r2) * C[H_DIAM + sp] / C[H_MUF];
+        let tau = C[H_TAUS + sp] / drag_factor(hdr(H_DRAG + sp), re);
+        let b = 1.0 - rf / C[H_RHOP + sp];
+        let h = dt / tau;
+        let e = exp(-h);
+        var om = 1.0 - e;
+        if (h < 0.1) {
+            om = h * (1.0 - h * 0.5 * (1.0 - h * (1.0 / 3.0) * (1.0 - h * 0.25 *
+                 (1.0 - h * 0.2 * (1.0 - h * (1.0 / 6.0))))));
+        }
+        let tom = tau * om;
+        let gb = b * g;
+        let wv = u + tau * gb;
+        let d0 = v - wv;
+        let vn = wv + d0 * e;
+        x = x + dt * wv + d0 * tom;
+        imp = C[H_MASS + sp] * ((vn - v) - gb * dt);
+        v = vn;
+    } else if (method == TRACER) {
         if ((P.u1 & 1u) != 0u) {
             let u1 = sample(hdr(H_CARRIER), x);
             let xm = x + half * u1;
@@ -303,6 +383,11 @@ fn pt_push(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     x = vec3<f32>(wx.x, wy.x, wz.x);
     v = vec3<f32>(wx.y, wy.y, wz.y);
     set_xv(i, x, v);
+    let ib = hdr(H_IMP);
+    let c = cap();
+    C[ib + i] = imp.x;
+    C[ib + c + i] = imp.y;
+    C[ib + 2u * c + i] = imp.z;
     if (wx.z != 0.0 || wy.z != 0.0 || wz.z != 0.0) {
         U[keys + i] = ncell;
         return;
@@ -452,4 +537,30 @@ fn pt_rand(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     U[4u * i + 1u] = r.y;
     U[4u * i + 2u] = r.z;
     U[4u * i + 3u] = r.w;
+}
+
+// The reaction on the carrier: per cell, minus the drag impulses of the particles that ended the
+// step in it, summed in the sorted order (vals: the index before the sort), added to the sum of
+// the window (pt_cpu_force)
+@compute @workgroup_size(256)
+fn pt_force(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+            @builtin(local_invocation_index) li: u32) {
+    let cell = flat_id(wg, nw, li);
+    let ncell = hdr(H_NCELL);
+    if (cell >= ncell) {
+        return;
+    }
+    let r = hdr(H_RANGES);
+    let vals = hdr(H_VALS);
+    let ib = hdr(H_IMP);
+    let c = cap();
+    var sum = vec3<f32>(0.0, 0.0, 0.0);
+    for (var i = U[r + cell]; i < U[r + cell + 1u]; i++) {
+        let j = U[vals + i];
+        sum = sum + vec3<f32>(C[ib + j], C[ib + c + j], C[ib + 2u * c + j]);
+    }
+    let fa = hdr(H_FACC);
+    C[fa + cell] = C[fa + cell] - sum.x;
+    C[fa + ncell + cell] = C[fa + ncell + cell] - sum.y;
+    C[fa + 2u * ncell + cell] = C[fa + 2u * ncell + cell] - sum.z;
 }

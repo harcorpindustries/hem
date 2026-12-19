@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "name": "Droplets: a water spray in a duct of air",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "environment": {
+    "gravity": { "model": "uniform", "vector": [0, 0, -9.80665] },
+    "ambient": { "pressure": 101325, "temperature": 293.15 }
+  },
+  "world": { "window": 0.02, "end_time": 1 },
+  "regions": [ { "name": "duct", "min": [0, 0, 0], "max": [1, 0.2, 0.3], "cell": 0.02 } ],
+  "physics": [
+    { "name": "air", "kind": "fluid", "region": "duct", "turbulence": "wale",
+      "velocity_scale": 2,
+      "boundaries": [
+        { "where": "xmin", "type": "velocity", "velocity": [2, 0, 0], "ramp_time": 0.1 },
+        { "where": "xmax", "type": "outflow" },
+        { "where": "ymin", "type": "periodic" },
+        { "where": "ymax", "type": "periodic" },
+        { "where": "zmin", "type": "wall" },
+        { "where": "zmax", "type": "wall" }
+      ] },
+    { "name": "spray", "kind": "lagrangian", "region": "duct", "gravity": "environment",
+      "time_step": 0.001, "seed": 3, "record_interval": 0.02, "max_particles": 40000,
+      "species": [
+        { "name": "fine", "method": "droplet", "drag": "schiller_naumann", "density": 998.2,
+          "diameter": 3e-5, "weight": 1000 },
+        { "name": "coarse", "method": "droplet", "drag": "schiller_naumann", "density": 998.2,
+          "diameter": 3e-4, "weight": 10 } ],
+      "sources": [
+        { "name": "nozzle", "species": "fine", "min": [0.08, 0.09, 0.24], "max": [0.1, 0.11, 0.26],
+          "rate": 15000, "velocity": [3, 0, -1], "velocity_spread": [0.5, 0.5, 0.5] },
+        { "name": "nozzle", "species": "coarse", "min": [0.08, 0.09, 0.24],
+          "max": [0.1, 0.11, 0.26], "rate": 5000, "velocity": [3, 0, -1],
+          "velocity_spread": [0.5, 0.5, 0.5] } ],
+      "boundaries": [ { "where": "all", "type": "reflect" },
+                      { "where": "ymin", "type": "periodic" },
+                      { "where": "ymax", "type": "periodic" },
+                      { "where": "zmin", "type": "absorb" },
+                      { "where": "xmax", "type": "absorb" } ] }
+  ],
+  "couplings": [
+    { "from": "air.u", "to": "spray.carrier_velocity", "kind": "direct", "transfer": "trilinear" },
+    { "from": "air.rho", "to": "spray.carrier_density", "kind": "direct",
+      "transfer": "trilinear" },
+    { "from": "spray.force_density", "to": "air.force_density", "kind": "direct",
+      "transfer": "conservative" }
+  ]
+}
