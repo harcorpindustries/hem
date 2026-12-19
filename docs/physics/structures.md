@@ -233,7 +233,7 @@ lowest six modes of a clamped steel plate).
   re-entrant corners of staircase geometry are singular and grow with refinement, so read
   stresses a cell or two away from them.
 - Linear elasticity, small strains, isotropic materials; plasticity and fracture come later
-  (Phase 6, material point method). The yield strength is reported against, not acted on.
+  (Phase 6, material point method ([Sulsky et al. 1994](../standards.md#mpm))). The yield strength is reported against, not acted on.
 - Staircase geometry: surfaces follow cell faces. A free surface by the vacuum formulation is
   first order for surfaces that are not planar; resolve the shortest shear (or Rayleigh)
   wavelength of interest with 15 cells or more along a free surface, 10 inside a body.

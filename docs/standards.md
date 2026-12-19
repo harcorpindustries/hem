@@ -362,6 +362,149 @@ Rules:
 - **Terms:** Child–Langmuir, Child-Langmuir, space-charge-limited
 - **Cite as:** Child 1911, Langmuir 1913
 
+<a id="philox"></a>
+
+### Counter-based random numbers (Philox)
+
+- **Standard:** no formal standard. J. K. Salmon, M. A. Moraes, R. O. Dror and D. E. Shaw, "Parallel random numbers: as easy as 1, 2, 3", Proc. SC11, ACM (2011).
+- **Edition:** 2011 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A random-number generator with no state: a counter and a key go through a fixed number of rounds of a bijection and give random words, so any thread can make the words of any (counter, key) and a run is reproducible whatever the thread count.
+- **Terms:** Philox, Philox4x32-10, counter-based random numbers
+- **Cite as:** Salmon et al. 2011
+
+<a id="mcc"></a>
+
+### Monte Carlo collisions (null-collision method)
+
+- **Standard:** no formal standard. C. K. Birdsall, "Particle-in-cell charged-particle simulations, plus Monte Carlo collisions with neutral atoms, PIC-MCC", IEEE Trans. Plasma Sci. 19(2), 65–85 (1991); V. Vahedi and M. Surendra, "A Monte Carlo collision model for the particle-in-cell method: applications to argon and oxygen discharges", Comput. Phys. Commun. 87, 179–198 (1995).
+- **Edition:** 1991 and 1995 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Charged macro-particles collide with a background gas at random: each step a particle collides with probability 1 − exp(−ν_max Δt) for the largest total collision frequency, and the process is picked by its share of ν_max (the rest is a null collision), so the cross-sections set the rates exactly without checking every particle against every process.
+- **Terms:** Monte Carlo collisions, MCC, PIC-MCC, null collision, null-collision
+- **Cite as:** Vahedi and Surendra 1995
+
+<a id="lxcat"></a>
+
+### LXCat cross-section data
+
+- **Standard:** no formal standard. L. C. Pitchford et al., "LXCat: an open-access, web-based platform for data needed for modeling low temperature plasmas", Plasma Process. Polym. 14, 1600098 (2017); E. Carbone et al., "Data needs for modeling low-temperature non-equilibrium plasmas: the LXCat project, history, perspectives and a tutorial", Atoms 9(1), 16 (2021).
+- **Edition:** 2017 and 2021 papers; the text download format of the LXCat site (<https://www.lxcat.net>)
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A community database of electron and ion scattering cross-sections and swarm data for low-temperature plasmas, each database kept by its contributors under its own terms of use, with a plain-text format of blocks (ELASTIC, EFFECTIVE, EXCITATION, IONIZATION, ATTACHMENT) of energy and cross-section pairs.
+- **Terms:** LXCat
+- **Cite as:** Pitchford et al. 2017
+
+<a id="paschen"></a>
+
+### Paschen's law and Townsend breakdown
+
+- **Standard:** no formal standard. F. Paschen, "Ueber die zum Funkenübergang in Luft, Wasserstoff und Kohlensäure bei verschiedenen Drucken erforderliche Potentialdifferenz", Ann. Phys. 273(5), 69–96 (1889); M. A. Lieberman and A. J. Lichtenberg, *Principles of Plasma Discharges and Materials Processing*, 2nd ed., Wiley (2005), section 14.3; Yu. P. Raizer, *Gas Discharge Physics*, Springer (1991), chapter 7.
+- **Edition:** 1889 paper; 2005 and 1991 books
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The breakdown voltage of a gas gap between parallel electrodes depends on the product of pressure and gap, V_b = B p d / ln(A p d / ln(1 + 1/γ)), from the Townsend ionisation coefficient α/p = A exp(−B p / E) and the secondary emission yield γ of the cathode; the curve has a minimum (the Paschen minimum).
+- **Terms:** Paschen, Paschen curve, Paschen's law, Townsend breakdown, Townsend coefficient
+- **Cite as:** Paschen 1889, Lieberman and Lichtenberg 2005
+
+<a id="dem"></a>
+
+### Discrete element method (DEM)
+
+- **Standard:** no formal standard. P. A. Cundall and O. D. L. Strack, "A discrete numerical model for granular assemblies", Géotechnique 29(1), 47–65 (1979); contact force laws after H. Hertz (1882), R. D. Mindlin and H. Deresiewicz (1953) and L. E. Silbert et al., Phys. Rev. E 64, 051302 (2001).
+- **Edition:** 1979 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Granular material as many rigid grains that touch through soft contacts: each contact pushes the grains apart with a force from their overlap (Hertz) and damping, resists sliding with friction (Mindlin, Coulomb) and rolling with a rolling resistance, and the grains move by Newton's laws.
+- **Terms:** DEM, discrete element method, discrete element
+- **Cite as:** Cundall and Strack 1979
+
+<a id="angle-of-repose"></a>
+
+### Angle of repose
+
+- **Standard:** ISO 4324, *Surface active agents—Powders and granules—Measurement of the angle of repose*
+- **Edition:** ISO 4324:1977 (reviewed and confirmed 2024)
+- **Status:** current (confirmed)
+- **Last checked:** 2026-12-19
+- **Clause:** the fixed-funnel method
+- **Definition:** The angle to the horizontal of the side of a cone of a powder or granules poured through a funnel at a fixed height onto a flat base, measured from the cone's height and base diameter.
+- **Terms:** angle of repose
+- **Cite as:** ISO 4324:1977
+
+<a id="sph"></a>
+
+### Smoothed particle hydrodynamics (SPH)
+
+- **Standard:** no formal standard. Robert A. Gingold and Joseph J. Monaghan, Mon. Not. R. Astron. Soc. 181, 375–389 (1977); L. B. Lucy, Astron. J. 82, 1013–1024 (1977); Joseph J. Monaghan, "Smoothed particle hydrodynamics", Rep. Prog. Phys. 68, 1703–1759 (2005); H. Wendland, Adv. Comput. Math. 4, 389–396 (1995) for the kernel.
+- **Edition:** 2005 review
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A fluid as particles that carry mass and velocity; density, pressure forces and viscosity at a particle are sums over its neighbours weighted by a smoothing kernel, so free surfaces, splashes and breaking waves need no mesh.
+- **Terms:** SPH, smoothed particle hydrodynamics, WCSPH
+- **Cite as:** Monaghan 2005
+
+<a id="dam-break"></a>
+
+### Dam break (collapse of a liquid column)
+
+- **Standard:** no formal standard. J. C. Martin and W. J. Moyce, "Part IV. An experimental study of the collapse of liquid columns on a rigid horizontal plane", Phil. Trans. R. Soc. Lond. A 244, 312–324 (1952).
+- **Edition:** 1952 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A column of water of width a and height 2a (or other ratios) released at rest on a dry floor: the position of the surge front against time, in units of a and (a/g)^½, is the measured reference for free-surface flow solvers.
+- **Terms:** dam break, dam-break, Martin and Moyce
+- **Cite as:** Martin and Moyce 1952
+
+<a id="mpm"></a>
+
+### Material point method (MPM)
+
+- **Standard:** no formal standard. D. Sulsky, Z. Chen and H. L. Schreyer, "A particle method for history-dependent materials", Comput. Methods Appl. Mech. Eng. 118, 179–196 (1994); C. Jiang et al., "The affine particle-in-cell method", ACM Trans. Graph. 34(4), 51 (2015); Y. Hu et al., "A moving least squares material point method with displacement discontinuity and two-way rigid body coupling", ACM Trans. Graph. 37(4), 150 (2018); A. Stomakhin et al., "A material point method for snow simulation", ACM Trans. Graph. 32(4), 102 (2013); G. Klár et al., "Drucker-Prager elastoplasticity for sand animation", ACM Trans. Graph. 35(4), 103 (2016).
+- **Edition:** 1994 to 2018 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A continuum as material points that carry mass, velocity, deformation gradient and history; each step moves their momentum to a background grid, solves the momentum equation there, and moves the grid's velocity back to update the points, so very large deformation, fracture and flow of solids (snow, soil, sand) need no remeshing.
+- **Terms:** MPM, material point method, APIC, MLS-MPM, Drucker-Prager, Drucker–Prager
+- **Cite as:** Sulsky et al. 1994
+
+<a id="column-collapse"></a>
+
+### Granular column collapse
+
+- **Standard:** no formal standard. G. Lube, H. E. Huppert, R. S. J. Sparks and M. A. Hallworth, "Axisymmetric collapses of granular columns", J. Fluid Mech. 508, 175–199 (2004); G. Lube et al., "Collapses of two-dimensional granular columns", Phys. Rev. E 72, 041301 (2005); E. Lajeunesse, A. Mangeney-Castelnau and J. P. Vilotte, "Spreading of a granular mass on a horizontal plane", Phys. Fluids 16, 2371–2381 (2004).
+- **Edition:** 2004 and 2005 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A column of dry grains of height H and width (or radius) L released on a rough floor spreads to a final run-out and height that depend, in the experiments, almost only on the aspect ratio a = H/L (for a plane column, run-out ≈ 1.2 a L for a < 1.8 and ≈ 1.9 a^{2/3} L above).
+- **Terms:** column collapse, granular column collapse, sand column collapse
+- **Cite as:** Lube et al. 2005
+
+<a id="stokes-drag"></a>
+
+### Stokes drag and drag correlations
+
+- **Standard:** no formal standard. George G. Stokes, "On the effect of the internal friction of fluids on the motion of pendulums", Trans. Camb. Phil. Soc. 9, 8–106 (1851); L. Schiller and A. Naumann, "Über die grundlegenden Berechnungen bei der Schwerkraftaufbereitung", Z. Ver. Dtsch. Ing. 77, 318–320 (1933); C. T. Crowe, J. D. Schwarzkopf, M. Sommerfeld and Y. Tsuji, *Multiphase Flows with Droplets and Particles*, 2nd ed., CRC Press (2011).
+- **Edition:** 1851 and 1933 papers; 2011 book
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The drag on a small sphere at low Reynolds number is F = 3π μ d (u − v); it settles at the terminal velocity v_t = (ρ_p − ρ_f) g d² / (18 μ) after the relaxation time τ_p = ρ_p d² / (18 μ). Above Re ≈ 1 the Schiller–Naumann factor 1 + 0.15 Re^0.687 corrects it up to Re ≈ 1000.
+- **Terms:** Stokes drag, Stokes settling, Schiller–Naumann, Schiller-Naumann, terminal velocity
+- **Cite as:** Stokes 1851, Schiller and Naumann 1933
+
 ## Verification, validation and uncertainty
 
 <a id="vv-20"></a>
