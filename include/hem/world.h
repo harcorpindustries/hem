@@ -188,8 +188,13 @@ HEM_API int hem_world_step(HemWorld *w, double dt);
 HEM_API double hem_world_time(const HemWorld *w);
 
 HEM_API int hem_world_field_count(const HemWorld *w);
-/** Field index by "module.field", or -1. */
+/** Field index by "module.field", or -1. The field part may also be the name of a catalogue
+ *  quantity the module has a port for ("heat.temperature" finds heat.T; docs/world.md, "Field
+ *  catalogue"); a coupling's ends are resolved the same way. */
 HEM_API int hem_world_find_field(const HemWorld *w, const char *name);
+/** The catalogue quantity a field carries ("temperature", "heat_source_density", ...), or ""
+ *  when its module declares none (a module outside the built-in kinds). */
+HEM_API const char *hem_world_field_quantity(const HemWorld *w, int field);
 HEM_API int hem_world_field_info(const HemWorld *w, int field, HemFieldInfo *out);
 /** The CPU copy of a field (components one after another, x fastest), or NULL. */
 HEM_API float *hem_world_field_data(HemWorld *w, int field);

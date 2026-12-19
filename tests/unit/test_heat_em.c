@@ -69,8 +69,9 @@ static double cabs2(Cx a) {
     return a.re * a.re + a.im * a.im;
 }
 
-/* Fraction of a normally incident plane wave a slab absorbs (exp(+j w t), vacuum both sides). */
-static double absorbed_fraction(double f, double eps_r, double sigma, double d) {
+/* Reflection and transmission coefficients of a slab for a normally incident plane wave
+ * (exp(+j w t), vacuum both sides). */
+static void slab_rt(double f, double eps_r, double sigma, double d, Cx *r_out, Cx *t_out) {
     const double eps0 = 1.0 / (k_mu0 * k_c0 * k_c0);
     const double w = 2.0 * k_pi * f;
     const Cx n = csqrt_(cx(eps_r, -sigma / (w * eps0)));
@@ -82,9 +83,24 @@ static double absorbed_fraction(double f, double eps_r, double sigma, double d) 
     const Cx kd = cmul(n, cx(0.0, -w / k_c0 * d)); /* -j n k0 d */
     const Cx ph = cexp_(kd), ph2 = cmul(ph, ph);
     const Cx den = cadd(one, cmul(cmul(r12, r23), ph2));
-    const Cx r = cdiv(cadd(r12, cmul(r23, ph2)), den);
-    const Cx t = cdiv(cmul(cmul(t12, t23), ph), den);
+    *r_out = cdiv(cadd(r12, cmul(r23, ph2)), den);
+    *t_out = cdiv(cmul(cmul(t12, t23), ph), den);
+}
+
+/* Fraction of a normally incident plane wave a slab absorbs. */
+static double absorbed_fraction(double f, double eps_r, double sigma, double d) {
+    Cx r, t;
+    slab_rt(f, eps_r, sigma, d, &r, &t);
     return 1.0 - cabs2(r) - cabs2(t);
+}
+
+/* |E| of incident plus reflected wave at z in front of the slab face z0 (incident amplitude 1). */
+static double standing_wave(double f, double z, double z0) {
+    Cx r, t;
+    slab_rt(f, EPS_R, SIGMA, THICK, &r, &t);
+    const double k = 2.0 * k_pi * f / k_c0;
+    /* E = e^{-jk(z - z0)} + r e^{+jk(z - z0)}: |E| = |1 + r e^{2jk(z - z0)}| */
+    return sqrt(cabs2(cadd(cx(1.0, 0.0), cmul(r, cexp_(cx(0.0, 2.0 * k * (z - z0)))))));
 }
 
 /* The slab scene: x, y periodic (an infinite plane wave), z in CPML; the slab spans x and y. */
@@ -123,6 +139,11 @@ static int find_module(HemWorld *w, const char *name) {
         }
     }
     return -1;
+}
+
+static double er_power_now(HemWorld *w, int em) {
+    HemEmReport r;
+    return hem_em_module_report(w, em, &r) == 0 ? r.power : NAN;
 }
 
 static void test_microwave_slab(void) {
@@ -169,6 +190,55 @@ static void test_microwave_slab(void) {
     printf("  slab: mean temperature rise %.6f K after %g s, analytic %.6f K (%.2e)\n", rise, t,
            rise_want, (rise - rise_want) / rise_want);
     CHECK(fabs(rise - rise_want) < 0.03 * rise_want);
+    /* the RMS electric field in front of the slab against the standing wave of the incident and
+     * reflected waves: each cell holds the mean of E_x^2 over its four x edges, two at the
+     * cell's lower z face and two at its upper */
+    const int fe = hem_world_find_field(w, "em.e_rms");
+    const int fj = hem_world_find_field(w, "em.j_rms");
+    CHECK(fe >= 0 && fj >= 0);
+    if (fe >= 0 && fj >= 0) {
+        const float *erms = hem_world_field_data(w, fe);
+        const float *jr = hem_world_field_data(w, fj);
+        HemFieldInfo fi;
+        hem_world_field_info(w, fe, &fi);
+        const HemGridSpec *g = hem_world_region_grid(w, fi.region);
+        const size_t nc = (size_t)g->n[0] * g->n[1] * g->n[2];
+        double worst = 0.0, worst_z = 0.0, cross = 0.0;
+        int compared = 0;
+        for (unsigned k = 0; k < g->n[2]; ++k) {
+            const double z = g->origin[2] + (k + 0.5) * g->cell[2];
+            if (z < 0.035 || z > 0.055) {
+                continue;
+            }
+            const size_t q = (size_t)1 + g->n[0] * (1 + (size_t)g->n[1] * k);
+            const double a = standing_wave(F0, z - 0.5 * g->cell[2], 0.06);
+            const double b = standing_wave(F0, z + 0.5 * g->cell[2], 0.06);
+            const double want_rms = e0 * sqrt(0.25 * (a * a + b * b));
+            const double rel_e = fabs(erms[q] - want_rms) / want_rms;
+            if (rel_e > worst) {
+                worst = rel_e;
+                worst_z = z;
+            }
+            cross = fmax(cross, fmax(erms[nc + q], erms[2 * nc + q]) / want_rms);
+            CHECK(jr[q] == 0.0f); /* vacuum carries no current */
+            ++compared;
+        }
+        printf("  slab: RMS E_x in front of the slab against the standing wave at %d cells: "
+               "largest difference %.2e (z = %.4f m); E_y, E_z at most %.1e of it\n",
+               compared, worst, worst_z, cross);
+        CHECK(compared >= 15);
+        CHECK(worst < 0.03);
+        CHECK(cross < 1e-3);
+        /* inside the slab the loss current is sigma E: J_x^2 / sigma summed over the slab is
+         * the absorbed power, within the edge-to-cell averaging */
+        double pj = 0.0;
+        for (size_t q = 0; q < nc; ++q) {
+            pj += (double)jr[q] * jr[q] / SIGMA * g->cell[0] * g->cell[1] * g->cell[2];
+        }
+        printf("  slab: sum of J_rms^2 / sigma over the slab %.6g W, absorbed %.6g W (%.2e)\n", pj,
+               er_power_now(w, em), (pj - er_power_now(w, em)) / er_power_now(w, em));
+        CHECK(fabs(pj - er_power_now(w, em)) < 0.03 * er_power_now(w, em));
+    }
     hem_world_destroy(w);
 }
 
