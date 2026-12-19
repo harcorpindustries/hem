@@ -330,6 +330,28 @@
 #define HEM_UI_PARTICLE_DOT       1.5f   /* half a particle's dot */
 #define HEM_UI_PARTICLE_LEGEND_W  180.0f /* the particles' energy legend */
 
+/* ---- the Sketch view (DESIGN.md "Sketcher") ------------------------------------------------ */
+#define HEM_UI_SK_STROKE      1.5f           /* sketch curves */
+#define HEM_UI_SK_STROKE_PICK 2.5f           /* picked curves, and the halo of picked points */
+#define HEM_UI_SK_STROKE_GRID 1.0f           /* the grid and the dimension lines */
+#define HEM_UI_SK_POINT       3.5f           /* a point's radius */
+#define HEM_UI_SK_REACH       8.0f           /* how near the pointer picks and snaps */
+#define HEM_UI_SK_DASH        6.0f           /* the dashes of construction geometry */
+#define HEM_UI_SK_GLYPH       18.0f          /* a constraint glyph's chip (height) */
+#define HEM_UI_SK_GLYPH_PAD   4.0f           /* text inside a chip, and chips apart */
+#define HEM_UI_SK_DIM_OFFSET  20.0f          /* a dimension line's distance from what it measures */
+#define HEM_UI_SK_SNAP        6.0f           /* the snap cue's marker (half its size) */
+#define HEM_UI_SK_GRID_MIN    24.0f          /* the grid's least spacing on screen */
+#define HEM_UI_SK_FIT_MARGIN  48.0f          /* room round the sketch when it is fitted */
+#define HEM_UI_SK_DRAG_SLOP   4.0f           /* a press that moves less than this is a click */
+#define HEM_COL_SK_GRID       HEM_COL_GRID3D /* the Sketch view's grid: the 3D view's */
+#define HEM_COL_SK_CHIP       HEM_COL_GIZMO_INK /* the chips behind glyphs and values */
+#define HEM_A_SK_GRID_MINOR   0x29 /* the grid's lines, every fifth line, and its axes */
+#define HEM_A_SK_GRID_MAJOR   0x57
+#define HEM_A_SK_GRID_AXIS    0xD9
+#define HEM_A_SK_CHIP         0xD9 /* a chip's fill */
+#define HEM_A_SK_PREVIEW      0xB3 /* what the tool will add, before the last click */
+
 /* ---- data colours (hem-kept (c): Harc has no data palette; DESIGN.md "Plot traces") -------- */
 #define HEM_COL_NONE        0x000000 /* nothing: the background of text drawn alone (alpha 0) */
 #define HEM_COL_PLOT_WELL   0x0C0F0E /* the wells of the result, sound and flow plots */
@@ -351,16 +373,14 @@
 #define HEM_A3D_GRID_MAJOR 0.34f /* every tenth line */
 #define HEM_A3D_GRID_AXIS  0.85f /* the X and Y axes on it */
 /* the 3D view's object colours, in order */
-#define HEM_OBJECT_COLORS                                                                          \
-    { 0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A }
+#define HEM_OBJECT_COLORS {0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A}
 /* viridis (van der Walt and Smith 2015) at nine stops: the flow view's speed */
 #define HEM_VIRIDIS_STOPS                                                                          \
-    { 0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C, 0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725 }
+    {0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C, 0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725}
 #define HEM_COL_VIRIDIS_LO  0x440154 /* its ends and middle: the Appearance preview's gradient */
 #define HEM_COL_VIRIDIS_MID 0x21918C
 #define HEM_COL_VIRIDIS_HI  0xFDE725
 /* the particles' energy ramp, low to high */
-#define HEM_ENERGY_RAMP                                                                            \
-    { 0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0 }
+#define HEM_ENERGY_RAMP {0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0}
 
 #endif

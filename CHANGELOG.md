@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   constraints and dimensions with conflicting and redundant ones named, the geometry), and the
   design tools ranked by relevance to the selection, with their parameters in the panel
   (DESIGN.md, "Sketcher").
+- The Sketch view (DESIGN.md, "Sketcher"): Edit sketch opens the sketch looking straight at
+  its plane, with a grid, pan and zoom; drawing tools (point, line, polyline, arc, circle,
+  ellipse, spline, rectangle, construction) with snapping whose snaps become constraints;
+  constraint glyphs and dimension lines; picking, dragging points with the solver, keys for
+  every tool and constraint; Finish sketch returns to the previous view. The 3D view draws
+  sketches as curves on their planes. Tests `gui.sketcher` and `gui.agent_sketcher_*`.
 - Tests: `unit.cad_doc` (every operator undoes exactly, a batch is one step, a variable change
   solves only the sketches that use it, the loader's refusals, versions, examples, `.hem` round
   trip, MCP), and the design sets and operators in `unit.option_parity` and

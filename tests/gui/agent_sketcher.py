@@ -1,0 +1,206 @@
+"""The Sketcher through the agent link and the UI tree (PLAN.md C1.7, DESIGN.md "Sketcher").
+
+- op_call (MCP) makes a sketch and draws a rectangle in it on the scene open in the app;
+- through app_ui_act, as a screen reader would: the sketch's row in the Design group, Edit
+  sketch (the Sketch view opens, with its tab), the geometry picked in Properties and the
+  constraint tools that take it (Fix, Length, Length): the sketch is fully defined;
+- a third length, its value set to a wrong expression in its field: over-defined, the conflict
+  named in the scene tree and in the view's description; undo through app_control takes it
+  back; Finish sketch returns to the 3D view;
+- a screenshot of the Sketch view.
+
+usage: agent_sketcher.py HEM_EXE SCENE SCREENSHOT_PNG [SIZE] [SCALE]
+Standard library only. Needs a display (CI: xvfb).
+"""
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+exe, scene_path, shot = sys.argv[1], sys.argv[2], sys.argv[3]
+size = sys.argv[4] if len(sys.argv) > 4 else "1600x900"
+scale = sys.argv[5] if len(sys.argv) > 5 else "1"
+failures = []
+
+
+def check(cond, what):
+    print(("ok   " if cond else "FAIL ") + what, flush=True)
+    if not cond:
+        failures.append(what)
+
+
+token = "sketcher-test-token-0123456789abcdef"
+env = dict(os.environ, HEM_AGENT_TOKEN=token)
+p = subprocess.Popen([exe, scene_path, "--agent-port", "0", "--smoke-test", "1000000",
+                      "--size", size, "--scale", scale, "--view", "3d"],
+                     stderr=subprocess.PIPE, text=True, env=env)
+url = None
+log = []
+
+
+def read_log():
+    global url
+    for line in p.stderr:
+        log.append(line)
+        m = re.search(r"agent link on (http://127\.0\.0\.1:\d+/mcp)", line)
+        if m:
+            url = m.group(1)
+
+
+threading.Thread(target=read_log, daemon=True).start()
+t_end = time.time() + 120
+while url is None and time.time() < t_end and p.poll() is None:
+    time.sleep(0.2)
+check(url is not None, "app logs the link address")
+if url is None:
+    p.kill()
+    print("".join(log[-40:]))
+    sys.exit(1)
+
+next_id = [0]
+
+
+def rpc(method, params=None):
+    next_id[0] += 1
+    body = {"jsonrpc": "2.0", "id": next_id[0], "method": method}
+    if params is not None:
+        body["params"] = params
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Accept", "application/json")
+    req.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        return json.loads(resp.read().decode())
+
+
+def call(name, args):
+    res = rpc("tools/call", {"name": name, "arguments": args})["result"]
+    text = res["content"][0]["text"] if res.get("content") else ""
+    if res.get("isError"):
+        print("  (%s: %s)" % (name, text), flush=True)
+    return res, res.get("structuredContent", {}), text
+
+
+def walk(node):
+    yield node
+    for k in node.get("children", []):
+        yield from walk(k)
+
+
+def tree():
+    res, d, _ = call("app_ui_tree", {"filter": "all", "max_depth": 16, "max_nodes": 2048,
+                                     "include_text": True})
+    return d.get("tree", {}) if not res.get("isError") else {}
+
+
+def find(pred):
+    for n in walk(tree()):
+        if pred(n):
+            return n
+    return None
+
+
+def named(start):
+    return find(lambda n: (n.get("name") or "").strip().startswith(start))
+
+
+def act(node, action="click", value=None):
+    if node is None:
+        return False
+    args = {"id": node["id"], "action": action}
+    if value is not None:
+        args["value"] = value
+    res, _, _ = call("app_ui_act", args)
+    time.sleep(0.2)
+    return not res.get("isError")
+
+
+def view_text():
+    n = find(lambda n: n.get("role") == "image" and n.get("name") == "Sketch view")
+    return (n or {}).get("description", "")
+
+
+def status():
+    d = call("scene_get", {"scene": "app"})[1]
+    for sk in d.get("json", {}).get("sketches", []):
+        if sk.get("name") == "Plate":
+            return sk.get("solve", {}).get("status")
+    return None
+
+
+def pick_and_constrain(entity, tool):
+    check(act(named(entity + " ")), "pick %s in Properties" % entity)
+    check(act(named(tool + "  ")), "the %s tool takes it" % tool)
+
+
+try:
+    r = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                           "clientInfo": {"name": "sketcher-test", "version": "1"}})
+    check(r["result"]["serverInfo"]["name"] == "hem", "initialize")
+    res, d, _ = call("batch", {"scene": "app", "label": "Plate", "calls": [
+        {"op": "sketch.create", "params": {"name": "Plate"}},
+        {"op": "sketch.add_rectangle", "params": {"sketch": "Plate", "corner": [0, 0],
+                                                  "opposite": [0.031, 0.019]}}]})
+    check(not res.get("isError"), "op_call batch: a sketch with a rectangle")
+    check(status() == "under", "the rectangle is under-defined")
+    time.sleep(0.5)
+
+    # Edit sketch, as a screen reader would
+    check(act(named("Plate ")), "the sketch's row in the Design group")
+    check(act(find(lambda n: n.get("role") == "button" and n.get("name") == "Edit sketch")),
+          "Edit sketch")
+    st = call("app_control", {"action": "status"})[1].get("view", {})
+    check(st.get("mode") == "sketch", "the Sketch view is open (%s)" % st.get("mode"))
+    check(named("Sketch") is not None and "4 degrees of freedom" in view_text(),
+          "the view says the sketch has 4 degrees of freedom (%s)" % view_text())
+
+    pick_and_constrain("P1", "Fix")
+    pick_and_constrain("L1", "Length")
+    pick_and_constrain("L2", "Length")
+    check(status() == "well" and "fully defined" in view_text(),
+          "fully defined (%s)" % view_text())
+
+    # a third length, then a wrong value in its field: a conflict, named
+    pick_and_constrain("L3", "Length")
+    check(status() == "over_redundant", "the same length again is redundant")
+    check(act(named("D3 ")), "pick D3 in the constraints list")
+    field = find(lambda n: n.get("role") == "text" and n.get("name") == "Value")
+    check(act(field, "set_value", "25 mm"), "D3's value set to 25 mm in its field")
+    time.sleep(0.3)
+    check(status() == "over_conflicting", "over-defined: conflicting")
+    check("conflict" in view_text(), "the view says so (%s)" % view_text())
+    check(named("Plate  ·  Over-defined: D3 conflicts") is not None or
+          named("Plate  ·  Over-defined:") is not None,
+          "the scene tree names the conflict")
+
+    res, d, _ = call("app_screenshot", {})
+    imgs = [b for b in res.get("content", []) if b.get("type") == "image"]
+    check(len(imgs) == 1, "screenshot returned")
+    if imgs:
+        with open(shot, "wb") as f:
+            f.write(base64.b64decode(imgs[0]["data"]))
+
+    # undo takes the conflict back
+    call("app_control", {"action": "undo"})
+    time.sleep(0.3)
+    check(status() == "over_redundant", "undo: the conflict is gone (%s)" % status())
+
+    check(act(find(lambda n: n.get("role") == "button" and
+                   (n.get("name") or "").startswith("Finish sketch"))), "Finish sketch")
+    st = call("app_control", {"action": "status"})[1].get("view", {})
+    check(st.get("mode") == "3d", "back in the 3D view (%s)" % st.get("mode"))
+except Exception as e:  # report and fail
+    check(False, "exception: %r" % (e,))
+finally:
+    p.kill()
+    p.wait()
+
+print("%d failure(s)" % len(failures))
+if failures:
+    print("".join(log[-40:]))
+    sys.exit(1)

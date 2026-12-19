@@ -12,6 +12,7 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/sketch_view.h"
 #include "app/project_state.h"
 #include "app/recovery.h"
 #include "app/theme.h"
@@ -108,6 +109,7 @@ typedef struct AppArgs {
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
     int focus_toggle_test;     /* --focus-toggle-test: focus mode in and out, every way */
     int gizmo_test;            /* --gizmo-test: the 3D view's gizmo and column, by the pointer */
+    int sketch_test;           /* --sketch-test: the Sketch view, by a scripted pointer */
     int tl_button_check;       /* --timeline-button-check: the focus button always on the bar */
     int fullscreen_test;       /* --fullscreen-test: full screen in and out, frames go on */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
@@ -149,6 +151,10 @@ static void usage(void) {
         "  --gizmo-test          with --smoke-test (at least 80 frames) and --view 3d: click the\n"
         "                        gizmo's ends (and the one already looked from), drag it,\n"
         "                        and the Orthographic button; non-zero if one did not act (CI)\n"
+        "  --sketch-test         with --smoke-test (at least 70 frames): a sketch is made, a\n"
+        "                        scripted pointer draws a rectangle in the Sketch view, it is\n"
+        "                        constrained to fully defined, a conflict is shown and undone;\n"
+        "                        non-zero if a step did not happen (CI)\n"
         "  --focus-toggle-test   with --smoke-test (at least 130 frames): focus on the working\n"
         "                        area and back by its button, the View menu and the shortcut;\n"
         "                        non-zero if the panels did not hide or come back (CI)\n"
@@ -438,6 +444,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->focus_toggle_test = 1;
         } else if (strcmp(s, "--gizmo-test") == 0) {
             a->gizmo_test = 1;
+        } else if (strcmp(s, "--sketch-test") == 0) {
+            a->sketch_test = 1;
         } else if (strcmp(s, "--timeline-button-check") == 0) {
             a->tl_button_check = 1;
         } else if (strcmp(s, "--fullscreen-test") == 0) {
@@ -2513,7 +2521,7 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     /* global shortcuts when no text field has focus */
     HemSim *sim = &app->sim;
     const int shift = (mods & GLFW_MOD_SHIFT) != 0;
-    if (view3d_key(app, key, mods)) {
+    if (view3d_key(app, key, mods) || hem_sketch_view_key(app, key, mods)) {
         return;
     }
     if (ctrl && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
@@ -4299,9 +4307,9 @@ static int record_finish(Recorder *r) {
 
 static const char *const k_state_names[] = {"empty", "ready",    "running", "paused",
                                             "done",  "unstable", "error"};
-static const char *const k_view_names[] = {"field",   "far_field", "sparams", "3d",
-                                           "photons", "sound",     "flow",    "structures"};
-#define N_VIEW_NAMES 8
+static const char *const k_view_names[] = {"field", "far_field", "sparams",    "3d",    "photons",
+                                           "sound", "flow",      "structures", "sketch"};
+#define N_VIEW_NAMES 9
 static const char *const k_quantity[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "H"};
 
 /* app_control view: the Flow view's settings (flow_quantity, flow_axis, flow_position,
@@ -6015,9 +6023,9 @@ static void notice_from_log(App *app) {
 /* ------------------------------------------------------------------ view windows */
 
 static const char *view_mode_title(int mode) {
-    static const char *const names[8] = {"Slice",   "Far field", "S-parameters", "3D",
-                                         "Photons", "Sound",     "Flow",         "Structures"};
-    return mode >= 0 && mode < 8 ? names[mode] : "View";
+    static const char *const names[9] = {"Slice", "Far field", "S-parameters", "3D",    "Photons",
+                                         "Sound", "Flow",      "Structures",   "Sketch"};
+    return mode >= 0 && mode < 9 ? names[mode] : "View";
 }
 
 /* A window is in the middle of an edit: a field has the cursor or the left button is held. */
@@ -7974,7 +7982,7 @@ static int write_layout(const App *app, const char *path) {
      * the layout checks see that every name is shown whole (tests/gui/view_tabs.py) */
     {
         const char *const *names = NULL;
-        struct nk_rect seg[8];
+        struct nk_rect seg[9];
         const int nt = hem_results_tabs_layout(app, &names, seg);
         const struct nk_user_font *uf = w->nk->style.font;
         const HemRect tr = hem_results_tabs_rect(app);
@@ -9227,6 +9235,9 @@ int main(int argc, char **argv) {
             rc = 1;
         }
         if (args.gizmo_test && gizmo_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.sketch_test && hem_sketch_self_test(&app, app.frame) > 0) {
             rc = 1;
         }
         if (args.fullscreen_test && args.smoke_frames > 0 &&

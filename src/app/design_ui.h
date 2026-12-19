@@ -30,6 +30,24 @@ typedef struct HemDesignUi {
     char edit_key[160];
     char edit_buf[512];
     char message[256]; /* the last design operator's refusal, or "" */
+    /* the Sketch view (sketch_view.c) */
+    char editing[17];      /* the sketch open in the Sketch view ("" none) */
+    int prev_view;         /* the view mode Finish sketch goes back to */
+    double cx, cy, ppm;    /* the view's centre in the plane (m) and pixels per metre (0: fit) */
+    int draw_tool;         /* HemSketchTool */
+    int construction;      /* new geometry is construction geometry */
+    double clicks[64][2];  /* the tool's clicks so far, snapped */
+    int click_snap[64];    /* the snap of each (HemSnapKind) */
+    char click_on[64][17]; /* what it snapped to: a point or curve id ("" none) */
+    int click_axis[64];    /* aligned: 0 level with, 1 above or below the point it names */
+    char click_ref[64][17];
+    int n_clicks;
+    char drag[17];        /* the point being dragged ("" none) */
+    int pressed, panning; /* the left button went down in the view; the view is being panned */
+    double press_x, press_y, last_x, last_y;
+    /* a scripted pointer for the self test (--sketch-test): used instead of the mouse */
+    int fake, fake_down;
+    double fake_x, fake_y;
 } HemDesignUi;
 
 /** sel_index of HEM_SEL_DESIGN: a list (0 variables, 1 datums, 2 sketches) and its item
@@ -55,6 +73,8 @@ const char *hem_design_selection_name(const struct App *app, char *buf, size_t s
  * opens its parameters, drawn from its option set, with a Run button. */
 void hem_design_tools(struct App *app);
 
+/* A constraint tool's key on the picked geometry (the Sketch view): 1 when the key is one. */
+int hem_design_constraint_key(struct App *app, int key, int shift);
 /* Run a design operator with `params` (taken: deleted). 0, or -1 with the reason in the
  * design message. *result (may be NULL) gets the operator's report. */
 int hem_design_op(struct App *app, const char *op, cJSON *params, cJSON **result);

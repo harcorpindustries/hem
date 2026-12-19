@@ -461,7 +461,7 @@ void hem_app_rename_commit(App *app);
 /** Rows of the scene tree, for groups drawn outside panels.c (the Design group): a group
  *  header (1 while open; `bit` of App.tree_closed) and a selectable row. */
 int hem_panels_tree_group(App *app, int bit, const char *label, int count);
-void hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color);
+int hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color);
 /** Rename item `index` of selection kind `sel_kind`. 0, or -1 with `err`. */
 int hem_app_rename(App *app, int sel_kind, int index, const char *name, char *err, size_t err_size);
 /** Change which objects the 3D view shows (a view setting kept in prefs, not in the scene).
@@ -704,7 +704,7 @@ HemRect hem_results_tabs_rect(const App *app);
 int hem_results_tabs_rows(const App *app);
 /** The view tabs' names and each one's rectangle, as hem_results_tabs draws them (the layout
  *  checks, --layout-out); returns how many (8), or 0 before the font is there. */
-int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[8]);
+int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[9]);
 void hem_results_view(App *app);
 
 /** Default slice placement for the loaded scene (plane through the first source). */

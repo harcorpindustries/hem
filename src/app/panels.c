@@ -5,6 +5,7 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/sketch_view.h"
 #include "project/recorder.h"
 #include "app/inspect.h"
 #include "app/plot_cols.h"
@@ -443,8 +444,9 @@ static int tree_group(App *app, int bit, const char *label, int count) {
 }
 
 /* Selectable tree row (kind > 0), or a plain coloured row (kind 0). Long text is cut with
- * an ellipsis and shown whole in a tooltip. */
-static void tree_row(App *app, int kind, int index, const char *text, unsigned color) {
+ * an ellipsis and shown whole in a tooltip. 1 when the pointer chose it this frame, 2 the
+ * keyboard or a screen reader, else 0. */
+static int tree_row(App *app, int kind, int index, const char *text, unsigned color) {
     struct nk_context *ctx = app->w->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
@@ -453,7 +455,7 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
             hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                                 app->w->scale);
         }
-        return;
+        return 0;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
@@ -487,9 +489,11 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
         ak->actions |= HEM_A11Y_ACT_CLICK;
         keyed |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL); /* selects, like the keys */
     }
+    int chosen = 0;
     if (kind > 0 && (hem_ui_clicked(ctx, b) || keyed)) {
         app->sel_kind = sel && !keyed ? 0 : kind; /* the keys select; a click on it again clears */
         app->sel_index = index;
+        chosen = keyed ? 2 : 1;
     }
     const struct nk_mouse_button *rb = &ctx->input.mouse.buttons[NK_BUTTON_RIGHT];
     if (kind > 0 && rb->clicked && !rb->down && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
@@ -497,14 +501,15 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
         app->sel_index = index;
         app->ctx_tree_hit = 1;
     }
+    return chosen;
 }
 
 int hem_panels_tree_group(App *app, int bit, const char *label, int count) {
     return tree_group(app, bit, label, count);
 }
 
-void hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color) {
-    tree_row(app, kind, index, text, color);
+int hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color) {
+    return tree_row(app, kind, index, text, color);
 }
 
 /* ------------------------------------------------------------ property editors */
@@ -3600,6 +3605,7 @@ static void gizmo(App *app, struct nk_rect g) {
     static const char *const neg[3] = {"\xe2\x88\x92X", "\xe2\x88\x92Y", "\xe2\x88\x92Z"};
     const struct nk_user_font *f = ctx->style.font;
     hem_view3d_marks_clear(v3);
+    hem_sketch_marks_3d(app); /* sketches on their planes, under the gizmo */
     if (app->w->gizmo_drag && app->w->gizmo_travel >= S(HEM_UI_DRAG_SLOP)) {
         /* while it is dragged, a faint disc shows the area that orbits */
         hem_view3d_mark_disc(v3, cx, cy, 0.5f * g.w, 0.0f, HEM_COL_TITLE,

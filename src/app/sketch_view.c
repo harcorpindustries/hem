@@ -1,0 +1,1480 @@
+/*
+ * The Sketch view (sketch_view.h). Each frame it reads the sketch from the document, builds the
+ * solver's sketch for its geometry, and draws: the grid, the curves (solid; construction
+ * geometry dashed; free geometry in the accent colour, fully defined in the text colour, picked
+ * thicker on a dark halo), the points (filled when defined, rings when free), the constraint
+ * glyphs and the dimensions on chips (conflicting ones in the error tone with "!", redundant
+ * ones in brackets: never colour alone), and while a tool draws, the snap cue with its name and
+ * the preview. The pointer picks, drags points (sketch.drag), pans (right or middle button) and
+ * zooms (scroll); the tools add geometry through the operators, with the constraints the snaps
+ * imply.
+ */
+#include "app/sketch_view.h"
+
+#include "app/a11y_ui.h"
+#include "app/app.h"
+#include "app/cam3d.h"
+#include "app/inspect.h"
+#include "app/ui_drawdata.h"
+#include "app/ui_theme.h"
+#include "app/ui_widgets.h"
+#include "cad/design.h"
+#include "hem/hem.h"
+#include "cad/snap.h"
+#include "cad/sketch_ops.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define S(x) ((x) * app->w->scale)
+
+/* ------------------------------------------------------------------ tools */
+
+static const struct {
+    const char *name, *key, *help;
+    int clicks; /* clicks that finish it (0: until Enter) */
+} k_tools[HEM_SKT_COUNT] = {
+    {"Select", "Esc", "Pick geometry (Shift adds), drag points, pick a glyph for its constraint.",
+     0},
+    {"Point", "P", "Click to place a point.", 1},
+    {"Line", "L", "Click its start and its end.", 2},
+    {"Polyline", "Shift+L",
+     "Click each corner; Enter or Esc ends it, a click on the first corner closes it.", 0},
+    {"Arc", "A", "Click its centre, its start, then its end (counter-clockwise).", 3},
+    {"Circle", "C", "Click its centre, then a point on it.", 2},
+    {"Ellipse", "E", "Click its centre, the end of its major semi-axis, then a point on it.", 3},
+    {"Spline", "S", "Click each control point; Enter ends it.", 0},
+    {"Rectangle", "R", "Click two opposite corners.", 2},
+};
+
+const char *hem_sketch_tool_name(int tool) {
+    return tool >= 0 && tool < HEM_SKT_COUNT ? k_tools[tool].name : "";
+}
+const char *hem_sketch_tool_key(int tool) {
+    return tool >= 0 && tool < HEM_SKT_COUNT ? k_tools[tool].key : "";
+}
+const char *hem_sketch_tool_help(int tool) {
+    return tool >= 0 && tool < HEM_SKT_COUNT ? k_tools[tool].help : "";
+}
+
+void hem_sketch_set_tool(App *app, int tool) {
+    HemDesignUi *d = &app->design;
+    d->draw_tool = tool >= 0 && tool < HEM_SKT_COUNT ? tool : HEM_SKT_SELECT;
+    d->n_clicks = 0;
+    d->drag[0] = 0;
+}
+
+static const char *sget(const cJSON *o, const char *key) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsString(v) ? v->valuestring : NULL;
+}
+
+/* ------------------------------------------------------------------ opening and finishing */
+
+int hem_sketch_edit(App *app, const char *sketch) {
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    const cJSON *sk = hem_design_find(cJSON_GetObjectItemCaseSensitive(doc, "sketches"), sketch);
+    const char *id = sget(sk, "id");
+    int rc = -1;
+    if (id) {
+        HemDesignUi *d = &app->design;
+        if (app->w->view_mode != HEM_VIEW_SKETCH) {
+            d->prev_view = app->w->view_mode;
+        }
+        snprintf(d->editing, sizeof d->editing, "%s", id);
+        snprintf(d->sketch, sizeof d->sketch, "%s", id);
+        d->ppm = 0.0; /* fitted on the first frame */
+        d->n_picks = 0;
+        d->constraint[0] = 0;
+        hem_sketch_set_tool(app, HEM_SKT_SELECT);
+        app->w->view_mode = HEM_VIEW_SKETCH;
+        /* the sketch is what Properties shows */
+        const int i = hem_design_index(cJSON_GetObjectItemCaseSensitive(doc, "sketches"), id);
+        app->sel_kind = HEM_SEL_DESIGN;
+        app->sel_index = hem_design_sel(2, i);
+        rc = 0;
+    }
+    cJSON_Delete(doc);
+    return rc;
+}
+
+void hem_sketch_finish(App *app) {
+    HemDesignUi *d = &app->design;
+    d->editing[0] = 0;
+    hem_sketch_set_tool(app, HEM_SKT_SELECT);
+    if (app->w->view_mode == HEM_VIEW_SKETCH) {
+        app->w->view_mode = d->prev_view != HEM_VIEW_SKETCH ? d->prev_view : 3;
+    }
+}
+
+const char *hem_sketch_view_title(const App *app) {
+    static char title[96];
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    const cJSON *sk =
+        hem_design_find(cJSON_GetObjectItemCaseSensitive(doc, "sketches"), app->design.editing);
+    snprintf(title, sizeof title, "Sketch  \xc2\xb7  %s", sget(sk, "name") ? sget(sk, "name") : "");
+    cJSON_Delete(doc);
+    return title;
+}
+
+int hem_sketch_editing(const App *app) {
+    return app->design.editing[0] != 0;
+}
+
+/* ------------------------------------------------------------------ the frame's data */
+
+typedef struct Frame {
+    cJSON *doc;
+    const cJSON *sk, *ents, *cons, *solve;
+    HemDesignVars vars;
+    HemSketch s;
+    int built;
+    struct nk_rect area;
+    double cx, cy, ppm;
+    HemCurve2 *curves; /* the entities that are curves */
+    int *curve_ent;
+    int nc;
+    double *pts; /* the point entities, x y pairs */
+    int *pt_ent;
+    int np;
+} Frame;
+
+static void to_screen(const Frame *f, double u, double v, float *x, float *y) {
+    *x = (float)(f->area.x + 0.5 * f->area.w + (u - f->cx) * f->ppm);
+    *y = (float)(f->area.y + 0.5 * f->area.h - (v - f->cy) * f->ppm);
+}
+
+static void to_plane(const Frame *f, double x, double y, double *u, double *v) {
+    *u = f->cx + (x - (f->area.x + 0.5 * f->area.w)) / f->ppm;
+    *v = f->cy - (y - (f->area.y + 0.5 * f->area.h)) / f->ppm;
+}
+
+static void frame_free(Frame *f) {
+    for (int i = 0; i < f->nc; ++i) {
+        hem_curve2_free(&f->curves[i]);
+    }
+    free(f->curves);
+    free(f->curve_ent);
+    free(f->pts);
+    free(f->pt_ent);
+    if (f->built) {
+        hem_sketch_free(&f->s);
+    }
+    hem_design_vars_free(&f->vars);
+    cJSON_Delete(f->doc);
+    memset(f, 0, sizeof *f);
+}
+
+/* Read the sketch being edited. 0, or -1 when it is gone. */
+static int frame_load(App *app, Frame *f) {
+    memset(f, 0, sizeof *f);
+    f->doc = hem_inspect_doc(&app->sim.scene);
+    f->sk =
+        hem_design_find(cJSON_GetObjectItemCaseSensitive(f->doc, "sketches"), app->design.editing);
+    if (!f->sk) {
+        cJSON_Delete(f->doc);
+        f->doc = NULL;
+        return -1;
+    }
+    f->ents = cJSON_GetObjectItemCaseSensitive(f->sk, "entities");
+    f->cons = cJSON_GetObjectItemCaseSensitive(f->sk, "constraints");
+    f->solve = cJSON_GetObjectItemCaseSensitive(f->sk, "solve");
+    char err[256];
+    if (hem_design_vars(f->doc, &f->vars, err, sizeof err) != 0) {
+        memset(&f->vars, 0, sizeof f->vars);
+    }
+    f->built = hem_design_sketch_build(f->sk, &f->vars, &f->s, err, sizeof err) == 0;
+    if (!f->built) {
+        return 0;
+    }
+    const int n = f->s.n_ent;
+    f->curves = (HemCurve2 *)calloc((size_t)(n > 0 ? n : 1), sizeof *f->curves);
+    f->curve_ent = (int *)calloc((size_t)(n > 0 ? n : 1), sizeof(int));
+    f->pts = (double *)calloc((size_t)(n > 0 ? 2 * n : 2), sizeof(double));
+    f->pt_ent = (int *)calloc((size_t)(n > 0 ? n : 1), sizeof(int));
+    if (!f->curves || !f->curve_ent || !f->pts || !f->pt_ent) {
+        return 0;
+    }
+    for (int i = 0; i < n; ++i) {
+        if (f->s.ent[i].kind == HEM_SK_POINT) {
+            f->pts[2 * f->np] = f->s.ent[i].at[0];
+            f->pts[2 * f->np + 1] = f->s.ent[i].at[1];
+            f->pt_ent[f->np++] = i;
+        } else if (hem_design_entity_curve(&f->s, i, &f->curves[f->nc]) == 0) {
+            f->curve_ent[f->nc++] = i;
+        }
+    }
+    return 0;
+}
+
+static const char *ent_id(const Frame *f, int i) {
+    return sget(cJSON_GetArrayItem(f->ents, i), "id");
+}
+
+static int in_list(const cJSON *arr, const char *id, const char *key) {
+    const cJSON *x;
+    cJSON_ArrayForEach(x, arr) {
+        const char *v = key ? sget(x, key) : (cJSON_IsString(x) ? x->valuestring : NULL);
+        if (v && id && strcmp(v, id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_free(const Frame *f, int i) {
+    return in_list(cJSON_GetObjectItemCaseSensitive(f->solve, "free"), ent_id(f, i), "entity");
+}
+
+static int is_picked(const App *app, const char *id) {
+    for (int i = 0; id && i < app->design.n_picks; ++i) {
+        if (strcmp(app->design.picks[i], id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void fit(App *app, Frame *f) {
+    double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+    for (int i = 0; i < f->np; ++i) {
+        for (int a = 0; a < 2; ++a) {
+            lo[a] = fmin(lo[a], f->pts[2 * i + a]);
+            hi[a] = fmax(hi[a], f->pts[2 * i + a]);
+        }
+    }
+    for (int i = 0; i < f->nc; ++i) {
+        double cl[2], ch[2];
+        hem_curve2_box(&f->curves[i], cl, ch);
+        for (int a = 0; a < 2; ++a) {
+            lo[a] = fmin(lo[a], cl[a]);
+            hi[a] = fmax(hi[a], ch[a]);
+        }
+    }
+    const double margin = S(HEM_UI_SK_FIT_MARGIN);
+    const double w = fmax(f->area.w - 2.0 * margin, 1.0), h = fmax(f->area.h - 2.0 * margin, 1.0);
+    if (lo[0] > hi[0]) { /* nothing yet: 0.1 m across, the origin in the middle */
+        app->design.ppm = fmin(f->area.w, f->area.h) / 0.1;
+        app->design.cx = app->design.cy = 0.0;
+        return;
+    }
+    const double ex = fmax(hi[0] - lo[0], 1e-6), ey = fmax(hi[1] - lo[1], 1e-6);
+    app->design.ppm = fmin(w / ex, h / ey);
+    app->design.cx = 0.5 * (lo[0] + hi[0]);
+    app->design.cy = 0.5 * (lo[1] + hi[1]);
+}
+
+/* ------------------------------------------------------------------ drawing helpers */
+
+static float text_w(const struct nk_user_font *fnt, const char *s) {
+    return fnt->width(fnt->userdata, fnt->height, s, (int)strlen(s));
+}
+
+static void dashed(App *app, struct nk_command_buffer *cv, const float *p, int n, float thick,
+                   struct nk_color c) {
+    const float dash = S(HEM_UI_SK_DASH);
+    float carry = 0.0f; /* how far into the dash pattern the segment starts */
+    for (int i = 0; i + 1 < n; ++i) {
+        const float x0 = p[2 * i], y0 = p[2 * i + 1], x1 = p[2 * i + 2], y1 = p[2 * i + 3];
+        const float len = hypotf(x1 - x0, y1 - y0);
+        float t = 0.0f;
+        while (t < len) {
+            const float phase = fmodf(carry + t, 2.0f * dash);
+            const float step = fminf(len - t, phase < dash ? dash - phase : 2.0f * dash - phase);
+            if (phase < dash && len > 0.0f) {
+                const float a = t / len, b = (t + step) / len;
+                hem_vec_stroke_line(cv, x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, x0 + (x1 - x0) * b,
+                                    y0 + (y1 - y0) * b, thick, c);
+            }
+            t += step > 1e-3f ? step : 1e-3f;
+        }
+        carry = fmodf(carry + len, 2.0f * dash);
+    }
+}
+
+/* A chip: text on a dark rounded fill at (x, y) (its centre). Its rectangle. */
+static struct nk_rect chip(App *app, struct nk_command_buffer *cv, const struct nk_user_font *fnt,
+                           float x, float y, const char *text, unsigned color) {
+    const float pad = S(HEM_UI_SK_GLYPH_PAD), h = S(HEM_UI_SK_GLYPH);
+    const float w = text_w(fnt, text) + 2.0f * pad;
+    const struct nk_rect r = nk_rect(x - 0.5f * w, y - 0.5f * h, w, h);
+    nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_XS) * app->w->scale,
+                 hem_nk(HEM_COL_SK_CHIP, HEM_A_SK_CHIP));
+    nk_draw_text(cv, nk_rect(r.x + pad, y - 0.5f * fnt->height, w, fnt->height), text,
+                 (int)strlen(text), fnt, hem_nk(HEM_COL_NONE, 0), hem_nk(color, 255));
+    return r;
+}
+
+/* ------------------------------------------------------------------ the grid */
+
+static void grid(App *app, const Frame *f, struct nk_command_buffer *cv) {
+    const double sp = hem_grid_spacing(1.0 / f->ppm, S(HEM_UI_SK_GRID_MIN));
+    double u0, v0, u1, v1;
+    to_plane(f, f->area.x, f->area.y + f->area.h, &u0, &v0);
+    to_plane(f, f->area.x + f->area.w, f->area.y, &u1, &v1);
+    const long i0 = (long)floor(u0 / sp), i1 = (long)ceil(u1 / sp);
+    const long j0 = (long)floor(v0 / sp), j1 = (long)ceil(v1 / sp);
+    if (!(sp > 0.0) || i1 - i0 > 2000 || j1 - j0 > 2000) {
+        return;
+    }
+    const float th = S(HEM_UI_SK_STROKE_GRID);
+    for (long i = i0; i <= i1; ++i) {
+        float x, y;
+        to_screen(f, (double)i * sp, 0.0, &x, &y);
+        const unsigned char a =
+            i == 0 ? 0 : (i % 5 == 0 ? HEM_A_SK_GRID_MAJOR : HEM_A_SK_GRID_MINOR);
+        if (a) {
+            hem_vec_stroke_line(cv, x, f->area.y, x, f->area.y + f->area.h, th,
+                                hem_nk(HEM_COL_SK_GRID, a));
+        }
+    }
+    for (long j = j0; j <= j1; ++j) {
+        float x, y;
+        to_screen(f, 0.0, (double)j * sp, &x, &y);
+        const unsigned char a =
+            j == 0 ? 0 : (j % 5 == 0 ? HEM_A_SK_GRID_MAJOR : HEM_A_SK_GRID_MINOR);
+        if (a) {
+            hem_vec_stroke_line(cv, f->area.x, y, f->area.x + f->area.w, y, th,
+                                hem_nk(HEM_COL_SK_GRID, a));
+        }
+    }
+    /* the plane's axes, with their letters beside the colours */
+    float ox, oy;
+    to_screen(f, 0.0, 0.0, &ox, &oy);
+    const struct nk_user_font *fnt = app->w->nk->style.font;
+    if (oy >= f->area.y && oy <= f->area.y + f->area.h) {
+        hem_vec_stroke_line(cv, f->area.x, oy, f->area.x + f->area.w, oy, th,
+                            hem_nk(HEM_COL_AXIS_X, HEM_A_SK_GRID_AXIS));
+        nk_draw_text(cv,
+                     nk_rect(f->area.x + f->area.w - S(HEM_UI_S4), oy - fnt->height - S(HEM_UI_S1),
+                             S(HEM_UI_S4), fnt->height),
+                     "x", 1, fnt, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_AXIS_X, 255));
+    }
+    if (ox >= f->area.x && ox <= f->area.x + f->area.w) {
+        hem_vec_stroke_line(cv, ox, f->area.y, ox, f->area.y + f->area.h, th,
+                            hem_nk(HEM_COL_AXIS_Y, HEM_A_SK_GRID_AXIS));
+        nk_draw_text(cv, nk_rect(ox + S(HEM_UI_S1), f->area.y, S(HEM_UI_S4), fnt->height), "y", 1,
+                     fnt, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_AXIS_Y, 255));
+    }
+}
+
+/* ------------------------------------------------------------------ geometry */
+
+/* The screen polyline of curve k (malloc'd, 2 floats a point); its count. */
+static int curve_poly(const Frame *f, int k, float **out) {
+    double *pts = NULL, *ts = NULL;
+    const int n = hem_curve2_tessellate(&f->curves[k], 0.25 / f->ppm, 0.2, &pts, &ts);
+    *out = NULL;
+    if (n > 0) {
+        *out = (float *)malloc((size_t)n * 2 * sizeof(float));
+        for (int i = 0; *out && i < n; ++i) {
+            to_screen(f, pts[2 * i], pts[2 * i + 1], &(*out)[2 * i], &(*out)[2 * i + 1]);
+        }
+    }
+    free(pts);
+    free(ts);
+    return *out ? n : 0;
+}
+
+static void draw_geometry(App *app, const Frame *f, struct nk_command_buffer *cv) {
+    for (int k = 0; k < f->nc; ++k) {
+        const int e = f->curve_ent[k];
+        const char *id = ent_id(f, e);
+        float *p = NULL;
+        const int n = curve_poly(f, k, &p);
+        if (n < 2) {
+            free(p);
+            continue;
+        }
+        const int picked = is_picked(app, id);
+        const unsigned col =
+            picked ? HEM_COL_PRIMARY : (is_free(f, e) ? HEM_COL_ACCENT : HEM_COL_TEXT);
+        if (picked) {
+            hem_vec_stroke_polyline(cv, p, n, S(HEM_UI_SK_STROKE_PICK + HEM_UI_STROKE_HALO * 2.0f),
+                                    hem_nk(HEM_COL_GIZMO_INK, 255));
+        }
+        const float th = S(picked ? HEM_UI_SK_STROKE_PICK : HEM_UI_SK_STROKE);
+        if (f->s.ent[e].construction) {
+            dashed(app, cv, p, n, th, hem_nk(col, 255));
+        } else {
+            hem_vec_stroke_polyline(cv, p, n, th, hem_nk(col, 255));
+        }
+        free(p);
+    }
+    const float r = S(HEM_UI_SK_POINT);
+    for (int k = 0; k < f->np; ++k) {
+        const int e = f->pt_ent[k];
+        float x, y;
+        to_screen(f, f->pts[2 * k], f->pts[2 * k + 1], &x, &y);
+        const int fr = is_free(f, e), picked = is_picked(app, ent_id(f, e));
+        if (picked) {
+            hem_vec_fill_circle(cv, nk_rect(x - 2 * r, y - 2 * r, 4 * r, 4 * r),
+                                hem_nk(HEM_COL_PRIMARY, 255));
+        }
+        if (fr && app->design.show_free) { /* Show free points: a ring round each */
+            hem_vec_stroke_circle(cv, nk_rect(x - 3 * r, y - 3 * r, 6 * r, 6 * r),
+                                  S(HEM_UI_SK_STROKE), hem_nk(HEM_COL_ACCENT, 255));
+        }
+        if (fr) { /* free: a ring; defined: filled */
+            hem_vec_fill_circle(cv, nk_rect(x - r, y - r, 2 * r, 2 * r),
+                                hem_nk(HEM_COL_GIZMO_INK, 255));
+            hem_vec_stroke_circle(cv, nk_rect(x - r, y - r, 2 * r, 2 * r), S(HEM_UI_SK_STROKE),
+                                  hem_nk(HEM_COL_ACCENT, 255));
+        } else {
+            hem_vec_fill_circle(
+                cv, nk_rect(x - r, y - r, 2 * r, 2 * r),
+                hem_nk(f->s.ent[e].construction ? HEM_COL_TEXT_DIM : HEM_COL_TEXT, 255));
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ glyphs and dimensions */
+
+static const char *glyph_text(HemSkCon k) {
+    static const char *const t[HEM_SKC_COUNT] = {"o",  "on",  "H", "V",  "//", "_|_", "--", "T",
+                                                 "G2", "( )", "=", "<>", "M",  "F",   "",   "",
+                                                 "",   "",    "",  "",   "",   ""};
+    return (int)k >= 0 && (int)k < HEM_SKC_COUNT ? t[k] : "?";
+}
+
+/* Where an entity's glyphs sit: a point's own place, a curve's middle. */
+static void anchor(const Frame *f, int e, float *x, float *y) {
+    const HemSkEntity *x0 = &f->s.ent[e];
+    double u = 0.0, v = 0.0;
+    if (x0->kind == HEM_SK_POINT) {
+        u = x0->at[0];
+        v = x0->at[1];
+    } else if (x0->kind == HEM_SK_LINE) {
+        u = 0.5 * (f->s.ent[x0->p[0]].at[0] + f->s.ent[x0->p[1]].at[0]);
+        v = 0.5 * (f->s.ent[x0->p[0]].at[1] + f->s.ent[x0->p[1]].at[1]);
+    } else {
+        for (int k = 0; k < f->nc; ++k) {
+            if (f->curve_ent[k] == e) {
+                double t0, t1, p[2];
+                hem_curve2_domain(&f->curves[k], &t0, &t1);
+                hem_curve2_point(&f->curves[k], 0.5 * (t0 + t1), p);
+                u = p[0];
+                v = p[1];
+            }
+        }
+    }
+    to_screen(f, u, v, x, y);
+}
+
+typedef struct Chip {
+    struct nk_rect r;
+    int con;
+} Chip;
+
+static void con_text(const Frame *f, const cJSON *k, int ci, char *buf, size_t size, int *conflict,
+                     int *redundant) {
+    const char *kid = sget(k, "id");
+    *conflict = in_list(cJSON_GetObjectItemCaseSensitive(f->solve, "conflicting"), kid, NULL);
+    *redundant = in_list(cJSON_GetObjectItemCaseSensitive(f->solve, "redundant"), kid, NULL);
+    const HemSkConstraint *c = &f->s.con[ci];
+    char core[160];
+    if (hem_design_con_is_dimension(c->kind)) {
+        const cJSON *m = cJSON_GetObjectItemCaseSensitive(k, "measured");
+        char v[64] = "";
+        hem_design_format(cJSON_IsNumber(m) ? m->valuedouble : c->value,
+                          hem_design_con_qty(c->kind), v, sizeof v);
+        char *deg = strstr(v, " deg");
+        if (deg) {
+            snprintf(deg, sizeof v - (size_t)(deg - v), "\xc2\xb0"); /* 30° */
+        }
+        const char *expr = sget(k, "value");
+        const char *pre = c->kind == HEM_SKC_RADIUS     ? "R "
+                          : c->kind == HEM_SKC_DIAMETER ? "\xc3\x98 "
+                                                        : "";
+        if (expr && c->driving &&
+            strpbrk(expr, "abcdfghijklnopqrstuvwxyz_ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
+            strcmp(expr, v) != 0) {
+            snprintf(core, sizeof core, "%s%s = %s", pre, expr, v);
+        } else {
+            snprintf(core, sizeof core, "%s%s", pre, v);
+        }
+        if (!c->driving) {
+            char tmp[170];
+            snprintf(tmp, sizeof tmp, "(%s)", core);
+            snprintf(core, sizeof core, "%.157s", tmp);
+        }
+    } else {
+        snprintf(core, sizeof core, "%s", glyph_text(c->kind));
+    }
+    snprintf(buf, size, "%s%s%s%s", *conflict ? "!" : "", *redundant ? "[" : "", core,
+             *redundant ? "]" : "");
+}
+
+static int draw_constraints(App *app, const Frame *f, struct nk_command_buffer *cv, Chip *chips,
+                            int max) {
+    const struct nk_user_font *fnt =
+        hem_theme_font_small() ? hem_theme_font_small() : app->w->nk->style.font;
+    int stack[4096] = {0}; /* glyphs placed on each entity so far */
+    int n = 0, ci = 0;
+    const float off = S(HEM_UI_SK_DIM_OFFSET), step = S(HEM_UI_SK_GLYPH + HEM_UI_SK_GLYPH_PAD);
+    const cJSON *k;
+    cJSON_ArrayForEach(k, f->cons) {
+        const int i = ci++;
+        if (i >= f->s.n_con || n >= max) {
+            break;
+        }
+        const HemSkConstraint *c = &f->s.con[i];
+        char text[200];
+        int conflict, redundant;
+        con_text(f, k, i, text, sizeof text, &conflict, &redundant);
+        const unsigned col =
+            conflict    ? HEM_COL_ALERT
+            : redundant ? HEM_COL_WARN
+            : strcmp(app->design.constraint, sget(k, "id") ? sget(k, "id") : "") == 0
+                ? HEM_COL_TITLE
+                : HEM_COL_TEXT;
+        float x = 0.0f, y = 0.0f;
+        const struct nk_color line = hem_nk(col, 255);
+        const float th = S(HEM_UI_SK_STROKE_GRID);
+        if (hem_design_con_is_dimension(c->kind)) {
+            /* the dimension line and its value */
+            float ax, ay, bx, by;
+            if ((c->kind == HEM_SKC_LENGTH && c->a >= 0) ||
+                ((c->kind == HEM_SKC_DISTANCE || c->kind == HEM_SKC_HDISTANCE ||
+                  c->kind == HEM_SKC_VDISTANCE) &&
+                 f->s.ent[c->a].kind == HEM_SK_POINT && c->b >= 0 &&
+                 f->s.ent[c->b].kind == HEM_SK_POINT)) {
+                const HemSkEntity *ea = &f->s.ent[c->a];
+                const double *p = c->kind == HEM_SKC_LENGTH ? f->s.ent[ea->p[0]].at : ea->at;
+                const double *q =
+                    c->kind == HEM_SKC_LENGTH ? f->s.ent[ea->p[1]].at : f->s.ent[c->b].at;
+                double qq[2] = {q[0], q[1]};
+                if (c->kind == HEM_SKC_HDISTANCE) {
+                    qq[1] = p[1];
+                } else if (c->kind == HEM_SKC_VDISTANCE) {
+                    qq[0] = p[0];
+                }
+                to_screen(f, p[0], p[1], &ax, &ay);
+                to_screen(f, qq[0], qq[1], &bx, &by);
+                const float len = hypotf(bx - ax, by - ay);
+                const float nx = len > 0.0f ? -(by - ay) / len : 0.0f,
+                            ny = len > 0.0f ? (bx - ax) / len : -1.0f;
+                hem_vec_stroke_line(cv, ax, ay, ax + nx * off * 1.2f, ay + ny * off * 1.2f, th,
+                                    line);
+                hem_vec_stroke_line(cv, bx, by, bx + nx * off * 1.2f, by + ny * off * 1.2f, th,
+                                    line);
+                hem_vec_stroke_line(cv, ax + nx * off, ay + ny * off, bx + nx * off, by + ny * off,
+                                    th, line);
+                x = 0.5f * (ax + bx) + nx * off;
+                y = 0.5f * (ay + by) + ny * off;
+            } else if ((c->kind == HEM_SKC_RADIUS || c->kind == HEM_SKC_DIAMETER) && c->a >= 0) {
+                const HemSkEntity *ea = &f->s.ent[c->a];
+                const double *ctr = f->s.ent[ea->p[0]].at;
+                const double r = ea->kind == HEM_SK_ARC ? hypot(f->s.ent[ea->p[1]].at[0] - ctr[0],
+                                                                f->s.ent[ea->p[1]].at[1] - ctr[1])
+                                                        : ea->radius;
+                to_screen(f, ctr[0], ctr[1], &ax, &ay);
+                to_screen(f, ctr[0] + r * 0.70710678, ctr[1] + r * 0.70710678, &bx, &by);
+                hem_vec_stroke_line(cv, ax, ay, bx, by, th, line);
+                x = bx + off * 0.7f;
+                y = by - off * 0.7f;
+            } else if (c->kind == HEM_SKC_DISTANCE && c->b >= 0) {
+                /* point (or line) to line: the perpendicular */
+                const HemSkEntity *lb = &f->s.ent[c->b];
+                const double *q = f->s.ent[c->a].kind == HEM_SK_POINT
+                                      ? f->s.ent[c->a].at
+                                      : f->s.ent[f->s.ent[c->a].p[0]].at;
+                const double *l0 = f->s.ent[lb->p[0]].at, *l1 = f->s.ent[lb->p[1]].at;
+                const double dx = l1[0] - l0[0], dy = l1[1] - l0[1], dd = dx * dx + dy * dy;
+                const double t = dd > 0.0 ? ((q[0] - l0[0]) * dx + (q[1] - l0[1]) * dy) / dd : 0.0;
+                to_screen(f, q[0], q[1], &ax, &ay);
+                to_screen(f, l0[0] + t * dx, l0[1] + t * dy, &bx, &by);
+                hem_vec_stroke_line(cv, ax, ay, bx, by, th, line);
+                x = 0.5f * (ax + bx);
+                y = 0.5f * (ay + by);
+            } else {
+                anchor(f, c->a, &x, &y);
+                if (c->b >= 0) {
+                    float x2, y2;
+                    anchor(f, c->b, &x2, &y2);
+                    x = 0.5f * (x + x2);
+                    y = 0.5f * (y + y2);
+                }
+                y -= off;
+            }
+            chips[n].r = chip(app, cv, fnt, x, y, text, col);
+            chips[n++].con = i;
+            continue;
+        }
+        /* a geometric constraint: a glyph by each entity it holds (points and lines) */
+        const int ents[3] = {c->a, c->b, c->c};
+        for (int j = 0; j < 3 && n < max; ++j) {
+            const int e = ents[j];
+            if (e < 0 || (j > 0 &&
+                          (c->kind == HEM_SKC_SYMMETRIC || c->kind == HEM_SKC_MIDPOINT ||
+                           c->kind == HEM_SKC_POINT_ON) &&
+                          j != 0)) {
+                continue;
+            }
+            anchor(f, e, &x, &y);
+            const int at = e < 4096 ? stack[e]++ : 0;
+            chips[n].r =
+                chip(app, cv, fnt, x + off * 0.6f, y - off * 0.6f - (float)at * step, text, col);
+            chips[n++].con = i;
+        }
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------------ snapping */
+
+typedef struct Snap {
+    HemSnapResult r;
+    char on[17], ref[17]; /* the entity it snapped to; aligned: the point it is level with */
+} Snap;
+
+static Snap snap_at(App *app, const Frame *f, double u, double v) {
+    HemDesignUi *d = &app->design;
+    Snap out;
+    memset(&out, 0, sizeof out);
+    HemSnapInput in;
+    memset(&in, 0, sizeof in);
+    in.at[0] = u;
+    in.at[1] = v;
+    in.tol = S(HEM_UI_SK_REACH) / f->ppm;
+    in.curves = f->curves;
+    in.n_curves = f->nc;
+    /* the sketch's points and the tool's own clicks so far (aligned with the last one) */
+    double *pts = (double *)malloc((size_t)(f->np + d->n_clicks + 1) * 2 * sizeof(double));
+    if (pts) {
+        memcpy(pts, f->pts, (size_t)f->np * 2 * sizeof(double));
+        for (int k = 0; k < d->n_clicks; ++k) {
+            pts[2 * (f->np + k)] = d->clicks[k][0];
+            pts[2 * (f->np + k) + 1] = d->clicks[k][1];
+        }
+    }
+    in.points = pts ? pts : f->pts;
+    in.n_points = pts ? f->np + d->n_clicks : f->np;
+    if (d->n_clicks > 0) {
+        in.has_from = 1;
+        in.from[0] = d->clicks[d->n_clicks - 1][0];
+        in.from[1] = d->clicks[d->n_clicks - 1][1];
+    }
+    in.grid = hem_grid_spacing(1.0 / f->ppm, S(HEM_UI_SK_GRID_MIN)) / 5.0;
+    out.r = hem_snap(&in);
+    free(pts);
+    if (out.r.point >= f->np && out.r.point < f->np + d->n_clicks) {
+        /* one of the tool's own clicks: "#k" */
+        if (out.r.kind == HEM_SNAP_ALIGNED) {
+            snprintf(out.ref, sizeof out.ref, "#%d", out.r.point - f->np);
+        } else {
+            out.r.kind = HEM_SNAP_NONE; /* a click on its own earlier click: nothing to join */
+            out.r.at[0] = u;
+            out.r.at[1] = v;
+        }
+    } else if (out.r.point >= 0 && out.r.point < f->np) {
+        const char *id = ent_id(f, f->pt_ent[out.r.point]);
+        if (out.r.kind == HEM_SNAP_ALIGNED) {
+            snprintf(out.ref, sizeof out.ref, "%s", id ? id : "");
+        } else {
+            snprintf(out.on, sizeof out.on, "%s", id ? id : "");
+        }
+    } else if (out.r.curve >= 0 && out.r.curve < f->nc) {
+        const char *id = ent_id(f, f->curve_ent[out.r.curve]);
+        snprintf(out.on, sizeof out.on, "%s", id ? id : "");
+        if (out.r.kind == HEM_SNAP_INTERSECTION && out.r.curve2 >= 0 && out.r.curve2 < f->nc) {
+            const char *id2 = ent_id(f, f->curve_ent[out.r.curve2]);
+            snprintf(out.ref, sizeof out.ref, "%s", id2 ? id2 : "");
+        }
+    }
+    return out;
+}
+
+static void draw_snap(App *app, const Frame *f, struct nk_command_buffer *cv, const Snap *sn) {
+    if (sn->r.kind == HEM_SNAP_NONE) {
+        return;
+    }
+    float x, y;
+    to_screen(f, sn->r.at[0], sn->r.at[1], &x, &y);
+    const float h = S(HEM_UI_SK_SNAP), th = S(HEM_UI_SK_STROKE);
+    const struct nk_color c = hem_nk(HEM_COL_TITLE, 255);
+    switch (sn->r.kind) {
+    case HEM_SNAP_ENDPOINT:
+        nk_stroke_rect(cv, nk_rect(x - h, y - h, 2 * h, 2 * h), 0, th, c);
+        break;
+    case HEM_SNAP_MIDPOINT:
+        hem_vec_stroke_line(cv, x - h, y + h, x + h, y + h, th, c);
+        hem_vec_stroke_line(cv, x - h, y + h, x, y - h, th, c);
+        hem_vec_stroke_line(cv, x + h, y + h, x, y - h, th, c);
+        break;
+    case HEM_SNAP_CENTRE:
+    case HEM_SNAP_TANGENT:
+        hem_vec_stroke_circle(cv, nk_rect(x - h, y - h, 2 * h, 2 * h), th, c);
+        break;
+    case HEM_SNAP_INTERSECTION:
+    case HEM_SNAP_NEAREST:
+        hem_vec_stroke_line(cv, x - h, y - h, x + h, y + h, th, c);
+        hem_vec_stroke_line(cv, x - h, y + h, x + h, y - h, th, c);
+        break;
+    case HEM_SNAP_ALIGNED: {
+        double ru = sn->r.at[0], rv = sn->r.at[1];
+        if (sn->ref[0] == '#') {
+            const int k = atoi(sn->ref + 1);
+            if (k >= 0 && k < app->design.n_clicks) {
+                ru = app->design.clicks[k][0];
+                rv = app->design.clicks[k][1];
+            }
+        }
+        for (int k = 0; k < f->np; ++k) {
+            const char *id = ent_id(f, f->pt_ent[k]);
+            if (id && strcmp(id, sn->ref) == 0) {
+                ru = f->pts[2 * k];
+                rv = f->pts[2 * k + 1];
+            }
+        }
+        float rx, ry;
+        to_screen(f, ru, rv, &rx, &ry);
+        const float pts[4] = {rx, ry, x, y};
+        dashed(app, cv, pts, 2, th, hem_nk(HEM_COL_TITLE, HEM_A_SK_PREVIEW));
+        hem_vec_stroke_line(cv, x - h, y, x + h, y, th, c);
+        hem_vec_stroke_line(cv, x, y - h, x, y + h, th, c);
+        break;
+    }
+    default:
+        hem_vec_stroke_line(cv, x - h, y, x + h, y, th, c);
+        hem_vec_stroke_line(cv, x, y - h, x, y + h, th, c);
+        break;
+    }
+    const struct nk_user_font *fnt =
+        hem_theme_font_small() ? hem_theme_font_small() : app->w->nk->style.font;
+    const char *name = hem_snap_kind_name(sn->r.kind);
+    char label[48];
+    snprintf(label, sizeof label, "%s", name);
+    if (label[0] >= 'a' && label[0] <= 'z') {
+        label[0] = (char)(label[0] - 'a' + 'A');
+    }
+    (void)chip(app, cv, fnt, x + 2.0f * h + 0.5f * text_w(fnt, label) + S(HEM_UI_SK_GLYPH_PAD),
+               y + 2.0f * h, label, HEM_COL_TITLE);
+}
+
+/* ------------------------------------------------------------------ committing a tool */
+
+static cJSON *xy(double x, double y) {
+    const double v[2] = {x == 0.0 ? 0.0 : x, y == 0.0 ? 0.0 : y};
+    return cJSON_CreateDoubleArray(v, 2);
+}
+
+static void constrain(App *app, const char *sketch, const char *kind, const char *a,
+                      const char *b) {
+    if (!a || !a[0] || (b && !b[0])) {
+        return;
+    }
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "sketch", sketch);
+    cJSON_AddStringToObject(p, "kind", kind);
+    cJSON *of = cJSON_AddArrayToObject(p, "of");
+    cJSON_AddItemToArray(of, cJSON_CreateString(a));
+    if (b) {
+        cJSON_AddItemToArray(of, cJSON_CreateString(b));
+    }
+    (void)hem_design_op(app, "sketch.constrain", p, NULL);
+}
+
+/* The constraints the snap of click i implies for the new point `pid` (on `line`, the new
+ * line from it when there is one). */
+static void implied(App *app, const char *sketch, int i, const char *pid, const char *line,
+                    const char *line_other) {
+    const HemDesignUi *d = &app->design;
+    const char *on = d->click_on[i], *ref = d->click_ref[i];
+    switch ((HemSnapKind)d->click_snap[i]) {
+    case HEM_SNAP_ENDPOINT:
+        constrain(app, sketch, "coincident", pid, on);
+        break;
+    case HEM_SNAP_MIDPOINT:
+        constrain(app, sketch, "midpoint", pid, on);
+        break;
+    case HEM_SNAP_NEAREST:
+    case HEM_SNAP_EXTENSION:
+    case HEM_SNAP_QUADRANT:
+    case HEM_SNAP_TANGENT:
+    case HEM_SNAP_PERPENDICULAR:
+        constrain(app, sketch, "point_on", pid, on);
+        break;
+    case HEM_SNAP_INTERSECTION:
+        constrain(app, sketch, "point_on", pid, on);
+        constrain(app, sketch, "point_on", pid, ref);
+        break;
+    case HEM_SNAP_ALIGNED: {
+        const char *kind = d->click_axis[i] == 0 ? "horizontal" : "vertical";
+        if (ref[0] == '#') {
+            /* level with the tool's previous click: the line between them */
+            if (line && line_other && atoi(ref + 1) == i - 1) {
+                constrain(app, sketch, kind, line, NULL);
+            }
+        } else {
+            constrain(app, sketch, kind, pid, ref);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static const char *made_id(const cJSON *res, const char *key, int i) {
+    return sget(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(res, key), i), "id");
+}
+
+static void commit_tool(App *app, const Frame *f) {
+    HemDesignUi *d = &app->design;
+    const char *sk = sget(f->sk, "id");
+    const int n = d->n_clicks;
+    if (!sk || n < 1) {
+        return;
+    }
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "sketch", sk);
+    if (d->construction) {
+        cJSON_AddBoolToObject(p, "construction", 1);
+    }
+    const char *op = "sketch.add_entity";
+    cJSON *pts = NULL;
+    switch (d->draw_tool) {
+    case HEM_SKT_POINT:
+        cJSON_AddStringToObject(p, "kind", "point");
+        cJSON_AddItemToObject(p, "at", xy(d->clicks[0][0], d->clicks[0][1]));
+        break;
+    case HEM_SKT_LINE:
+    case HEM_SKT_ARC:
+    case HEM_SKT_SPLINE:
+        cJSON_AddStringToObject(p, "kind",
+                                d->draw_tool == HEM_SKT_LINE  ? "line"
+                                : d->draw_tool == HEM_SKT_ARC ? "arc"
+                                                              : "spline");
+        pts = cJSON_AddArrayToObject(p, "points");
+        for (int i = 0; i < n; ++i) {
+            double x = d->clicks[i][0], y = d->clicks[i][1];
+            if (d->draw_tool == HEM_SKT_ARC &&
+                i == 2) { /* the end on the circle through the start */
+                const double r =
+                    hypot(d->clicks[1][0] - d->clicks[0][0], d->clicks[1][1] - d->clicks[0][1]);
+                const double a = atan2(y - d->clicks[0][1], x - d->clicks[0][0]);
+                x = d->clicks[0][0] + r * cos(a);
+                y = d->clicks[0][1] + r * sin(a);
+            }
+            cJSON_AddItemToArray(pts, xy(x, y));
+        }
+        if (d->draw_tool == HEM_SKT_SPLINE) {
+            cJSON_AddNumberToObject(p, "degree", n - 1 < 3 ? n - 1 : 3);
+        }
+        break;
+    case HEM_SKT_CIRCLE:
+    case HEM_SKT_ELLIPSE: {
+        const int circle = d->draw_tool == HEM_SKT_CIRCLE;
+        cJSON_AddStringToObject(p, "kind", circle ? "circle" : "ellipse");
+        pts = cJSON_AddArrayToObject(p, "points");
+        cJSON_AddItemToArray(pts, xy(d->clicks[0][0], d->clicks[0][1]));
+        double r;
+        if (circle) {
+            r = hypot(d->clicks[1][0] - d->clicks[0][0], d->clicks[1][1] - d->clicks[0][1]);
+        } else {
+            cJSON_AddItemToArray(pts, xy(d->clicks[1][0], d->clicks[1][1]));
+            const double ax = d->clicks[1][0] - d->clicks[0][0],
+                         ay = d->clicks[1][1] - d->clicks[0][1];
+            const double l = hypot(ax, ay);
+            r = l > 0.0 ? fabs(((d->clicks[2][0] - d->clicks[0][0]) * ay -
+                                (d->clicks[2][1] - d->clicks[0][1]) * ax) /
+                               l)
+                        : 0.0;
+        }
+        if (!(r > 0.0)) {
+            cJSON_Delete(p);
+            return;
+        }
+        cJSON_AddNumberToObject(p, "radius", r);
+        break;
+    }
+    case HEM_SKT_POLYLINE: {
+        op = "sketch.add_polyline";
+        int m = n;
+        const int closed = n >= 3 && d->click_snap[n - 1] == HEM_SNAP_ENDPOINT &&
+                           hypot(d->clicks[n - 1][0] - d->clicks[0][0],
+                                 d->clicks[n - 1][1] - d->clicks[0][1]) < 1e-12;
+        if (closed) {
+            m = n - 1;
+            cJSON_AddBoolToObject(p, "closed", 1);
+        }
+        pts = cJSON_AddArrayToObject(p, "points");
+        for (int i = 0; i < m; ++i) {
+            cJSON_AddItemToArray(pts, xy(d->clicks[i][0], d->clicks[i][1]));
+        }
+        break;
+    }
+    case HEM_SKT_RECTANGLE:
+        op = "sketch.add_rectangle";
+        cJSON_AddItemToObject(p, "corner", xy(d->clicks[0][0], d->clicks[0][1]));
+        cJSON_AddItemToObject(p, "opposite", xy(d->clicks[1][0], d->clicks[1][1]));
+        break;
+    default:
+        cJSON_Delete(p);
+        return;
+    }
+    cJSON *res = NULL;
+    if (hem_design_op(app, op, p, &res) != 0) {
+        d->n_clicks = 0;
+        return;
+    }
+    /* the constraints the snaps imply, on the new points */
+    if (d->draw_tool == HEM_SKT_POINT) {
+        implied(app, sk, 0, sget(res, "id"), NULL, NULL);
+    } else if (d->draw_tool == HEM_SKT_RECTANGLE) {
+        implied(app, sk, 0, made_id(res, "points", 0), NULL, NULL);
+        implied(app, sk, 1, made_id(res, "points", 2), NULL, NULL);
+    } else if (d->draw_tool == HEM_SKT_POLYLINE) {
+        const int m = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(res, "points"));
+        for (int i = 0; i < m && i < n; ++i) {
+            implied(app, sk, i, made_id(res, "points", i),
+                    i > 0 ? made_id(res, "lines", i - 1) : NULL,
+                    i > 0 ? made_id(res, "points", i - 1) : NULL);
+        }
+    } else {
+        /* the curve's own points in order: line start, end; arc centre, start, end; ... */
+        const int m = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(res, "points"));
+        for (int i = 0; i < m && i < n; ++i) {
+            implied(app, sk, i, made_id(res, "points", i),
+                    d->draw_tool == HEM_SKT_LINE ? sget(res, "id") : NULL,
+                    d->draw_tool == HEM_SKT_LINE && i == 1 ? made_id(res, "points", 0) : NULL);
+        }
+    }
+    cJSON_Delete(res);
+    d->n_clicks = 0;
+}
+
+/* ------------------------------------------------------------------ picking */
+
+/* The entity under the pointer (points first), or -1. */
+static int hit(App *app, const Frame *f, float mx, float my) {
+    const float reach = S(HEM_UI_SK_REACH);
+    int best = -1;
+    float bd = reach;
+    for (int k = 0; k < f->np; ++k) {
+        float x, y;
+        to_screen(f, f->pts[2 * k], f->pts[2 * k + 1], &x, &y);
+        const float dd = hypotf(x - mx, y - my);
+        if (dd <= bd) {
+            bd = dd;
+            best = f->pt_ent[k];
+        }
+    }
+    if (best >= 0) {
+        return best;
+    }
+    bd = reach;
+    for (int k = 0; k < f->nc; ++k) {
+        double u, v, t;
+        to_plane(f, mx, my, &u, &v);
+        const double q[2] = {u, v};
+        const double dd = hem_curve2_closest(&f->curves[k], q, &t) * f->ppm;
+        if (dd <= bd) {
+            bd = (float)dd;
+            best = f->curve_ent[k];
+        }
+    }
+    return best;
+}
+
+static void pick(App *app, const char *id, int add) {
+    HemDesignUi *d = &app->design;
+    if (!add) {
+        d->n_picks = 0;
+    }
+    for (int i = 0; i < d->n_picks; ++i) {
+        if (strcmp(d->picks[i], id) == 0) { /* picked again: out */
+            memmove(d->picks[i], d->picks[i + 1],
+                    (size_t)(d->n_picks - i - 1) * sizeof d->picks[0]);
+            --d->n_picks;
+            return;
+        }
+    }
+    if (d->n_picks < HEM_DESIGN_MAX_PICKS) {
+        snprintf(d->picks[d->n_picks++], sizeof d->picks[0], "%s", id);
+    }
+    d->constraint[0] = 0;
+}
+
+/* ------------------------------------------------------------------ the view */
+
+static void describe(const Frame *f, char *buf, size_t size) {
+    const char *st = sget(f->solve, "status");
+    const cJSON *dof = cJSON_GetObjectItemCaseSensitive(f->solve, "dof");
+    char state[64];
+    if (!st) {
+        snprintf(state, sizeof state, "not solved");
+    } else if (strcmp(st, "well") == 0) {
+        snprintf(state, sizeof state, "fully defined");
+    } else if (strcmp(st, "under") == 0) {
+        snprintf(state, sizeof state, "%d degrees of freedom",
+                 cJSON_IsNumber(dof) ? dof->valueint : 0);
+    } else if (strcmp(st, "over_redundant") == 0) {
+        snprintf(state, sizeof state, "over-defined: a constraint is redundant");
+    } else if (strcmp(st, "over_conflicting") == 0) {
+        snprintf(state, sizeof state, "over-defined: constraints conflict");
+    } else {
+        snprintf(state, sizeof state, "not solved");
+    }
+    snprintf(buf, size, "%s on %s: %d entities, %d constraints; %s",
+             sget(f->sk, "name") ? sget(f->sk, "name") : "Sketch",
+             sget(f->sk, "plane") ? sget(f->sk, "plane") : "XY", cJSON_GetArraySize(f->ents),
+             cJSON_GetArraySize(f->cons), state);
+}
+
+void hem_sketch_view_draw(App *app, struct nk_rect area) {
+    struct nk_context *ctx = app->w->nk;
+    HemDesignUi *d = &app->design;
+    Frame f;
+    if (!d->editing[0] || frame_load(app, &f) != 0) {
+        hem_sketch_finish(app); /* the sketch is gone */
+        return;
+    }
+    f.area = area;
+    if (!(d->ppm > 0.0)) {
+        fit(app, &f);
+    }
+    f.cx = d->cx;
+    f.cy = d->cy;
+    f.ppm = d->ppm;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_rect old_clip = cv->clip;
+    nk_fill_rect(cv, area, 0, hem_nk(HEM_COL_PLOT_WELL, 255));
+    nk_push_scissor(cv, area);
+    grid(app, &f, cv);
+    if (f.built) {
+        draw_geometry(app, &f, cv);
+    }
+    Chip chips[512];
+    const int nchips = f.built ? draw_constraints(app, &f, cv, chips, 512) : 0;
+    /* the pointer: the mouse, or the self test's scripted one */
+    const struct nk_input *in = &ctx->input;
+    const float mx = d->fake ? (float)d->fake_x : in->mouse.pos.x;
+    const float my = d->fake ? (float)d->fake_y : in->mouse.pos.y;
+    const int over = mx >= area.x && mx < area.x + area.w && my >= area.y && my < area.y + area.h &&
+                     !app->w->menu_open && !app->sheet;
+    const int down = d->fake ? d->fake_down : nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
+    const int pressed = down && !d->pressed && over;
+    const int released = !down && d->pressed;
+    double u, v;
+    to_plane(&f, mx, my, &u, &v);
+    Snap sn;
+    memset(&sn, 0, sizeof sn);
+    if (f.built && over && d->draw_tool != HEM_SKT_SELECT) {
+        sn = snap_at(app, &f, u, v);
+        if (sn.r.kind != HEM_SNAP_NONE) {
+            u = sn.r.at[0];
+            v = sn.r.at[1];
+        }
+    }
+    /* pan with the right or middle button, zoom with the wheel about the pointer */
+    if (!d->fake && over &&
+        (nk_input_is_mouse_down(in, NK_BUTTON_RIGHT) ||
+         nk_input_is_mouse_down(in, NK_BUTTON_MIDDLE))) {
+        d->cx -= in->mouse.delta.x / d->ppm;
+        d->cy += in->mouse.delta.y / d->ppm;
+    }
+    if (!d->fake && over && in->mouse.scroll_delta.y != 0.0f) {
+        const double k = pow(1.15, in->mouse.scroll_delta.y);
+        const double nppm = fmin(fmax(d->ppm * k, 1e-3), 1e12);
+        double pu, pv;
+        to_plane(&f, mx, my, &pu, &pv);
+        d->cx = pu - (pu - d->cx) * d->ppm / nppm;
+        d->cy = pv - (pv - d->cy) * d->ppm / nppm;
+        d->ppm = nppm;
+    }
+    if (pressed) {
+        d->pressed = 1;
+        d->press_x = d->last_x = mx;
+        d->press_y = d->last_y = my;
+        d->drag[0] = 0;
+        if (d->draw_tool == HEM_SKT_SELECT && f.built) {
+            const int e = hit(app, &f, mx, my);
+            if (e >= 0 && f.s.ent[e].kind == HEM_SK_POINT && ent_id(&f, e)) {
+                snprintf(d->drag, sizeof d->drag, "%s", ent_id(&f, e));
+            }
+        } else if (d->draw_tool != HEM_SKT_SELECT && d->n_clicks < 64) {
+            const int i = d->n_clicks++;
+            d->clicks[i][0] = u;
+            d->clicks[i][1] = v;
+            d->click_snap[i] = sn.r.kind;
+            d->click_axis[i] = sn.r.axis;
+            snprintf(d->click_on[i], sizeof d->click_on[i], "%s", sn.on);
+            snprintf(d->click_ref[i], sizeof d->click_ref[i], "%s", sn.ref);
+            const int need = k_tools[d->draw_tool].clicks;
+            const int closes = d->draw_tool == HEM_SKT_POLYLINE && i >= 3 &&
+                               sn.r.kind == HEM_SNAP_ENDPOINT &&
+                               hypot(u - d->clicks[0][0], v - d->clicks[0][1]) < 1e-12;
+            if ((need > 0 && d->n_clicks >= need) || closes) {
+                commit_tool(app, &f);
+            }
+        }
+    }
+    if (d->pressed && down && d->drag[0] &&
+        hypot(mx - d->press_x, my - d->press_y) > S(HEM_UI_SK_DRAG_SLOP) &&
+        (mx != d->last_x || my != d->last_y)) {
+        /* drag the point: the solver holds it at the pointer as far as it can */
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddStringToObject(p, "sketch", d->editing);
+        cJSON_AddStringToObject(p, "point", d->drag);
+        cJSON_AddItemToObject(p, "to", xy(u, v));
+        (void)hem_design_op(app, "sketch.drag", p, NULL);
+        d->last_x = mx;
+        d->last_y = my;
+    }
+    if (released) {
+        const int click = hypot(mx - d->press_x, my - d->press_y) <= S(HEM_UI_SK_DRAG_SLOP);
+        if (click && d->draw_tool == HEM_SKT_SELECT && f.built) {
+            const int add = !d->fake && (nk_input_is_key_down(in, NK_KEY_SHIFT) ||
+                                         nk_input_is_key_down(in, NK_KEY_CTRL));
+            int on_chip = -1;
+            for (int i = 0; i < nchips; ++i) {
+                if (mx >= chips[i].r.x && mx < chips[i].r.x + chips[i].r.w && my >= chips[i].r.y &&
+                    my < chips[i].r.y + chips[i].r.h) {
+                    on_chip = chips[i].con;
+                }
+            }
+            const int e = hit(app, &f, mx, my);
+            if (on_chip >= 0) {
+                const char *kid = sget(cJSON_GetArrayItem(f.cons, on_chip), "id");
+                snprintf(d->constraint, sizeof d->constraint, "%s", kid ? kid : "");
+                d->n_picks = 0;
+            } else if (e >= 0 && ent_id(&f, e)) {
+                pick(app, ent_id(&f, e), add);
+            } else if (!add) {
+                d->n_picks = 0;
+                d->constraint[0] = 0;
+            }
+        }
+        d->pressed = 0;
+        d->drag[0] = 0;
+    }
+    /* what the tool will add: from its clicks to the pointer */
+    if (d->draw_tool != HEM_SKT_SELECT && d->n_clicks > 0 && over) {
+        const struct nk_color pc = hem_nk(HEM_COL_TITLE, HEM_A_SK_PREVIEW);
+        float px, py;
+        to_screen(&f, u, v, &px, &py);
+        if (d->draw_tool == HEM_SKT_RECTANGLE) {
+            float ax, ay;
+            to_screen(&f, d->clicks[0][0], d->clicks[0][1], &ax, &ay);
+            const float r[10] = {ax, ay, px, ay, px, py, ax, py, ax, ay};
+            hem_vec_stroke_polyline(cv, r, 5, S(HEM_UI_SK_STROKE), pc);
+        } else if (d->draw_tool == HEM_SKT_CIRCLE || d->draw_tool == HEM_SKT_ARC) {
+            float ax, ay;
+            to_screen(&f, d->clicks[0][0], d->clicks[0][1], &ax, &ay);
+            const float rr = hypotf(px - ax, py - ay);
+            if (d->draw_tool == HEM_SKT_CIRCLE || d->n_clicks == 1) {
+                hem_vec_stroke_line(cv, ax, ay, px, py, S(HEM_UI_SK_STROKE_GRID), pc);
+            }
+            if (d->draw_tool == HEM_SKT_CIRCLE) {
+                hem_vec_stroke_circle(cv, nk_rect(ax - rr, ay - rr, 2 * rr, 2 * rr),
+                                      S(HEM_UI_SK_STROKE), pc);
+            }
+        }
+        for (int i = 0; i < d->n_clicks; ++i) {
+            float ax, ay, bx = px, by = py;
+            to_screen(&f, d->clicks[i][0], d->clicks[i][1], &ax, &ay);
+            if (i + 1 < d->n_clicks) {
+                to_screen(&f, d->clicks[i + 1][0], d->clicks[i + 1][1], &bx, &by);
+            }
+            if (d->draw_tool == HEM_SKT_LINE || d->draw_tool == HEM_SKT_POLYLINE ||
+                d->draw_tool == HEM_SKT_SPLINE || d->draw_tool == HEM_SKT_ELLIPSE) {
+                hem_vec_stroke_line(cv, ax, ay, bx, by, S(HEM_UI_SK_STROKE), pc);
+            }
+            const float r = S(HEM_UI_SK_POINT);
+            hem_vec_fill_circle(cv, nk_rect(ax - r, ay - r, 2 * r, 2 * r), pc);
+        }
+    }
+    draw_snap(app, &f, cv, &sn);
+    nk_push_scissor(cv, old_clip);
+    /* for screen readers and agents: the view in words (WCAG 2.2 SC 1.1.1) */
+    char desc[320];
+    describe(&f, desc, sizeof desc);
+    hem_a11y_ui_image(ctx, area, "Sketch view", desc);
+    frame_free(&f);
+}
+
+/* ------------------------------------------------------------------ keys */
+
+#define KEY_ESCAPE    256 /* GLFW key codes (token-lint: ok: key codes, not sizes) */
+#define KEY_ENTER     257
+#define KEY_BACKSPACE 259
+#define KEY_DELETE    261
+#define KEY_KP_ENTER  335
+#define MOD_SHIFT     1
+
+int hem_sketch_view_key(App *app, int key, int mods) {
+    HemDesignUi *d = &app->design;
+    if (app->w->view_mode != HEM_VIEW_SKETCH || !d->editing[0]) {
+        return 0;
+    }
+    const int shift = (mods & MOD_SHIFT) != 0;
+    if (key == KEY_ESCAPE) {
+        if (d->n_clicks > 0) {
+            Frame f;
+            if (d->draw_tool == HEM_SKT_POLYLINE && d->n_clicks >= 2 && frame_load(app, &f) == 0) {
+                commit_tool(app, &f); /* Esc ends a polyline with what it has */
+                frame_free(&f);
+            }
+            d->n_clicks = 0;
+        } else if (d->draw_tool != HEM_SKT_SELECT) {
+            hem_sketch_set_tool(app, HEM_SKT_SELECT);
+        } else if (d->n_picks > 0 || d->constraint[0]) {
+            d->n_picks = 0;
+            d->constraint[0] = 0;
+        } else {
+            hem_sketch_finish(app);
+        }
+        return 1;
+    }
+    if (key == KEY_ENTER || key == KEY_KP_ENTER) {
+        Frame f;
+        if ((d->draw_tool == HEM_SKT_POLYLINE || d->draw_tool == HEM_SKT_SPLINE) &&
+            d->n_clicks >= 2 && frame_load(app, &f) == 0) {
+            commit_tool(app, &f);
+            frame_free(&f);
+        }
+        return 1;
+    }
+    if (key == KEY_DELETE || key == KEY_BACKSPACE) {
+        if (d->n_picks > 0) {
+            cJSON *p = cJSON_CreateObject();
+            cJSON_AddStringToObject(p, "sketch", d->editing);
+            cJSON *e = cJSON_AddArrayToObject(p, "entity");
+            for (int i = 0; i < d->n_picks; ++i) {
+                cJSON_AddItemToArray(e, cJSON_CreateString(d->picks[i]));
+            }
+            if (hem_design_op(app, "sketch.remove_entity", p, NULL) == 0) {
+                d->n_picks = 0;
+            }
+        } else if (d->constraint[0]) {
+            cJSON *p = cJSON_CreateObject();
+            cJSON_AddStringToObject(p, "sketch", d->editing);
+            cJSON_AddStringToObject(p, "constraint", d->constraint);
+            if (hem_design_op(app, "sketch.remove_constraint", p, NULL) == 0) {
+                d->constraint[0] = 0;
+            }
+        }
+        return 1;
+    }
+    /* a tool's key, then Fit (F) and Construction (X) */
+    for (int t = 1; t < HEM_SKT_COUNT; ++t) {
+        const char *k = k_tools[t].key;
+        const int ks = strncmp(k, "Shift+", 6) == 0;
+        const char c = ks ? k[6] : k[0];
+        if (k[0] && (ks ? k[7] == 0 : k[1] == 0) && key == c && ks == shift) {
+            hem_sketch_set_tool(app, t);
+            return 1;
+        }
+    }
+    if (key == 'F' && !shift) {
+        d->ppm = 0.0;
+        return 1;
+    }
+    if (key == 'X' && !shift) {
+        if (d->n_picks > 0) {
+            cJSON *p = cJSON_CreateObject();
+            cJSON_AddStringToObject(p, "sketch", d->editing);
+            cJSON *e = cJSON_AddArrayToObject(p, "entity");
+            for (int i = 0; i < d->n_picks; ++i) {
+                cJSON_AddItemToArray(e, cJSON_CreateString(d->picks[i]));
+            }
+            (void)hem_design_op(app, "sketch.set_construction", p, NULL);
+        } else {
+            d->construction = !d->construction;
+        }
+        return 1;
+    }
+    /* the constraint tools' keys act on the picks */
+    return hem_design_constraint_key(app, key, shift);
+}
+
+/* ------------------------------------------------------------------ the 3D view */
+
+void hem_sketch_marks_3d(App *app) {
+    if (!app->sim.has_scene) {
+        return;
+    }
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(doc, "sketches");
+    if (cJSON_GetArraySize(list) == 0) {
+        cJSON_Delete(doc);
+        return;
+    }
+    HemCam3d cam;
+    hem_view3d_camera(&app->w->v3d, &cam);
+    const double tol = hem_cam3d_px_size(&cam) * 0.5;
+    const HemRect v = app->w->r_view;
+    const cJSON *sk;
+    cJSON_ArrayForEach(sk, list) {
+        cJSON *cur = hem_design_sketch_curves(doc, sk, tol > 0.0 ? tol : 1e-4);
+        const int editing = sget(sk, "id") && strcmp(sget(sk, "id"), app->design.editing) == 0;
+        const cJSON *c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(cur, "curves")) {
+            const cJSON *w = cJSON_GetObjectItemCaseSensitive(c, "world");
+            const int n = cJSON_GetArraySize(w) / 3;
+            const int dash = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c, "construction"));
+            double px0 = 0.0, py0 = 0.0;
+            int have = 0;
+            const cJSON *it = w ? w->child : NULL;
+            for (int i = 0; i < n && it && it->next && it->next->next; ++i) {
+                const double p[3] = {it->valuedouble, it->next->valuedouble,
+                                     it->next->next->valuedouble};
+                it = it->next->next->next;
+                double px, py;
+                if (!hem_cam3d_project(&cam, p, &px, &py)) {
+                    have = 0;
+                    continue;
+                }
+                px += v.x;
+                py += v.y;
+                if (have && (!dash || i % 2 == 1)) {
+                    hem_view3d_mark_line(&app->w->v3d, (float)px0, (float)py0, (float)px, (float)py,
+                                         S(editing ? HEM_UI_SK_STROKE_PICK : HEM_UI_SK_STROKE),
+                                         HEM_COL_TEXT, 1.0f);
+                }
+                px0 = px;
+                py0 = py;
+                have = 1;
+            }
+        }
+        cJSON_Delete(cur);
+    }
+    cJSON_Delete(doc);
+}
+
+/* ------------------------------------------------------------------ the self test */
+
+int hem_sketch_self_test(App *app, long frame) {
+    static int fails, done, phase;
+    HemDesignUi *d = &app->design;
+    if (done || frame < 20) {
+        return 0;
+    }
+    const long k = frame - 20;
+    if (k == 0) {
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddStringToObject(p, "name", "Plate");
+        if (hem_design_op(app, "sketch.create", p, NULL) != 0 ||
+            hem_sketch_edit(app, "Plate") != 0) {
+            HEM_FAIL("sketch test: no sketch to edit (%s)", d->message);
+            done = 1;
+            return 1;
+        }
+        return 0;
+    }
+    const HemRect r = app->w->r_view;
+    if (k < 4 || r.w <= 0.0f) {
+        return 0; /* the view fits the empty sketch first */
+    }
+    /* the rectangle tool: two clicks, a fifth and three fifths across the view */
+    const double x0 = r.x + 0.3 * r.w, y0 = r.y + 0.7 * r.h, x1 = r.x + 0.6 * r.w,
+                 y1 = r.y + 0.4 * r.h;
+    if (k == 4) {
+        hem_sketch_set_tool(app, HEM_SKT_RECTANGLE);
+        d->fake = 1;
+        d->fake_x = x0;
+        d->fake_y = y0;
+        d->fake_down = 0;
+    } else if (k == 5) {
+        d->fake_down = 1;
+    } else if (k == 6) {
+        d->fake_down = 0;
+        d->fake_x = x1;
+        d->fake_y = y1;
+    } else if (k == 7) {
+        d->fake_down = 1;
+    } else if (k == 8) {
+        d->fake_down = 0;
+    } else if (k == 10) {
+        d->fake = 0;
+        hem_sketch_set_tool(app, HEM_SKT_SELECT);
+        cJSON *doc = hem_inspect_doc(&app->sim.scene);
+        const cJSON *sk =
+            hem_design_find(cJSON_GetObjectItemCaseSensitive(doc, "sketches"), "Plate");
+        const int ne = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(sk, "entities"));
+        const cJSON *dof = hem_doc_get(sk, "solve/dof");
+        if (ne != 8 || !cJSON_IsNumber(dof) || dof->valueint != 4) {
+            HEM_FAIL("sketch test: the rectangle drawn has %d entities and %d degrees of freedom, "
+                     "not 8 and 4",
+                     ne, cJSON_IsNumber(dof) ? dof->valueint : -1);
+            ++fails;
+        }
+        cJSON_Delete(doc);
+        /* fix a corner and size two sides: fully defined */
+        static const char *const calls[3][2] = {{"fix", "P1"}, {"length", "L1"}, {"length", "L2"}};
+        for (int i = 0; i < 3; ++i) {
+            cJSON *p = cJSON_CreateObject();
+            cJSON_AddStringToObject(p, "sketch", "Plate");
+            cJSON_AddStringToObject(p, "kind", calls[i][0]);
+            cJSON *of = cJSON_AddArrayToObject(p, "of");
+            cJSON_AddItemToArray(of, cJSON_CreateString(calls[i][1]));
+            if (i > 0) {
+                cJSON_AddStringToObject(p, "value", i == 1 ? "30 mm" : "20 mm");
+            }
+            if (hem_design_op(app, "sketch.constrain", p, NULL) != 0) {
+                HEM_FAIL("sketch test: %s on %s refused: %s", calls[i][0], calls[i][1], d->message);
+                ++fails;
+            }
+        }
+    } else if (k == 14) {
+        cJSON *doc = hem_inspect_doc(&app->sim.scene);
+        const cJSON *st = hem_doc_get(doc, "sketches/Plate/solve/status");
+        if (!cJSON_IsString(st) || strcmp(st->valuestring, "well") != 0) {
+            HEM_FAIL("sketch test: not fully defined after fix and two lengths (%s)",
+                     cJSON_IsString(st) ? st->valuestring : "?");
+            ++fails;
+        }
+        cJSON_Delete(doc);
+        /* a wrong third length: conflicting, shown and kept */
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddStringToObject(p, "sketch", "Plate");
+        cJSON_AddStringToObject(p, "kind", "length");
+        cJSON *of = cJSON_AddArrayToObject(p, "of");
+        cJSON_AddItemToArray(of, cJSON_CreateString("L3"));
+        cJSON_AddStringToObject(p, "value", "25 mm");
+        hem_history_track(&app->hist, &app->sim.scene); /* the steps so far, then this one */
+        (void)hem_design_op(app, "sketch.constrain", p, NULL);
+        phase = 1;
+    } else if (k == 18 && phase == 1) {
+        cJSON *doc = hem_inspect_doc(&app->sim.scene);
+        const cJSON *st = hem_doc_get(doc, "sketches/Plate/solve/status");
+        if (!cJSON_IsString(st) || strcmp(st->valuestring, "over_conflicting") != 0) {
+            HEM_FAIL("sketch test: a wrong third length did not conflict (%s)",
+                     cJSON_IsString(st) ? st->valuestring : "?");
+            ++fails;
+        }
+        cJSON_Delete(doc);
+        phase = 2;
+    } else if (k == 22 && phase == 2) {
+        /* Edit > Undo takes the conflicting length away: fully defined again */
+        hem_history_track(&app->hist, &app->sim.scene);
+        if (hem_history_undo(&app->hist, &app->sim.scene) != 0) {
+            HEM_FAIL("sketch test: nothing to undo");
+            ++fails;
+        }
+        phase = 3;
+    } else if (k == 26 && phase == 3) {
+        cJSON *doc = hem_inspect_doc(&app->sim.scene);
+        const cJSON *st = hem_doc_get(doc, "sketches/Plate/solve/status");
+        const int nc = cJSON_GetArraySize(hem_doc_get(doc, "sketches/Plate/constraints"));
+        if (!cJSON_IsString(st) || strcmp(st->valuestring, "well") != 0 || nc != 7) {
+            HEM_FAIL("sketch test: after undo the sketch is %s with %d constraints, not fully "
+                     "defined with 7",
+                     cJSON_IsString(st) ? st->valuestring : "?", nc);
+            ++fails;
+        }
+        cJSON_Delete(doc);
+        phase = 4;
+    } else if (k >= 40) {
+        done = 1;
+        HEM_INFO("sketch test: a rectangle drawn with the pointer, fully defined, a conflict "
+                 "shown and undone: %d problem(s)",
+                 fails);
+        return fails;
+    }
+    return 0;
+}

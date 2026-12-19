@@ -2719,6 +2719,42 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
   click; then the rest under **Other design tools**. Each row shows the tool's name and default
   key; choosing a tool opens its description and its parameters, drawn from its option set
   (text, choices, yes / no / default), with **Run** and **Close**. Nothing opens over the view.
+- **Edit sketch** (the sketch page's first button, a double click or Enter on its row in the
+  Design group) opens the **Sketch view** (`src/app/sketch_view.c`): a working-area view with a
+  **Sketch** tab of its own while a sketch is open, also in view windows. It looks straight at
+  the sketch plane: the 3D view's grid in 1-2-5 steps with the plane's x axis in red and y in
+  green, each with its letter; the right or middle button pans, the wheel zooms about the
+  pointer, F fits; no orbit. Nothing is drawn over it but the sketch, its constraint glyphs,
+  its dimensions and the snapping cues: no tool rows, no hints.
+- **Geometry** in the view: fully defined curves and points in the text colour, free ones in
+  the accent colour with free points as rings (filled when defined), construction geometry
+  dashed, picked geometry thicker on a dark halo; Show free points rings each free point.
+- **Glyphs and dimensions** sit on small dark chips by what they hold: H, V, //, _|_, =, T,
+  M, F ... for geometric constraints; dimension lines with extension lines and their value
+  (`width = 30 mm`, `R 4 mm`, `30°`; a driven one in brackets). A conflicting constraint's chip
+  is in the error tone and starts with `!`, a redundant one in the warning tone in square
+  brackets: never colour alone (WCAG 2.2 1.4.1). Clicking a chip picks its constraint.
+- **Drawing tools** (Tools, "Sketch tools", while a sketch is open; their keys in the view):
+  Select (Esc), Point (P), Line (L), Polyline (Shift+L; Enter or Esc ends it, a click on its
+  first corner closes it), Arc (A: centre, start, end), Circle (C), Ellipse (E), Spline (S:
+  Enter ends it), Rectangle (R), and Construction geometry (X: new geometry, or the picks).
+  The constraint tools have keys too (H, V, Shift+P parallel, Shift+N perpendicular, T, =,
+  Shift+F fix, D distance, Shift+D length, Shift+R radius, Shift+A angle, ...) and act on the
+  picks. Delete removes the picks or the picked constraint. Esc steps back: the clicks of the
+  tool, then the tool, then the picks, then Finish sketch, which returns to the view shown
+  before.
+- **Snapping** (`src/cad/snap.c`) while a tool draws: the cue is a marker shaped by its kind
+  (a square at an end point, a triangle at a midpoint, a circle at a centre, a cross at an
+  intersection or on a curve, a dashed guide for alignment) with its name on a chip. A snap
+  becomes a constraint: coincident at an end point, midpoint, point on the curve, horizontal or
+  vertical when aligned. A tool's whole addition, with those constraints, is one undo step.
+- **Dragging a point** (Select) runs `sketch.drag` as the pointer moves: the point follows as
+  far as the constraints allow; the drag is one undo step.
+- **The 3D view** draws every sketch as curves on its plane (the open one thicker,
+  construction geometry dashed), under the navigation gizmo.
+- The Sketch view is described for screen readers and agents as an image ("Plate on XY: 8
+  entities, 7 constraints; fully defined"); everything it does is also reachable from
+  Properties and the tools, by keyboard and through `app_ui_act` (`gui.agent_sketcher_*`).
 - Every row, field and button is in the Tab order, named for screen readers and at least
   24 × 24 px (`gui.a11y`).
 

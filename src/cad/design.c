@@ -1569,7 +1569,7 @@ int hem_design_check(const cJSON *doc, char *err, size_t n) {
 
 /* ------------------------------------------------------------------ curves for display */
 
-static int entity_curve(const HemSketch *s, int i, HemCurve2 *c) {
+int hem_design_entity_curve(const HemSketch *s, int i, HemCurve2 *c) {
     const HemSkEntity *e = &s->ent[i];
     const double *p0 = e->p[0] >= 0 ? s->ent[e->p[0]].at : NULL;
     const double *p1 = e->p[1] >= 0 ? s->ent[e->p[1]].at : NULL;
@@ -1674,7 +1674,7 @@ cJSON *hem_design_sketch_curves(const cJSON *doc, const cJSON *sketch, double ch
         }
         HemCurve2 c;
         memset(&c, 0, sizeof c);
-        if (entity_curve(&s, i, &c) != 0) {
+        if (hem_design_entity_curve(&s, i, &c) != 0) {
             continue;
         }
         double *pts = NULL, *ts = NULL;

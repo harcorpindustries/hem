@@ -360,6 +360,7 @@ if(HEM_BUILD_APP)
     src/app/history.c
     src/app/inspect.c
     src/app/design_ui.c
+    src/app/sketch_view.c
     src/app/live_resize.c
     src/app/logbuf.c
     src/app/menu.c
