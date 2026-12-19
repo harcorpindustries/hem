@@ -71,7 +71,8 @@ speed ([architecture](docs/architecture.md)).
 `hem-cli world` runs a scene's multiphysics world and takes each module's options on the
 command line: `--heat`, `--acoustics`, `--fluid` and `--struct KEY=VALUE`, checked against the
 module's options, with `--st-device` and `--st-probes FILE.csv` for structures (a report of each
-module is printed after the run; `hem-cli --help` lists every flag).
+module is printed after the run, for a modal analysis with how its solves were made: a banded
+factorisation or conjugate gradients; `hem-cli --help` lists every flag).
 
 ## C API
 

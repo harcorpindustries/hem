@@ -668,7 +668,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   largest displacement, von Mises stress and yield ratio; waves: steps, time step, the fastest
   P and slowest S speed and the energy budget; statics: solves, conjugate-gradient iterations
   and residual and the energy bookkeeping; modes: each mode's frequency, participation factors,
-  effective masses and mass fractions), `struct_series` (a probe's velocity and displacement
+  effective masses and mass fractions, and `linear_solver`: `banded_cholesky` when `K + s M`
+  was factored once, `pcg` when its solves iterated, with `cg_iterations`), `struct_series` (a probe's velocity and displacement
   every step, a page at a time), `struct_slice` (displacement, velocity, a stress component,
   von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
   (the modes; `show` puts a mode's shape in the fields at once and sets the scene's
