@@ -161,8 +161,10 @@ int hem_doc_mint_id(cJSON *doc, uint64_t fallback_seed, char out[HEM_DOC_ID_LEN 
 }
 
 uint64_t hem_doc_new_seed(void) {
-    struct timespec ts;
-    timespec_get(&ts, TIME_UTC);
+    struct timespec ts = {0, 0};
+    if (timespec_get(&ts, TIME_UTC) != TIME_UTC) {
+        ts.tv_sec = time(NULL); /* the clock alone still separates documents */
+    }
     int local = 0;
     const uint64_t a = (uint64_t)ts.tv_sec * 1000000007ull + (uint64_t)ts.tv_nsec;
     const uint64_t b = (uint64_t)(uintptr_t)&local ^ ((uint64_t)clock() << 32);
