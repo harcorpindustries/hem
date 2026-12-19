@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Implicit geometry, first part (PLAN.md Phase C1.8, docs/suite/cad.md): signed distance
+  fields in `src/cad/sdf.c`: spheres, boxes, cylinders, tori, closed sketch profiles (with
+  holes) extruded or revolved, and sharp or smooth union, intersection and subtraction, with
+  each simulation cell's volume fraction for filling grids. Tested against closed forms and
+  analytic volumes (`unit.cad_sdf`), timed by `bench.cad`.
 - CAD kernel, curves (PLAN.md Phase C1.2, docs/suite/cad.md): line segments, arcs and
   circles, ellipses and elliptic arcs, and NURBS curves of any degree up to 15 with weights
   ([Piegl and Tiller 1997](docs/standards.md#nurbs)), in `src/cad/curve2d.c` and

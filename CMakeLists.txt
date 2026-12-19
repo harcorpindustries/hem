@@ -181,6 +181,7 @@ set(HEM_CORE_SOURCES
   src/cad/predicates.c
   src/cad/nurbs.c
   src/cad/curve2d.c
+  src/cad/sdf.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c

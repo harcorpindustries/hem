@@ -446,6 +446,21 @@ and smooth booleans as field nodes (CPU reference and GPU), so sketches can be e
 fields before exact B-rep arrives in stage 2, and the simulation grid can be filled from a
 field with the existing voxeliser.
 
+Built (C1.8, CPU part): `src/cad/sdf.c`. Fields are small trees of nodes: sphere, box,
+cylinder and torus; a closed 2D profile (loops of sketch curves, holes by the even-odd rule)
+extruded or revolved; and union, intersection and subtraction, sharp or smooth. Profile
+distances come from the curves' exact closest points; inside or outside from the even-odd rule
+on a polygon of the profile within its tolerance, each edge's side decided by the exact
+predicates. `hem_sdf_fill` gives each simulation cell its volume fraction (cells the field is
+far from by their centre, the others from s³ samples). `unit.cad_sdf` checks the primitives
+against closed forms (1e-15), an extruded square against the box field and a revolved
+rectangle against the cylinder field (1e-12 at 2 000 random points each), a D-shaped profile
+with a square hole (signs and distances exact), the bounds of sharp and smooth booleans, and
+volumes: a unit sphere on 48³ cells within 1e-4 of 4π/3 (measured 2.6e-5) and the extruded D
+with its hole within 5e-4 of π/2 − 0.04 (measured 1.4e-4). `bench.cad`: 10.8 million cells
+per second for a sphere on 64³ cells with 4³ samples in boundary cells. The GPU version, tested
+against this one, and field nodes in the dependency graph follow with C1.5.
+
 ## Files and migration
 
 - **Scene format.** The design sections are new top-level keys. A document that has any of
