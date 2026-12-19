@@ -100,7 +100,7 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 
 - **World**: time, global units (SI), coordinate frame, list of regions, modules, couplings, outputs.
 - **Region**: a box (later: any shape) with its own grid. Each module runs on its own region/grid because physics need different resolution (EM: λ/20; heat: millimetres to metres; fluid: boundary-layer driven).
-- **Grid kinds** (added over time, one interface): uniform Cartesian (today) → graded/non-uniform Cartesian → block-structured AMR (Phase 9) → sparse bricks for huge mostly-empty worlds (Phase 9). Staggering (cell centre, faces, edges, nodes) is declared per field.
+- **Grid kinds** (added over time, one interface): uniform Cartesian (today) → graded/non-uniform Cartesian → block-structured AMR (Phase 9) → sparse bricks for huge mostly empty worlds (Phase 9). Staggering (cell centre, faces, edges, nodes) is declared per field.
 
 ### 1.1b Scales, units and reference frames
 
@@ -174,7 +174,21 @@ Needed by most later modules, built once and tested once:
 - **Linear solvers on GPU**: Jacobi/Chebyshev smoothers, conjugate gradient, BiCGStab, **geometric multigrid** (Poisson for pressure, electrostatics, implicit heat). Matrix-free stencils.
 - GPU FFT (3D, for spectral solvers, convolution, and fast Poisson on periodic boxes).
 - Interpolation/transfer kernels, stencil helpers, random numbers (counter-based, deterministic).
-- **Precision strategy**: f32 everywhere by default; store *deviations* where absolute values swamp increments (temperature as T − T₀, pressure as p − p₀, LBM distributions as f − f_eq(ρ₀)); compensated (Kahan) sums for long accumulations; optional double-float (two f32) for sensitive reductions; f16 storage as an optional speed mode where validated.
+- **Precision strategy** (the user's decision, confirmed with v1.12.0):
+  - **32-bit floats are the default** ([IEEE 754-2019](docs/standards.md#ieee-754) binary32),
+    with 32-bit indices. WGSL has no 64-bit float type; Apple GPUs have no 64-bit float
+    hardware; consumer GPUs run 64-bit floats at 1/16 to 1/64 of the 32-bit rate; and in these
+    solvers the discretisation error is far larger than round-off, so 64-bit storage would cost
+    speed and memory without making results more accurate.
+  - **Where round-off does matter**: store *deviations* where absolute values swamp increments
+    (temperature as T − T₀, pressure as p − p₀, LBM distributions as f − f_eq(ρ₀)); compensated
+    (Kahan) sums for long accumulations; optional double-float (two f32) for sensitive
+    reductions.
+  - **16-bit storage only as the opt-in preview mode** (`solver.precision: "preview"`, shipped in
+    v1.12.0): never the default, never for results or validation, and it refuses what it cannot
+    do accurately: scenes it has no accuracy test for run at full precision with a warning.
+  - **If a validation case ever needs more**, that step alone gets mixed precision (a wider
+    format only in that step), never the whole solver.
 
 Exit criteria for Phase 1: all v1 tests bit-identical; a dummy second module (for example, a "decay" field) couples to EM in a test; checkpoint/restore bit-identical; energy budget test.
 
@@ -428,7 +442,7 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 
 - Multi-GPU for every module (built on Phase 0.4): domain decomposition, deep halos, load balancing.
 - **Cluster / cloud**: MPI between machines (C, optional build), job runner that ships a scene + checkpoint, collects results.
-- **AMR** (block-structured, octree bricks) so fine cells go only where needed; **sparse worlds** (only allocate occupied bricks).
+- **AMR** (block-structured, octree bricks) so fine cells go only where needed; **sparse worlds** (only allocate occupied bricks and skip empty space). Expected saving: 50 to 90 % less memory on mostly empty scenes (an antenna in a large air box, a building in open terrain), measured per workload before it ships. This is the largest of the memory savings listed in Phase 12f ("Memory and compression").
 - Out-of-core streaming for terrain tiles and huge output time series.
 - Interactive mode: coarse grid + temporal upsampling for live preview, then the same scene at full accuracy.
 - Performance regression tracking per module in the bench workflow; published cells/second per GPU type.
@@ -463,7 +477,8 @@ In order of work:
    - Symmetry planes for every module: a half, quarter or eighth of a symmetric problem.
    - Periodic unit cells (today for EM) for every module that supports them.
    - Compact material storage: a small material index per cell and per-material tables instead
-     of per-cell coefficients.
+     of per-cell coefficients. The first step, packing the per-cell material IDs into 8 or 16
+     bits, is Phase 12f's next item.
    - Outputs written while the run goes and kept to what was asked for.
 5. **Fewer steps for the same answer.**
    - Local time stepping: fine cells take small steps and coarse cells large ones.
@@ -504,6 +519,10 @@ reported per run so the saving is visible. Requirement IDs are added to
 - Time series for every field: VTI/VTU + PVD (ParaView), chunked HDF5-compatible container or own chunked format with compression (decision: avoid heavy deps; evaluate HDF5's C library licence/size).
 - Results database per run: metadata, scene hash, version, timings, energy budget, all outputs—queryable from CLI/MCP.
 - Ensembles & sweeps stored together; diff two runs.
+- **Stronger compression of saved results, time series and checkpoints**: lossless by default
+  (byte shuffling and delta coding before Zstandard ([RFC 8878](docs/standards.md#zstd)), tuned per field); an optional error-bounded
+  mode for large time series only, under the same rules as Phase 11b item 5 (the bound stored and
+  shown, never for run state or validated results). See Phase 12f, "Memory and compression".
 - Exports: CSV ([RFC 4180](docs/standards.md#csv)), Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) (today), WAV (acoustics), GeoTIFF/KML (coverage maps), glTF (animated geometry), images/video (MP4 via an optional encoder, else PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) sequences).
 
 ## Phase 11b—HEM project files (.hem): save, resume and replay
@@ -515,8 +534,9 @@ reported per run so the saving is visible. Requirement IDs are added to
    was left. Save, Save As, autosave and crash recovery. Scene `.json` files still import and
    export. The format is versioned with Semantic Versioning ([Semantic Versioning 2.0.0](docs/standards.md#semver)): every
    later HEM opens older files, and a file from a newer HEM says which version it needs. It is
-   documented in `docs/hem-format.md`, and its media type, `application/vnd.harcorp.hem`, is
-   registered under [RFC 6838](docs/standards.md#media-types).
+   documented in `docs/hem-format.md`. Its media type, `application/vnd.harcorp.hem`, is used
+   today as an unregistered vendor-tree name (the Linux file managers know it since v1.12.0);
+   see item 7 for its registration.
 2. **The container.** A header with the format version; a manifest in JSON
    ([RFC 8259](docs/standards.md#json)); chunks compressed with Zstandard
    ([RFC 8878](docs/standards.md#zstd)), each with a SHA-256 digest
@@ -539,6 +559,18 @@ reported per run so the saving is visible. Requirement IDs are added to
    - Live runs compress their recording as they go, on worker threads, and spill it to disk when
      memory is short (Phase 9b).
 6. **Same everywhere.** Save, open, resume, replay and export from the app, the CLI and MCP.
+7. **Media type registration, later.** Registering `application/vnd.harcorp.hem` with IANA in
+   the vendor tree ([RFC 6838](docs/standards.md#media-types), clause 3.2) waits until the
+   format version is frozen and its specification is published at a release tag, so the
+   registration points at a stable document. Open decision for the user: the vendor name,
+   `harcorp` (as today) or `harcorpindustries` (as the macOS Uniform Type Identifier
+   `com.harcorpindustries.hem.project` uses, [Apple Uniform Type Identifiers](docs/standards.md#uti)).
+   The name is settled before the registration and before anything else depends on it.
+8. **Meshes: embed or reference.** Both stay. Embedding (the default) makes a project portable,
+   reproducible and safe to share: it carries its meshes, each checked by its digest.
+   Referencing suits large meshes and meshes edited in another program while the project is
+   open. Referenced meshes are kept inside the project's folder: a path outside it needs the
+   user's permission each time (Phase 14).
 
 ## Phase 12—Visualisation & UI/UX
 
@@ -550,9 +582,42 @@ reported per run so the saving is visible. Requirement IDs are added to
 - **World view**: terrain, buildings, sky/sun, map overlays, coverage maps draped on terrain, camera fly-through.
 - **Physics setup UX**: physics picker on the start screen; one panel per module; a coupling graph (modules as boxes, couplings as arrows with their strategy); material library editor; region editor; run queue with per-module progress, dt, energy budget and stability warnings.
 - Editors that are missing today: ports, plane waves, monitors (part of this phase's UI work).
-- **Context (right-click) menus everywhere it helps**, built from the same operator registry so they never drift from the main menus, the command palette or MCP: in every viewport (on an object: select similar, isolate/hide, focus, properties, duplicate, delete, material, add probe/monitor/port here, set slice here, physics aspects, convert shape type, snap/align; on empty space: insert at cursor, view and display options, fit), the scene tree/outliner, the inspector (reset to default, copy/paste value, copy property path for scripts and MCP, keyframe, show in docs), plots and colour bars (range, scale, colour map, export data/image), the timeline (markers, ranges, jump), the log (copy, filter, clear), tabs and panels (detach to window, dock, collapse), text fields (cut, copy, paste, select all), node editors, schematic/board editors, sketches and drawings (each domain's own context actions). Opened by right click, two-finger click or Ctrl-click on macOS trackpads, long-press on touch, and Shift+F10/Menu key from the keyboard on the focused item; actions show their shortcut; menus stay short (most-used first, rest under "More").
+- **Context (right-click) menus everywhere it helps**, built from the same operator registry so they never drift from the main menus, the command palette or MCP: in every viewport (on an object: select similar, isolate/hide, focus, properties, duplicate, delete, material, add probe/monitor/port here, set slice here, physics aspects, convert shape type, snap/align; on empty space: insert at cursor, view and display options, frame all), the scene tree/outliner, the inspector (reset to default, copy/paste value, copy property path for scripts and MCP, keyframe, show in docs), plots and colour bars (range, scale, colour map, export data/image), the timeline (markers, ranges, jump), the log (copy, filter, clear), tabs and panels (detach to window, dock, collapse), text fields (cut, copy, paste, select all), node editors, schematic/board editors, sketches and drawings (each domain's own context actions). Opened by right click, two-finger click or Ctrl-click on macOS trackpads, long-press on touch, and Shift+F10/Menu key from the keyboard on the focused item; actions show their shortcut; menus stay short (most-used first, rest under "More").
 - Keyboard focus/navigation for custom widgets (today's accessibility gap); Linux pinch if GLFW allows.
 - DESIGN.md updated with every new panel/pattern; screenshots from CI for review on every UI PR.
+
+### 12.1 3D navigation (approved design, v1.13)
+
+The 3D view's navigation, as the user approved it for v1.13:
+
+- **Navigation gizmo** at the top right of the 3D view: the six axis ends (+X, −X, +Y, −Y, +Z,
+  −Z) as labelled buttons. A click looks along that axis; a second click on the same end flips
+  to the opposite side; dragging the gizmo orbits the view.
+- **Perspective / Orthographic** switch beside the gizmo.
+- **Frame all** (replaces today's Fit) and **Frame selected**.
+- **X-ray, Slice and Volume** become icon buttons in a column under the gizmo, each with its name
+  as tooltip and accessible name.
+- The **view tabs** move to the left of the top of the view; the **full-screen button** moves to
+  the bottom bar.
+- **Ground grid** with adaptive spacing (it refines as the view zooms in) and a corner label
+  that gives the current spacing with its unit.
+- **Keyboard views**: keys for front, back, left, right, top, bottom, the opposite view,
+  Frame all and Frame selected, listed in Keyboard shortcuts and the command palette.
+- **MCP parity**: every control above (view direction, flip, orbit, projection, frame all,
+  frame selected, the display toggles, the grid) is an operator, so MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) reaches all of it and reads the camera back.
+- **Accessibility** ([WCAG 2.2](docs/standards.md#wcag)): the axes are told apart by their
+  letters, not by colour alone (1.4.1); focus order runs gizmo, projection, frame buttons, then
+  the display column (2.4.3); every target is at least 24 × 24 CSS px (2.5.8).
+- **Right-handed axes** ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)): the gizmo, the
+  grid and every view keep X, Y and Z right-handed.
+
+Later, each as its own step: move, rotate and scale handles with snapping; a measure tool
+(distance and angle); fly and walk navigation for the world layer (Phase 7). Not planned: pie
+menus and dense shortcut schemes, since they are hard to discover and hard to use with a
+keyboard or a screen reader.
+
+Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as each item is built.
 
 ## Phase 12b—The HEM experience: from an EM app to the universal tool
 
@@ -780,7 +845,8 @@ after all of them.
 
 Apple Silicon Macs (M1 and later) share one memory between CPU and GPU, have performance and
 efficiency cores, and run wgpu on Metal. This phase makes HEM use that hardware well without
-changing any result. It is a focused part of Phase 12e: it is measured on the same reference
+changing any result. Items 1–13 were done in v1.12.0 (see "Results" below); items 14 and 15 are
+next, for v1.13. It is a focused part of Phase 12e: it is measured on the same reference
 workloads (Phase 12e item 1) and serves performance efficiency in
 [ISO/IEC 25010:2023](docs/standards.md#iso-25010). Every item keeps the same code path working
 on Windows (Direct3D 12, Vulkan), Linux (Vulkan, lavapipe) and Intel Macs: Apple-only code is
@@ -812,27 +878,96 @@ it too.
 
 **Items**
 
-| # | Item | What it does | How it is measured |
-| --- | --- | --- | --- |
-| 1 | Auto-tuned workgroup sizes | Each kernel's workgroup size is picked per GPU (adapter name, vendor, limits) from a small candidate set, timed once and cached, instead of one fixed size for every GPU | Steps/s per workload against the fixed size; bit-identical fields |
-| 2 | Subgroup reductions | Reductions (energy, norms, maxima, dot products) use subgroup operations where the adapter supports them, with the shared-memory tree as the fallback | Reduction time and steps/s for heat and fluid (iterative solvers); results within the existing reduction tolerance |
-| 3 | Unified-memory readbacks | On unified-memory adapters, results the CPU reads (probes, monitors, views) avoid the extra staging copy where wgpu allows mapping the data directly | Readback time per step and frame time while running; bit-identical data |
-| 4 | Many steps per submit | Several time steps are recorded into one command buffer and submitted together, with the count chosen so the view and input stay responsive | Steps/s with the window hidden and shown; bit-identical fields |
-| 5 | Brick (Morton) field layout | Fields are stored in small 3D bricks in Morton order so neighbouring cells sit close in memory, improving cache use in the stencils | Steps/s and Mcell/s on the large FDTD grid and fluid cavity; bit-identical fields |
-| 6 | Preview speed (opt-in f16 storage) | An explicit "preview speed" mode stores chosen fields in 16-bit floats ([IEEE 754-2019](docs/standards.md#ieee-754) binary16) and computes in 32-bit; never the default, never used for validation | Steps/s against binary32, and an accuracy test per field against the binary32 result; only fields that pass are offered |
-| 7 | Adapter maximum buffer limits | The device is requested with the adapter's own maximum buffer and binding sizes instead of the portable defaults, so large grids fit without splitting | Largest grid that runs, and steps/s on the large FDTD grid |
-| 8 | No App Nap or idle sleep during runs | While a run is going, HEM holds a user-initiated activity (`NSProcessInfo beginActivityWithOptions:` with `NSActivityUserInitiated` and `NSActivityIdleSystemSleepDisabled`) and ends it when the run stops; on Windows `SetThreadExecutionState` does the same; elsewhere it does nothing | A test that the activity is held during a run and released when it stops; a long run with the window hidden, steps/s before and after |
-| 9 | Solver threads on performance cores | Solver and worker threads set `QOS_CLASS_USER_INITIATED` (`pthread_set_qos_class_self_np`) so macOS schedules them on performance cores | CPU-side solver steps/s and the hidden-window long run |
-| 10 | Compiler tuning | Apple Silicon CPU target (`-mcpu=apple-m1`, so every Apple Silicon Mac runs it) on arm64 macOS only; link-time optimisation for Release builds on every CI compiler that supports it; profile-guided optimisation as an opt-in build option trained on the reference workloads, used in releases only if measured faster and reproducible | Steps/s of every workload, CPU-heavy ones (CPU reference, heat, fluid set-up) above all |
-| 11 | Apple Accelerate | CPU-side FFTs (vDSP) and dense linear algebra (BLAS, LAPACK) use Apple's Accelerate framework on macOS, with the portable code as the fallback elsewhere | Time of the CPU FFT and linear-algebra steps (spectra, far field, small dense solves); results within the existing tolerances |
-| 12 | Lower redraw rate while running | On high-refresh displays the view redraws at a lower rate while a solver runs, while input is still handled every frame, so more GPU time goes to steps | Steps/s with the window shown at 120 Hz; input-to-response time unchanged |
-| 13 | Native Metal kernels | Hand-written Metal kernels for the hottest loops, adopted one kernel at a time and only where measured clearly faster than the WGSL kernel; WGSL stays the portable path and the reference | Steps/s per kernel against WGSL; results within the GPU-versus-CPU tolerance |
+| # | Item | What it does | How it is measured | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Auto-tuned workgroup sizes | Each kernel's workgroup size is picked per GPU (adapter name, vendor, limits) from a small candidate set, timed once and cached, instead of one fixed size for every GPU | Steps/s per workload against the fixed size; bit-identical fields | Shipped in v1.12.0: `box` +28 %, `rcs` +21 % on an M3 Pro, bit-identical |
+| 2 | Subgroup reductions | Reductions (energy, norms, maxima, dot products) use subgroup operations where the adapter supports them, with the shared-memory tree as the fallback | Reduction time and steps/s for heat and fluid (iterative solvers); results within the existing reduction tolerance | Shipped in v1.12.0: GPU reductions +50 to +100 % |
+| 3 | Unified-memory readbacks | On unified-memory adapters, results the CPU reads (probes, monitors, views) avoid the extra staging copy where wgpu allows mapping the data directly | Readback time per step and frame time while running; bit-identical data | Shipped in v1.12.0: reading back all fields 41 % faster (16.6 to 9.9 ms) |
+| 4 | Many steps per submit | Several time steps are recorded into one command buffer and submitted together, with the count chosen so the view and input stay responsive | Steps/s with the window hidden and shown; bit-identical fields | No separate change: the solver already submits many steps at once; v1.12.0 made auto speed time the steps alone and keep a hidden window at full speed |
+| 5 | Brick (Morton) field layout | Fields are stored in small 3D bricks in Morton order so neighbouring cells sit close in memory, improving cache use in the stencils | Steps/s and Mcell/s on the large FDTD grid and fluid cavity; bit-identical fields | Not kept: measured, not faster (best brick 91.5 against 93.3 steps/s; [docs/architecture.md](docs/architecture.md)) |
+| 6 | Preview speed (opt-in f16 storage) | An explicit "preview speed" mode stores chosen fields in 16-bit floats ([IEEE 754-2019](docs/standards.md#ieee-754) binary16) and computes in 32-bit; never the default, never used for validation | Steps/s against binary32, and an accuracy test per field against the binary32 result; only fields that pass are offered | Shipped in v1.12.0 as `solver.precision: "preview"`: +16 % on plane-wave scenes |
+| 7 | Adapter maximum buffer limits | The device is requested with the adapter's own maximum buffer and binding sizes instead of the portable defaults, so large grids fit without splitting | Largest grid that runs, and steps/s on the large FDTD grid | Shipped in v1.12.0 |
+| 8 | No App Nap or idle sleep during runs | While a run is going, HEM holds a user-initiated activity (`NSProcessInfo beginActivityWithOptions:` with `NSActivityUserInitiated` and `NSActivityIdleSystemSleepDisabled`) and ends it when the run stops; on Windows `SetThreadExecutionState` does the same; elsewhere it does nothing | A test that the activity is held during a run and released when it stops; a long run with the window hidden, steps/s before and after | Shipped in v1.12.0 |
+| 9 | Solver threads on performance cores | Solver and worker threads set `QOS_CLASS_USER_INITIATED` (`pthread_set_qos_class_self_np`) so macOS schedules them on performance cores | CPU-side solver steps/s and the hidden-window long run | Not kept: +0.4 % on the GPU demo (within the spread), CPU reference solver 1.3 % slower under load |
+| 10 | Compiler tuning | Apple Silicon CPU target (`-mcpu=apple-m1`, so every Apple Silicon Mac runs it) on arm64 macOS only; link-time optimisation for Release builds on every CI compiler that supports it; profile-guided optimisation as an opt-in build option trained on the reference workloads, used in releases only if measured faster and reproducible | Steps/s of every workload, CPU-heavy ones (CPU reference, heat, fluid set-up) above all | Not kept: not measurably faster (PR #245 closed) |
+| 11 | Apple Accelerate | CPU-side FFTs (vDSP) and dense linear algebra (BLAS, LAPACK) use Apple's Accelerate framework on macOS, with the portable code as the fallback elsewhere | Time of the CPU FFT and linear-algebra steps (spectra, far field, small dense solves); results within the existing tolerances | Shipped in v1.12.0: FFT of 2^22 points 3.9 to 0.18 s; far field over 362 directions 309 to 28 ms |
+| 12 | Lower redraw rate while running | On high-refresh displays the view redraws at a lower rate while a solver runs, while input is still handled every frame, so more GPU time goes to steps | Steps/s with the window shown at 120 Hz; input-to-response time unchanged | Shipped in v1.12.0: 30 frames a second while a run goes, on every display |
+| 13 | Native Metal kernels | Hand-written Metal kernels for the hottest loops, adopted one kernel at a time and only where measured clearly faster than the WGSL kernel; WGSL stays the portable path and the reference | Steps/s per kernel against WGSL; results within the GPU-versus-CPU tolerance | Benchmark only, not adopted: same results, under 3 % faster; WGSL stays ([docs/metal-kernels.md](docs/metal-kernels.md)) |
 
-**Release split**
+**Results: shipped in v1.12.0 (tag v1.12.0, 2026-12-19)**
 
-- **v1.11.1** (patch release: only changes that alter speed, never behaviour or options): items
-  7, 8, 9 and 10, and items 1, 3, 4 and 12 if they are ready and measured faster.
-- **v1.12.0**: items 2, 5, 6, 11 and 13, and any item not ready for v1.11.1.
+The planned v1.11.1 patch release was folded into v1.12.0. Measured on an Apple M3 Pro (Metal,
+Release builds), v1.11.0 against v1.12.0, each figure the median of alternating runs:
+
+| Workload | v1.11.0 | v1.12.0 |
+| --- | --- | --- |
+| Live app, demo scene, window visible | 32 steps/s | 177 steps/s |
+| Live app, demo scene, window minimised | 31 steps/s | 224 steps/s |
+| `bench_workloads` fdtd_demo | 224 steps/s | 309 steps/s (+38 %) |
+| `bench_workloads` fdtd_large | 41.2 steps/s | 55.9 steps/s (+36 %) |
+| `bench_workloads` heat_explicit | 56.3 steps/s | 129.6 steps/s (+130 %) |
+| `bench_gpu` box / rcs / pw | 86 / 135 / 80 steps/s | 147 / 240 / 129 steps/s (+62 to +78 %) |
+| Far-field transform, 362 directions | 309 ms | 28 ms |
+| CPU FFT, 2^22 points | 3.9 s | 0.18 s |
+| GPU reductions (field energy, a sum) | 220 / 3.5 per s | 331 / 7.0 per s (+50 %, +100 %) |
+| Readback of all of E and H | 16.6 ms | 9.9 ms (−41 %) |
+| 16-bit preview, plane-wave scenes | full precision | +16 % |
+
+Implicit heat, acoustics and fluids did not change beyond run-to-run spread. Every result
+digest is identical between v1.11.0 and v1.12.0.
+
+Not kept, because measured and not faster: Apple CPU tuning, link-time and profile-guided
+optimisation (item 10, PR #245 closed); worker-thread QoS (item 9, taken out of PR #246: +0.4 %
+on the GPU, 1.3 % slower for the CPU solver under load); the brick memory layout (item 5);
+native Metal kernels (item 13, a benchmark only, [docs/metal-kernels.md](docs/metal-kernels.md)).
+
+**Decisions (the user's)**
+
+- Keep wgpu (WGSL) as the only GPU path; no native Metal path.
+- Pace frames at 30 a second while a run goes, on every display, and spend the rest on steps.
+- 32-bit floats stay the default (Phase 1.9, "Precision strategy").
+
+**Next in Phase 12f (v1.13)**
+
+| # | Item | What it does | Rule | Status |
+| --- | --- | --- | --- | --- |
+| 14 | Material-ID packing | The per-cell material IDs are stored in 8 or 16 bits, chosen per scene from how many materials it has; lossless, so results are bit-identical | Kept only if faster | In progress |
+| 15 | Photon workload and faster photon sampling | A photon-detector workload joins the reference benchmark set; photon sampling, histograms and CSV export get faster | The same seed gives the same events; kept only if faster | In progress |
+
+**Windows and Linux speed round (on hold)**
+
+On hold until a Windows or Linux machine with a real GPU is available to measure on; CI has
+only software GPUs, which cannot show whether a change is faster. The cross-platform items
+already apply there (workgroup tuning, subgroup reductions, the adapter's limits, preview
+precision, frame pacing, and the portable FFT and far-field changes). The Mac-only
+items get their equivalents, each measured and kept only if faster:
+
+- **FFT and dense linear algebra**: a library whose licence is compatible with HEM's proprietary
+  licence, pocketfft or Intel MKL (FFTW is excluded because it is GPL).
+- **Thread priority**: opting out of Windows EcoQoS, and thread priority on Linux.
+- **Compiler**: x86 AVX2 code paths chosen at run time, so the same build still runs on older
+  CPUs.
+- **No sleep during runs on Linux** (inhibit idle sleep while a run goes), as item 8 does on
+  macOS and Windows.
+- **Hand-written CPU SIMD** for the CPU hot spots (CPU particle-in-cell and plasma, mesh import
+  and voxelisation, the CPU reference solver): NEON on Apple silicon and AVX2 with run-time
+  dispatch on x86, each with a plain C fallback, with results identical to the fallback. No
+  inline assembly: it is not portable, MSVC has none on x64, and it is hard to maintain.
+- **CUDA is not planned**, for the same reasons as native Metal: a second GPU path to keep
+  identical to WGSL, with no measured gain to pay for it (item 13).
+
+**Memory and compression**
+
+Compression does not make results more accurate by itself; it lets a finer grid fit in the same
+memory, and the finer grid is what improves accuracy.
+
+- **Material-ID packing**: item 14 above.
+- **Sparse allocation, skipping empty space**: Phase 9 (sparse bricks); expected 50 to 90 % less
+  memory on mostly empty scenes.
+- **Stronger compression of saved results, time series and checkpoints**: Phase 11; lossless
+  by default, with an optional error-bounded mode for large time series.
+- **Shared-exponent (block floating point) field storage**: research only. If it is ever built,
+  it is opt-in, and only for fields where the validation tolerances still hold.
 
 Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as each item is built.
 
@@ -871,6 +1006,15 @@ Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as eac
 - Coupled-physics benchmarks (microwave heating, conjugate heat transfer, thermal stress of an antenna, aeroacoustic cylinder tone).
 - Energy-conservation and determinism tests for every module; GPU-vs-CPU reference implementation for every kernel (small grids), as today.
 - Sanitizers, TSan, cppcheck, clang-tidy, MSVC /analyze on all new code (as today); **fuzzing** of every parser (scene v2, GRIB/NetCDF/GeoTIFF readers, mesh importers, MCP JSON) in a CI fuzz job; size/count limits for all new inputs; untrusted data files never trusted.
+- **Untrusted paths in documents** (shipped in PR #269 for v1.13): mesh paths in scene files
+  and projects are confined to the document's own folder, resolved with every link, against
+  path traversal, link following and exposure of other files
+  ([CWE](docs/standards.md#cwe)-22, CWE-59, CWE-200). A path outside it needs permission for
+  that one open: a confirmation in the app (Don't load is the default, nothing is remembered),
+  `--allow-outside-meshes` in the CLI, `allow_outside_meshes` in MCP. Mesh files must be regular
+  files (no devices, pipes, sockets or folders), and a save embeds only meshes the session was
+  allowed to load. Later readers of other external files (terrain, weather data, textures) follow
+  the same rule.
 - Licence review of every new dependency (THIRD_PARTY_NOTICES), SHA-256-pinned downloads as today; data-set licences (terrain, building, material data) recorded.
 - Documentation per module: theory, numerics, limits, validation results, examples; `docs/` grows `physics/*.md`.
 
@@ -1176,30 +1320,42 @@ From a single high-poly model or character to a finished, physically accurate fi
 
 SemVer stays 1.x as long as nothing breaks (everything here is additive).
 
+Shipped (each in [CHANGELOG.md](CHANGELOG.md)):
+
 | Release | Content |
 | --- | --- |
-| 1.5 | Phase 0 speed work |
-| 1.6 | Phase 1 multiphysics core (EM inside a world, scene v2, checkpoints, numerics library) |
-| 1.7 | Phase 2 heat & thermodynamics + EM→heat microwave heating |
-| 1.8 | Phase 3 acoustics |
-| 1.9–1.10 | Phase 4 fluids (LBM first, then incompressible FV, compressible) |
-| 1.11 | Phase 5 structures |
-| 1.12 | Phase 6 particle methods |
-| 1.13–1.14 | Phase 7 world layer + world-scale propagation |
-| next | Phase 7.0 environments and celestial bodies, Phase 8c gravity, Phase 8d optics, Phase 8e quantum/atomic/subatomic |
-| with 1.6 | Phase C0 document model, operator registry and workspaces (built together with the multiphysics core, since both rest on the option schema) |
+| 1.5 | Phase 0 GPU speed (dispatch fusion, DFT decimation, tiling, several GPUs) and the Phase 1 core: the world engine, scene format v2, world checkpoints, the shared numerics library; the Phase C0 base (option schema, operators and undo, entities with aspects), context menus and the command palette |
+| 1.6 | Phase 2 heat and thermodynamics (conduction, radiation exchange, phase change, equations of state), EM inside the world, Phase 3 acoustics, every world setting editable in the app |
+| 1.7 | Phase 4 fluids, first part (lattice Boltzmann, the projection solver, heat and scalars); screen readers on every platform, the validation report, the standards registry, requirements and traceability, the SBOM ([ECMA-424 2nd ed. (CycloneDX 1.7)](docs/standards.md#cyclonedx)) |
+| 1.8 | The whole app interface for agents over MCP (`app_ui_tree`, `app_ui_act`); 1.8.1–1.8.4 fixes and high-density display tests |
+| 1.9 | The Harc design system ([Harc Design System](docs/standards.md#harc-design)): tokens, rimless adaptive glass, adaptive size, the timeline row |
+| 1.10 | Phase 4 fluids, second part (compressible flow, the projection solver on the GPU); Phase 11b `.hem` projects, first part (save, resume bit for bit, replay, autosave) |
+| 1.11 | Phase 5 structures: elastic waves, statics and thermal stress, modal analysis, rigid-body dynamics |
+| 1.12 | Phase 12f Apple Silicon speed (items 1–13, results in Phase 12f); `.hem` files open from Finder, Explorer and Linux file managers; fixes (non-ASCII paths on Windows, UTF-8 names in scenes, view tab names) |
+
+Planned:
+
+| Release | Content |
+| --- | --- |
+| 1.13 | Phase 6 particle methods; Phase 12f items 14 (material-ID packing) and 15 (photon workload and faster photon sampling); Phase 12.1 3D navigation; the focus-mode fix; the mesh-path security fix (Phase 14, PR #269) |
+| next | Phase 7 world layer and world-scale propagation |
+| after | Phase 7.0 environments and celestial bodies, Phase 8c gravity, Phase 8d optics, Phase 8e quantum/atomic/subatomic |
+| then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
+| after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) with Phase 12d (modular, fast and reliable) as the base; the rest of Phase 11b; Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
+| when hardware allows | Phase 12f Windows and Linux speed round (on hold until a Windows or Linux machine with a real GPU is available) |
+| later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
+
+Parallel tracks (not started; the user's choice is to keep Part C a parallel track):
+
+| Track | Content |
+| --- | --- |
 | suite track A | C6–C9: polygon modelling, sculpting, UVs/texturing/materials, rendering |
 | suite track B | C1–C3: CAD kernel, sketcher, parametric parts, assemblies, drawings, CAM/3D printing |
 | suite track C | C4–C5: schematics, circuit simulation, PCB layout and verification with HEM's EM/thermal solvers |
 | suite track D | C10–C14: rigging/animation, VFX simulation, compositing/2D/tracking, assets, collaboration |
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
-| plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
-| after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) with Phase 12d (modular, fast and reliable) as the base; Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
-| 1.11.1 | Phase 12f Apple Silicon speed, first part (patch release, speed only): items 7–10, and items 1, 3, 4 and 12 if measured faster |
-| 1.12.0 | Phase 12f Apple Silicon speed, rest: items 2, 5, 6, 11 and 13, and any item not ready for 1.11.1 |
-| then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
-| later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
+| plugin track | F1 builds on the module and operator interfaces (versioned for plugins since 1.6); F2 follows once third parties use it |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
 
