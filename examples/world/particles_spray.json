@@ -7,7 +7,7 @@
   "world": { "window": 0.05, "end_time": 5 },
   "regions": [ { "name": "channel", "min": [0, 0, 0], "max": [0.1, 0.02, 0.03], "cell": 0.001 } ],
   "physics": [
-    { "name": "water", "kind": "fluid", "region": "channel", "background": "water",
+    { "name": "water", "kind": "fluid", "region": "channel", "background": "water", "solver": "projection",
       "velocity_scale": 0.02,
       "boundaries": [
         { "where": "xmin", "type": "velocity", "velocity": [0.01, 0, 0], "ramp_time": 0.2 },
