@@ -7,6 +7,8 @@
 #include "app/app.h"
 #include "project/recorder.h"
 #include "app/inspect.h"
+#include "app/plot_cols.h"
+#include "app/ui_drawdata.h"
 #include "doc/doc.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -2026,6 +2028,25 @@ static void props_panel(App *app) {
 
 /* -------------------------------------------------------------- control panel */
 
+/* The Probes plot's trace p as plot units (-1 .. 1; in dB of its peak with plot_db). */
+typedef struct TraceSrc {
+    const float *hist;
+    uint32_t np, p;
+    float peak;
+    int db;
+} TraceSrc;
+
+static float trace_sample(const void *user, uint32_t n) {
+    const TraceSrc *t = (const TraceSrc *)user;
+    float v = t->hist[(size_t)n * t->np + t->p] / t->peak;
+    if (t->db) {
+        const float a = fabsf(v);
+        v = a > 1e-6f ? 1.0f + 20.0f * log10f(a) / 60.0f : -1.0f;
+        v = v < -1.0f ? -1.0f : v * 2.0f - 1.0f;
+    }
+    return isfinite(v) ? v : 0.0f;
+}
+
 static void oscilloscope(App *app, float height) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
@@ -2097,44 +2118,26 @@ static void oscilloscope(App *app, float height) {
         if (peak <= 0.0f) {
             continue;
         }
-        const int cols = (int)b.w;
+        /* one column per pixel, each its samples' least to greatest and reaching where the
+         * trace left the column before (plot_cols.h): vertical bars that always meet, so
+         * the trace is unbroken at any width and scale */
+        const int cols = (int)b.w < HEM_PLOT_COLS_MAX ? (int)b.w : HEM_PLOT_COLS_MAX;
+        static float clo[HEM_PLOT_COLS_MAX], chi[HEM_PLOT_COLS_MAX];
+        const TraceSrc src = {sim->probe_hist, np, (uint32_t)p, peak, app->plot_db};
+        hem_plot_columns(trace_sample, &src, have, total, cols, clo, chi);
         const struct nk_color col = hem_nk(k_trace_colors[p], HEM_A_TRACE);
-        float prev_y = 0.0f;
-        for (int x = 0; x < cols; ++x) {
-            uint32_t n0 = (uint32_t)((double)x / cols * total);
-            uint32_t n1 = (uint32_t)((double)(x + 1) / cols * total);
-            if (n0 >= have) {
-                break;
+        const float yc = b.y + b.h * 0.5f, amp = b.h * 0.45f;
+        const float w = HEM_UI_HAIRLINE * app->w->scale; /* at least a device pixel */
+        const float cw = b.w / (float)cols;
+        for (int x = 0; x < cols && clo[x] <= chi[x]; ++x) {
+            const float px = b.x + ((float)x + 0.5f) * cw;
+            float y0 = yc - chi[x] * amp, y1 = yc - clo[x] * amp;
+            if (y1 - y0 < w) { /* a flat stretch: a dot as tall as the line is wide */
+                const float m = 0.5f * (y0 + y1);
+                y0 = m - 0.5f * w;
+                y1 = m + 0.5f * w;
             }
-            if (n1 > have) {
-                n1 = have;
-            }
-            if (n1 <= n0) {
-                n1 = n0 + 1;
-            }
-            float lo = 1e30f, hi = -1e30f;
-            for (uint32_t n = n0; n < n1; ++n) {
-                float v = sim->probe_hist[(size_t)n * np + (uint32_t)p] / peak;
-                if (app->plot_db) {
-                    float a = fabsf(v);
-                    v = a > 1e-6f ? 1.0f + 20.0f * log10f(a) / 60.0f : -1.0f;
-                    v = v < -1.0f ? -1.0f : v * 2.0f - 1.0f;
-                }
-                lo = v < lo ? v : lo;
-                hi = v > hi ? v : hi;
-            }
-            const float yc = b.y + b.h * 0.5f;
-            const float amp = b.h * 0.45f;
-            float ylo = yc - hi * amp, yhi = yc - lo * amp;
-            float px = b.x + (float)x + 0.5f;
-            if (x > 0) {
-                nk_stroke_line(cv, px - 1.0f, prev_y, px, 0.5f * (ylo + yhi),
-                               HEM_UI_HAIRLINE * app->w->scale, col);
-            }
-            if (yhi - ylo > 1.0f) {
-                nk_stroke_line(cv, px, ylo, px, yhi, HEM_UI_HAIRLINE_PX, col);
-            }
-            prev_y = 0.5f * (ylo + yhi);
+            hem_vec_stroke_line(cv, px, y0, px, y1, fmaxf(w, cw), col);
         }
     }
     {
@@ -2373,7 +2376,14 @@ static void control_panel(App *app) {
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Slice", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         slider_node(ctx, "Slice", &app->w->view.index, 0, (int)nmax[app->w->view.axis] - 1, NULL);
-        nk_slider_int(ctx, 0, &app->w->view.index, (int)nmax[app->w->view.axis] - 1, 1);
+        {
+            const struct nk_rect sb = nk_widget_bounds(ctx);
+            app->w->r_slice_slider = (HemRect){sb.x, sb.y, sb.w, sb.h};
+        }
+        /* the knob follows the pointer, the plane the nearest cell (DESIGN.md, "Inputs,
+         * sliders, combos"); while it is dragged the recording keeps to its plane */
+        hem_ui_slider_cells(ctx, "slice", &app->w->view.index, 0, (int)nmax[app->w->view.axis] - 1,
+                            &app->w->slice_dragging, s);
         char pos[32];
         hem_format_length(g->origin[app->w->view.axis] + app->w->view.index * d[app->w->view.axis],
                           pos, sizeof pos);
@@ -2847,35 +2857,6 @@ static void log_strip(App *app) {
     nk_style_pop_vec2(ctx);
 }
 
-/* Focus button at the top right of the viewport, left of the view tabs: maximise the
- * working area (hide every panel) or bring the panels back. */
-static void focus_button(App *app) {
-    struct nk_context *ctx = app->w->nk;
-    const HemRect tabs = hem_results_tabs_rect(app);
-    const float bs = S(HEM_UI_VIEW_TABS_H); /* one row of the tabs, wrapped or not */
-    const struct nk_rect r = nk_rect(tabs.x - S(HEM_UI_GAP) - bs, tabs.y, bs, bs);
-    app->w->r_focus_btn = (HemRect){0};
-    if (r.x < app->w->r_view.x + S(HEM_UI_INSET)) {
-        return;
-    }
-    app->w->r_focus_btn = (HemRect){r.x, r.y, r.w, r.h};
-    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
-    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
-    if (nk_begin(ctx, "viewfocus", r, NK_WINDOW_NO_SCROLLBAR)) {
-        nk_fill_rect(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                     hem_nk(HEM_COL_WELL, 255));
-        if (hem_ui_icon_at(ctx, r, app->focus ? HEM_ICON_RESTORE : HEM_ICON_MAXIMISE,
-                           app->focus ? "Show the panels again (" MOD "Shift+F)"
-                                      : "Focus on the working area (" MOD "Shift+F)",
-                           app->w->scale)) {
-            hem_app_toggle_focus(app);
-        }
-    }
-    nk_end(ctx);
-    nk_style_pop_vec2(ctx);
-    nk_style_pop_style_item(ctx);
-}
-
 /* -------------------------------------------------------------- viewport overlay */
 
 /* Where pos (a node of comp) is drawn on the slice, and how many cells it lies off the plane. */
@@ -3297,15 +3278,15 @@ static void viewport_overlay(App *app) {
                      "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%s",
                      app->w->view.axis == 0 ? "YZ" : (app->w->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->w->view.axis], pos, k_comp_items[app->w->view.component], rng);
-            /* header at the top left: its first line centred on the view tabs' row while it
-             * fits beside them, else under them; the dim hint line only when it fits too */
+            /* header right of the view tabs (top left): its first line centred on their row
+             * while it fits beside them, else under them at the left; the dim hint line only
+             * when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
-            /* the focus button sits left of the tabs */
-            const float beside = tabs.x - S(HEM_UI_GAP) - S(HEM_UI_VIEW_TABS_H) - S(HEM_UI_INSET) -
-                                 (v.x + S(HEM_UI_INSET));
+            const float head_x = tabs.x + tabs.w + S(HEM_UI_S4);
+            const float beside = v.x + v.w - S(HEM_UI_INSET) - head_x;
             const float head_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
             const int below = app->w->narrow_head || head_w > beside;
-            const float hx = v.x + S(HEM_UI_INSET);
+            const float hx = below ? v.x + S(HEM_UI_INSET) : head_x;
             const float hy =
                 below ? tabs.y + tabs.h + S(HEM_UI_GAP)
                       : tabs.y + (S(HEM_UI_VIEW_TABS_H) - f->height) * 0.5f; /* the first row */
@@ -3494,129 +3475,306 @@ static void view3d_words(App *app, struct nk_rect area) {
         char dist[32];
         hem_format_length(v3->dist, dist, sizeof dist);
         snprintf(d + at, sizeof d - at,
-                 ". Camera %s from the centre, turned %.0f degrees about the vertical and "
-                 "%.0f degrees up%s.",
-                 dist, v3->yaw * 180.0 / 3.14159265358979, v3->pitch * 180.0 / 3.14159265358979,
+                 ". %s, %s. Camera %s from the centre, turned %.0f degrees about the vertical "
+                 "and %.0f degrees up%s.",
+                 hem_cam3d_view_name(hem_view3d_view(v3)),
+                 v3->ortho ? "orthographic" : "perspective", dist,
+                 v3->yaw * 180.0 / 3.14159265358979, v3->pitch * 180.0 / 3.14159265358979,
                  v3->xray ? "; x-ray on" : "");
     }
     hem_a11y_ui_image(app->w->nk, area, "3D view", d);
 }
 
-static void view3d_overlay(App *app) {
+/* The timeline bar's top when it is shown in this view (timeline_bar places it), else the
+ * bottom of the view's band: what the corner label and the navigation column stay above. */
+static float view_timeline_top(App *app) {
+    const float bottom = view_band_bottom(app);
+    if (app->tl.count < 2 || !app->sim.has_setup) {
+        return bottom;
+    }
+    const struct nk_user_font *f = app->w->nk->style.font;
+    const float h = S(HEM_UI_S10);
+    if (view_legend_on(app) && app->w->narrow_bottom) {
+        return bottom - (S(HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) + f->height) -
+               S(HEM_UI_GAP) - h;
+    }
+    return bottom - h;
+}
+
+/* A disc of radius r at (x, y), or only its rim `rim` wide, with a dark halo round it so it
+ * keeps 3:1 against a bright field behind (WCAG 2.2 SC 1.4.11); drawn by the 3D view as part
+ * of its picture, so it is an exact circle at any size (DESIGN.md, "3D view navigation"). */
+static void gizmo_disc(HemView3D *v3, float x, float y, float r, float rim, unsigned fill,
+                       float fill_a, unsigned edge, float scale) {
+    const float h = HEM_UI_STROKE_HALO * scale;
+    hem_view3d_mark_disc(v3, x, y, r + h, 0.0f, HEM_COL_GIZMO_INK, HEM_A_GIZMO_HALO / 255.0f);
+    hem_view3d_mark_disc(v3, x, y, r, 0.0f, fill, fill_a);
+    if (rim > 0.0f) {
+        hem_view3d_mark_disc(v3, x, y, r, rim, edge, 1.0f);
+    }
+}
+
+static void centred_label(struct nk_command_buffer *cv, const struct nk_user_font *f, float x,
+                          float y, const char *t, struct nk_color c) {
+    const int n = (int)strlen(t);
+    const float w = f->width(f->userdata, f->height, t, n);
+    nk_draw_text(cv, nk_rect(x - 0.5f * w, y - 0.5f * f->height, w + 2, f->height), t, n, f,
+                 hem_nk(HEM_COL_NONE, 0), c);
+}
+
+/* The navigation gizmo (DESIGN.md, "3D view navigation"), drawn bare on the view: the three
+ * axes from its centre to the filled +X, +Y, +Z circles with their letters, the hollow -X,
+ * -Y, -Z circles, all turning with the camera, the nearer on top. A circle under the pointer
+ * or the keyboard ring grows and names itself; a click looks from that side (from the other
+ * side when the view is already there); a drag anywhere on the gizmo orbits. */
+static void gizmo(App *app, struct nk_rect g) {
     struct nk_context *ctx = app->w->nk;
-    const HemRect v = app->w->r_view;
     HemView3D *v3 = &app->w->v3d;
-    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
-    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
-    /* Responsive (DESIGN.md, "Viewport overlays"): the whole row when it fits in the view;
-     * else Fit and X, Y, Z go into a "More" menu; else the switches lose their words too
-     * (their names stay their accessible names and tooltips). Never wider than the view: the
-     * window is clipped to it. Beside the view tabs when both fit, else under them. */
-    const HemRect tabs = hem_results_tabs_rect(app);
-    const float row_h = S(HEM_UI_VIEW_TABS_H); /* one row of the tabs (they may wrap to two) */
-    const float gap = S(HEM_UI_GAP);
-    const float avail = v.w - 2 * S(HEM_UI_INSET);
-    const float full_w = S(HEM_UI_TOOL_W + HEM_UI_TOOL_W2 + HEM_UI_TOOL_W_SEG + HEM_UI_TOOL_W_SM +
-                           3 * HEM_UI_TOOL_ICON) +
-                         6 * gap;
-    const float more_w =
-        S(HEM_UI_TOOL_W + HEM_UI_TOOL_W2 + HEM_UI_TOOL_W_SEG + HEM_UI_TOOL_ICON) + 3 * gap;
-    const int level = full_w <= avail ? 0 : (more_w <= avail ? 1 : 2);
-    const float bar_w =
-        level == 0   ? full_w
-        : level == 1 ? more_w
-                     : S(2 * HEM_UI_TOOL_W_NARROW + HEM_UI_TOOL_W_SEG + HEM_UI_TOOL_ICON) + 3 * gap;
-    const float bar_y =
-        v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x - row_h - S(HEM_UI_GAP)
-            ? tabs.y
-            : tabs.y + tabs.h + S(HEM_UI_GAP);
-    const struct nk_rect bar =
-        nk_rect(v.x + S(HEM_UI_INSET), bar_y, fminf(bar_w, fmaxf(avail, 0.0f)), row_h);
-    app->w->r_toolbar = (HemRect){bar.x, bar.y, bar.w, bar.h};
-    struct nk_rect more_b = {0, 0, 0, 0};
-    if (nk_begin(ctx, "view3dbar", bar, NK_WINDOW_NO_SCROLLBAR)) {
-        /* the toolbar is a panel over the view: adaptive glass under the whole row, so its
-         * labels keep 4.5:1 over bright geometry (DESIGN.md, "Glass") */
-        hem_ui_glass(nk_window_get_canvas(ctx), bar, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                     0);
-        hem_ui_glass_text(1);
-        nk_layout_row_begin(ctx, NK_STATIC, row_h, 8);
-        int xr = v3->xray, sl = v3->show_slice;
-        /* a switch on glass sits on a solid patch (rule (a)) */
-        nk_layout_row_push(ctx, level == 2 ? S(HEM_UI_TOOL_W_NARROW) : S(HEM_UI_TOOL_W));
-        nk_fill_rect(nk_window_get_canvas(ctx), nk_widget_bounds(ctx),
-                     hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
-        if (level == 2 ? hem_ui_toggle_compact(ctx, "X-ray", &xr, app->w->scale)
-                       : hem_ui_toggle(ctx, "X-ray", &xr, app->w->scale)) {
-            v3->xray = xr;
+    const float sc = app->w->scale;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_input *in = &ctx->input;
+    HemCam3d cam;
+    hem_view3d_camera(v3, &cam);
+    const float rp = S(HEM_UI_GIZMO_R_POS), rn = S(HEM_UI_GIZMO_R_NEG),
+                grow = S(HEM_UI_GIZMO_R_GROW);
+    const float cx = g.x + 0.5f * g.w, cy = g.y + 0.5f * g.h;
+    const float reach = fmaxf(0.5f * g.w - rp - grow, rp);
+    HemGizmoEnd ends[6];
+    hem_gizmo_layout(&cam, cx, cy, reach, ends);
+    const float mx = in->mouse.pos.x, my = in->mouse.pos.y;
+    const int over = nk_input_is_mouse_hovering_rect(in, g);
+    const int hit = over ? hem_gizmo_hit(ends, rp, rn, mx, my) : -1;
+    const int hot = hit >= 0 ? ends[hit].view : -1;
+
+    /* the pointer: a press on the gizmo starts a drag that orbits once it moves; a release
+     * that did not move, over the circle it pressed, is a click */
+    if (over && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT)) {
+        app->w->gizmo_drag = 1;
+        app->w->gizmo_press = hot;
+        app->w->gizmo_travel = 0.0;
+    }
+    int look = -1;
+    if (app->w->gizmo_drag) {
+        const float dx = in->mouse.delta.x, dy = in->mouse.delta.y;
+        app->w->gizmo_travel += fabs((double)dx) + fabs((double)dy);
+        if (app->w->gizmo_travel >= S(HEM_UI_DRAG_SLOP) && (dx != 0.0f || dy != 0.0f)) {
+            hem_view3d_orbit(v3, dx / sc, dy / sc);
         }
-        nk_layout_row_push(ctx, level == 2 ? S(HEM_UI_TOOL_W_NARROW) : S(HEM_UI_TOOL_W2));
-        nk_fill_rect(nk_window_get_canvas(ctx), nk_widget_bounds(ctx),
-                     hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
-        if (level == 2 ? hem_ui_toggle_compact(ctx, "Slice", &sl, app->w->scale)
-                       : hem_ui_toggle(ctx, "Slice", &sl, app->w->scale)) {
-            v3->show_slice = sl;
+        if (!nk_input_is_mouse_down(in, NK_BUTTON_LEFT)) {
+            if (app->w->gizmo_travel < S(HEM_UI_DRAG_SLOP) && hot >= 0 &&
+                hot == app->w->gizmo_press) {
+                look = hot;
+            }
+            app->w->gizmo_drag = 0;
         }
-        nk_layout_row_push(ctx, S(HEM_UI_TOOL_W_SEG));
-        {
-            /* the volume display, cycled: off, cloud, isosurface, both (B) */
-            static const char *const modes[4] = {"Volume off", "Cloud", "Isosurface",
-                                                 "Cloud + iso"};
-            const int m = app->prefs.volume.mode & 3;
-            if (hem_ui_button(ctx, modes[m], HEM_ICON_NONE, m ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY,
-                              HEM_COL_ACCENT, app->w->scale)) {
-                hem_app_cycle_volume(app);
+    }
+
+    /* the keyboard ring and screen readers: one control per circle in a fixed order (+X,
+     * -X, +Y, -Y, +Z, -Z), whatever the depth order they are drawn in; registered after the
+     * drawing below so the ring lies on top */
+    int ring_on = -1;
+    float pos_x[6], pos_y[6];
+    for (int i = 0; i < 6; ++i) {
+        pos_x[ends[i].view] = ends[i].x;
+        pos_y[ends[i].view] = ends[i].y;
+        app->w->gizmo_x[ends[i].view] = ends[i].x;
+        app->w->gizmo_y[ends[i].view] = ends[i].y;
+    }
+    static const unsigned cols[3] = {HEM_COL_AXIS_X, HEM_COL_AXIS_Y, HEM_COL_AXIS_Z};
+    static const char *const letters[3] = {"X", "Y", "Z"};
+    static const char *const neg[3] = {"\xe2\x88\x92X", "\xe2\x88\x92Y", "\xe2\x88\x92Z"};
+    const struct nk_user_font *f = ctx->style.font;
+    hem_view3d_marks_clear(v3);
+    if (app->w->gizmo_drag && app->w->gizmo_travel >= S(HEM_UI_DRAG_SLOP)) {
+        /* while it is dragged, a faint disc shows the area that orbits */
+        hem_view3d_mark_disc(v3, cx, cy, 0.5f * g.w, 0.0f, HEM_COL_TITLE,
+                             HEM_A_GIZMO_HOVER / 255.0f);
+    }
+    const int focus_view = app->w->gizmo_ring;
+    for (int i = 0; i < 6; ++i) {
+        const HemGizmoEnd *e = &ends[i];
+        const int ax = e->view / 2, minus = e->view & 1;
+        const int lit = e->view == hot || e->view == focus_view;
+        if (!minus) {
+            /* the axis line to its positive end, under that end's circle, with a halo */
+            hem_view3d_mark_line(v3, cx, cy, e->x, e->y,
+                                 (HEM_UI_STROKE_GIZMO + 2 * HEM_UI_STROKE_HALO) * sc,
+                                 HEM_COL_GIZMO_INK, HEM_A_GIZMO_HALO / 255.0f);
+            hem_view3d_mark_line(v3, cx, cy, e->x, e->y, HEM_UI_STROKE_GIZMO * sc, cols[ax], 1.0f);
+            const float r = rp + (lit ? grow : 0.0f);
+            gizmo_disc(v3, e->x, e->y, r, 0.0f, cols[ax], 1.0f, cols[ax], sc);
+            if (lit) { /* a white ring round the one under the pointer or the ring */
+                hem_view3d_mark_disc(v3, e->x, e->y, r + grow, HEM_UI_STROKE_EMPH * sc,
+                                     HEM_COL_TITLE, 1.0f);
             }
-        }
-        if (level == 0) {
-            nk_layout_row_push(ctx, S(HEM_UI_TOOL_W_SM));
-            if (hem_ui_button(ctx, "Fit", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                              app->w->scale) &&
-                app->sim.has_scene) {
-                hem_view3d_reset_camera(v3, &app->sim.scene);
+            /* the letter is text, drawn over every mark: left out where a nearer circle
+             * covers this one */
+            int covered = 0;
+            for (int j = i + 1; j < 6 && !covered; ++j) {
+                const float dx = ends[j].x - e->x, dy = ends[j].y - e->y;
+                const float rj = (ends[j].view & 1) ? rn : rp;
+                covered = dx * dx + dy * dy < (0.6f * rp + rj) * (0.6f * rp + rj);
             }
-            static const char *const axes[3] = {"X", "Y", "Z"};
-            for (int a = 0; a < 3; ++a) {
-                nk_layout_row_push(ctx, S(HEM_UI_TOOL_ICON));
-                if (hem_ui_button(ctx, axes[a], HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                                  app->w->scale)) {
-                    hem_view3d_look_along(v3, a);
-                }
+            if (!covered) {
+                centred_label(cv, f, e->x, e->y, letters[ax], hem_nk(HEM_COL_GIZMO_INK, 255));
             }
+        } else if (lit) {
+            /* hollow until pointed at: then dark inside, with its name (-X) */
+            const float r = rp + grow;
+            gizmo_disc(v3, e->x, e->y, r, HEM_UI_STROKE_GIZMO_RIM * sc, HEM_COL_GIZMO_INK, 1.0f,
+                       cols[ax], sc);
+            hem_view3d_mark_disc(v3, e->x, e->y, r + grow, HEM_UI_STROKE_EMPH * sc, HEM_COL_TITLE,
+                                 1.0f);
+            centred_label(cv, f, e->x, e->y, neg[ax], hem_nk(HEM_COL_TITLE, 255));
         } else {
-            nk_layout_row_push(ctx, S(HEM_UI_TOOL_ICON));
-            more_b = nk_widget_bounds(ctx);
-            if (hem_ui_icon_button(ctx, HEM_ICON_MORE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                                   "More: Fit, look along X, Y, Z", app->w->scale)) {
-                app->w->more3d_open = !app->w->more3d_open;
+            gizmo_disc(v3, e->x, e->y, rn, HEM_UI_STROKE_GIZMO_RIM * sc, cols[ax],
+                       HEM_A_GIZMO_HOLLOW / 255.0f, cols[ax], sc);
+        }
+    }
+    app->w->gizmo_ring = -1;
+    for (int view = 0; view < 6; ++view) {
+        const float r = ((view & 1) ? rn : rp) + grow;
+        const struct nk_rect b = nk_rect(pos_x[view] - r, pos_y[view] - r, 2 * r, 2 * r);
+        char name[64], tip[64];
+        snprintf(name, sizeof name, "Look from %s (%s)", hem_cam3d_axis_words(view),
+                 hem_cam3d_side_word(view));
+        snprintf(tip, sizeof tip, "Look from %s%c (%s)", (view & 1) ? "\xe2\x88\x92" : "+",
+                 "XYZ"[view / 2], hem_cam3d_side_word(view));
+        const int keyed = hem_ui_focus_widget(ctx, b, r, sc);
+        const HemUiFocus *ring = NULL;
+        int idx = 0, foc = 0;
+        hem_ui_focus_last(&ring, &idx, &foc);
+        if (foc) {
+            ring_on = view;
+        }
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, name, b);
+        int pressed = 0;
+        if (ak) {
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        if (keyed || pressed) {
+            look = view;
+        }
+        if (view == hot && !app->w->gizmo_drag) {
+            nk_tooltip(ctx, tip);
+        }
+    }
+    app->w->gizmo_ring = ring_on;
+    if (look >= 0) {
+        hem_view3d_look_from(v3, look);
+    }
+}
+
+/* The column under the gizmo: Perspective / Orthographic, Frame all, Frame selected, then
+ * X-ray, Slice and Volume, as icon buttons on one glass panel. One column of 40 px buttons
+ * where it fits above the bottom band, smaller buttons (28 px, never under 24) in a shorter
+ * view, else two columns of three. */
+static void nav_column(App *app, struct nk_rect g, float limit) {
+    struct nk_context *ctx = app->w->nk;
+    HemView3D *v3 = &app->w->v3d;
+    const float sc = app->w->scale;
+    const float pad = S(HEM_UI_NAV_PAD), div = fmaxf(S(HEM_UI_NAV_DIVIDER), 1.0f);
+    const float top = g.y + g.h + S(HEM_UI_GAP);
+    const float room = limit - top;
+    float btn = S(HEM_UI_NAV_BTN);
+    int cols = 1;
+    const float one_h_min = 6 * S(HEM_UI_NAV_BTN_MIN) + 8 * pad + div;
+    if (6 * btn + 8 * pad + div > room) {
+        btn = fmaxf(S(HEM_UI_NAV_BTN_MIN), (room - 8 * pad - div) / 6.0f);
+        if (one_h_min > room) {
+            cols = 2;
+            btn = fminf(S(HEM_UI_NAV_BTN), fmaxf(S(HEM_UI_NAV_BTN_MIN), (room - 4 * pad) / 3.0f));
+        }
+    }
+    const float w = cols == 1 ? btn + 2 * pad : 2 * btn + 4 * pad + div;
+    const float h = cols == 1 ? 6 * btn + 8 * pad + div : 3 * btn + 4 * pad;
+    const struct nk_rect r = nk_rect(g.x + 0.5f * g.w - 0.5f * w, top, w, h);
+    app->w->r_toolbar = (HemRect){r.x, r.y, r.w, r.h};
+    struct nk_rect vol_b = {0, 0, 0, 0};
+    if (nk_begin(ctx, "view3dnav", r, NK_WINDOW_NO_SCROLLBAR)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        /* a panel over the view: glass, no shadow (DESIGN.md, "Glass") */
+        hem_ui_glass(cv, r, hem_theme_radius(HEM_UI_R_MD) * sc, 0);
+        hem_ui_glass_text(1);
+        struct nk_rect b[6];
+        for (int k = 0; k < 6; ++k) {
+            const int group = k / 3, i = k % 3;
+            if (cols == 1) {
+                b[k] = nk_rect(r.x + pad,
+                               r.y + pad + (float)k * (btn + pad) + (float)group * (2 * pad + div),
+                               btn, btn);
+            } else {
+                b[k] = nk_rect(r.x + pad + (float)group * (btn + 2 * pad + div),
+                               r.y + pad + (float)i * (btn + pad), btn, btn);
             }
         }
-        nk_layout_row_end(ctx);
+        /* the line between the camera's group and the display's */
+        const struct nk_color line = hem_nk(HEM_COL_PRESSED, 255);
+        if (cols == 1) {
+            const float y = b[3].y - pad - div;
+            nk_fill_rect(cv, nk_rect(r.x + pad, y, btn, div), 0, line);
+        } else {
+            const float x = b[3].x - pad - div;
+            nk_fill_rect(cv, nk_rect(x, r.y + pad, div, h - 2 * pad), 0, line);
+        }
+        const int ortho = v3->ortho;
+        if (hem_ui_nav_button(
+                ctx, b[0], ortho ? HEM_ICON_ORTHO : HEM_ICON_CUBE,
+                ortho ? "Perspective (now orthographic)" : "Orthographic (now perspective)",
+                ortho ? "Perspective (Alt+5)" : "Orthographic (Alt+5)", -1, ortho, sc)) {
+            hem_app_set_projection(app, !ortho);
+        }
+        if (hem_ui_nav_button(ctx, b[1], HEM_ICON_FRAME_ALL, "Frame all", "Frame all (Home)", -1, 0,
+                              sc)) {
+            hem_app_frame3d(app, 0);
+        }
+        if (hem_ui_nav_button(ctx, b[2], HEM_ICON_FRAME_SEL, "Frame selected",
+                              "Frame selected (Shift+F)", -1, 0, sc)) {
+            hem_app_frame3d(app, 1);
+        }
+        if (hem_ui_nav_button(ctx, b[3], HEM_ICON_XRAY, "X-ray", "X-ray: see through objects",
+                              v3->xray, 0, sc)) {
+            v3->xray = !v3->xray;
+        }
+        if (hem_ui_nav_button(ctx, b[4], HEM_ICON_SLICE, "Slice", "The field slice in 3D",
+                              v3->show_slice, 0, sc)) {
+            v3->show_slice = !v3->show_slice;
+        }
+        static const char *const vnames[4] = {"Volume (now off)", "Volume (now cloud)",
+                                              "Volume (now isosurfaces)",
+                                              "Volume (now cloud and isosurfaces)"};
+        const int m = app->prefs.volume.mode & 3;
+        vol_b = b[5];
+        if (hem_ui_nav_button(ctx, b[5], HEM_ICON_VOLUME, vnames[m],
+                              "Volume: off, cloud, isosurfaces (B cycles)", -1, m != 0, sc)) {
+            app->w->vol_menu_open = !app->w->vol_menu_open;
+        }
         hem_ui_glass_text(0);
-        view3d_words(app, nkr(v));
     }
     nk_end(ctx);
-    if (level == 0) {
-        app->w->more3d_open = 0;
-    }
-    if (app->w->more3d_open && more_b.w > 0.0f) {
-        /* the overflow menu: a popover on glass under its button, inside the view; its items
-         * are ordinary buttons, so the keyboard and screen readers reach them in order */
-        const float mw = S(HEM_UI_MORE_W), row = S(HEM_UI_LIST_ROW);
-        const float mh = 4 * row + 5 * gap;
-        const float mx = fminf(more_b.x, v.x + v.w - mw - S(HEM_UI_INSET));
-        const struct nk_rect mr = nk_rect(fmaxf(mx, v.x), more_b.y + more_b.h + gap, mw, mh);
-        static const char *const items[4] = {"Fit", "Look along X", "Look along Y", "Look along Z"};
+    if (app->w->vol_menu_open && vol_b.w > 0.0f) {
+        /* the Volume choices: a glass popover left of the button, inside the view; ordinary
+         * buttons, so Tab and screen readers reach them in order */
+        const HemRect v = app->w->r_view;
+        const float gap = S(HEM_UI_GAP), row = S(HEM_UI_LIST_ROW);
+        const float mw = S(HEM_UI_VOLUME_MENU_W), mh = 4 * row + 5 * gap;
+        const float mx = fmaxf(v.x + S(HEM_UI_INSET), r.x - gap - mw);
+        const float my = fminf(vol_b.y, view_timeline_top(app) - S(HEM_UI_GAP) - mh);
+        const struct nk_rect mr = nk_rect(mx, fmaxf(my, v.y), mw, mh);
+        static const char *const items[4] = {"Off", "Cloud", "Isosurfaces", "Cloud + isosurfaces"};
         int pick = -1;
         nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(gap, gap));
-        if (nk_begin(ctx, "view3dmore", mr, NK_WINDOW_NO_SCROLLBAR)) {
-            hem_ui_glass(nk_window_get_canvas(ctx), mr,
-                         hem_theme_radius(HEM_UI_R_MD) * app->w->scale, HEM_GLASS_SHADOW);
+        if (nk_begin(ctx, "view3dvolume", mr, NK_WINDOW_NO_SCROLLBAR)) {
+            hem_ui_glass(nk_window_get_canvas(ctx), mr, hem_theme_radius(HEM_UI_R_MD) * sc,
+                         HEM_GLASS_SHADOW);
             hem_ui_glass_text(1);
             nk_layout_row_dynamic(ctx, row, 1);
+            const int cur = app->prefs.volume.mode & 3;
             for (int i = 0; i < 4; ++i) {
-                if (hem_ui_button(ctx, items[i], HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                                  app->w->scale)) {
+                if (hem_ui_button(ctx, items[i], HEM_ICON_NONE,
+                                  i == cur ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                                  sc)) {
                     pick = i;
                 }
             }
@@ -3625,17 +3783,85 @@ static void view3d_overlay(App *app) {
         nk_end(ctx);
         nk_style_pop_vec2(ctx);
         const struct nk_input *in = &ctx->input;
-        if (pick == 0 && app->sim.has_scene) {
-            hem_view3d_reset_camera(v3, &app->sim.scene);
-        } else if (pick > 0) {
-            hem_view3d_look_along(v3, pick - 1);
+        if (pick >= 0 && pick != (app->prefs.volume.mode & 3)) {
+            app->prefs.volume.mode = pick;
+            hem_prefs_save(&app->prefs);
         }
         if (pick >= 0 || (nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT) &&
                           !nk_input_is_mouse_hovering_rect(in, mr) &&
-                          !nk_input_is_mouse_hovering_rect(in, more_b))) {
-            app->w->more3d_open = 0; /* closes on a pick or a click elsewhere */
+                          !nk_input_is_mouse_hovering_rect(in, vol_b))) {
+            app->w->vol_menu_open = 0; /* closes on a pick or a click elsewhere */
         }
     }
+}
+
+/* Bottom left of the 3D view: which view it is and how it is projected ("Top ·
+ * Orthographic", "User view · Perspective"), and the ground grid's spacing under it. */
+static void view3d_corner_label(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    const HemRect v = app->w->r_view;
+    const HemView3D *v3 = &app->w->v3d;
+    const struct nk_user_font *f = ctx->style.font;
+    char l1[64], l2[48] = "";
+    snprintf(l1, sizeof l1, "%s  \xc2\xb7  %s", hem_cam3d_view_name(hem_view3d_view(v3)),
+             v3->ortho ? "Orthographic" : "Perspective");
+    if (v3->grid && v3->grid_spacing > 0.0) {
+        char sp[32];
+        hem_format_si(v3->grid_spacing, "m", 3, 1, sp, sizeof sp);
+        snprintf(l2, sizeof l2, "Grid %s", sp);
+    }
+    const float lh = f->height + S(HEM_UI_NUDGE);
+    const float bottom = view_timeline_top(app) - S(HEM_UI_GAP);
+    const float y = bottom - (l2[0] ? 2 * lh : lh);
+    const float x = v.x + S(HEM_UI_INSET);
+    const float w = fmaxf(text_width(f, l1), text_width(f, l2)) + S(HEM_UI_S2);
+    if (y < v.y + S(HEM_UI_INSET_Y) || w > v.w - 2 * S(HEM_UI_INSET)) {
+        return;
+    }
+    const struct nk_rect r = nk_rect(x, y, w, bottom - y);
+    if (nk_begin(ctx, "view3dlabel", r,
+                 NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, l1, nk_rect(x, y, text_width(f, l1), f->height));
+        overlay_text(cv, f, x, y, l1, HEM_COL_TITLE, 255);
+        if (l2[0]) {
+            hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, l2,
+                            nk_rect(x, y + lh, text_width(f, l2), f->height));
+            overlay_text(cv, f, x, y + lh, l2, HEM_COL_TEXT_DIM, 255);
+        }
+    }
+    nk_end(ctx);
+}
+
+static void view3d_overlay(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    const HemRect v = app->w->r_view;
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    /* the top-right corner (DESIGN.md, "3D view navigation"): the gizmo as large as the room
+     * right of the view tabs allows (132 px at most, the tabs keep room for its smallest),
+     * the column of view buttons under it, kept above the bottom band */
+    const HemRect tabs = hem_results_tabs_rect(app);
+    const float right = v.x + v.w - S(HEM_UI_INSET);
+    const float free_w = right - (tabs.x + tabs.w + S(HEM_UI_GAP));
+    const float gs = fminf(S(HEM_UI_GIZMO), fmaxf(free_w, S(HEM_UI_GIZMO_MIN)));
+    const struct nk_rect g = nk_rect(right - gs, v.y + S(HEM_UI_INSET_Y), gs, gs);
+    app->w->r_gizmo = (HemRect){g.x, g.y, g.w, g.h};
+    if (nk_begin(ctx, "view3dgizmo", g, NK_WINDOW_NO_SCROLLBAR)) {
+        hem_a11y_ui_name_next(ctx, "View direction");
+        gizmo(app, g);
+        view3d_words(app, nkr(v));
+    }
+    nk_end(ctx);
+    /* the column stays above the timeline and the volume's colour bar with its title */
+    float limit = view_timeline_top(app);
+    if (app->prefs.volume.mode != HEM_VOLUME_OFF && app->volume.valid) {
+        const struct nk_user_font *f = ctx->style.font;
+        limit =
+            fminf(limit, view_colour_bar_y(app, S(HEM_UI_COLOUR_BAR_H)) - S(HEM_UI_S1) - f->height);
+    }
+    nav_column(app, g, limit - S(HEM_UI_GAP));
+    view3d_corner_label(app);
     if (app->prefs.volume.mode != HEM_VOLUME_OFF && app->volume.valid) {
         /* the volume's colour bar and range, bottom right like the slice view's */
         if (nk_begin(ctx, "view3dlegend", nkr(v),
@@ -3970,6 +4196,8 @@ static struct {
 } g_tl_menu;
 
 /* Timeline under the field view: play the recorded frames, scrub, or go back to live. */
+#define HEM_TL_ROW_WIDGETS 16 /* the timeline row's widgets at most, with room to spare */
+
 static void timeline_bar(App *app) {
     HemTimeline *tl = &app->tl;
     HemSim *sim = &app->sim;
@@ -4033,7 +4261,9 @@ static void timeline_bar(App *app) {
         const float time_w = text_width(m, tmax) + S(HEM_UI_NUDGE);
         const float speed_lw = text_width(f, "Speed") + S(HEM_UI_NUDGE);
         const float speed_w = speed_lw + within + S(HEM_UI_TIMELINE_SPEED_W);
-        const float inner = r.w - 2 * pad;
+        /* after Live, past a divider: focus on the working area (and back) */
+        const float fs_w = group + S(HEM_UI_NAV_DIVIDER) + group + btn;
+        const float inner = r.w - 2 * pad - fs_w;
         const float least_scrub = S(HEM_UI_TIMELINE_SCRUB_MIN);
         const float plane_w = text_width(f, "Recorded plane") + S(HEM_UI_S6);
         int show_speed = 1, show_goto = 1, show_time = 1;
@@ -4055,7 +4285,9 @@ static void timeline_bar(App *app) {
         const float scrub_w = inner - used;
         const float row_h = S(HEM_UI_TIMELINE_ROW_H);
         const float cy = (h - row_h) * 0.5f; /* row offset inside the window */
-        nk_layout_space_begin(ctx, NK_STATIC, h, 12);
+        /* room for every widget the row can hold (13 with Recorded plane: Nuklear puts one
+         * past the count on a row of its own, under the bar, where it is never seen) */
+        nk_layout_space_begin(ctx, NK_STATIC, h, HEM_TL_ROW_WIDGETS);
         float x = pad;
         const int at = tl->reviewing ? tl->cursor : tl->count - 1;
         nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
@@ -4153,13 +4385,13 @@ static void timeline_bar(App *app) {
         if (off_plane) {
             /* the slice is on another plane: back to the recorded one */
             nk_layout_space_push(
-                ctx, nk_rect(r.w - pad - live_w - within - plane_w, cy, plane_w, row_h));
+                ctx, nk_rect(r.w - pad - fs_w - live_w - within - plane_w, cy, plane_w, row_h));
             if (hem_ui_button(ctx, "Recorded plane", HEM_ICON_NONE, HEM_BTN_SECONDARY,
                               HEM_COL_ACCENT, app->w->scale)) {
                 hem_app_show_recorded_plane(app);
             }
         }
-        nk_layout_space_push(ctx, nk_rect(r.w - pad - live_w, cy, live_w, row_h));
+        nk_layout_space_push(ctx, nk_rect(r.w - pad - fs_w - live_w, cy, live_w, row_h));
         if (tl->reviewing) {
             if (hem_ui_button(ctx, "Live", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                               app->w->scale)) {
@@ -4167,6 +4399,24 @@ static void timeline_bar(App *app) {
             }
         } else {
             hem_ui_tag(ctx, "Live", HEM_COL_ACCENT, sim->state == HEM_SIM_RUNNING, app->w->scale);
+        }
+        {
+            /* the divider, then the button (DESIGN.md, "Timeline") */
+            const float dx = r.w - pad - btn - group - S(HEM_UI_NAV_DIVIDER);
+            nk_fill_rect(cv,
+                         nk_rect(r.x + dx, r.y + cy + S(HEM_UI_S1), S(HEM_UI_NAV_DIVIDER),
+                                 row_h - S(HEM_UI_S2)),
+                         0, hem_nk(HEM_COL_PRESSED, 255));
+            nk_layout_space_push(ctx, nk_rect(r.w - pad - btn, cy, btn, row_h));
+            const struct nk_rect fb = nk_widget_bounds(ctx);
+            app->w->r_focus_btn = (HemRect){fb.x, fb.y, fb.w, fb.h};
+            if (hem_ui_icon_button(ctx, app->focus ? HEM_ICON_RESTORE : HEM_ICON_MAXIMISE,
+                                   HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                                   app->focus ? "Show the panels again (" MOD "Shift+F)"
+                                              : "Focus on the working area (" MOD "Shift+F)",
+                                   app->w->scale)) {
+                hem_app_toggle_focus(app);
+            }
         }
         nk_layout_space_end(ctx);
         hem_ui_glass_text(0);
@@ -4409,17 +4659,14 @@ static void build_panels(App *app) {
     if (app->w->view_mode == 0) {
         viewport_overlay(app);
         hem_results_tabs(app);
-        focus_button(app);
     } else if (app->w->view_mode == 3) {
-        /* the tabs first: the toolbar sits beside them or under them */
+        /* the tabs first (top left), then the gizmo and its column (top right) */
         hem_results_tabs(app);
-        focus_button(app);
         view3d_overlay(app);
     } else {
-        /* the results views fill a window kept behind the others, so the row at their top
-         * (the focus button, then the tabs to its right) comes first in the Tab order and
-         * still draws on top; the view's own controls follow, below it (WCAG 2.2 SC 2.4.3) */
-        focus_button(app);
+        /* the results views fill a window kept behind the others, so the tabs at their top
+         * come first in the Tab order and still draw on top; the view's own controls follow,
+         * below them (WCAG 2.2 SC 2.4.3) */
         hem_results_tabs(app);
         hem_results_view(app);
     }
@@ -4494,8 +4741,10 @@ static void build_main(App *app, int kind) {
  * dialog, a sheet or a menu is up the panels are drawn but see no input; dialogs and sheets
  * are shown by the main window only. */
 static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
-    app->w->r_timeline = (HemRect){0, 0, 0, 0}; /* set again if the timeline is drawn */
-    app->w->r_toolbar = (HemRect){0, 0, 0, 0};  /* and the toolbar */
+    app->w->r_timeline = (HemRect){0, 0, 0, 0};  /* set again if the timeline is drawn */
+    app->w->r_focus_btn = (HemRect){0, 0, 0, 0}; /* with its focus button */
+    app->w->r_toolbar = (HemRect){0, 0, 0, 0};   /* and the 3D view's column and gizmo */
+    app->w->r_gizmo = (HemRect){0, 0, 0, 0};
     if (!app->confirm_open && !app->sheet && !app->w->menu_open) {
         app->w->modal_focus.focus = 0; /* the next sheet or dialog starts without the ring */
         build(app, kind);

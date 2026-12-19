@@ -3,7 +3,7 @@
 
 struct Uniforms {
     mvp: mat4x4<f32>,
-    eye: vec4<f32>,     // camera position (world)
+    eye: vec4<f32>,     // camera position (world); w 1: orthographic, xyz towards it
     params: vec4<f32>,  // x: fill alpha, y: slice alpha
     corner: array<vec4<f32>, 4>, // slice plane corners (world), counter-clockwise
     uv: array<vec4<f32>, 4>,     // slice plane texture coordinates per corner
@@ -38,7 +38,8 @@ fn vs_mesh(i: VIn) -> VOut {
 
 @fragment
 fn fs_mesh(i: VOut) -> @location(0) vec4<f32> {
-    let v = normalize(u.eye.xyz - i.w);
+    // towards the eye; orthographic (eye.w = 1): eye.xyz is that direction everywhere
+    let v = select(normalize(u.eye.xyz - i.w), normalize(u.eye.xyz), u.eye.w > 0.5);
     var n = normalize(i.n);
     if (dot(n, v) < 0.0) {
         n = -n; // two-sided: sheets and open meshes
@@ -108,4 +109,45 @@ fn vs_blit(@builtin(vertex_index) vi: u32) -> BlitOut {
 @fragment
 fn fs_blit(i: BlitOut) -> @location(0) vec4<f32> {
     return textureSample(img, smp, i.uv);
+}
+
+// ---------------------------------------------------------------- marks over the view
+// The navigation gizmo's discs, rings and lines (src/app/view3d.c, hem_view3d_mark_*): pos.xy
+// clip space, pos.z the kind (0 disc, > 0 ring of that width, < 0 line of half that width),
+// nrm.xy the pixel in the mark's own px, nrm.z its radius or length; premultiplied out.
+
+struct MarkOut {
+    @builtin(position) p: vec4<f32>,
+    @location(0) l: vec3<f32>,
+    @location(1) c: vec4<f32>,
+    @location(2) k: f32,
+};
+
+@vertex
+fn vs_mark(i: VIn) -> MarkOut {
+    var o: MarkOut;
+    o.p = vec4<f32>(i.pos.xy, 0.0, 1.0);
+    o.l = i.nrm;
+    o.c = i.col;
+    o.k = i.pos.z;
+    return o;
+}
+
+@fragment
+fn fs_mark(i: MarkOut) -> @location(0) vec4<f32> {
+    var d: f32;
+    if (i.k < 0.0) {
+        // a line with round ends: the distance to the segment from (0, 0) to (len, 0)
+        let u = clamp(i.l.x, 0.0, i.l.z);
+        d = length(vec2<f32>(i.l.x - u, i.l.y)) + i.k;
+    } else {
+        let r = length(i.l.xy) - i.l.z; // < 0 inside the disc
+        if (i.k > 0.0) {
+            d = abs(r + 0.5 * i.k) - 0.5 * i.k; // the rim, inside the disc's edge
+        } else {
+            d = r;
+        }
+    }
+    let a = i.c.a * clamp(0.5 - d, 0.0, 1.0);
+    return vec4<f32>(i.c.rgb * a, a);
 }

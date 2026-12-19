@@ -1,5 +1,6 @@
 """Focus on the working area over MCP (UI and MCP parity): in and out with app_control's
-layout action, and with the button left of the view tabs through the UI tree (app_ui_act),
+layout action, and with the button at the end of the timeline bar through the UI tree
+(app_ui_act; the run is started first, so there is a recording and the bar shows),
 twice over; app_control status reports the mode and the panels each time.
 
 usage: focus_toggle_mcp.py HEM_EXE
@@ -86,7 +87,7 @@ def walk(node):
 
 
 def focus_button():
-    """The button left of the view tabs, by its name (either state)."""
+    """The focus button at the end of the timeline bar, by its name (either state)."""
     res, d = call("app_ui_tree", {"filter": "all", "max_depth": 16, "max_nodes": 2048})
     for n in walk(d.get("tree", {})):
         name = n.get("name", "")
@@ -123,6 +124,12 @@ try:
         st = settle(False)
         check(st.get("focus") is False and st.get("panels") == panels0,
               "round %d: app_control layout focus=false brings the panels back" % rnd)
+    # the button is on the timeline bar, shown with a recording: run until there is one
+    call("app_control", {"action": "run"})
+    for _ in range(200):
+        if status().get("timeline", {}).get("frames", 0) >= 2 and focus_button() is not None:
+            break
+        time.sleep(0.1)
     for rnd in (1, 2):
         b = focus_button()
         check(b is not None and b["name"].startswith("Focus on the working area"),
