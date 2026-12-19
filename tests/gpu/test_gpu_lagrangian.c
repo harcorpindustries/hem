@@ -232,10 +232,8 @@ static void test_mpm_column_gpu(void) {
         diff = fmax(diff, fabs(dc[k] - dg[k]));
     }
     printf("  elastic column, CPU / GPU over %d steps: largest sag %.4e m, largest difference "
-           "%.3e m (%.2e of it)
-           ",
-           STEPS,
-           top, diff, diff / top);
+           "%.3e m (%.2e of it)\n",
+           STEPS, top, diff, diff / top);
     CHECK(tc == tg);
     /* tolerance: the centre of mass within 1 % of the largest sag all the way */
     CHECK(top > 0.0 && diff < 0.01 * top);
@@ -277,10 +275,8 @@ static void test_mpm_collapse_gpu(void) {
     const double h = PT_SAND_L0 / 4;
     printf("  sand column a = 2, CPU / GPU after 0.6 s: %ld / %ld points, mass %.9e / %.9e kg; "
            "position difference mean %.2e m, largest %.2e m (cell %.3e m); front %.4f / %.4f "
-           "m; plastic strain up to %.4f / %.4f
-           ",
-           nc,
-           ng, rc.mass, rg.mass, mean, dx, h, xmc, xmg, rc.plastic_max, rg.plastic_max);
+           "m; plastic strain up to %.4f / %.4f\n",
+           nc, ng, rc.mass, rg.mass, mean, dx, h, xmc, xmg, rc.plastic_max, rg.plastic_max);
     CHECK(ids);
     CHECK(rc.held == rg.held && rc.held == rc.injected);
     CHECK(fabs(rc.mass - rg.mass) < 1e-6 * rc.mass);

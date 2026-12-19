@@ -181,7 +181,7 @@ void pt_svd3(const float F[9], float U[9], float s[3], float V[9]) {
             fv[i][r] = F[3 * r] * V[i] + F[3 * r + 1] * V[3 + i] + F[3 * r + 2] * V[6 + i];
         }
     }
-    float u0[3] = {1.0f, 0.0f, 0.0f}, u1[3];
+    float u0[3] = {1.0f, 0.0f, 0.0f}, u1[3] = {0.0f, 1.0f, 0.0f};
     const float s0 = sqrtf(fv[0][0] * fv[0][0] + fv[0][1] * fv[0][1] + fv[0][2] * fv[0][2]);
     if (s0 > 1e-20f) {
         for (int r = 0; r < 3; ++r) {
@@ -306,7 +306,7 @@ void pt_mpm_plastic(const float mat[PT_MAT], float F[9], float *plastic) {
         e[k] = logf(s[k] > 1e-6f ? s[k] : 1e-6f);
     }
     const float tr = e[0] + e[1] + e[2];
-    float out[3];
+    float out[3] = {1.0f, 1.0f, 1.0f};
     if (tr >= 0.0f) {
         /* stretched: the tip of the cone, stress free */
         out[0] = out[1] = out[2] = 1.0f;
