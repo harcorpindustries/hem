@@ -383,6 +383,100 @@ static void test_gate(void) {
     cJSON_Delete(doc);
 }
 
+/* Suggestions: a detector suggests, nothing turns on by itself, a dismissal holds until its
+ * reason changes; templates set exactly their capabilities. */
+static void test_suggest(void) {
+    char err[256];
+    cJSON *doc = example("plane_wave_sphere.json");
+    if (!doc) {
+        CHECK(0);
+        return;
+    }
+    HemCapabilitySuggestion sg[8];
+    CHECK(hem_capabilities_suggest(doc, sg, 8) == 0);
+    cJSON *mats = cJSON_GetObjectItemCaseSensitive(doc, "materials");
+    cJSON *m = NULL;
+    cJSON *it;
+    cJSON_ArrayForEach(it, mats) {
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
+        if (!m && cJSON_IsString(nm)) {
+            m = it;
+        }
+    }
+    CHECK(m != NULL);
+    if (!m) {
+        cJSON_Delete(doc);
+        return;
+    }
+    const char *mname = cJSON_GetObjectItemCaseSensitive(m, "name")->valuestring;
+    cJSON_AddItemToObject(m, "thermal", cJSON_Parse("{\"conductivity\":400}"));
+    HemCapabilitySet before, after;
+    hem_capabilities_get(doc, &before);
+    CHECK(hem_capabilities_suggest(doc, sg, 8) == 1);
+    CHECK(strcmp(sg[0].capability, "physics.heat") == 0);
+    CHECK(strstr(sg[0].reason, mname) != NULL && strstr(sg[0].reason, "Heat") != NULL);
+    hem_capabilities_get(doc, &after);
+    CHECK(memcmp(&before, &after, sizeof before) == 0); /* never turned on by itself */
+    /* Not now: kept, and the suggestion is gone */
+    char key[96];
+    snprintf(key, sizeof key, "%s", sg[0].key);
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "key", key);
+    cJSON *res = cJSON_CreateObject();
+    CHECK(hem_operator_run(hem_operator_find("project.capability.dismiss"), doc, p, res, err,
+                           sizeof err) == 0);
+    cJSON_Delete(res);
+    cJSON_Delete(p);
+    CHECK(hem_capabilities_suggest(doc, sg, 8) == 0);
+    /* survives the loader and the writer */
+    char *text = cJSON_PrintUnformatted(doc);
+    HemScene s;
+    CHECK(hem_scene_parse_json(text, &s, err, sizeof err) == 0);
+    char *back = hem_scene_to_json(&s);
+    cJSON *bd = back ? cJSON_Parse(back) : NULL;
+    CHECK(bd && hem_capabilities_suggest(bd, sg, 8) == 0);
+    cJSON_Delete(bd);
+    free(back);
+    hem_scene_free(&s);
+    free(text);
+    /* a new reason (a second material with thermal properties): suggested again */
+    cJSON *m2 =
+        cJSON_Parse("{\"name\":\"heatsink\",\"eps_r\":1,\"thermal\":{\"conductivity\":200}}");
+    cJSON_AddItemToArray(mats, m2);
+    CHECK(hem_capabilities_suggest(doc, sg, 8) == 1 && strstr(sg[0].reason, "heatsink") != NULL);
+    /* with Heat on, nothing to suggest */
+    CHECK(set_cap(doc, "physics.heat", 1, err, sizeof err) == 0);
+    CHECK(hem_capabilities_suggest(doc, sg, 8) == 0);
+    /* templates: exactly their capabilities; ids agree with the operator's choices */
+    const HemOptionSet *ts = hem_option_set_find("op.project.template");
+    const HemOption *o = ts ? hem_option_find(ts, "template") : NULL;
+    char want[512] = "";
+    for (int i = 0; i < hem_project_template_count(); ++i) {
+        strcat(want, i ? "|" : "");
+        strcat(want, hem_project_template_at(i)->id);
+    }
+    CHECK(o && o->choices && strcmp(o->choices, want) == 0);
+    for (int i = 0; i < hem_project_template_count(); ++i) {
+        const HemProjectTemplate *t = hem_project_template_at(i);
+        CHECK(t->title[0] && t->description[0]);
+        CHECK(hem_project_template_apply(doc, t->id, err, sizeof err) == 0);
+        HemCapabilitySet got;
+        hem_capabilities_get(doc, &got);
+        for (int c = 1; c < hem_capability_count(); ++c) {
+            const char *id = hem_capability_at(c)->id;
+            const char *at = strstr(t->capabilities, id);
+            int listed = 0;
+            for (; at; at = strstr(at + 1, id)) {
+                const size_t n = strlen(id);
+                listed |= (at == t->capabilities || at[-1] == ' ') && (at[n] == ' ' || !at[n]);
+            }
+            CHECK(hem_capabilities_on(&got, id) == listed);
+        }
+    }
+    CHECK(hem_project_template_apply(doc, "spaceship", err, sizeof err) != 0);
+    cJSON_Delete(doc);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         g_examples = argv[1];
@@ -396,5 +490,8 @@ int main(int argc, char **argv) {
     RUN_TEST(test_round_trip);
     RUN_TEST(test_undo);
     RUN_TEST(test_gate);
+    if (argc > 3 && strcmp(argv[3], "suggest") == 0) {
+        RUN_TEST(test_suggest);
+    }
     return TEST_EXIT();
 }

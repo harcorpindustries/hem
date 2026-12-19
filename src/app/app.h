@@ -232,6 +232,7 @@ typedef struct App {
     HemCapabilitySet caps;
     char *caps_src; /* the scene text they were worked out from (NULL: no scene) */
     int caps_ready;
+    int caps_page_open;     /* the project home's Capabilities page covers the working area */
     char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
     int request_undo, request_redo;
     int confirm_open;       /* "Save changes?" dialog is up */
@@ -766,6 +767,8 @@ int hem_app_set_capability(App *app, const char *id, int on, char *err, size_t e
 const char *hem_view_mode_capability(int mode);
 /** The capability an Insert row (a HemAddKind, -1 a mesh) belongs to. */
 const char *hem_add_kind_capability(int kind);
+/** The project home's Capabilities page (capabilities_page.c), drawn over the working area. */
+void hem_capabilities_page(App *app);
 /** A view mode that is on: `mode` itself, or the Slice. */
 int hem_app_view_allowed(const App *app, int mode);
 

@@ -379,7 +379,10 @@ hem_test_exe(test_capabilities unit/test_capabilities.c)
 target_link_libraries(test_capabilities PRIVATE hem_cjson)
 add_test(NAME unit.capabilities COMMAND test_capabilities ${CMAKE_SOURCE_DIR}/examples
                                         ${CMAKE_CURRENT_BINARY_DIR})
-set_tests_properties(unit.capabilities PROPERTIES LABELS "unit" TIMEOUT 120)
+add_test(NAME unit.capability_suggest COMMAND test_capabilities ${CMAKE_SOURCE_DIR}/examples
+                                              ${CMAKE_CURRENT_BINARY_DIR} suggest)
+set_tests_properties(unit.capabilities unit.capability_suggest PROPERTIES LABELS "unit"
+                     TIMEOUT 120)
 # the tools registry: the Tools tab's lists for every selection kind, and the one keymap
 hem_test_exe(test_tools unit/test_tools.c)
 target_link_libraries(test_tools PRIVATE hem_cjson)
@@ -1524,9 +1527,11 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search)
+    foreach(mode mcp off search home)
       set(name gui.capabilities_mcp)
-      if(mode STREQUAL "off")
+      if(mode STREQUAL "home")
+        set(name gui.capabilities_page)
+      elseif(mode STREQUAL "off")
         set(name gui.capability_off)
       elseif(mode STREQUAL "search")
         set(name gui.search_disabled_tool)

@@ -10,6 +10,11 @@ off     gui.capability_off: a project with every capability on (--capabilities a
         tabs, scene-tree groups or rows in the UI tree, none of its commands in the menus (the
         command list marks every one of them off), its content still in the scene; on again:
         all back.
+home    gui.capabilities_page: File > Project capabilities opens the page over the working area;
+        every capability is a switch named by it with its line; a switch turns one on for MCP
+        too; a material with thermal properties gives one suggestion, "Turn on Heat" and "Not
+        now", and nothing turns on by itself; Not now keeps it dismissed; a template sets its
+        capabilities; Back to design closes the page.
 search  gui.search_disabled_tool: with Fluids off, the command search (opened on "flow") lists
         View > Flow dimmed with "Turn on Fluids to use this", for screen readers too; choosing
         it (app_control search run) turns Fluids on in one undo step and shows the Flow view;
@@ -41,6 +46,7 @@ def check(cond, what):
 SCENES = {
     "mcp": ("world/fluid_cylinder.json", []),
     "off": ("world/fluid_heated_plate.json", ["--capabilities", "all"]),
+    "home": ("plane_wave_sphere.json", []),
     "search": ("world/fluid_cylinder.json", ["--capabilities", "none", "--sheet", "palette:flow"]),
 }
 scene, extra = SCENES[mode]
@@ -246,6 +252,49 @@ try:
                 with open(shot, "wb") as f:
                     f.write(base64.b64decode(c["data"]))
                 print("screenshot: %s" % shot, flush=True)
+    elif mode == "home":
+        def node(t, pred):
+            return next((n for n in walk(t) if pred(n)), None)
+
+        res, _, _ = call("app_control", {"action": "layout", "capabilities_page": True})
+        check(status().get("panels", {}).get("capabilities_page") is True, "the page is open")
+        t = tree()
+        for title in ("Modelling", "Electromagnetics", "Heat", "Fluids", "World", "Generate"):
+            sw = node(t, lambda n, x=title: n.get("name") == x and n.get("role") == "switch")
+            check(sw is not None, "a switch for %s" % title)
+        sw = node(t, lambda n: n.get("name") == "Acoustics" and n.get("role") == "switch")
+        if sw:
+            call("app_ui_act", {"id": sw["id"], "action": "click"})
+        check(caps_mcp().get("physics.acoustics") is True, "the Acoustics switch turns it on")
+        mat = (call("scene_get", {"scene": "app"})[1].get("scene", {}).get("materials") or
+               [{}])[-1].get("name", "")
+        res, _, _ = call("material_physics", {"scene": "app", "material": mat,
+                                              "set": {"thermal": {"conductivity": 200}}})
+        check(not res.get("isError"), "a material gets thermal properties (%s)" % mat)
+        sg = call("capabilities_get", {"scene": "app"})[1].get("suggestions", [])
+        check(len(sg) == 1 and sg[0].get("capability") == "physics.heat",
+              "one suggestion: Heat (%s)" % sg)
+        check(caps_mcp().get("physics.heat") is False, "nothing turns on by itself")
+        t = tree()
+        on = node(t, lambda n: n.get("name") == "Turn on Heat" and n.get("role") == "button")
+        no = node(t, lambda n: n.get("name") == "Not now" and n.get("role") == "button")
+        check(on is not None and no is not None, "the page shows Turn on Heat and Not now")
+        if no:
+            call("app_ui_act", {"id": no["id"], "action": "click"})
+        check(call("capabilities_get", {"scene": "app"})[1].get("suggestions") == [],
+              "Not now: the suggestion stays dismissed")
+        check(caps_mcp().get("physics.heat") is False, "and Heat stays off")
+        res, _, _ = call("op_call", {"scene": "app", "op": "project.template.apply",
+                                     "params": {"template": "cooling"}})
+        c = caps_mcp()
+        check(c.get("physics.heat") and c.get("physics.fluid") and c.get("world") and
+              not c.get("physics.acoustics"), "a template sets its capabilities")
+        t = tree()
+        back = node(t, lambda n: n.get("name") == "Back to design" and n.get("role") == "button")
+        if back:
+            call("app_ui_act", {"id": back["id"], "action": "click"})
+        check(status().get("panels", {}).get("capabilities_page") is False,
+              "Back to design closes the page")
     else:  # search
         st = status()
         check("physics.fluid" not in st.get("capabilities", []), "Fluids is off (--capabilities none)")

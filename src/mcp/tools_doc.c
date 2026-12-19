@@ -342,6 +342,26 @@ static int t_capabilities_get(McpCall *c, const cJSON *args, McpResult *r) {
         cJSON_AddBoolToObject(o, "used", hem_capabilities_on(&used, cap->id));
         cJSON_AddItemToArray(arr, o);
     }
+    HemCapabilitySuggestion sg[16];
+    const int ns = hem_capabilities_suggest(doc, sg, 16);
+    cJSON *sa = cJSON_AddArrayToObject(r->data, "suggestions");
+    for (int i = 0; i < ns && i < 16; ++i) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "capability", sg[i].capability);
+        cJSON_AddStringToObject(o, "reason", sg[i].reason);
+        cJSON_AddStringToObject(o, "key", sg[i].key);
+        cJSON_AddItemToArray(sa, o);
+    }
+    cJSON *ta = cJSON_AddArrayToObject(r->data, "templates");
+    for (int i = 0; i < hem_project_template_count(); ++i) {
+        const HemProjectTemplate *t = hem_project_template_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", t->id);
+        cJSON_AddStringToObject(o, "title", t->title);
+        cJSON_AddStringToObject(o, "description", t->description);
+        cJSON_AddStringToObject(o, "capabilities", t->capabilities);
+        cJSON_AddItemToArray(ta, o);
+    }
     cJSON_Delete(doc);
     return 0;
 }
@@ -364,7 +384,10 @@ const McpTool mcp_tools_doc[] = {
      "with whether it is on and whether the scene's contents use it, and whether the scene names "
      "its set (chosen) or follows its contents. What is off leaves no trace in the app, and "
      "operators of it are refused. Turn one on or off with op_call project.capability.set "
-     "{capability, on}: one undo step, the same as in the app.",
+     "{capability, on}: one undo step, the same as in the app. suggestions: what the design "
+     "holds that a capability that is off would help with (reason, key); never acted on by "
+     "itself: turn it on, or op_call project.capability.dismiss {key} (Not now). templates: "
+     "kinds of project and their capabilities (op_call project.template.apply {template}).",
      "{'type':'object','properties':{" SCENE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_capabilities_get},
     {"op_call", "Call operator",

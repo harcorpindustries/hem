@@ -45,6 +45,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
+- The Capabilities page (PLAN.md Phase 12g item 12g.4; mock-up **Capabilities**): File >
+  Project capabilities… opens a page over the working area with every capability as a switch
+  and its one line (and "Used by this project."), Apply a template (antenna, electronics
+  cooling, flow, structure, room acoustics, particle beam, product design), and suggestions
+  from what the design holds (materials with thermal, mechanical, fluid or acoustic properties;
+  a part under a load) with **Turn on X** and **Not now**. Nothing turns on by itself; a
+  dismissal is kept in the project (`capabilities.dismissed`) until its reason changes. MCP:
+  `capabilities_get` lists `suggestions` and `templates`; operators
+  `project.capability.dismiss` and `project.template.apply`; `app_control` `layout`
+  `capabilities_page`. `unit.capability_suggest`, `gui.capabilities_page`.
 - Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
   bundle"): a project shows only what it uses. Each project has a set of capabilities
   (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,

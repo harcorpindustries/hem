@@ -444,7 +444,12 @@ as it was.
   File > Capabilities does. While a scene names its set, every operator of a capability that is
   off is refused with its name ("Heat is turned off in this project: turn it on to use
   heat.setup"); turn it on first, in the same `batch` if you like. A scene that names no set
-  follows its contents and refuses nothing, as before.
+  follows its contents and refuses nothing, as before. `capabilities_get` also lists the
+  `suggestions` (a capability that is off and what in the design it would help with:
+  `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`
+  is Not now) and the project `templates` (`op_call project.template.apply {template}` sets
+  exactly a template's capabilities). `app_control` `layout` `capabilities_page` opens or
+  closes the Capabilities page.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
