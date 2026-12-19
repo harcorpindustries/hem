@@ -71,12 +71,18 @@ static void test_unscattered(void) {
         }
         unscattered += !hit;
     }
-    const double f = (double)unscattered / n, ex = exp(-nu * steps * dt);
+    /* the null-collision method collides with probability (1 - exp(-nu_max dt)) nu / nu_max a
+     * step: exact for its own model, and exp(-nu dt) to first order in nu_max dt */
+    const double pstep = mcc_probability(&s, dt) * nu / s.nu_max;
+    const double f = (double)unscattered / n, ex = pow(1.0 - pstep, steps);
+    const double cont = exp(-nu * steps * dt);
     const double sd = sqrt(ex * (1.0 - ex) / n);
-    printf("  unscattered after %d steps (nu t = %.3f): %.5f, exact %.5f (sd %.1e); nu_max / nu "
-           "= %.2f\n",
-           steps, nu * steps * dt, f, ex, sd, s.nu_max / nu);
+    printf("  unscattered after %d steps (nu t = %.3f, nu_max dt = %.3f): %.5f; the method's "
+           "exact %.5f (sd %.1e); exp(-nu t) %.5f\n",
+           steps, nu * steps * dt, s.nu_max * dt, f, ex, sd, cont);
     CHECK(fabs(f - ex) < 4.0 * sd);
+    /* the bias against exp(-nu t) is about nu_max dt / 2 of the rate */
+    CHECK(fabs(log(f) / log(cont) - 1.0) < 0.6 * s.nu_max * dt);
 }
 
 static void test_cooling(void) {

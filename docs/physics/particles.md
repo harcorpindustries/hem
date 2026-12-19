@@ -176,10 +176,10 @@ Verification (`unit.mcc`, statistical checks within four standard deviations, fi
 
 | Case | Reference |
 | --- | --- |
-| Unscattered fraction of a 10 eV electron beam in argon of constant cross-section, at `ν t = 1` | `exp(−n σ v t)` |
-| Elastic cooling at a constant collision frequency, `M = 100 m` | `E0 exp(−2 (m/M) ν t)` |
+| Unscattered fraction of a 10 eV electron beam in argon of constant cross-section, at `ν t = 1` | the method's own law `(1 − P ν/ν_max)^steps`: 0.40083 measured and expected; against `exp(−n σ v t)` = 0.37008 the rate is low by about `ν_max Δt / 2` (here `ν_max Δt` = 0.19), so steps should keep `ν_max Δt` below 0.1 |
+| Elastic cooling at a constant collision frequency, `M = 100 m` | `E0 exp(−2 (m/M) ν t)`: 6.0854 eV measured, 6.0653 eV exact at `ν t` = 25 |
 | Excitation and ionisation | the threshold lost exactly; equal cross-sections, equal counts |
-| Charge exchange at 500 K | mean ion energy `3/2 k T` |
+| Charge exchange at 500 K | mean ion energy `3/2 k T`: 1.0418e-20 J measured, 1.0355e-20 J exact (sd 3.8e-23 J) |
 | LXCat reader | a sample file read; other targets, ATTACHMENT, decreasing energies and unclosed tables refused |
 
 ## Validation plan
