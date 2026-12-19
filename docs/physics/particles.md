@@ -244,9 +244,9 @@ the module's carrier block: density, viscosity, the last window's drag force and
 so far. `hem-cli world` prints the drag force and impulse with each module's report. The app
 draws droplets like every particle, coloured by species, speed or particle.
 
-Example: `examples/world/particles_spray.json` (a spray of water droplets in a channel of air
-driven by a fan, depositing on the floor and the outlet, the droplets' drag acting back on the
-air).
+Example: `examples/world/particles_spray.json` (oil droplets and sand grains fed into a water
+channel: the oil rises to the top, the sand settles onto the floor, both absorbed and counted
+there, and their drag acts back on the water).
 
 ### Validation
 

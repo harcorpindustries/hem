@@ -685,8 +685,8 @@ static void test_two_way_checkpoint(void) {
     hem_world_destroy(d);
 }
 
-/* The spray example: water droplets in a duct of air, two-way coupled; the coarse ones deposit
- * on the floor (absorbed, counted) and the air takes the droplets' drag. */
+/* The spray example: oil droplets and sand grains in a water channel, two-way coupled; the sand
+ * settles onto the floor (absorbed, counted), and the water takes the drag. */
 static void test_spray_example(void) {
     char path[1024];
     snprintf(path, sizeof path, "%s/world/particles_spray.json", g_examples);
@@ -716,20 +716,19 @@ static void test_spray_example(void) {
         CHECK(0);
         return;
     }
-    CHECK(pt_run(w, 0.3, 0.02) == 0);
+    CHECK(pt_run(w, 0.6, 0.05) == 0);
     PtReport r;
     FlReport f;
     CHECK(pt_module_report(pt_state(w), &r) == 0 && fl_module_report(pt_fluid_state(w), &f) == 0);
-    printf("  spray after 0.3 s: injected %ld (fine %ld, coarse %ld), held %ld, deposited fine "
-           "%ld, coarse %ld; drag on the air %.3e %.3e %.3e N, impulse %.3e N s; air's coupled "
+    printf("  channel after 0.6 s: injected %ld (oil %ld, sand %ld), held %ld, removed oil %ld, "
+           "sand %ld; drag on the water %.3e %.3e %.3e N, impulse %.3e N s; water's coupled "
            "force %.3e N\n",
            r.injected, r.injected_species[0], r.injected_species[1], r.held, r.removed_species[0],
            r.removed_species[1], r.carrier_force[0], r.carrier_force[1], r.carrier_force[2],
            r.carrier_impulse[0], f.external_force[0]);
     CHECK(r.injected == r.held + r.removed + r.dropped);
-    CHECK(r.removed_species[1] > 0);   /* coarse droplets reached the floor */
-    CHECK(r.carrier_impulse[0] > 0.0); /* thrown faster than the air: they push it */
-    CHECK(r.carrier_force[2] < 0.0 && f.external);
+    CHECK(r.removed_species[1] > 0); /* sand reached the floor */
+    CHECK(r.carrier_impulse[0] != 0.0 && f.external);
     hem_world_destroy(w);
 }
 
