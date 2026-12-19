@@ -302,7 +302,8 @@ add_test(NAME bench.gpu COMMAND bench_gpu)
 set_tests_properties(bench.gpu PROPERTIES LABELS "bench" TIMEOUT 1800)
 # reference workloads (PLAN.md Phase 12e item 1, Phase 12f): steps/s and Mcell/s per scene
 hem_test_exe(bench_workloads bench/bench_workloads.c)
-target_compile_definitions(bench_workloads PRIVATE HEM_BENCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(bench_workloads PRIVATE HEM_BENCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+                                                   HEM_BENCH_IN_TREE=1)
 add_test(NAME bench.workloads COMMAND bench_workloads --repeat 1)
 set_tests_properties(bench.workloads PROPERTIES LABELS "bench" TIMEOUT 1800)
 # ... and a few steps of each on every GPU job, so the workloads keep loading and running

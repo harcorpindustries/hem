@@ -84,10 +84,24 @@ with the same digest computed bit-identical results.
 | `heat_explicit` | `tests/bench/workloads/heat_explicit.json` | 128 x 128 x 32 cells | heat, explicit, one stable step per window, 50 windows |
 | `acoustics` | `tests/bench/workloads/acoustics.json` | 120 x 100 x 60 cells | acoustics, 10 windows |
 | `fluid_cavity` | `tests/bench/workloads/fluid_cavity.json` | 64³ cells | lattice Boltzmann, 10 windows |
+| `photons` | `examples/double_slit.json` (the double slit and its photon detector) | 300 x 4 x 240 cells (CPML included: 0.42 M nodes); detector 300 x 4 cells | FDTD, the scene's 2000 steps; then the detector's CPU stages, each timed on its own |
 
 Each workload first runs untimed (shader compilation, first uploads), then the timed run is
 repeated and the median printed. FDTD timing is bracketed by a slice read that waits for the
 GPU; world timing covers whole synchronisation windows.
+
+The `photons` workload prints one line per stage, in the same columns as the others (the third
+column is the rate, higher is faster): `photons_run` (steps/s and Mcell/s of the FDTD run with
+the detector), and in runs per second and million items per second `photons_dft` (the first
+detector read after the run: the DFT readback from the GPU and one flux map),
+`photons_flux` (the flux map alone), `photons_sample_1e6` and `photons_sample_1e7`
+(`hem_solver_detector_hits` for 10⁶ and 10⁷ events), `photons_histogram` (60 bins over the
+10⁷ events; in the source tree only, the histogram is not in the SDK) and
+`photons_export_1e7` (`hem_solver_write_photons_csv` with 10⁷ events: sampling and writing).
+Each prints the median with the minimum and maximum of the repeated runs, and a digest of what
+the stage produced (fields, flux map, events, histogram counts, the CSV file's bytes), so a
+faster build that gives the same digests gives the same results. `--scale` scales the event
+counts but not the run, since the light must first reach the detector.
 
 ```sh
 cmake --build build --target bench_workloads
