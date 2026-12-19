@@ -1003,25 +1003,30 @@ double hem_solver_far_field_freq(const HemSolver *sv, int freq_index) {
     return s->mon[s->ff_mon[0]].freq[freq_index];
 }
 
-int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]) {
-    if (!sv) {
-        return -1;
-    }
+/* The checks hem_solver_rcs and hem_solver_rcs_many share; the DFT data, or NULL (failed). */
+static const float *rcs_begin(HemSolver *sv, int freq_index, const void *out) {
     if (!out) {
-        return FAIL(sv, "no output buffer");
+        FAIL(sv, "no output buffer");
+        return NULL;
     }
     const HemFdtdSetup *s = &sv->setup;
     if (!s->nf2ff) {
-        return FAIL(sv, "the scene has no far-field box");
+        FAIL(sv, "the scene has no far-field box");
+        return NULL;
     }
     if (freq_index < 0 || (uint32_t)freq_index >= s->mon[s->ff_mon[0]].nfreq) {
-        return FAIL(sv, "no far-field frequency %d", freq_index);
+        FAIL(sv, "no far-field frequency %d", freq_index);
+        return NULL;
     }
     const float *dft = dft_data(sv);
     if (!dft) {
-        return FAIL(sv, "DFT readback failed");
+        FAIL(sv, "DFT readback failed");
     }
-    const int rc = hem_nf2ff_rcs(s, dft, (uint32_t)freq_index, theta, phi, out);
+    return dft;
+}
+
+static int rcs_end(HemSolver *sv, int freq_index, int rc) {
+    const HemFdtdSetup *s = &sv->setup;
     if (rc == -2) {
         return FAIL(sv,
                     "the plane wave has almost no energy at %.6g Hz (outside its spectrum): "
@@ -1032,6 +1037,35 @@ int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, doub
         return FAIL(sv, "far-field transform failed (it needs a plane-wave excitation)");
     }
     return 0;
+}
+
+int hem_solver_rcs_many(HemSolver *sv, int freq_index, size_t count, const double *theta,
+                        const double *phi, double *out) {
+    if (!sv) {
+        return -1;
+    }
+    if (count > 0 && (!theta || !phi)) {
+        return FAIL(sv, "no directions");
+    }
+    const float *dft = rcs_begin(sv, freq_index, out);
+    if (!dft) {
+        return -1;
+    }
+    return rcs_end(sv, freq_index,
+                   hem_nf2ff_rcs_many(&sv->setup, dft, (uint32_t)freq_index, count, theta, phi,
+                                      (double(*)[3])out));
+}
+
+int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]) {
+    if (!sv) {
+        return -1;
+    }
+    const float *dft = rcs_begin(sv, freq_index, out);
+    if (!dft) {
+        return -1;
+    }
+    return rcs_end(sv, freq_index,
+                   hem_nf2ff_rcs(&sv->setup, dft, (uint32_t)freq_index, theta, phi, out));
 }
 
 /* ------------------------------------------------------------------ ports */
