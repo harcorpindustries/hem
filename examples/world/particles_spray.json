@@ -7,8 +7,9 @@
   "world": { "window": 0.05, "end_time": 5 },
   "regions": [ { "name": "channel", "min": [0, 0, 0], "max": [0.1, 0.02, 0.03], "cell": 0.001 } ],
   "physics": [
-    { "name": "water", "kind": "fluid", "region": "channel", "background": "water", "solver": "projection",
-      "velocity_scale": 0.02,
+    { "name": "water", "kind": "fluid", "region": "channel", "background": "water",
+      "solver": "projection",
+      "velocity_scale": 0.1,
       "boundaries": [
         { "where": "xmin", "type": "velocity", "velocity": [0.01, 0, 0], "ramp_time": 0.2 },
         { "where": "xmax", "type": "outflow" },
@@ -22,15 +23,15 @@
       "carrier_viscosity": 1.0016e-3,
       "species": [
         { "name": "oil", "method": "droplet", "drag": "schiller_naumann", "density": 850,
-          "diameter": 5e-4 },
+          "diameter": 1e-4 },
         { "name": "sand", "method": "droplet", "drag": "schiller_naumann", "density": 2650,
-          "diameter": 2e-4 } ],
+          "diameter": 1e-4 } ],
       "sources": [
-        { "name": "nozzle", "species": "oil", "min": [0.008, 0.008, 0.013],
-          "max": [0.012, 0.012, 0.017], "rate": 2000, "velocity": [0.01, 0, -0.02],
+        { "name": "nozzle", "species": "oil", "min": [0.005, 0, 0.002],
+          "max": [0.015, 0.02, 0.006], "rate": 500, "velocity": [0.01, 0, -0.02],
           "velocity_spread": [0.005, 0.005, 0.005] },
-        { "name": "nozzle", "species": "sand", "min": [0.008, 0.008, 0.013],
-          "max": [0.012, 0.012, 0.017], "rate": 2000, "velocity": [0.01, 0, -0.02],
+        { "name": "nozzle", "species": "sand", "min": [0.005, 0, 0.002],
+          "max": [0.015, 0.02, 0.006], "rate": 500, "velocity": [0.01, 0, -0.02],
           "velocity_spread": [0.005, 0.005, 0.005] } ],
       "boundaries": [ { "where": "all", "type": "reflect" },
                       { "where": "ymin", "type": "periodic" },
