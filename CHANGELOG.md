@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
+- Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
+  top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
+  orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
+  Orthographic, Frame selected and Ground grid have them too.
+- [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
+  `show_slice`, and the state has `view.camera`.
 - The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
   of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
   ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
@@ -44,12 +50,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
   context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
   and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
-- Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
-  top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
-  orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
-  Orthographic, Frame selected and Ground grid have them too.
-- [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
-  `show_slice`, and the state has `view.camera`.
 - Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
   narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
   `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
@@ -58,6 +58,37 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV ([RFC 4180](docs/standards.md#csv)) export), each with the
   median, minimum and maximum of the repeated runs and a digest of its output
   (docs/testing.md, "Reference workloads").
+- Particles on the world engine (PLAN.md Phase 6.1, the shared foundation of the particle
+  methods; docs/physics/particles.md): a new module kind, `lagrangian`, holds particles of
+  several species in one store (binary32 ([IEEE 754-2019](docs/standards.md#ieee-754)), positions relative to the region's origin, 32-bit
+  ids). Species are `tracer` (follows a coupled carrier velocity such as a fluid's `u`, by the
+  midpoint rule) or `ballistic` (a point mass under standard or the environment's gravity, by
+  kick-drift-kick); sources fill a box or a point at the start and feed it at a rate, with a
+  velocity and a uniform spread; faces absorb, reflect or wrap particles. Every step the store
+  is sorted by cell with a stable radix sort and gathered into that order, so neighbours sit
+  together and the order is the same on the CPU and the GPU; random numbers are Philox keyed by
+  each particle's id ([Salmon et al. 2011](docs/standards.md#philox)), so a seed gives the same
+  run on any device. The module publishes `number_density`, `mass_density`,
+  `volume_fraction` and `velocity` on its cells, keeps the count budget (injected = held +
+  removed + dropped), mass, momentum and energy, records frames for replay, and checkpoints
+  bit for bit, so `.hem` projects resume and replay it. CPU and GPU (`device` auto, cpu, gpu;
+  `shaders/particles.wgsl`).
+- `lagrangian.setup` (one undo step: a particle module on an object or region, a flow's
+  velocity coupled in with `carrier_from`) and the MCP ([MCP 2026-07-28](docs/standards.md#mcp))
+  tools `lagrangian_setup`, `lagrangian_report`, `lagrangian_particles` and
+  `lagrangian_frames`; `hem-cli world --lagrangian KEY=VALUE`, `--lg-device` and
+  `--lg-csv FILE.csv`.
+- One particle renderer in the 3D view for charged particles and particle modules: colour by
+  energy (speed), species or particle; Display > Particles follows the latest frame or steps
+  through the recorded ones, the legend lists each module's frame, and the agent link takes
+  `particle_color` `id` and `particle_frame`.
+- The shared GPU numerics scan part of their integer scratch in place
+  (`hem_gpu_num_scan_scratch`), which the particles' radix sort is built on.
+- Examples `examples/world/particles_hopper.json` and
+  `examples/world/particles_cavity_tracers.json`; requirements REQ-PART-001 to REQ-PART-004;
+  tests `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian`, `unit.cli_lagrangian`.
+- PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
+  registry gains the references Phase 6 cites.
 
 ### Changed
 
@@ -84,6 +115,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
   cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
   (docs/numerics.md "Material indices on the GPU").
+- Photon detectors are faster on the CPU, with the same results: for the same seed the
+  events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
+  1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
+  blocks (each event's random draws depend only on its index), the histogram counts on several
+  threads, and the CSV export formats its lines on several threads with a fast exact `%.9g`.
+  On an Apple M3 Pro (`bench_workloads photons`, medians of five alternating rounds): 10⁷
+  events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
+  and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
+  sampling and export").
 
 ### Fixed
 
