@@ -203,6 +203,52 @@ HEM_API int hem_world_field_set_gpu(HemWorld *w, int field, void *gpu_buffer);
 
 HEM_API int hem_world_module_stats(HemWorld *w, int module, HemModuleStats *out);
 HEM_API int hem_world_coupling_stats(const HemWorld *w, int coupling, HemCouplingStats *out);
+
+/* ------------------------------------------------------------------ energy budget
+ * Every coupling of a world, with what it carries and the energy it moved, and every module's
+ * energy with the part that came from or went to couplings (docs/world.md, "Energy
+ * bookkeeping"). A coupling that carries a power density counts the energy it sends and
+ * receives; one that carries a state (a temperature, a velocity) or an environment quantity
+ * moves no energy itself and says so. */
+
+typedef struct HemCouplingEnergy {
+    char from[2 * HEM_WORLD_NAME_MAX]; /* "module.field", or "environment.<quantity>" */
+    char to[2 * HEM_WORLD_NAME_MAX];
+    char quantity[32];  /* catalogue quantity of the source field ("" when none) */
+    int carries_energy; /* 1: a power density, its energy is counted */
+    int environment;    /* 1: filled from the environment */
+    double sent;        /* J: integral over the source region */
+    double received;    /* J: integral over the destination region */
+    double uncovered;   /* J: sent - received, the part the destination region does not cover */
+    double reserved[4];
+} HemCouplingEnergy;
+
+typedef struct HemModuleEnergy {
+    double stored, stored_change; /* J now, and since the world was set up (or loaded) */
+    double in, out, lost;         /* J, as the module reports them (HemModuleStats) */
+    double received;              /* J: what the couplings into the module delivered */
+    double sent;                  /* J: what the couplings out of the module carried away */
+    double reserved[4];
+} HemModuleEnergy;
+
+typedef struct HemWorldEnergy {
+    double sent, received, uncovered; /* J, over every coupling that carries energy */
+    /* J: energy a module emitted that no coupling carried (out - sent, for modules that send),
+     * plus energy delivered to a module that it did not take in (received - in, where
+     * positive). Zero when the budget is complete. */
+    double unaccounted;
+    int couplings, energy_couplings;
+    double reserved[4];
+} HemWorldEnergy;
+
+/** One coupling's energy (environment fills included, after the declared ones). 0, or -1. */
+HEM_API int hem_world_coupling_energy(const HemWorld *w, int coupling, HemCouplingEnergy *out);
+/** One module's energy with what the couplings brought and took. 0, or -1. */
+HEM_API int hem_world_module_energy(HemWorld *w, int module, HemModuleEnergy *out);
+/** The world's totals. 0, or -1. */
+HEM_API int hem_world_energy(HemWorld *w, HemWorldEnergy *out);
+/** Number of couplings, environment fills included. */
+HEM_API int hem_world_coupling_count(const HemWorld *w);
 /** Module state, as create returned it (for tests and tools). */
 HEM_API void *hem_world_module_state(HemWorld *w, int module);
 HEM_API const HemGridSpec *hem_world_region_grid(const HemWorld *w, int region);

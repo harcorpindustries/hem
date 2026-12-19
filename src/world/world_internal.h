@@ -23,6 +23,7 @@ typedef struct Module {
     int region;
     int picard;      /* part of a Picard group */
     double scale[3]; /* SI value of its length, time and energy units */
+    double stored0;  /* J stored when the world was set up (or a checkpoint loaded) */
 } Module;
 
 typedef struct Field {
@@ -87,6 +88,10 @@ void hem_world_field_pending(HemWorld *w, int field);
 /* Bring every pending field up to date (a reader outside the world is about to look, or the
  * host waits for the GPU work queued so far). 0 or -1. */
 int hem_world_sync(HemWorld *w);
+
+/* Take every module's stored energy as the start of the budget (setup), or the stored energy
+ * the saved run's own budget implies (after a checkpoint load: stored - (in - out - lost)). */
+void hem_world_budget_start(HemWorld *w, int after_load);
 
 /* Set the world's error message; returns -1. */
 int hem_world_fail(HemWorld *w, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);

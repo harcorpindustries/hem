@@ -486,6 +486,7 @@ int hem_world_setup(HemWorld *w) {
     }
     w->ready = 1;
     w->error[0] = 0;
+    hem_world_budget_start(w, 0);
     return 0;
 }
 

@@ -233,7 +233,8 @@ documented columns, the GUI, and command-line output formatting.
 The experimental world engine (`hem/world.h`, docs/world.md) is outside this guarantee. Its
 field registry names each field's catalogue quantity (`hem_world_field_quantity`: "temperature",
 "heat_source_density", ...), and `hem_world_find_field` accepts a quantity's name in place of a
-module's own field name (`heat.temperature` for `heat.T`).
+module's own field name (`heat.temperature` for `heat.T`). Its energy budget covers every
+coupling (`hem_world_coupling_energy`, `hem_world_module_energy`, `hem_world_energy`).
 
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.

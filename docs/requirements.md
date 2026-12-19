@@ -89,6 +89,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-WLD-003 | Reference frames shall place objects consistently for every module. | Phase 1.1b | T | `unit.frames` |
 | REQ-WLD-004 | A scene scaled from millimetre to 10 nm cells, with frequencies scaled to match, shall give the same probe signals step for step. | Phase 1.1b | T | `unit.scale`, `gui.smoke_nano` |
 | REQ-WLD-005 | Every field a built-in module publishes or needs shall name one quantity of the field catalogue, with the same unit dimensions and components, and a coupling end may name the quantity instead of the module's own field. | Phase 1.2 | T | `unit.field_catalogue` |
+| REQ-WLD-007 | The world's energy budget shall report every coupling with what it carries and every module's energy with the part that came from and went to couplings, and close within 1e-6 of the energy moved across a cross-domain world. | Phase 1.4 | T | `unit.energy_budget` |
 | REQ-DOC-001 | Every edit shall be an operator that either succeeds completely or changes nothing. | Phase C0 | T | `unit.doc`, `unit.entity` |
 | REQ-DOC-002 | Undo shall restore the document exactly as it was before the edit, and a batch shall undo as one step. | Phase C0 | T | `unit.history`, `unit.doc` |
 | REQ-DOC-003 | Removing or renaming an entity shall update or remove everything that refers to it. | Phase C0 | T | `unit.entity` |

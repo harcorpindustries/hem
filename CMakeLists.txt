@@ -177,6 +177,7 @@ set(HEM_CORE_SOURCES
   src/world/module_particles.c
   src/world/frames.c
   src/world/quantities.c
+  src/world/budget.c
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The world's energy budget covers every coupling (docs/world.md, "Energy bookkeeping"): each
+  coupling with what it carries (energy, a state or an environment quantity) and its energy
+  sent, received and not covered by the destination; each module's stored change since setup
+  and the energy it received from and sent to couplings; and the energy no coupling accounts
+  for, which a cross-domain test (EM to heat to EM and structures, a reference source to a
+  store on a misaligned grid) holds below 1e-6 of what moved. The budget's start is saved in
+  the checkpoint. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `world_status` and
+  `hem-cli world` report it.
 - Field catalogue (docs/world.md, "Field catalogue"): every field a module publishes or needs
   names one quantity (temperature, heat source density, displacement, velocity, stress,
   pressure, density, electric field, current density, species concentration and the rest),
