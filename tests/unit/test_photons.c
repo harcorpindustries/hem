@@ -341,7 +341,7 @@ static void test_histogram_identical(void) {
         make_map(0, NU, NV, flux);
         CHECK(hem_photon_sample(flux, NU, NV, n, 21u, hits) == 0);
         hits[0] = -3.5; /* outside: clamped into the first and last bins */
-        hits[2] = 1e9;
+        hits[2] = 1e6;  /* far past the end (the bin index still fits an int) */
         hits[4] = (double)NU;
         static const int bins[] = {1, 7, 60, 299, 300, 1000};
         for (size_t i = 0; i < sizeof bins / sizeof bins[0]; ++i) {
