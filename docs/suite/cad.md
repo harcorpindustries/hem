@@ -528,7 +528,11 @@ a body that is a node graph (later a script). Its outputs feed the physics modul
 **Fill**, the manufacturing checks through **Sample** and **Extract**, the optimisers through
 the field derivatives, and exact CAD through the hybrid kernel. It is called alike from the
 inspector, the CLI and MCP, runs headless in batches, and records its provenance in the `.hem`
-project. The full list, including physics in the loop, lattice homogenisation, print distortion
+project. Every kernel operation, node, option, result, check and report is an operator or an
+option of the same registry and schema as the app, so MCP reaches all of it by generated parity
+(checked in CI), including headless batches, physics-in-the-loop iterations, gradients,
+homogenised properties, print compensation, requirement links, rationale and model libraries.
+The full list, including physics in the loop, lattice homogenisation, print distortion
 compensation, requirements links and model libraries, is in PLAN.md, Phase C15.
 
 ## Files and migration

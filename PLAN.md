@@ -1973,6 +1973,57 @@ docs/requirements.md with the tests when an item is built.
 | C15.23 Model libraries | Local libraries of model types (folders and `.hem` libraries) with search, versions, pinning, update and compare, fully offline; online sharing is in "Networked and account features (last)" (Phase 15) | `unit.model_library`: install, pin, update and compare a model type with no network | C15.1 |
 | C15.24 Cross-domain integration | The combustion chamber template end to end in one document and one undo history: requirements, geometry (sparse field with a lattice-cored jacket), heat and fluid runs in the loop, print checks and distortion compensation, B-rep with a drawing, 3MF out | `integration.eng_model_chain` in CI at reduced size | C15.14–C15.19 |
 
+**Everything through MCP, for every item.** Each item's operators, options, inputs and outputs,
+results, checks and reports are reachable through MCP by the same operator registry and option
+schema as the app: parity is generated, not written by hand, and the CI parity checks
+(`unit.option_parity`, `unit.operator_parity`) cover every new operator and option set. What
+each item adds to MCP:
+
+| Item | Reachable through MCP |
+| --- | --- |
+| C15.1 | Create, edit, version and pin model types; set inputs; run a model (`op_call`, `model_run`); read outputs, checks and the regeneration report |
+| C15.2 | Every kernel operation as an operator and a node (evaluate, booleans, offset, shell, blend, fillet, re-distance, sample, fill, extract); field settings (voxel size, band, memory budget); field statistics and the smallest resolved feature |
+| C15.3 | Lattice and triply periodic surface nodes with all cell, grading and conformal options; volume fraction and beam count results |
+| C15.4 | Tiling and quasi-crystal generators with their options; the resulting curves, point sets and lattices |
+| C15.5 | Sweeps with every frame rule; the frames themselves as readable data |
+| C15.6 | Modulation by constant, expression, point list or field on any scalar input |
+| C15.7 | Every base shape, its dimensions and mate connectors |
+| C15.8 | Field channels: create, write, read, resample from a simulation result |
+| C15.9 | Infill operations, wall thickness and density fields; measured wall and density |
+| C15.10 | Overhang, minimum-wall, gap and trapped-powder analyses with their results; slice stack, mesh and 3MF export as operators returning files as resources |
+| C15.11 | Headless batches (`model_batch`) with variant tables, progress events, per-variant outputs, checks and hashes |
+| C15.12 | Every template as a model type, with its inputs, checks and validation report |
+| C15.13 | Sparse volume import and export with the size limits reported |
+| C15.14 | Goals, run budgets and loop control; every iteration's inputs, runs, results and V&V report |
+| C15.15 | Gradients of any objective with respect to model parameters; field derivatives |
+| C15.16 | Field to B-rep and back, the tolerance option, the deviation report and the generated face names |
+| C15.17 | Unit-cell homogenisation runs and the homogenised property tables; the comparison with full-resolution runs |
+| C15.18 | Print simulation, distortion results, compensation iterations and the compensated geometry; support generation and build-orientation optimisation with their scores |
+| C15.19 | Requirement links of model inputs and outputs, live check status, and design rationale records (read and write) |
+| C15.20 | Pareto, uncertainty and design-of-experiments studies on model inputs, with their tables and fronts |
+| C15.21 | The authoring tools themselves: create model types, add and link nodes, run, read checks and rationale, undo |
+| C15.22 | Provenance and content hashes of every output; a re-run-and-compare tool |
+| C15.23 | Local library search, install, pin, update and compare |
+
+MCP acceptance tests, one per group, run in CI on the software adapters and use MCP only (no
+app, no C API):
+
+- `integration.mcp_eng_model`: builds a sample engineering model from an empty document (a
+  swept, modulated pipe manifold with a gyroid-infilled body), sets inputs, evaluates it, reads
+  outputs and checks, changes an input, regenerates, undoes; results equal a direct C API run
+  (C15.1, C15.5–C15.7, C15.9);
+- `integration.mcp_field_ops`: every kernel, lattice, pattern and channel operation and volume
+  import and export through `op_call`, compared with direct runs (C15.2–C15.4, C15.8, C15.13);
+- `integration.mcp_am`: manufacturing checks, slice and 3MF export, print simulation,
+  compensation, supports and orientation, with results read back (C15.10, C15.18);
+- `integration.mcp_physics_opt`: a physics-in-the-loop iteration, a gradient, a homogenised
+  property table, a Pareto study and an uncertainty study, all started and read through MCP
+  (C15.14, C15.15, C15.17, C15.20);
+- `integration.mcp_batch_library`: a headless batch with hashes, provenance comparison, template
+  runs, and library install, pin and update (C15.11, C15.12, C15.22, C15.23);
+- `integration.mcp_reqs_authoring`: requirement links, live checks and rationale written and
+  read, and the C15.21 authoring session (C15.19, C15.21).
+
 Order: C15.1 and C15.2 follow C1.8 and C0.6 in suite track B; C15.3–C15.10 and C15.13 follow
 C15.2; C15.11, C15.21 and C15.22 follow C15.1; C15.14, C15.17 and C15.18 need the heat, fluid
 and structures modules (shipped); C15.15 needs the Phase 13 adjoint solvers; C15.16 needs C1
