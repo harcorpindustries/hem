@@ -2266,7 +2266,9 @@ right after a load or a fix.
   boundary", not "CPML").
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
-  and a very soft edge falloff.
+  and a very soft edge falloff. The 3D view has the card plain, with no dot grid: a grid fixed
+  to the screen behind a moving scene read as part of it, and the view has its own ground
+  grid on the floor ("3D view navigation"). The slice and the other views keep the dots.
 - **Overlays:**
   - Slice outline and axis ticks: accent at reduced alpha.
   - TF/SF box and source markers: warn. A source marker pulses while it is radiating.
@@ -2292,7 +2294,8 @@ right after a load or a fix.
 ### 3D view
 
 `src/app/view3d.c`, `shaders/view3d.wgsl`. Rendered offscreen with 4× MSAA and depth, then
-composited (premultiplied) over the backdrop card, so the dot grid shows through.
+composited (premultiplied) over the backdrop card, plain here (no dot grid; the ground grid
+takes its place).
 
 - **Shading:** two-sided head-light diffuse with a soft rim. No specular, shadows or
   gradients.

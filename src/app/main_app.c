@@ -3018,6 +3018,7 @@ static void prepare_frame(App *app, float t) {
     const HemRect safe = app->w->r_view;
     hem_prof_begin(HEM_PROF_PREP_VIEW);
     welcome_tick(app);
+    app->w->backdrop.plain = app->w->view_mode == 3 && !app->start_open; /* its own grid */
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
     const HemRect r = app->w->r_slice;

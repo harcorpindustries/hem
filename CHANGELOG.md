@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - The Focus on the working area button moved from beside the view tabs to the right end of
   the timeline bar, after Live and a divider. Views without the bar reach it from View > Focus
   on the working area and Cmd/Ctrl+Shift+F.
+- The 3D view's background is plain dark: the screen-fixed dot grid stays in the slice and
+  the other views, and the 3D view has its ground grid instead.
 - `--more3d` is now `--volume-menu`; new screenshot flags `--ortho` and `--look +x..-z`.
 
 ### Fixed
