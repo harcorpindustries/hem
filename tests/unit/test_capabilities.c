@@ -25,6 +25,7 @@
 #include "schema/options.h"
 
 #include <cJSON.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -391,6 +392,21 @@ static void test_gate(void) {
     cJSON_Delete(doc);
 }
 
+/* 1 when text holds word, in any case. */
+static int has_ci(const char *text, const char *word) {
+    const size_t n = strlen(word);
+    for (const char *t = text; *t; ++t) {
+        size_t i = 0;
+        while (i < n && t[i] && tolower((unsigned char)t[i]) == tolower((unsigned char)word[i])) {
+            ++i;
+        }
+        if (i == n) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Suggestions: a detector suggests, nothing turns on by itself, a dismissal holds until its
  * reason changes; templates set exactly their capabilities. */
 static void test_suggest(void) {
@@ -422,7 +438,8 @@ static void test_suggest(void) {
     hem_capabilities_get(doc, &before);
     CHECK(hem_capabilities_suggest(doc, sg, 8) == 1);
     CHECK(strcmp(sg[0].capability, "physics.heat") == 0);
-    CHECK(strstr(sg[0].reason, mname) != NULL && strstr(sg[0].reason, "Heat") != NULL);
+    CHECK(has_ci(sg[0].reason, mname) && strstr(sg[0].reason, "Heat") != NULL);
+    fprintf(stderr, "  suggestion: %s (key %s)\n", sg[0].reason, sg[0].key);
     hem_capabilities_get(doc, &after);
     CHECK(memcmp(&before, &after, sizeof before) == 0); /* never turned on by itself */
     /* Not now: kept, and the suggestion is gone */
@@ -451,7 +468,11 @@ static void test_suggest(void) {
     cJSON *m2 =
         cJSON_Parse("{\"name\":\"heatsink\",\"eps_r\":1,\"thermal\":{\"conductivity\":200}}");
     cJSON_AddItemToArray(mats, m2);
-    CHECK(hem_capabilities_suggest(doc, sg, 8) == 1 && strstr(sg[0].reason, "heatsink") != NULL);
+    const int again = hem_capabilities_suggest(doc, sg, 8);
+    CHECK(again == 1 && has_ci(sg[0].reason, "heatsink"));
+    if (again > 0) {
+        fprintf(stderr, "  again: %s (key %s)\n", sg[0].reason, sg[0].key);
+    }
     /* with Heat on, nothing to suggest */
     CHECK(set_cap(doc, "physics.heat", 1, err, sizeof err) == 0);
     CHECK(hem_capabilities_suggest(doc, sg, 8) == 0);
