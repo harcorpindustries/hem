@@ -103,7 +103,7 @@ static D datan2(D y, D x) {
 
 /* a += k b (derivatives only) */
 static void dacc(D *a, double k, const D *b) {
-    for (int i = a->n; i < b->n; ++i) {
+    for (int i = a->n > 0 ? a->n : 0; i < b->n && i < NV; ++i) {
         a->d[i] = 0.0;
     }
     if (b->n > a->n) {
