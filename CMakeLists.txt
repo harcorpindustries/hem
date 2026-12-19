@@ -363,6 +363,7 @@ if(HEM_BUILD_APP)
     src/app/start.c
     src/app/timeline.c
     src/app/timeline_marks.c
+    src/app/cam3d.c
     src/app/view3d.c
     src/app/volume.c
     src/app/welcome_bg.c

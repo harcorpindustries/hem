@@ -205,7 +205,13 @@ const McpTool mcp_tools_app[] = {
      "volume: volume off / cloud / iso / both, volume_threshold (0..1 on the colour scale), "
      "volume_opacity (per cell, 0..1), iso_level_db and iso_level2_db (isosurfaces in dB "
      "below the range; iso_level2_db 0 turns the second off), volume_quality low / medium / "
-     "high, xray, effects (scanlines and vignette), scroll_zoom (trackpad scrolling zooms), "
+     "high, xray, show_slice (the field slice in 3d), the 3d camera: look_from +x / -x / +y / "
+     "-y / +z / -z (look along that axis from that side: right, left, back, front, top, "
+     "bottom; Z up, right-handed), projection perspective / orthographic, frame all / "
+     "selected (selected needs a selection), grid (the ground grid on the XY plane at the "
+     "domain's floor; the state's view.camera has the view's name, projection, grid spacing "
+     "and whether the camera is still moving), "
+     "effects (scanlines and vignette), scroll_zoom (trackpad scrolling zooms), "
      "interface_size (text and controls in percent of the system's display scale, 75 to 200 "
      "in steps of 5; 100 is the system's own size: View > Interface size), "
      "interface_size_comfortable (true: the system's scale first fine-tuned to the screen's "
@@ -290,7 +296,10 @@ const McpTool mcp_tools_app[] = {
      "'volume_threshold':{'type':'number'},'volume_opacity':{'type':'number'},"
      "'iso_level_db':{'type':'number'},'iso_level2_db':{'type':'number'},"
      "'volume_quality':{'type':'string','enum':['low','medium','high']},"
-     "'xray':{'type':'boolean'}},"
+     "'xray':{'type':'boolean'},'show_slice':{'type':'boolean'},"
+     "'look_from':{'type':'string','enum':['+x','-x','+y','-y','+z','-z']},"
+     "'projection':{'type':'string','enum':['perspective','orthographic']},"
+     "'frame':{'type':'string','enum':['all','selected']},'grid':{'type':'boolean'}},"
      "'required':['action']}",
      MCP_HOST_ONLY, t_app_control},
     {"app_screenshot", "Screenshot of the app",

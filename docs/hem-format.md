@@ -144,7 +144,7 @@ know are skipped, unless they are marked `required`.
 | Chunk | Kind | Required | Contents |
 | --- | --- | --- | --- |
 | `scene.json` | `json` | yes | The scene document: the same JSON as a scene file ([docs/scene-format.md](scene-format.md)), materials included. Mesh files are referenced by path, resolved against the project's folder, and must lie in it ([Security](#security)) |
-| `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
+| `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera with its projection, `perspective` or `orthographic`, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
 | `layout.json` | `json` | no | The workspace layout, as the option set `project.layout` describes it (column sizes, collapsed and hidden panels, focus, view and panel windows) |
 | `thumbnail.png` | `bytes`, stored as is | no | A small PNG of the view |
 | `meshes.json` | `json` | no | The mesh files the scene names, embedded: `[{"file", "chunk", "sha256"}]` (each file once) |
