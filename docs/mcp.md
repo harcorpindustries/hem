@@ -447,6 +447,11 @@ their input schemas come from `options_schema` too.
   kept with the scene and written back by the next `project_save`, so a project made in the
   app keeps them when an agent edits its scene. `scene_open` with a project's `path` does the
   same.
+- `scene_open` and `project_open` refuse a scene file or project that names mesh files
+  outside its own folder (after every link is resolved; a project's embedded meshes are
+  fine), and the error names each file. `allow_outside_meshes: true` loads them for that call
+  only; `app_control`'s `open` takes it too. `--root` bounds every mesh path either way
+  ([docs/scene-format.md](scene-format.md#security)).
 - `project_info` reads what a project file says about itself without opening it: title, run
   state (`new`, `running`, `paused`, `done`, `failed`), steps or simulated time done, the HEM
   that wrote it, and every chunk with its size. `settings` true adds its settings and layout;

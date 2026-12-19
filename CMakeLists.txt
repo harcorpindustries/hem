@@ -85,6 +85,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene_world.c
   src/scene/scene_frames.c
   src/scene/mesh.c
+  src/scene/mesh_gate.c
   src/scene/checks.c
   src/fdtd/fdtd_setup.c
   src/fdtd/conformal.c

@@ -213,6 +213,13 @@ add_test(NAME unit.hemfile COMMAND test_hemfile ${CMAKE_BINARY_DIR})
 hem_test_exe(test_project unit/test_project.c)
 target_link_libraries(test_project PRIVATE hem_mcp hem_cjson)
 add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
+# mesh files a document may name (scene/mesh_gate.h): its folder only, unless allowed
+hem_test_exe(test_mesh_gate unit/test_mesh_gate.c)
+target_link_libraries(test_mesh_gate PRIVATE hem_mcp hem_cjson)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/mesh-gate-test)
+add_test(NAME unit.mesh_gate COMMAND test_mesh_gate ${CMAKE_BINARY_DIR}/mesh-gate-test
+                                     ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.mesh_gate PROPERTIES LABELS "unit" TIMEOUT 120)
 set_tests_properties(unit.project PROPERTIES FIXTURES_SETUP project_recording)
 # hem-cli replays a project's recording as pictures and values (the project unit.project leaves)
 add_test(NAME unit.cli_export_recording
@@ -797,6 +804,12 @@ add_test(NAME unit.cli_project
                  -DOUT=${CMAKE_BINARY_DIR}/cli_project
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_project.cmake)
 set_tests_properties(unit.cli_project PROPERTIES LABELS "unit" TIMEOUT 300)
+add_test(NAME unit.cli_mesh_gate
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DMESH=${CMAKE_SOURCE_DIR}/examples/meshes/corner_reflector.stl
+                 -DOUT=${CMAKE_BINARY_DIR}/cli_mesh_gate
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_mesh_gate.cmake)
+set_tests_properties(unit.cli_mesh_gate PROPERTIES LABELS "unit" TIMEOUT 300)
 
 # ---------------------------------------------------------------- GUI smoke (needs a display)
 if(HEM_BUILD_APP)
@@ -883,6 +896,21 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.overlap_3d gui.overlap_3d_narrow gui.smoke_3d_toolbar_zoomed
                        gui.smoke_3d_toolbar_more PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # focus on the working area and back (DESIGN.md, "Layout"): the button left of the view
+  # tabs clicked by a scripted pointer, the View menu's item and Cmd/Ctrl+Shift+F, each twice,
+  # in the slice, 3D and a results view; from every panel hidden (an older prefs.txt), and
+  # prefs.txt saved in the mode keeping the panels' states (each its own config folder)
+  foreach(view slice 3d photons)
+    set(_name gui.focus_toggle_${view})
+    if(view STREQUAL "slice")
+      set(_name gui.focus_toggle)
+    endif()
+    add_test(NAME ${_name}
+             COMMAND hem --smoke-test 140 --smoke-steps 2 --size 1600x900 --view ${view}
+                     --focus-toggle-test)
+    set_tests_properties(${_name} PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/focus-config-${view}")
+  endforeach()
   # the smallest window the layout is made for, and a 150 % display scale
   add_test(NAME gui.smoke_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640 --review 0.4
@@ -1040,6 +1068,17 @@ if(HEM_BUILD_APP)
                   --start --smoke-test 20 --size 1024x640)
   hem_gui_project(recording_budget cfg_plain ""
                   ${_gp}/projects/cavity.hem --smoke-test 20 --smoke-steps 0 --size 1600x900)
+  # a scene naming a mesh file outside its folder (docs/scene-format.md, "Security"): the
+  # "Load mesh files from outside the folder?" dialog asks (its screenshot), and Enter, the
+  # default, opens the scene without that mesh
+  set(_mo ${CMAKE_CURRENT_SOURCE_DIR}/data/mesh_outside/doc/scene.json)
+  hem_gui_project(mesh_dialog cfg_plain "names mesh files outside its folder: .*part\\.stl"
+                  ${_mo} --smoke-test 20 --smoke-steps 0 --size 1600x900)
+  hem_gui_project(mesh_dialog_narrow cfg_plain "names mesh files outside its folder"
+                  ${_mo} --smoke-test 20 --smoke-steps 0 --size 900x640)
+  hem_gui_project(mesh_dialog_default cfg_plain
+                  "opened without 1 mesh object whose files are outside its folder"
+                  ${_mo} --dialog-default --smoke-test 40 --smoke-steps 2 --size 1600x900)
   add_test(NAME gui.smoke_settings
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
@@ -1416,6 +1455,12 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the same over MCP: app_control's layout focus and the button through the UI tree
+    add_test(NAME gui.focus_toggle_mcp
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/focus_toggle_mcp.py
+                     $<TARGET_FILE:hem>)
+    set_tests_properties(gui.focus_toggle_mcp PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/focus-config-mcp")
     # thousands of point sources (a Rodin coil, 2638 sources): 3D, then the XY slice; no
     # frame's UI draw data overflows and no labels on the view overlap (hem --draw-check)
     add_test(NAME gui.smoke_many_sources

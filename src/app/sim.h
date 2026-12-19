@@ -9,6 +9,7 @@
 #include "hem/scene.h"
 
 #include "app/sim_speed.h"
+#include "scene/mesh_gate.h"
 #include "fdtd/fdtd.h"
 #include "fdtd/fdtd_gpu.h"
 #include "fdtd/sparams.h"
@@ -84,11 +85,13 @@ typedef struct HemSim {
 void hem_sim_init(HemSim *sim, HemGpu *gpu);
 void hem_sim_destroy(HemSim *sim);
 
-int hem_sim_load_file(HemSim *sim, const char *path);
+/** Load a scene file. Its mesh files must be in its folder unless `gate` allows more
+ *  (scene/mesh_gate.h; NULL: refused). */
+int hem_sim_load_file(HemSim *sim, const char *path, HemMeshGate *gate);
 int hem_sim_load_text(HemSim *sim, const char *json, const char *label);
 /** Load scene text that came from `file` (a project): relative mesh paths resolve against its
- *  folder, and the file is the source shown. */
-int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file);
+ *  folder, mesh files outside it follow `gate`, and the file is the source shown. */
+int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file, HemMeshGate *gate);
 /** Re-discretise the (edited) in-memory scene and restart. On failure the previous grid
  *  is kept and the message is left in sim->error. */
 int hem_sim_apply(HemSim *sim);
