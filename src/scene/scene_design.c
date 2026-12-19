@@ -116,8 +116,8 @@ int hem_scene_design_parse(const cJSON *root, HemScene *s, char *err, size_t n) 
     cJSON *d = NULL;
     for (int i = 0; i < N_KEYS; ++i) {
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, k_keys[i]);
-        if (!v || (strcmp(k_keys[i], "ids") != 0 && cJSON_IsArray(v) &&
-                   cJSON_GetArraySize(v) == 0)) {
+        if (!v ||
+            (strcmp(k_keys[i], "ids") != 0 && cJSON_IsArray(v) && cJSON_GetArraySize(v) == 0)) {
             continue; /* an empty list of features or types is written as no list */
         }
         if ((strcmp(k_keys[i], "ids") == 0 && check_ids(v, err, n) != 0) ||
