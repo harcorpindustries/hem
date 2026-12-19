@@ -266,7 +266,7 @@ try:
         check(proj is not None, "and a Project tab")
         check(node(t, lambda n: n.get("name") in ("Library", "Tasks")) is None,
               "no Library or Tasks tab while they have nothing to show")
-        sc = call("scene_get", {"scene": "app"})[1].get("scene", {})
+        sc = call("scene_get", {"scene": "app"})[1].get("json", {})
         obj = (sc.get("objects") or [{}])[0].get("name", "")
         row = node(t, lambda n: n.get("role") == "treeitem" and n.get("name", "").startswith(obj))
         check(bool(obj) and row is not None, "the object %s is in the Project tab" % obj)
@@ -281,7 +281,7 @@ try:
         heat = node(t, lambda n: n.get("name") == "Heat physics" and n.get("role") == "button")
         check(heat is not None and heat.get("description", "").startswith("Give an object"),
               "Heat physics is a button with its one line")
-        before = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        before = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                             sort_keys=True)
         if heat:
             act(heat)
@@ -298,7 +298,7 @@ try:
             act(cancel)
         st = status()
         check("tool" not in st, "Cancel closes the tool")
-        after = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        after = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                            sort_keys=True)
         check(before == after, "Cancel leaves the document unchanged")
         undo0 = st.get("can_undo")
