@@ -140,7 +140,7 @@ static inline void pt_elastic_column_scene(char *out, size_t n, const char *devi
              "\"boundaries\":[{\"where\":\"all\",\"mpm_wall\":\"slip\"},"
              "{\"where\":\"zmin\",\"mpm_wall\":\"sticky\"},"
              "{\"where\":\"zmax\",\"mpm_wall\":\"separate\"}]",
-             device, 16 * cells + 64, PT_COL_RHO, PT_COL_E, PT_COL_NU, 0.5 * h, z0, z0, z0,
+             device, 32 * cells + 64, PT_COL_RHO, PT_COL_E, PT_COL_NU, 0.5 * h, z0, z0, z0,
              z0 + 2.0 * h, z0 + 2.0 * h, z0 + 1.0);
     pt_mpm_scene(out, n, h, 5, 5, cells + 5, phys);
 }

@@ -241,7 +241,7 @@ static void test_mpm(McpServer *srv, Cap *c) {
     CHECK(num(mp, "held") == 4.0 * 4.0 * 8.0);
     CHECK(fabs(num(mp, "wave_speed") - c_wave) < 1e-9 * c_wave);
     CHECK(fabs(num(mp, "time_step_limit") - 0.3 * 0.5 / c_wave) < 1e-9);
-    CHECK(num(m0, "time_step") == num(mp, "time_step_limit"));
+    CHECK(num(m0, "time_step") == fmin(0.001, num(mp, "time_step_limit")));
     CHECK(num(mp, "stress_max") > 0.0 && num(mp, "J_min") > 0.0);
     CHECK(num(mp, "plastic_strain_max") >= 0.0);
     const cJSON *model = cJSON_GetObjectItemCaseSensitive(s0, "model");

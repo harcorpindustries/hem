@@ -404,7 +404,7 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
                 if (ch == 6) {
                     hem_format_si(mx, "Pa", 3, 1, val, sizeof val);
                 } else {
-                    snprintf(val, sizeof val, "%.3g", mx);
+                    hem_format_number(mx, 3, val, sizeof val);
                 }
                 snprintf(top, sizeof top, ", %s to %s", ch == 6 ? "stress" : "plastic strain", val);
             }
