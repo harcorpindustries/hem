@@ -172,19 +172,23 @@ The budget covers every coupling, not only those that carry energy:
 - `hem_world_coupling_energy` gives each coupling (the environment fills too, after the declared
   ones; `hem_world_coupling_count`) with its ends, the catalogue quantity it carries, whether it
   carries energy, and its energy sent, received and **uncovered** (sent minus received: the part
-  of the source the destination region does not cover). A coupling that carries a state (a
+  of the source the destination region does not cover). A time-averaged coupling delivers a
+  window's mean in the next window, so it also reports what it holds for its next exchange
+  (**pending**) and what its first exchange delivered from the start value before any mean
+  existed (**startup**). A coupling that carries a state (a
   temperature, a velocity) or an environment quantity moves no energy itself, and says so; the
   energy such a state causes shows up in the modules it feeds.
 - `hem_world_module_energy` gives each module's stored energy, its **change** since the world
   was set up, what it reports taking in, emitting and losing, and the part that came from
-  couplings (**received**) and went into them (**sent**).
+  couplings (**received**) and went into them (**sent**), and what its couplings **took** from
+  it (sent, less the start-up, plus what is pending).
 - `hem_world_energy` adds them up, with the energy **no coupling accounts for**: what a module
-  emitted beyond what its couplings carried, plus what a coupling delivered beyond what the
+  emitted beyond what its couplings took, plus what a coupling delivered beyond what the
   module took in. It is zero, to rounding, when every joule that left one module arrived in
   another.
 
-The start of the budget (each module's stored energy at setup) is saved in the checkpoint
-(`BUDG` chunk), so a resumed run reports the same change. A checkpoint from before the chunk
+The start of the budget (each module's stored energy at setup, each coupling's start-up energy)
+is saved in the checkpoint (`BUDG` chunk), so a resumed run reports the same change. A checkpoint from before the chunk
 existed still loads; its change is then unknown (NaN) until a new world is set up.
 
 `unit.energy_budget` closes the budget on one cross-domain world: a 2.45 GHz plane wave heats a
@@ -192,7 +196,7 @@ lossy slab (EM to heat: energy), the slab's temperature feeds its temperature-de
 permittivity ([IEC 80000-6:2022](standards.md#em-quantities)) back to EM and a static thermal-stress analysis (states), gravity comes from the
 environment, and a modulated reference source feeds an energy store on a coarse, misaligned
 grid (energy). Every coupling is reported with what it carries; each energy coupling's sent and
-received agree within 1e-6; each sender emitted what its couplings carried and each receiver
+received agree within 1e-6; each sender emitted what its couplings took and each receiver
 took in what was delivered, within 1e-6; each receiver's stored change plus losses equals what
 it took in, within 1e-6; the unaccounted energy is below 1e-6 of what moved; and a world loaded
 from a checkpoint reports the same. `world_status` (MCP) and `hem-cli world` print the same
@@ -235,7 +239,7 @@ File layout (little-endian):
 | Header (24 bytes) | `HEMWORLD`, version (1), chunk count, flags (0), CRC-32 of the 20 bytes before it |
 | Chunk | tag, reserved (0), payload length (u64), payload, CRC-32 of the whole chunk before it |
 | `TIME` | world time (f64) |
-| `BUDG` | module count (u32), then each module's stored energy when the budget started (f64); optional on load |
+| `BUDG` | module count (u32), each module's stored energy when the budget started (f64), coupling count (u32), each coupling's start-up energy (f64); optional on load |
 | `MODL` | module name, then its checkpoint blob |
 | `FELD` | field name, value count, values (f32) |
 | `CPLG` | coupling index, energy sent / received, exchanges, Picard iterations and last change, averaging time and accumulator |

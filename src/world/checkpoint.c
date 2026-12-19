@@ -208,6 +208,10 @@ int hem_world_save_memory(HemWorld *w, void **data, size_t *size) {
     for (int m = 0; m < w->nmodules; ++m) {
         put_f64(&b, w->module[m].stored0);
     }
+    put_u32(&b, (uint32_t)w->ncouples);
+    for (int ci = 0; ci < w->ncouples; ++ci) {
+        put_f64(&b, w->couple[ci].startup);
+    }
     chunk_close(&b, at);
     int rc = 0;
     for (int m = 0; m < w->nmodules && rc == 0; ++m) {
@@ -334,6 +338,7 @@ static int get_name(Rd *r, char *dst, size_t cap) {
 typedef struct Plan {
     double t;
     double stored0[HEM_WORLD_MAX_MODULES];
+    double startup[HEM_WORLD_MAX_COUPLES];
     int have_budget;
     const unsigned char *blob[HEM_WORLD_MAX_MODULES];
     size_t blob_len[HEM_WORLD_MAX_MODULES];
@@ -384,6 +389,16 @@ static int plan_chunk(HemWorld *w, Plan *pl, const Chunk *ch, int *have_time) {
         for (uint32_t m = 0; m < n; ++m) {
             pl->stored0[m] = get_f64(&r);
             if (r.bad || !(fabs(pl->stored0[m]) <= 1e300)) {
+                return hem_world_fail(w, "checkpoint: bad energy budget chunk");
+            }
+        }
+        const uint32_t nc = get_u32(&r);
+        if (r.bad || nc != (uint32_t)w->ncouples) {
+            return hem_world_fail(w, "checkpoint: bad energy budget chunk");
+        }
+        for (uint32_t ci = 0; ci < nc; ++ci) {
+            pl->startup[ci] = get_f64(&r);
+            if (r.bad || !(fabs(pl->startup[ci]) <= 1e300)) {
                 return hem_world_fail(w, "checkpoint: bad energy budget chunk");
             }
         }
@@ -556,6 +571,9 @@ int hem_world_load_memory(HemWorld *w, const void *data, size_t size) {
         for (int m = 0; m < w->nmodules; ++m) {
             /* a file from before the budget chunk: the start is not known */
             w->module[m].stored0 = pl->have_budget ? pl->stored0[m] : NAN;
+        }
+        for (int ci = 0; ci < w->ncouples; ++ci) {
+            w->couple[ci].startup = pl->have_budget ? pl->startup[ci] : NAN;
         }
         for (int f = 0; f < w->nfields; ++f) {
             f32s_from(w->field[f].data, pl->values[f], w->field[f].info.values);

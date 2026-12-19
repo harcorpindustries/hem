@@ -12,6 +12,9 @@
 
 void hem_world_budget_start(HemWorld *w, int after_load) {
     (void)after_load;
+    for (int ci = 0; w && ci < w->ncouples; ++ci) {
+        w->couple[ci].startup = 0.0;
+    }
     for (int m = 0; w && m < w->nmodules; ++m) {
         HemModuleStats st;
         hem_world_module_stats(w, m, &st);
@@ -39,6 +42,8 @@ int hem_world_coupling_energy(const HemWorld *w, int coupling, HemCouplingEnergy
     out->sent = c->st.energy_sent;
     out->received = c->st.energy_received;
     out->uncovered = c->power ? c->st.energy_sent - c->st.energy_received : 0.0;
+    out->pending = hem_world_coupling_pending((HemWorld *)w, coupling);
+    out->startup = c->power ? c->startup : 0.0;
     return 0;
 }
 
@@ -60,6 +65,7 @@ int hem_world_module_energy(HemWorld *w, int module, HemModuleEnergy *out) {
         }
         if (c->src >= 0 && w->field[c->src].info.module == module) {
             out->sent += c->st.energy_sent;
+            out->taken += c->st.energy_sent - c->startup + hem_world_coupling_pending(w, ci);
         }
         if (c->dst >= 0 && w->field[c->dst].info.module == module) {
             out->received += c->st.energy_received;
@@ -81,6 +87,7 @@ int hem_world_energy(HemWorld *w, HemWorldEnergy *out) {
             out->sent += c->st.energy_sent;
             out->received += c->st.energy_received;
             out->uncovered += c->st.energy_sent - c->st.energy_received;
+            out->pending += hem_world_coupling_pending(w, ci);
         }
     }
     for (int m = 0; m < w->nmodules; ++m) {
@@ -88,9 +95,9 @@ int hem_world_energy(HemWorld *w, HemWorldEnergy *out) {
         if (hem_world_module_energy(w, m, &e) != 0) {
             return -1;
         }
-        /* a module that sends: what it emitted beyond what its couplings carried */
+        /* a module that sends: what it emitted beyond what its couplings took */
         if (e.sent != 0.0) {
-            out->unaccounted += fabs(e.out - e.sent);
+            out->unaccounted += fabs(e.out - e.taken);
         }
         /* a module that receives: what was delivered beyond what it took in */
         if (e.received > e.in) {

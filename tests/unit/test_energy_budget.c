@@ -121,16 +121,18 @@ static void check_budget(HemWorld *w, const char *label) {
     CHECK(hem_world_module_energy(w, heat, &mh) == 0);
     CHECK(hem_world_module_energy(w, store, &ms) == 0);
     CHECK(hem_world_module_energy(w, src, &mr) == 0);
-    printf("  %s: em emitted %.9g J, sent %.9g J; heat received %.9g J, took in %.9g J, stored "
+    printf("  %s: em emitted %.9g J, its coupling took %.9g J (sent %.9g J); heat received %.9g J, "
+           "took in %.9g J, stored "
            "%+.9g J, lost %.9g J\n",
-           label, me.out, me.sent, mh.received, mh.in, mh.stored_change, mh.lost);
-    printf("  %s: source emitted %.9g J, sent %.9g J; store received %.9g J, took in %.9g J, "
+           label, me.out, me.taken, me.sent, mh.received, mh.in, mh.stored_change, mh.lost);
+    printf("  %s: source emitted %.9g J, its coupling took %.9g J (sent %.9g J); store received "
+           "%.9g J, took in %.9g J, "
            "stored %+.9g J, lost %.9g J\n",
-           label, mr.out, mr.sent, ms.received, ms.in, ms.stored_change, ms.lost);
-    CHECK_NEAR(me.sent, me.out, 1e-6 * me.out);
+           label, mr.out, mr.taken, mr.sent, ms.received, ms.in, ms.stored_change, ms.lost);
+    CHECK_NEAR(me.taken, me.out, 1e-6 * me.out);
     CHECK_NEAR(mh.in, mh.received, 1e-6 * mh.received);
     CHECK_NEAR(mh.stored_change + mh.lost, mh.in, 1e-6 * mh.in);
-    CHECK_NEAR(mr.sent, mr.out, 1e-6 * mr.out);
+    CHECK_NEAR(mr.taken, mr.out, 1e-6 * mr.out);
     CHECK_NEAR(ms.in, ms.received, 1e-6 * ms.received);
     CHECK_NEAR(ms.stored_change + ms.lost, ms.in, 1e-6 * ms.in);
     HemWorldEnergy we;

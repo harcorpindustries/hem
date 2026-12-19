@@ -220,7 +220,10 @@ typedef struct HemCouplingEnergy {
     double sent;        /* J: integral over the source region */
     double received;    /* J: integral over the destination region */
     double uncovered;   /* J: sent - received, the part the destination region does not cover */
-    double reserved[4];
+    /* time-averaged couplings deliver a window's mean in the next window: */
+    double pending; /* J emitted into the current window's mean, delivered at the next exchange */
+    double startup; /* J the first exchange delivered from the start value, before any mean */
+    double reserved[2];
 } HemCouplingEnergy;
 
 typedef struct HemModuleEnergy {
@@ -228,17 +231,21 @@ typedef struct HemModuleEnergy {
     double in, out, lost;         /* J, as the module reports them (HemModuleStats) */
     double received;              /* J: what the couplings into the module delivered */
     double sent;                  /* J: what the couplings out of the module carried away */
-    double reserved[4];
+    /* J: what its couplings took from it, sent - startup + pending (a time-averaged coupling
+     * delivers one window after it takes) */
+    double taken;
+    double reserved[3];
 } HemModuleEnergy;
 
 typedef struct HemWorldEnergy {
     double sent, received, uncovered; /* J, over every coupling that carries energy */
-    /* J: energy a module emitted that no coupling carried (out - sent, for modules that send),
+    double pending; /* J held by time-averaged couplings for their next exchange */
+    /* J: energy a module emitted that no coupling took (out - taken, for modules that send),
      * plus energy delivered to a module that it did not take in (received - in, where
      * positive). Zero when the budget is complete. */
     double unaccounted;
     int couplings, energy_couplings;
-    double reserved[4];
+    double reserved[3];
 } HemWorldEnergy;
 
 /** One coupling's energy (environment fills included, after the declared ones). 0, or -1. */

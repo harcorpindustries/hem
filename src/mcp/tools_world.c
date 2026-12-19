@@ -716,6 +716,7 @@ static void status_into(cJSON *o, McpWorld *mw) {
             cJSON_AddNumberToObject(j, "stored_change", me.stored_change);
             cJSON_AddNumberToObject(j, "received_from_couplings", me.received);
             cJSON_AddNumberToObject(j, "sent_to_couplings", me.sent);
+            cJSON_AddNumberToObject(j, "taken_by_couplings", me.taken);
         }
         cJSON_AddNumberToObject(j, "steps", (double)st.steps);
         cJSON_AddItemToArray(mods, j);
@@ -748,6 +749,8 @@ static void status_into(cJSON *o, McpWorld *mw) {
                                     : ce.environment  ? "environment"
                                                       : "state");
             cJSON_AddNumberToObject(j, "energy_uncovered", ce.uncovered);
+            cJSON_AddNumberToObject(j, "energy_pending", ce.pending);
+            cJSON_AddNumberToObject(j, "energy_startup", ce.startup);
         }
         cJSON_AddItemToArray(cps, j);
         sent += cs.energy_sent;
@@ -768,6 +771,7 @@ static void status_into(cJSON *o, McpWorld *mw) {
         /* emitted but carried by no coupling, or delivered but not taken in */
         cJSON_AddNumberToObject(e, "unaccounted", we.unaccounted);
         cJSON_AddNumberToObject(e, "coupling_uncovered", we.uncovered);
+        cJSON_AddNumberToObject(e, "coupling_pending", we.pending);
         cJSON_AddNumberToObject(e, "energy_couplings", we.energy_couplings);
     }
 }
