@@ -39,7 +39,15 @@ typedef enum HemIcon {
     HEM_ICON_CHEVRON_DOWN,
     HEM_ICON_MAXIMISE, /* four corners pointing out */
     HEM_ICON_RESTORE,  /* four corners pointing in */
-    HEM_ICON_MORE      /* three dots: an overflow menu */
+    HEM_ICON_MORE,     /* three dots: an overflow menu */
+    /* the 3D view's navigation column */
+    HEM_ICON_CUBE,      /* a box in perspective: the perspective projection */
+    HEM_ICON_ORTHO,     /* a square with a cross: the orthographic projection */
+    HEM_ICON_FRAME_ALL, /* corner brackets round a square: frame everything */
+    HEM_ICON_FRAME_SEL, /* corner brackets round a dot: frame the selection */
+    HEM_ICON_XRAY,      /* a dashed ring round a ring: see through the objects */
+    HEM_ICON_SLICE,     /* a plane with a dashed stem: the field slice */
+    HEM_ICON_VOLUME     /* a shaded box: the field as a volume */
 } HemIcon;
 
 /** Quiet icon button at `r` in the current window (no layout cell): `HOVER` fill on hover,
@@ -61,6 +69,14 @@ void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned 
 
 int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *tooltip,
                    float scale);
+/** An icon button at `r` for a toolbar on glass (the 3D view's navigation column): `name` is
+ *  its accessible name, `tooltip` what the pointer shows (NULL: the name); `toggled` -1 for a
+ *  plain button, else its on (1) or off (0) state, drawn as the primary fill and told to screen
+ *  readers as pressed; `on` draws the primary fill for a plain button too (the state it
+ *  shows). Returns 1 when clicked, keyed (Space / Enter with the ring) or pressed by a screen
+ *  reader. */
+int hem_ui_nav_button(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *name,
+                      const char *tooltip, int toggled, int on, float scale);
 
 /** Advance widget animations; call once per frame with the frame time in seconds. */
 void hem_ui_frame(double dt);

@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
+  the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
+  +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
+  with a dark halo so it keeps 3:1 over a bright field. Click a circle to look along that axis
+  from that side; click the side already looked from to see it from the opposite side; drag
+  the gizmo to orbit. The camera eases there, at once under reduce motion. Right-handed axes,
+  Z up ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)): front is −Y.
+- Under the gizmo, one glass column of icon buttons: Perspective / Orthographic, Frame all,
+  Frame selected, then X-ray, Slice and Volume (a popover with the volume's four modes). Every
+  one is named for screen readers, at least 24 px, in Tab order after the gizmo's circles,
+  with a tooltip giving its key.
+- An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
+  the shading and the boxes all work in it; saved in projects (`camera.projection`).
+- Frame selected: the object, source or probe selected fills the 3D view.
+- A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
+  green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
+  the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
+- A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
+  Orthographic", "User view · Perspective") and the grid's spacing.
+- Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
+  top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
+  orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
+  Orthographic, Frame selected and Ground grid have them too.
+- [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
+  `show_slice`, and the state has `view.camera`.
+- Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
+  narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
+  `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
+
+### Changed
+
+- The view tabs moved to the top left of the view, in every view; the top-right corner stays
+  free (in 3D for the gizmo). The field header sits right of them, the results views' titles
+  too.
+- The 3D view's toolbar row is gone: its Fit and X, Y, Z buttons are the column's Frame all
+  and the gizmo, and its X-ray, Slice and Volume are the column's last three buttons. Fit (F)
+  in 3D now frames the domain from the same direction instead of going back to the first
+  view.
+- The Focus on the working area button moved from beside the view tabs to the right end of
+  the timeline bar, after Live and a divider. Views without the bar reach it from View > Focus
+  on the working area and Cmd/Ctrl+Shift+F.
+- The 3D view's background is plain dark: the screen-fixed dot grid stays in the slice and
+  the other views, and the 3D view has its ground grid instead.
+- `--more3d` is now `--volume-menu`; new screenshot flags `--ortho` and `--look +x..-z`.
+
 ### Fixed
 
 - Focus on the working area: leaving it always shows the panels again. In 1.12.0, anything
