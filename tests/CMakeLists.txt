@@ -873,6 +873,21 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.overlap_3d gui.overlap_3d_narrow gui.smoke_3d_toolbar_zoomed
                        gui.smoke_3d_toolbar_more PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # focus on the working area and back (DESIGN.md, "Layout"): the button left of the view
+  # tabs clicked by a scripted pointer, the View menu's item and Cmd/Ctrl+Shift+F, each twice,
+  # in the slice, 3D and a results view; from every panel hidden (an older prefs.txt), and
+  # prefs.txt saved in the mode keeping the panels' states (each its own config folder)
+  foreach(view slice 3d photons)
+    set(_name gui.focus_toggle_${view})
+    if(view STREQUAL "slice")
+      set(_name gui.focus_toggle)
+    endif()
+    add_test(NAME ${_name}
+             COMMAND hem --smoke-test 140 --smoke-steps 2 --size 1600x900 --view ${view}
+                     --focus-toggle-test)
+    set_tests_properties(${_name} PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/focus-config-${view}")
+  endforeach()
   # the smallest window the layout is made for, and a 150 % display scale
   add_test(NAME gui.smoke_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640 --review 0.4
@@ -1417,6 +1432,12 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the same over MCP: app_control's layout focus and the button through the UI tree
+    add_test(NAME gui.focus_toggle_mcp
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/focus_toggle_mcp.py
+                     $<TARGET_FILE:hem>)
+    set_tests_properties(gui.focus_toggle_mcp PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/focus-config-mcp")
     # thousands of point sources (a Rodin coil, 2638 sources): 3D, then the XY slice; no
     # frame's UI draw data overflows and no labels on the view overlap (hem --draw-check)
     add_test(NAME gui.smoke_many_sources

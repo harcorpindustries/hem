@@ -103,6 +103,7 @@ typedef struct AppArgs {
     const char *resize_shot;   /* --resize-screenshot PREFIX: its first and last steps */
     const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
+    int focus_toggle_test;     /* --focus-toggle-test: focus mode in and out, every way */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
     int activity_test;         /* --activity-test: the run activity held and released (CI) */
@@ -131,6 +132,9 @@ static void usage(void) {
         "                        ones are not read or written), drag the Interface size\n"
         "                        slider, use the sheet's controls and Cmd/Ctrl + and -, then\n"
         "                        exit, non-zero if any did not take effect (CI)\n"
+        "  --focus-toggle-test   with --smoke-test (at least 130 frames): focus on the working\n"
+        "                        area and back by its button, the View menu and the shortcut;\n"
+        "                        non-zero if the panels did not hide or come back (CI)\n"
         "  --no-drag-budget      ... without the drag's frame budget and same-frame slice\n"
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
         "                        as the system settings of these names, for this run\n"
@@ -396,6 +400,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->timeline_views_test = 1;
         } else if (strcmp(s, "--size-slider-test") == 0) {
             a->size_slider_test = 1;
+        } else if (strcmp(s, "--focus-toggle-test") == 0) {
+            a->focus_toggle_test = 1;
         } else if (strcmp(s, "--drag-slice") == 0) {
             a->drag_slice = 1;
         } else if (strcmp(s, "--no-drag-budget") == 0) {
@@ -1577,23 +1583,54 @@ void hem_app_set_panel(App *app, int which, int state) {
     HemLayout *L = app->w->layout;
     int *p = which == 0 ? &L->left : (which == 1 ? &L->right : &L->log);
     *p = state < HEM_PANEL_OPEN || state > HEM_PANEL_HIDDEN ? HEM_PANEL_OPEN : state;
-    app->focus = 0; /* a panel changed by hand ends the focus mode */
+    hem_app_focus_drop(app); /* a panel changed by hand ends the focus mode */
     hem_prefs_save(&app->prefs);
 }
 
+void hem_app_focus_drop(App *app) {
+    app->focus = 0;
+    app->prefs.layout_kept = NULL;
+}
+
+/* Panel `which` (0 Scene, 1 Simulation, 2 log) is in a window of its own. */
+static int panel_in_window(const App *app, int which) {
+    static const HemWinKind kinds[3] = {HEM_WIN_SCENE, HEM_WIN_SIM, HEM_WIN_LOG};
+    for (int i = 0; i < app->n_wins; ++i) {
+        if (app->wins[i] && app->wins[i]->kind == kinds[which]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Focus on the working area hides the panels for now: what prefs.txt keeps (saved by
+ * anything while the mode is on) are the states to come back to, never the hidden ones,
+ * or the next launch would start with every panel hidden and the mode off. Leaving the mode
+ * always shows the panels again: when every panel was hidden before (by hand, or by a
+ * prefs.txt an older version wrote in the mode), they open. */
 void hem_app_toggle_focus(App *app) {
     HemLayout *L = app->w->layout;
     if (app->focus) {
         L->left = app->focus_saved.left;
         L->right = app->focus_saved.right;
         L->log = app->focus_saved.log;
-        app->focus = 0;
+        if (L->left == HEM_PANEL_HIDDEN && L->right == HEM_PANEL_HIDDEN &&
+            L->log == HEM_PANEL_HIDDEN) {
+            int *st[3] = {&L->left, &L->right, &L->log};
+            for (int k = 0; k < 3; ++k) {
+                if (!panel_in_window(app, k)) {
+                    *st[k] = HEM_PANEL_OPEN;
+                }
+            }
+            hem_prefs_save(&app->prefs);
+        }
+        hem_app_focus_drop(app);
     } else {
         app->focus_saved = *L;
         L->left = L->right = L->log = HEM_PANEL_HIDDEN;
         app->focus = 1;
+        app->prefs.layout_kept = &app->focus_saved;
     }
-    /* the focus mode is for now; the panels come back at the next launch */
 }
 
 void hem_app_toggle_fullscreen(App *app) {
@@ -2243,7 +2280,14 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
             return;
         }
     }
-    if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
+    /* a control being changed (a drag, a text field) keeps the keys; the pointer resting
+     * over the panels or the view keeps only the plain keys from the shortcuts below:
+     * Cmd/Ctrl shortcuts, the function keys and the Menu key work wherever it is */
+    const int busy =
+        (ctx->last_widget_state & NK_WIDGET_STATE_MODIFIED) != 0 || hem_ui_text_editing(ctx);
+    const int anywhere =
+        ctrl || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F25) || key == GLFW_KEY_MENU;
+    if (action != GLFW_PRESS || busy || (!anywhere && nk_window_is_any_hovered(ctx))) {
         return;
     }
     if ((key == GLFW_KEY_F10 && (mods & GLFW_MOD_SHIFT)) || key == GLFW_KEY_MENU) {
@@ -3131,6 +3175,125 @@ static int size_slider_test(App *app) {
 /* hem --timeline-views-test (gui.timeline_views): run the scene to its end, then go 3D, slice,
  * 3D, slice, ten frames each; the playback bar must be on screen in every one, and the slice
  * plane must not move. Returns the failures on the last frame. */
+/* hem --focus-toggle-test (gui.focus_toggle, in each view): focus on the working area and
+ * back, each way twice over. The pointer, scripted, clicks the button left of the view tabs;
+ * the View menu's item is opened and taken from the keyboard; Cmd/Ctrl+Shift+F is pressed
+ * with the pointer still over the button. After each the mode must have changed and, on the
+ * way out, every panel be as it was. Then the state an older version's prefs.txt could
+ * leave (every panel hidden, the mode off): the button twice must bring the panels back.
+ * Last, with HEM_CONFIG_DIR set, prefs.txt saved while in the mode must keep the panels'
+ * states, not the hidden ones. Returns the failures, once, at the end. */
+static int focus_layout_is(const App *app, const HemLayout *want) {
+    const HemLayout *L = app->w->layout;
+    return L->left == want->left && L->right == want->right && L->log == want->log;
+}
+
+static int focus_toggle_test(App *app) {
+    static int fails, done;
+    static HemLayout before;
+    enum { BUTTON, MENU, KEYS };
+    static const char *const how[3] = {"the button", "the View menu", "the shortcut"};
+    /* the way each toggle takes: in and out by each, then the stale layout by the button,
+     * then the shortcut with prefs.txt saved in the mode */
+    static const int ways[] = {BUTTON, BUTTON, MENU, MENU, KEYS, KEYS, BUTTON, BUTTON, KEYS, KEYS};
+    const long n = (long)(sizeof ways / sizeof ways[0]);
+#ifdef __APPLE__
+    const int mod = GLFW_MOD_SUPER | GLFW_MOD_SHIFT;
+#else
+    const int mod = GLFW_MOD_CONTROL | GLFW_MOD_SHIFT;
+#endif
+    const long f = app->frame, t0 = 20, per = 10;
+    if (done || f < t0) {
+        return 0;
+    }
+    HemLayout *L = app->w->layout;
+    if (f == t0) {
+        before = *L;
+    }
+    const long k = (f - t0) / per, ph = (f - t0) % per;
+    if (k >= n) {
+        done = 1;
+        app->w->mouse_fake = 0;
+        HEM_INFO("focus toggle test: %ld toggles by the button, the View menu and the shortcut, "
+                 "from a stale layout and with prefs.txt saved: %d problem(s)",
+                 n, fails);
+        return fails;
+    }
+    const int way = ways[k], entering = (k % 2) == 0;
+    if (ph == 0) {
+        if (k == 6) {
+            /* every panel hidden and the mode off, as an older prefs.txt could start it */
+            L->left = L->right = L->log = HEM_PANEL_HIDDEN;
+            hem_app_focus_drop(app);
+        }
+        if (app->focus != !entering) {
+            HEM_FAIL("focus toggle test: before toggle %ld (%s) focus is %d", k + 1, how[way],
+                     app->focus);
+            ++fails;
+        }
+        if (way == MENU) {
+            hem_menu_open_at(app, hem_menu_for_letter('V'), "Focus on the working area");
+        } else if (way == KEYS) {
+            key_input(app, GLFW_KEY_F, 0, GLFW_PRESS, mod);
+            key_input(app, GLFW_KEY_F, 0, GLFW_RELEASE, mod);
+        }
+    } else if (ph == 1 && way == BUTTON) {
+        /* where the button is drawn now (a frame after any change of layout) */
+        const HemRect b = app->w->r_focus_btn;
+        if (b.w <= 0.0f) {
+            HEM_FAIL("focus toggle test: no focus button drawn before toggle %ld", k + 1);
+            ++fails;
+        }
+        fake_move(app, b.x + 0.5 * b.w, b.y + 0.5 * b.h);
+    } else if (ph == 2 && way == BUTTON) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (ph == 3 && way == BUTTON) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (ph == 2 && way == MENU) {
+        key_input(app, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
+        key_input(app, GLFW_KEY_ENTER, 0, GLFW_RELEASE, 0);
+    } else if (ph == per - 1) {
+        HemLayout want = before;
+        if (k >= 6) {
+            want.left = want.right = want.log = HEM_PANEL_OPEN; /* the panels came back */
+        }
+        if (app->focus != entering) {
+            HEM_FAIL("focus toggle test: toggle %ld by %s left focus at %d", k + 1, how[way],
+                     app->focus);
+            ++fails;
+        } else if (entering && (L->left != HEM_PANEL_HIDDEN || L->right != HEM_PANEL_HIDDEN ||
+                                L->log != HEM_PANEL_HIDDEN)) {
+            HEM_FAIL("focus toggle test: %s entered focus with a panel showing", how[way]);
+            ++fails;
+        } else if (!entering && !focus_layout_is(app, &want)) {
+            HEM_FAIL("focus toggle test: toggle %ld by %s left focus with the panels at %d %d "
+                     "%d, not %d %d %d",
+                     k + 1, how[way], L->left, L->right, L->log, want.left, want.right, want.log);
+            ++fails;
+        }
+        const char *cfg = getenv("HEM_CONFIG_DIR");
+        if (k == 8 && cfg && cfg[0]) {
+            /* saved in the mode (anything may save prefs.txt): the panels' states are kept */
+            const int ro = app->prefs.read_only;
+            app->prefs.read_only = 0;
+            hem_prefs_save(&app->prefs);
+            app->prefs.read_only = ro;
+            HemPrefs back;
+            memset(&back, 0, sizeof back);
+            hem_prefs_load(&back);
+            if (back.layout.left != want.left || back.layout.right != want.right ||
+                back.layout.log != want.log) {
+                HEM_FAIL("focus toggle test: prefs.txt saved in the mode keeps the panels at %d "
+                         "%d %d, not %d %d %d",
+                         back.layout.left, back.layout.right, back.layout.log, want.left,
+                         want.right, want.log);
+                ++fails;
+            }
+        }
+    }
+    return 0;
+}
+
 static int timeline_views_test(App *app, int frames) {
     static int fails, axis0 = -1, index0 = -1;
     const long f = app->frame, start = frames - 65;
@@ -4507,7 +4670,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const cJSON *fs = cJSON_GetObjectItemCaseSensitive(req, "fullscreen");
         if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "reset"))) {
             memset(app->w->layout, 0, sizeof *app->w->layout);
-            app->focus = 0;
+            hem_app_focus_drop(app);
             hem_prefs_save(&app->prefs);
         }
         if (cJSON_IsBool(fo) && cJSON_IsTrue(fo) != app->focus) {
@@ -6135,6 +6298,9 @@ static int project_open(App *app, const char *path, int mode, int meshes, char *
         hem_app_settings_apply(app, pr.settings);
     }
     if (pr.layout) {
+        /* the project's panels replace the layout, and the focus mode starts again from
+         * them when it was saved on: what the mode hid before is not brought back */
+        hem_app_focus_drop(app);
         app->n_pending_wins = hem_app_layout_apply(app, pr.layout, app->pending_wins, 6);
         app->request_wins_restore = 1;
         const int focus = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pr.layout, "focus"));
@@ -8536,6 +8702,9 @@ int main(int argc, char **argv) {
         }
         a11y_after(&app, &args);
         if (args.size_slider_test && size_slider_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.focus_toggle_test && focus_toggle_test(&app) > 0) {
             rc = 1;
         }
         if (args.timeline_views_test && timeline_views_test(&app, args.smoke_frames) > 0) {
