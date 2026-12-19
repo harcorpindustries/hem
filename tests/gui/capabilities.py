@@ -154,7 +154,7 @@ def present(t, cap):
     found = []
     for n in walk(t):
         nm = n.get("name", "")
-        if nm in s.get("tabs", []) and n.get("role") in ("radio", "tab", "button"):
+        if nm in s.get("tabs", []) and n.get("role") in ("radio button", "tab", "button"):
             found.append(nm)
         for w in s.get("rows", []):
             if w in nm or nm.startswith(w):
@@ -225,7 +225,8 @@ try:
             check(not left, "%s off: nothing of it in the UI tree (left: %s)" % (cap, left))
             if "search" in s:
                 rows = [r for r in search(s["search"]) if any(
-                    r.get("path", "").endswith(x) for x in s.get("tabs", []))]
+                    r.get("path", "").endswith(x) for x in s.get("tabs", [])) and
+                    not r.get("path", "").startswith("File")]  # not File > Capabilities
                 check(rows and all(r.get("capability_off") == cap for r in rows),
                       "%s off: its views are in no menu, only in the search, marked off" % cap)
             check(set_cap(cap, True), "%s: turned on again" % cap)
