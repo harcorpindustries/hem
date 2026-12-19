@@ -62,7 +62,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
   Content), kept in the scene (`capabilities`, docs/scene-format.md) and in `.hem` projects.
   File > Capabilities turns one on or off in one undo step; nothing is deleted. While one is
-  off, its view tabs (Far field and S-parameters with Electromagnetics, Photons with Particles,
+  off, its view tabs (Far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and
+  S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) with Electromagnetics, Photons with Particles,
   Sound, Flow, Structures), scene-tree groups, menu items, Insert rows and shortcut hints are
   gone; the command search (Cmd/Ctrl+K) still lists its commands, dimmed, with "Turn on Fluids
   to use this", and choosing one turns it on and runs it. Existing scenes and projects open
