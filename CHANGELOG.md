@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Snapping for every editor that places geometry (PLAN.md Phase C0.5, docs/suite/cad.md):
+  `src/cad/snap.c` finds, for a pointer position and a reach, the end point, intersection,
+  midpoint, centre, quadrant, tangent, perpendicular, line extension, nearest point,
+  horizontal or vertical alignment or grid node to snap to, by a priority order that can be
+  changed and with each kind able to be turned off. The Sketcher uses it first; the 3D view's
+  handles and measure tool will use the same call (`unit.cad_snap`).
 - CAD kernel, curves (PLAN.md Phase C1.2, docs/suite/cad.md): line segments, arcs and
   circles, ellipses and elliptic arcs, and NURBS curves of any degree up to 15 with weights
   ([Piegl and Tiller 1997](docs/standards.md#nurbs)), in `src/cad/curve2d.c` and
