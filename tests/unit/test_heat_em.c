@@ -202,12 +202,14 @@ static void test_microwave_slab(void) {
         const HemGridSpec *g = hem_world_region_grid(w, fi.region);
         const size_t nc = (size_t)g->n[0] * g->n[1] * g->n[2];
         const double inc = e0 / sqrt(2.0);
-        /* the slab's face in the FDTD grid sits within a cell of z = 0.06 (the E_x samples lie
-         * on it): the reflection plane that fits best, searched over +-1.5 cells, must be
-         * within one cell, and the field there within 3 % of the incident RMS field */
+        /* the reflection plane that fits best, searched over +-2.5 cells, must lie within 1.5
+         * cells of the slab's face (z = 0.06): half a cell for where the staircased face sits
+         * on the E_x samples, and the phase the numerical dispersion adds over the round trip
+         * through 20 mm of eps_r 10 at about 37 cells per wavelength; the field there must be
+         * within 3 % of the incident RMS field */
         double best = INFINITY, best_shift = 0.0;
         int compared = 0;
-        for (int sh = -15; sh <= 15; ++sh) {
+        for (int sh = -25; sh <= 25; ++sh) {
             const double z0 = 0.06 + sh * 0.1 * g->cell[2];
             double worst = 0.0;
             int n = 0;
@@ -244,7 +246,7 @@ static void test_microwave_slab(void) {
                compared, best, 1e3 * best_shift, cross);
         CHECK(compared >= 15);
         CHECK(best < 0.03);
-        CHECK(fabs(best_shift) <= g->cell[2] * (1.0 + 1e-9));
+        CHECK(fabs(best_shift) <= 1.5 * g->cell[2] * (1.0 + 1e-9));
         CHECK(cross < 1e-3);
         /* inside the slab, away from its faces, each cell's loss is sigma times the sum of its
          * mean squares: J_rms^2 / sigma summed over the components is the loss density */
