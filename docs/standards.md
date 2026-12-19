@@ -74,6 +74,19 @@ Rules:
 - **Terms:** —
 - **Cite as:** ISO 80000-1:2022
 
+<a id="iso-80000-2"></a>
+
+### Mathematics: signs, symbols and coordinate systems
+
+- **Standard:** ISO 80000-2, *Quantities and units—Part 2: Mathematics*
+- **Edition:** ISO 80000-2:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** the coordinate-systems clause (Cartesian, cylindrical and spherical coordinates)
+- **Definition:** Mathematical signs and symbols, and coordinate systems; Cartesian axes x, y and z form a right-handed system, so the 3D view's axes and gizmo keep that orientation.
+- **Terms:** right-handed
+- **Cite as:** ISO 80000-2:2019
+
 <a id="space-time-quantities"></a>
 
 ### Space and time quantities
@@ -1287,6 +1300,22 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** The 25 weakness types behind the most severe published vulnerabilities of the past year; HEM's static analysis reports findings against them.
 - **Terms:** CWE Top 25
 - **Cite as:** 2025 CWE Top 25
+
+<a id="cwe"></a>
+
+### Common Weakness Enumeration (CWE)
+
+- **Standard:** no formal standard. MITRE, *Common Weakness Enumeration (CWE) List*: CWE-22
+  "Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')", CWE-59
+  "Improper Link Resolution Before File Access ('Link Following')" and CWE-200 "Exposure of
+  Sensitive Information to an Unauthorized Actor"
+- **Edition:** the CWE List's latest version (an entry keeps its number and meaning across versions)
+- **Status:** no formal standard (a maintained list)
+- **Last checked:** 2026-12-19
+- **Clause:** the entries CWE-22, CWE-59 and CWE-200
+- **Definition:** Named weakness types: a path from input that leaves the folder it is meant for (CWE-22), a link followed out of that folder (CWE-59), and information that reaches someone who should not have it (CWE-200). HEM's mesh-path rule (docs/scene-format.md, "Security") addresses these three.
+- **Terms:** CWE-22, CWE-59, CWE-200
+- **Cite as:** CWE List
 
 <a id="ssdf"></a>
 

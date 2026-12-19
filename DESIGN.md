@@ -1713,6 +1713,25 @@ outside, or the click that opened the sheet, never closes one.
   Enter confirms. Tab takes the cursor out of the field and on to the buttons, as in a
   system dialog; Tab back to the field and Space or Enter puts the cursor in it again.
 
+- **Load mesh files from outside the folder?** (a confirmation dialog, `HEM_CONFIRM_MESHES`):
+  opening a scene or project that names mesh files outside its own folder
+  ([docs/scene-format.md](docs/scene-format.md#security)) asks first. The card is 600 px wide
+  (`HEM_UI_DIALOG_W_PATHS`, shrinking to the window less 16 px a side) and as tall as its
+  lines: the title, "*document* names *N* mesh files outside its own folder:", up to four
+  resolved paths (`HEM_UI_DIALOG_PATHS_MAX`; a long path is cut from its front with an
+  ellipsis so the file name stays, and the accessibility tree has it whole), "and *N* more"
+  when there are more, and one dim line on the risk. **Don't load** is primary and the
+  default: Enter (with the ring on nothing) and Esc choose it, and the document then opens
+  without those mesh objects, with a warning notice and the paths in the log. **Load once**
+  (secondary) loads them for this open only. Following ISO 9241-110:2020 error robustness
+  (the safe answer is the easy one) and [WCAG 2.2](docs/standards.md#wcag) 3.3.4, the dialog
+  is the one confirmation whose way out is its default answer rather than a Cancel button;
+  `gui.a11y_*` checks that both answers are in its Tab ring with full-size targets and that
+  Enter and Esc each answer Don't load, and `gui.mesh_dialog*` open a real scene with it (a
+  screenshot of the card at 1600 x 900 and 900 x 640, and Enter opening the scene without the
+  outside mesh). An agent never sees the dialog: its open fails with the paths unless it
+  passed `allow_outside_meshes`.
+
 ### Keyboard focus
 
 Every control takes the keyboard focus (`hem_ui_focus_widget()`): buttons, icon buttons,

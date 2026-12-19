@@ -96,6 +96,13 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `*_destroy`. `hem_scene_init` pairs with `hem_scene_free`. A solver copies what it needs
   from the scene, so the scene can be freed or changed right after `hem_solver_create`.
   Meshes are reference counted (`hem_mesh_retain` / `hem_mesh_release`).
+- **Scene files and mesh paths.** `hem_scene_load_json` treats the file as a document that may
+  come from anyone: a mesh object's file must lie in the scene file's folder or below it, after
+  every link is resolved, or the load fails with a message naming each such file
+  ([CWE-22](standards.md#cwe); [docs/scene-format.md](scene-format.md#security)).
+  `hem_scene_parse_json` takes text the caller trusts and resolves relative mesh paths against
+  the working folder, unlimited. `hem_mesh_load_stl` reads regular files only (never a
+  device or a pipe).
 - **Buffers.** Read functions take the buffer and its size in elements and fail if it is too
   small; the size needed is stated next to each function.
 - **Threads.** A solver, a scene and an S-parameter result must be used from one thread at a

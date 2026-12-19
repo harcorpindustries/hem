@@ -3,6 +3,7 @@
  */
 #include "hem/scene.h"
 
+#include "scene/mesh_gate.h"
 #include "scene/scene_json.h"
 #include "scene/scene_world.h"
 
@@ -20,9 +21,11 @@
 typedef struct Ctx {
     char *err;
     size_t err_size;
-    const char *base; /* directory of the scene file, with trailing separator, or "" */
-    int type_error;   /* a key had the wrong JSON type (its message is kept) */
-    int schema;       /* schema_version of the document */
+    const char *base;  /* directory of the scene file, with trailing separator, or "" */
+    int type_error;    /* a key had the wrong JSON type (its message is kept) */
+    int schema;        /* schema_version of the document */
+    HemMeshGate *gate; /* a document's mesh policy (mesh_gate.h), or NULL: text the caller
+                          trusts, mesh paths as given */
 } Ctx;
 
 static int fail(Ctx *c, const char *fmt, ...) {
@@ -408,9 +411,27 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
                 get_vec3(c, it, "translate", sh.translate, 0, sh.name) < 0) {
                 return -1;
             }
-            const int absolute = file[0] == '/' || file[0] == '\\' || (file[0] && file[1] == ':');
-            char path[2048];
-            snprintf(path, sizeof path, "%s%s", absolute ? "" : c->base, file);
+            char path[4096];
+            if (c->gate) {
+                /* a document's mesh: its own folder (or the mesh cache) only, unless the
+                 * person opening it allowed more (mesh_gate.h) */
+                const HemMeshPlace at = hem_mesh_place(c->base, file, path, sizeof path);
+                if (at == HEM_MESH_PLACE_MISSING) {
+                    return fail(c, "object '%s': cannot open mesh '%s'", sh.name, file);
+                }
+                if (at == HEM_MESH_PLACE_NOT_FILE) {
+                    return fail(c, "object '%s': mesh '%s' is not a regular file", sh.name, file);
+                }
+                if (at == HEM_MESH_PLACE_OUTSIDE) {
+                    hem_mesh_gate_add(c->gate, path);
+                    if (c->gate->policy != HEM_MESH_ALLOW) {
+                        continue; /* left out: refused at the end, or skipped */
+                    }
+                }
+            } else {
+                snprintf(path, sizeof path, "%s%s", hem_path_is_absolute(file) ? "" : c->base,
+                         file);
+            }
             char merr[512];
             sh.mesh = hem_mesh_load_stl(path, merr, sizeof merr);
             if (!sh.mesh) {
@@ -1014,9 +1035,12 @@ static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
-static int parse_scene(const char *text, const char *base, HemScene *s, char *err,
-                       size_t err_size) {
-    Ctx c = {err, err_size, base, 0, 0};
+static int parse_scene(const char *text, const char *base, HemMeshGate *gate, HemScene *s,
+                       char *err, size_t err_size) {
+    Ctx c = {err, err_size, base, 0, 0, gate};
+    if (gate) {
+        gate->n_outside = gate->n_listed = 0;
+    }
     hem_scene_init(s);
     size_t bad = 0;
     if (!hem_utf8_valid(text, strlen(text), &bad)) {
@@ -1061,6 +1085,16 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
         c.type_error) {
         goto done;
     }
+    if (gate && gate->policy == HEM_MESH_REFUSE && gate->n_outside > 0) {
+        char list[2048];
+        hem_mesh_gate_list(gate, list, sizeof list);
+        fail(&c,
+             "the document names mesh files outside its folder, so they were not loaded: %s. "
+             "Open it with allow_outside_meshes (hem-cli: --allow-outside-meshes) to load them "
+             "this once",
+             list);
+        goto done;
+    }
     if (c.schema >= 2 && hem_scene_world_parse(root, s, err, err_size) != 0) {
         goto done;
     }
@@ -1074,32 +1108,31 @@ done:
 }
 
 int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size) {
-    return parse_scene(text, "", s, err, err_size);
+    return parse_scene(text, "", NULL, s, err, err_size);
+}
+
+int hem_scene_parse_json_in_gated(const char *text, const char *file, HemScene *s,
+                                  HemMeshGate *gate, char *err, size_t err_size) {
+    /* relative mesh paths resolve against the folder of `file`, and every mesh path must
+     * stay in it (mesh_gate.h) */
+    char base[4096];
+    hem_path_dir_of(file, base, sizeof base);
+    HemMeshGate refuse;
+    if (!gate) {
+        memset(&refuse, 0, sizeof refuse);
+        gate = &refuse;
+    }
+    return parse_scene(text, base, gate, s, err, err_size);
 }
 
 int hem_scene_parse_json_in(const char *text, const char *file, HemScene *s, char *err,
                             size_t err_size) {
-    /* relative mesh paths resolve against the folder of `file` */
-    char base[1024] = "";
-    if (file) {
-        snprintf(base, sizeof base, "%s", file);
-    }
-    char *cut = NULL;
-    for (char *p = base; *p; ++p) {
-        if (*p == '/' || *p == '\\') {
-            cut = p;
-        }
-    }
-    if (cut) {
-        cut[1] = '\0';
-    } else {
-        base[0] = '\0';
-    }
-    return parse_scene(text, base, s, err, err_size);
+    return hem_scene_parse_json_in_gated(text, file, s, NULL, err, err_size);
 }
 
-int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size) {
-    Ctx c = {err, err_size, "", 0, 0};
+int hem_scene_load_json_gated(const char *path, HemScene *s, HemMeshGate *gate, char *err,
+                              size_t err_size) {
+    Ctx c = {err, err_size, "", 0, 0, NULL};
     FILE *f = fopen(path, "rb");
     if (!f) {
         return fail(&c, "cannot open '%s'", path);
@@ -1120,21 +1153,12 @@ int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_siz
     size_t got = fread(buf, 1, (size_t)len, f);
     (void)fclose(f); /* read only */
     buf[got] = '\0';
-    /* relative mesh paths resolve against the scene file's directory */
-    char base[1024];
-    snprintf(base, sizeof base, "%s", path);
-    char *cut = NULL;
-    for (char *p = base; *p; ++p) {
-        if (*p == '/' || *p == '\\') {
-            cut = p;
-        }
-    }
-    if (cut) {
-        cut[1] = '\0';
-    } else {
-        base[0] = '\0';
-    }
-    int rc = parse_scene(buf, base, s, err, err_size);
+    int rc = hem_scene_parse_json_in_gated(buf, path, s, gate, err, err_size);
     free(buf);
     return rc;
+}
+
+int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size) {
+    /* a scene file is a document: its mesh files must be in its folder (mesh_gate.h) */
+    return hem_scene_load_json_gated(path, s, NULL, err, err_size);
 }

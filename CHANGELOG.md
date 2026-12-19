@@ -20,6 +20,38 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
   (docs/numerics.md "Material indices on the GPU").
 
+### Security
+
+- Mesh paths in scene files and projects are confined to the document's own folder
+  ([CWE-22](docs/standards.md#cwe) path traversal, CWE-59 link following, CWE-200 exposure).
+  Before, a scene or project from someone else could name any file on the computer (an
+  absolute path, `..`, or a link leading out of its folder); HEM read it as a mesh, and Save
+  (which embeds mesh files by default) copied its bytes into the project, so sharing the
+  project shared the file. Now a mesh path from a document is followed only when, resolved
+  with every link (`realpath`, `GetFinalPathNameByHandleW` on Windows), it lies in the
+  document's folder or below it, or is one of a project's embedded meshes (their cached copies
+  are checked against their SHA-256). Any other file is "outside":
+  - the app asks "Load mesh files from outside the folder?", naming the document and each
+    resolved path; **Don't load** is the default (Enter, Esc) and opens the document without
+    those mesh objects, with a notice and the paths in the log; **Load once** loads them for
+    that open only (nothing is remembered, and no setting allows them always);
+  - `hem-cli` (`run`, `sparams`, `world`, `project save` and `export-scene`) refuses with an
+    error naming each file, unless the command has `--allow-outside-meshes`;
+  - MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `scene_open`, `project_open` and `app_control`'s `open` refuse likewise unless the call
+    has `allow_outside_meshes: true` (also in the option set `op.project.open`, shared with
+    the app's File > Open); `--root` still bounds every path;
+  - `hem_scene_load_json` (SDK) refuses them; `hem_scene_parse_json` of text the caller
+    trusts is unchanged.
+  Paths the user picks (Insert > Mesh) are not limited. Saving embeds only mesh files this
+  session loaded with permission; any other path in a scene's text fails the save instead of
+  being copied.
+- Mesh files must be regular files: a device (`/dev/zero`, `NUL`), a pipe, a socket or a
+  folder is refused at once, wherever the path comes from, and is never waited on. The size
+  limits are unchanged.
+- docs/scene-format.md and docs/hem-format.md have a "Security" section: no executable
+  content, digests give integrity but not authenticity (projects are not signed or
+  encrypted), the mesh-path rule, and what a shared project carries.
+
 ## [1.12.0] - 2026-12-19
 
 ### Added
