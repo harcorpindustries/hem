@@ -42,9 +42,15 @@ static const char *const k_bound[] = {
     "waveform",        "source",    "probe",      "plane_wave", "port",     "sparams", "monitor",
     "photon_detector", "far_field", "boundaries", "pml",        "material", "pole",    "solver"};
 /* and the sets it opens as JSON inside an item's editor (panels.c: material and object) */
-static const char *const k_json[] = {"material.thermal",      "material.fluid",
-                                     "material.mechanical",   "material.acoustic",
-                                     "material.phase_change", "object"};
+static const char *const k_json[] = {"material.thermal",
+                                     "material.fluid",
+                                     "material.mechanical",
+                                     "material.acoustic",
+                                     "material.phase_change",
+                                     "object",
+                                     "variable",
+                                     "datum",
+                                     "sketch"};
 
 int hem_inspect_bound_set_count(void) {
     return COUNT(k_bound);
@@ -216,6 +222,29 @@ int hem_inspect_set(HemScene *s, const char *path, const cJSON *value, char *err
     int rc = run_op(doc, value ? "property.set" : "property.unset", p, NULL, err, n);
     if (rc == 0) {
         rc = commit(s, doc, err, n);
+    }
+    cJSON_Delete(doc);
+    return rc;
+}
+
+int hem_inspect_run(HemScene *s, const char *op, const cJSON *params, cJSON **result, char *err,
+                    size_t n) {
+    const HemOperator *o = hem_operator_find(op);
+    if (!o) {
+        return ierr(err, n, "no operator '%s'", op ? op : "");
+    }
+    cJSON *doc = hem_inspect_doc(s);
+    if (!doc) {
+        return ierr(err, n, "out of memory");
+    }
+    cJSON *p = params ? cJSON_Duplicate(params, 1) : cJSON_CreateObject();
+    int rc = run_op(doc, op, p, result, err, n);
+    if (rc == 0) {
+        rc = commit(s, doc, err, n);
+        if (rc != 0 && result) {
+            cJSON_Delete(*result);
+            *result = NULL;
+        }
     }
     cJSON_Delete(doc);
     return rc;

@@ -323,11 +323,10 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
     }
     const HemOptionSet *s = NULL;
     const char *key = NULL;
-    static const char *const lists[][2] = {{"regions", "region"},
-                                           {"couplings", "coupling"},
-                                           {"outputs", "output"},
-                                           {"frames", "frame"},
-                                           {"objects", "object"}};
+    static const char *const lists[][2] = {{"regions", "region"}, {"couplings", "coupling"},
+                                           {"outputs", "output"}, {"frames", "frame"},
+                                           {"objects", "object"}, {"variables", "variable"},
+                                           {"datums", "datum"},   {"sketches", "sketch"}};
     if (n == 2 && strcmp(segs[0], "world") == 0) {
         s = hem_option_set_find("world");
         key = segs[1];
@@ -346,6 +345,17 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
         key = segs[3];
     } else if (n == 4 && strcmp(segs[0], "physics") == 0 && strcmp(segs[2], "units") == 0) {
         s = hem_option_set_find("units");
+        key = segs[3];
+    } else if (n == 5 && strcmp(segs[0], "sketches") == 0) {
+        /* a sketch's entity or constraint: sketches/Sketch1/entities/L1/construction */
+        if (strcmp(segs[2], "entities") == 0) {
+            s = hem_option_set_find("sketch.entity");
+        } else if (strcmp(segs[2], "constraints") == 0) {
+            s = hem_option_set_find("sketch.constraint");
+        }
+        key = segs[4];
+    } else if (n == 4 && strcmp(segs[0], "sketches") == 0 && strcmp(segs[2], "solve") == 0) {
+        s = hem_option_set_find("sketch.solve");
         key = segs[3];
     } else if (n == 5 && strcmp(segs[0], "physics") == 0) {
         /* an entry of a module's list: physics/heat/boundaries/0/h */

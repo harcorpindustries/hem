@@ -319,15 +319,17 @@ typedef struct HemParticles {
  * phase change, and the description of a multiphysics world (regions, physics modules,
  * couplings, outputs). Scenes with none of it stay schema_version 1. See docs/scene-format.md. */
 
-#define HEM_SCENE_SCHEMA_MAX 2  /* newest schema_version read and written */
-#define HEM_PROP_POINTS      16 /* points of a property table */
-#define HEM_MAX_REGIONS      64
-#define HEM_MAX_PHYSICS      64
-#define HEM_MAX_COUPLINGS    128
-#define HEM_MAX_OUTPUTS      64
-#define HEM_MAX_FRAMES       63
-#define HEM_FIELD_NAME_MAX   (2 * HEM_NAME_MAX) /* "module.field" */
-#define HEM_ACOUSTIC_POLES   4                  /* relaxation processes of an acoustic material */
+#define HEM_SCENE_SCHEMA_MAX    3  /* newest schema_version read and written */
+#define HEM_SCENE_SCHEMA_WORLD  2  /* the world model (this section) */
+#define HEM_SCENE_SCHEMA_DESIGN 3  /* the design sections: variables, datums, sketches (CAD) */
+#define HEM_PROP_POINTS         16 /* points of a property table */
+#define HEM_MAX_REGIONS         64
+#define HEM_MAX_PHYSICS         64
+#define HEM_MAX_COUPLINGS       128
+#define HEM_MAX_OUTPUTS         64
+#define HEM_MAX_FRAMES          63
+#define HEM_FIELD_NAME_MAX      (2 * HEM_NAME_MAX) /* "module.field" */
+#define HEM_ACOUSTIC_POLES      4 /* relaxation processes of an acoustic material */
 
 /** A material property: unset (n = 0), a constant (n = 1, v[0]), or a table against
  *  temperature (n >= 2, T ascending in kelvin, linear between points, constant beyond). */
@@ -619,12 +621,12 @@ HEM_API const char *hem_material_library_name(int index);
 HEM_API int hem_material_library_get(const char *name, HemMaterial *em, HemMaterialPhysics *phys,
                                      char *err, size_t err_size);
 
-/** Load / parse a JSON scene (schema_version 1 or 2). 0 on success, else message in err. */
+/** Load / parse a JSON scene (schema_version 1, 2 or 3). 0 on success, else message in err. */
 HEM_API int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
 HEM_API int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);
 
-/** Serialise a scene to JSON (schema_version 1, or 2 when hem_scene_has_world); free() the
- *  result. NULL on failure.
+/** Serialise a scene to JSON (schema_version 1; 2 when hem_scene_has_world; 3 when it has the
+ *  design sections: variables, datums, sketches); free() the result. NULL on failure.
  *  The text parses back with hem_scene_parse_json to an identical scene. */
 HEM_API char *hem_scene_to_json(const HemScene *s);
 /** Write a scene as a JSON file. 0 on success, else message in err. */

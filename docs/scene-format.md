@@ -1,4 +1,4 @@
-# Scene file format (schema_version 1 and 2)
+# Scene file format (schema_version 1, 2 and 3)
 
 A HEM scene is a single JSON ([RFC 8259](standards.md#json)) object. This document describes every key the loader
 (`src/scene/scene_json.c`) accepts and every check that `hem_scene_validate`
@@ -7,10 +7,15 @@ A HEM scene is a single JSON ([RFC 8259](standards.md#json)) object. This docume
 ## General rules
 
 - Units are SI: metres, seconds, hertz, S/m, ohms, amperes, volts.
-- `schema_version` is required and must be the integer `1`, or `2` for scenes that use the
+- `schema_version` is required and must be the integer `1`, `2` for scenes that use the
   [version 2 additions](#version-2-world-and-material-physics) (material physics groups, the
-  material library and the world block). Everything in version 1 means the same in version 2.
-  `hem_scene_save_json` writes version 1 unless the scene uses something of version 2.
+  material library and the world block), or `3` for scenes with
+  [design sections](#version-3-design-variables-datums-sketches) (variables, datums and
+  sketches). Everything in version 1 means the same in versions 2 and 3, and everything in
+  version 2 the same in version 3. `hem_scene_save_json` writes version 1 unless the scene uses
+  something of version 2 (then 2) or has a design section (then 3), so scenes without design
+  data are written exactly as before, and HEM versions before 1.13 refuse a design document
+  with their "unsupported schema_version" message instead of dropping its design.
 - Keys are case sensitive.
 - Unknown keys are ignored without a warning, at every level. A misspelled optional key
   therefore falls back to its default silently.
@@ -51,7 +56,7 @@ refuses (and writes nothing) when a name set through the C API is not UTF-8.
 
 | Key | Type | Required / default | Meaning |
 | --- | --- | --- | --- |
-| `schema_version` | number | required | Format version: `1`, or `2` (see [version 2](#version-2-world-and-material-physics)). |
+| `schema_version` | number | required | Format version: `1`, `2` (see [version 2](#version-2-world-and-material-physics)) or `3` (see [version 3](#version-3-design-variables-datums-sketches)). |
 | `name` | string | `"untitled"` | Scene title. |
 | `domain` | object | required | Grid extent and cell size. See [domain](#domain). |
 | `time` | object | required | Run length and time step. See [time](#time). |
@@ -830,6 +835,122 @@ What the modules see around them. Strict at every level.
                    "kind": "time_averaged", "transfer": "conservative" } ],
   "outputs": [ { "field": "heat.T", "kind": "series", "at": [0.15, 0.15, 0.12],
                  "every": 1, "file": "temperature.csv" } ]
+}
+```
+
+## Version 3: design (variables, datums, sketches)
+
+Version 3 adds the design sections of the CAD foundation ([docs/suite/cad.md](suite/cad.md)):
+`variables`, `datums` and `sketches`. They are top-level lists; the solvers do not read them,
+and a scene keeps them through loading and saving (`HemScene.design`). A document that has any
+of the three is written as version 3. The option schema describes every key (sets `variable`,
+`datum`, `sketch`, `sketch.entity`, `sketch.constraint`, `sketch.solve`), so MCP
+`options_schema`, the app's Properties and this page agree.
+
+Rules for all three:
+
+- Every item, and every entity and constraint of a sketch, has an `id` (16 lower-case hex
+  digits, see [ids](#ids)) and a `name` (1 to 63 characters, no `/`, unique in its list). Ids
+  are unique across the document.
+- References between items are stored by id (a sketch's `plane`, an offset plane's `base`, an
+  entity's `points`, a constraint's `of`). Paths and operators accept a name or an id.
+- Lengths are metres and angles radians; an **expression** is a string with units over the
+  variables (`"25 mm"`, `"width / 2 + 3 mm"`, `"30 deg"`), evaluated by `src/cad/expr.c`.
+- The design sections are strict: an unknown key, a reference that does not resolve, a kind
+  that does not fit, an expression that does not evaluate or has the wrong dimension (an angle
+  where a length is needed), or a cycle between variables is an error naming the item
+  (`sketches/Sketch1/constraints/D1: 'depth': unknown variable`).
+
+### variables
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id`, `name` | string | The name is what expressions use: letters, digits and `_`, not a digit first, not `pi`, a unit (`mm`, `deg`, ...) or a function (`sin`, `sqrt`, ...). |
+| `expression` | string | Required. Its value, an expression that may use other variables. |
+| `description` | string | Optional. |
+
+### datums
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id`, `name` | string | |
+| `kind` | string | Required: `plane`, `axis`, `point` or `csys` (coordinate system). |
+| `method` | string | `fixed` (default); planes also `offset` or `three_points`; axes also `two_points`. |
+| `origin` | vec3 | Fixed: origin (a point: where it is). Default `[0, 0, 0]`. |
+| `normal`, `x_axis` | vec3 | Fixed plane or coordinate system: the normal (z axis, default +z) and the x axis (made perpendicular to the normal, default +x). |
+| `direction` | vec3 | Fixed axis: its direction (default +z). |
+| `p1`, `p2`, `p3` | vec3 | Through points: the plane's origin is `p1`, its x axis points to `p2`; `p3` must be off that line. |
+| `base` | string | Offset plane: `XY`, `YZ`, `ZX` or the id of a plane or coordinate-system datum (default `XY`); not itself, no loops. |
+| `offset` | string | Offset plane: an expression, a length along the base's normal. |
+| `frame` | string | Optional: the name of a world frame (`frames[]`) it is placed in. |
+| `description` | string | Optional. |
+
+The built-in planes are `XY` (x along +x, normal +z), `YZ` (x along +y, normal +x) and `ZX`
+(x along +z, normal +y); all are right-handed ([ISO 80000-2:2019](standards.md#iso-80000-2)).
+
+### sketches
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id`, `name` | string | |
+| `plane` | string | `XY` (default), `YZ`, `ZX` or the id of a plane or coordinate-system datum. Geometry is in the plane's 2D coordinates, metres. |
+| `entities` | list | Points, lines, arcs, circles, ellipses and splines (below). |
+| `constraints` | list | Geometric constraints and dimensions (below). |
+| `solve` | object | Written by HEM: the solver's report (below). Read only. |
+| `description` | string | Optional. |
+
+**Entities** (`sketch.entity`): `id`, `name`, `kind`, `construction` (true: used by constraints,
+not by features) and:
+
+| Kind | Keys |
+| --- | --- |
+| `point` | `at`: `[x, y]` |
+| `line` | `points`: start and end point ids |
+| `arc` | `points`: centre, start and end ids; counter-clockwise from start to end |
+| `circle` | `points`: the centre id; `radius` (m, > 0) |
+| `ellipse` | `points`: centre and end of the major semi-axis; `radius`: the minor semi-axis |
+| `spline` | `points`: 2 to 1000 control point ids; `degree` (1 to 15, at most points − 1, default 3); `weights` (one positive number per point, default 1); `knots` (points + degree + 1, not decreasing; default clamped and uniform) |
+
+**Constraints** (`sketch.constraint`): `id`, `name`, `kind`, `of` (1 to 3 entity ids). Geometric
+kinds: `coincident`, `point_on`, `horizontal`, `vertical`, `parallel`, `perpendicular`,
+`collinear`, `tangent`, `curvature` (G2), `concentric`, `equal`, `symmetric` (two points about a
+line), `midpoint`, `fix` (with `at`: `[x, y]`, default where the point is). Dimensions:
+`distance`, `hdistance`, `vdistance`, `length`, `radius`, `diameter`, `angle`, `arc_length`,
+with `value` (an expression; required when driving) and `driving` (default true; false makes a
+driven dimension that only measures). HEM writes `measured` (the value in the solved sketch,
+m or rad), and for tangent, curvature and distance constraints `sense` and `ends` (which of the
+two solutions is kept, chosen from the geometry when the constraint was made).
+
+**Solve report** (`sketch.solve`, read only): `status` (`well`: fully defined; `under`: degrees
+of freedom left; `over_redundant`: some constraints repeat others; `over_conflicting`: some
+contradict others, the geometry stays as it was; `failed`), `dof`, `unknowns`, `equations`,
+`components`, `redundant` and `conflicting` (constraint ids) and `free` (`[{entity, dof}]`).
+Every operator leaves every sketch solved: the ones whose content changed, or that use a
+variable whose value changed, are solved again before the operator returns.
+
+### Version 3 example
+
+```json
+{
+  "schema_version": 3, "name": "bracket",
+  "domain": { "min": 0, "max": 0.1, "cell": 0.001 }, "time": { "steps": 100 },
+  "ids": { "seed": "00000000000c0ffe", "next": 8 },
+  "variables": [ { "id": "1b2f9a0c44d1e7a3", "name": "w", "expression": "30 mm" } ],
+  "sketches": [ {
+    "id": "5d0e3a91c07b2f44", "name": "Sketch1", "plane": "XY",
+    "entities": [
+      { "id": "a1c3e5f7092b4d6f", "name": "P1", "kind": "point", "at": [0, 0] },
+      { "id": "b2d4f6a8103c5e7a", "name": "P2", "kind": "point", "at": [0.03, 0] },
+      { "id": "c3e5a7b9214d6f8b", "name": "L1", "kind": "line",
+        "points": ["a1c3e5f7092b4d6f", "b2d4f6a8103c5e7a"] } ],
+    "constraints": [
+      { "id": "d4f6b8ca325e7a9c", "name": "K1", "kind": "horizontal", "of": ["c3e5a7b9214d6f8b"] },
+      { "id": "e5a7c9db436f8bad", "name": "D1", "kind": "length", "of": ["c3e5a7b9214d6f8b"],
+        "value": "w", "measured": 0.03 } ],
+    "solve": { "status": "under", "dof": 2, "unknowns": 4, "equations": 2, "components": 1,
+               "redundant": [], "conflicting": [],
+               "free": [ { "entity": "a1c3e5f7092b4d6f", "dof": 2 },
+                         { "entity": "b2d4f6a8103c5e7a", "dof": 2 } ] } } ]
 }
 ```
 

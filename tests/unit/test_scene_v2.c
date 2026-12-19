@@ -267,7 +267,7 @@ static void expect_error(const char *from, const char *to, const char *want) {
 }
 
 static void test_errors(void) {
-    expect_error("\"schema_version\":2", "\"schema_version\":3", "unsupported schema_version");
+    expect_error("\"schema_version\":2", "\"schema_version\":4", "unsupported schema_version");
     expect_error("\"heat_capacity\":3600", "\"heat_capacty\":3600", "unknown key 'heat_capacty'");
     expect_error("[273,373]", "[373,273]", "increasing");
     expect_error("[0.5,0.6]", "[0.5]", "same length");

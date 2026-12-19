@@ -6,6 +6,8 @@
 #include "doc/doc.h"
 
 #include "acoustics/acoustics_ops.h"
+#include "cad/design.h"
+#include "cad/sketch_ops.h"
 #include "fluid/fluid_ops.h"
 #include "heat/heat_ops.h"
 #include "struct/struct_ops.h"
@@ -387,9 +389,9 @@ static const HemOperator k_ops[] = {
 #define N_GENERIC ((int)(sizeof k_ops / sizeof k_ops[0]))
 
 typedef const HemOperator *(*OpTable)(int *count);
-static const OpTable k_tables[] = {hem_entity_operators, hem_heat_operators,
+static const OpTable k_tables[] = {hem_entity_operators,    hem_heat_operators,
                                    hem_acoustics_operators, hem_fluid_operators,
-                                   hem_struct_operators};
+                                   hem_struct_operators,    hem_sketch_operators};
 #define N_TABLES ((int)(sizeof k_tables / sizeof k_tables[0]))
 
 int hem_operator_count(void) {
@@ -463,6 +465,11 @@ int hem_operator_run_ctx(const HemOperator *op, cJSON *doc, const cJSON *params,
         /* on a copy: a failure part way leaves the document as it was */
         cJSON *work = cJSON_Duplicate(doc, 1);
         rc = work ? op->exec(work, p, result, err, n) : oerr(err, n, "out of memory");
+        /* the design comes back solved: what the change touched is solved again
+         * (docs/suite/cad.md, "The Sketcher's data") */
+        if (rc == 0) {
+            rc = hem_design_update(doc, work, NULL, result, err, n);
+        }
         if (rc == 0) {
             while (doc->child) {
                 cJSON_Delete(cJSON_DetachItemViaPointer(doc, doc->child));

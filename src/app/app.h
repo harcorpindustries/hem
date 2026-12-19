@@ -3,6 +3,7 @@
 #define HEM_APP_APP_H
 
 #include "app/backdrop.h"
+#include "app/design_ui.h"
 #include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
@@ -346,6 +347,7 @@ typedef struct App {
     int live_callback; /* the frame being drawn is a callback's */
     double t_ui_last;  /* glfwGetTime of the last frame's UI clock */
 
+    HemDesignUi design; /* the Design group, its pages and tools (design_ui.h) */
 } App;
 
 /** Collapsible sections of the Simulation panel (HemPrefs.folded bits). */
@@ -456,6 +458,10 @@ int hem_app_can_rename(const App *app);
 void hem_app_rename_start(App *app);
 /** The name field was left: keep the typed name if it is not empty and not taken. */
 void hem_app_rename_commit(App *app);
+/** Rows of the scene tree, for groups drawn outside panels.c (the Design group): a group
+ *  header (1 while open; `bit` of App.tree_closed) and a selectable row. */
+int hem_panels_tree_group(App *app, int bit, const char *label, int count);
+void hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color);
 /** Rename item `index` of selection kind `sel_kind`. 0, or -1 with `err`. */
 int hem_app_rename(App *app, int sel_kind, int index, const char *name, char *err, size_t err_size);
 /** Change which objects the 3D view shows (a view setting kept in prefs, not in the scene).
@@ -616,7 +622,8 @@ typedef enum HemSel {
     HEM_SEL_FAR_FIELD = 12, /* the far-field box */
     HEM_SEL_BOUNDARY = 13,  /* boundaries and the PML */
     HEM_SEL_SWEEP = 14,     /* the S-parameter sweep */
-    HEM_SEL_WORLD = 15      /* a world page or one of its entries (hem_world_sel) */
+    HEM_SEL_WORLD = 15,     /* a world page or one of its entries (hem_world_sel) */
+    HEM_SEL_DESIGN = 16     /* a design list or item: variable, datum, sketch (hem_design_sel) */
 } HemSel;
 
 /** sel_index of HEM_SEL_WORLD: a page of the World group (HemWorldPage), and its entry

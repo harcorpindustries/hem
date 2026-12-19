@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Sketches, datums and variables in the document (PLAN.md C1.5, docs/suite/cad.md,
+  docs/scene-format.md "Version 3"): the `variables`, `datums` and `sketches` sections, every
+  item, entity and constraint with an id and a name and references stored by id, checked by the
+  loader with messages naming the item. Variables are expressions with units; datums are planes
+  (fixed, offset from a plane, through three points), axes, points and coordinate systems,
+  optionally in a world frame; sketches hold points, lines, arcs, circles, ellipses and splines
+  with geometric constraints and dimensions whose values are expressions, driving or driven.
+  A document with any of them is written with `schema_version` 3; others exactly as before.
+- Design operators (`src/cad/sketch_ops.c`, capability Modelling): `variable.set` / `.remove`,
+  `datum.add` / `.update` / `.remove`, `sketch.create`, `.remove`, `.rename`, `.set_plane`,
+  `.add_entity`, `.add_polyline`, `.add_rectangle`, `.remove_entity`, `.move_point`, `.drag`,
+  `.set_construction`, `.constrain`, `.remove_constraint`, `.set_dimension` and `.solve`, each
+  one undo step. Every operator leaves the document solved: the sketches it changed and those
+  that use a variable whose value changed (through the dependency graph) are solved again; a
+  conflicting constraint is kept with the solve report naming it and the geometry unchanged.
+- [MCP 2026-07-28](docs/standards.md#mcp): `sketch_get` (a sketch with its solve report,
+  constraints with names and values as text, and curves tessellated in the plane and the world)
+  and `design_get` (variables with values, datums with their frames, sketches with their state);
+  the design operators through `op_call` and `batch`.
+- The app: a Design group in the scene tree (Variables, Datums, Sketches), their pages in
+  Properties (expressions with units, the sketch's state in words, Show free points, the
+  constraints and dimensions with conflicting and redundant ones named, the geometry), and the
+  design tools ranked by relevance to the selection, with their parameters in the panel
+  (DESIGN.md, "Sketcher").
+- Tests: `unit.cad_doc` (every operator undoes exactly, a batch is one step, a variable change
+  solves only the sketches that use it, the loader's refusals, versions, examples, `.hem` round
+  trip, MCP), and the design sets and operators in `unit.option_parity` and
+  `unit.operator_parity`; requirements REQ-CAD-001 to REQ-CAD-006.
+
 - 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
   the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
   +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each

@@ -92,6 +92,17 @@ The test approach is in [testing.md](testing.md).
 | REQ-DOC-002 | Undo shall restore the document exactly as it was before the edit, and a batch shall undo as one step. | Phase C0 | T | `unit.history`, `unit.doc` |
 | REQ-DOC-003 | Removing or renaming an entity shall update or remove everything that refers to it. | Phase C0 | T | `unit.entity` |
 
+## Design (CAD)
+
+| ID | Requirement | Source | Verification | Tests |
+| --- | --- | --- | --- | --- |
+| REQ-CAD-001 | Variables, datums, sketches and every sketch entity and constraint shall have an immutable id, references between them shall be stored by id, and renaming a variable shall rename it in every expression that uses it. | Phase C1.5 | T | `unit.cad_doc`, `unit.doc_ids` |
+| REQ-CAD-002 | Every design operator shall leave the document solved and undo exactly as one step (a batch too); a change of a variable shall solve again exactly the sketches that use it. | Phase C1.5 | T | `unit.cad_doc` |
+| REQ-CAD-003 | A sketch whose constraints conflict shall be kept with its solve report naming the conflicting constraints, and its geometry shall stay as it was. | Phase C1.5, C1.4 | T | `unit.cad_doc`, `unit.cad_solver` |
+| REQ-CAD-004 | The loader shall refuse design sections with a bad id, name, kind, reference, expression, dimension or cycle, with a message naming the item. | Phase C1.5 | T | `unit.cad_doc` |
+| REQ-CAD-005 | A document without design sections shall be written exactly as before (schema_version 1 or 2); one with them as schema_version 3, in scene files and `.hem` projects alike. | Phase C1.5 | T | `unit.cad_doc`, `unit.doc_ids` |
+| REQ-CAD-006 | Every design option and operator shall be editable in the app and through MCP alike. | Phase C1.5, C1.7 | T | `unit.option_parity`, `unit.operator_parity` |
+
 ## Project files
 
 | ID | Requirement | Source | Verification | Tests |

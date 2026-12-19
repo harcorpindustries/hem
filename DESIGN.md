@@ -2680,6 +2680,49 @@ modelling tools do, and nothing sits over the scene's top edge but the tabs.
   `gui.smoke_3d_2x`, `gui.smoke_3d_volume_menu` (screenshots); `gui.a11y_3d_*` (the walk
   over the gizmo and the column); `gui.agent_view3d` (MCP).
 
+### Sketcher
+
+`src/app/design_ui.c`, with the document side in `src/cad/` (docs/suite/cad.md, "The app:
+placement of the Sketcher", the owner's approved placement). The Sketcher belongs to the
+**Modelling** capability. Everything it changes is a document operator (`variable.*`,
+`datum.*`, `sketch.*`) run through `hem_inspect_run`, so the app and MCP make the same calls and
+undo the same steps (`unit.operator_parity`, `unit.option_parity`).
+
+- **Scene tree.** A **Design** group after World, with three rows, **Variables**, **Datums** and
+  **Sketches**, each followed by its items: a variable as `width = 30 mm`, a datum with its
+  kind, a sketch with its state in words (`Sketch1 · Fully defined`, `· 2 degrees of freedom`,
+  `· Over-defined: D3 conflicts with K7`). Selecting a list row shows its count and its add
+  buttons (Add variable; Add plane, axis, point or coordinate system; New sketch); selecting
+  an item shows it in Properties.
+- **Properties of a variable**: name (renaming it renames it in every expression), expression
+  with units, description, its value in words (`30 mm`, or the error), the items that use it,
+  and Delete variable (refused while used, with the users named).
+- **Properties of a datum**: name, kind, how it is placed (fixed; offset from a plane; through
+  three or two points) with only the fields that method uses, the base plane and the offset as
+  an expression, the world frame it is placed in, description, Delete datum.
+- **Properties of a sketch**: name, plane (XY, YZ, ZX or a plane datum), its state as a tag in
+  words and colour (text colour when fully defined, the warning tone when redundant, the error
+  tone when conflicting; never colour alone, WCAG 2.2 1.4.1), **Show free points** (lists the
+  free entities and their degrees of freedom), **Constraints and dimensions** (each row:
+  name, kind, what it holds, a dimension's value, and `Conflicting` or `Redundant` in words;
+  picking one opens its value as an expression field with units, Driving, and Delete), and
+  **Geometry** (each entity with its kind, `construction` and `free` in words; picking one opens
+  its name, Construction geometry, its position or radius, and Delete geometry; Shift or
+  Cmd/Ctrl adds to the picks). Then Description, Solve again and Delete sketch.
+- **Expression fields** keep what is typed until Enter or leaving the field, then run the
+  operator; a value the document refuses (an unknown variable, an angle where a length is
+  needed) leaves the document as it was and says why under the page ("Not changed: ...").
+- **Design tools** (under Properties until the left panel's Tools tab lands): every operator
+  of the variable, datum and sketch categories, ranked by relevance to the selection
+  (`hem_operator_relevant`): with geometry picked, one tool per constraint that takes it
+  (two lines: Parallel, Perpendicular, Collinear, Equal, Angle, Distance), added with one
+  click; then the rest under **Other design tools**. Each row shows the tool's name and default
+  key; choosing a tool opens its description and its parameters, drawn from its option set
+  (text, choices, yes / no / default), with **Run** and **Close**. Nothing opens over the view.
+- Every row, field and button is in the Tab order, named for screen readers and at least
+  24 × 24 px (`gui.a11y`).
+
+
 ### Volume
 
 `src/app/volume.c`, `shaders/volume.wgsl`, helpers in `src/io/volume_map.c`. The 3D view can

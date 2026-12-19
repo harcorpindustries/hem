@@ -185,6 +185,9 @@ set(HEM_CORE_SOURCES
   src/cad/sketch.c
   src/cad/solver.c
   src/cad/snap.c
+  src/cad/design.c
+  src/cad/design_options.c
+  src/cad/sketch_ops.c
   src/doc/capability.c
   src/scene/scene_design.c
   src/doc/graph.c
@@ -296,6 +299,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_rigid.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
+  src/mcp/tools_design.c
   src/mcp/tools_validation.c
   src/mcp/resources.c
   src/mcp/prompts.c
@@ -355,6 +359,7 @@ if(HEM_BUILD_APP)
     src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
+    src/app/design_ui.c
     src/app/live_resize.c
     src/app/logbuf.c
     src/app/menu.c

@@ -5,6 +5,7 @@
  */
 #include "doc/doc.h"
 
+#include "cad/sketch_ops.h"
 #include "schema/options.h"
 
 #include <string.h>
@@ -55,10 +56,23 @@ static const HemOperatorInfo k_info[] = {
     {"entity.rename", NULL, NULL, NULL, "Rename object", 0, NULL},
 };
 
+/* The domains' own tables, joined after the rows above. */
+typedef const HemOperatorInfo *(*InfoTable)(int *count);
+static const InfoTable k_info_tables[] = {hem_sketch_operator_info};
+
 const HemOperatorInfo *hem_operator_info(const HemOperator *op) {
     for (size_t i = 0; op && i < sizeof k_info / sizeof k_info[0]; ++i) {
         if (strcmp(k_info[i].name, op->name) == 0) {
             return &k_info[i];
+        }
+    }
+    for (size_t t = 0; op && t < sizeof k_info_tables / sizeof k_info_tables[0]; ++t) {
+        int n = 0;
+        const HemOperatorInfo *rows = k_info_tables[t](&n);
+        for (int i = 0; i < n; ++i) {
+            if (strcmp(rows[i].name, op->name) == 0) {
+                return &rows[i];
+            }
         }
     }
     return NULL;

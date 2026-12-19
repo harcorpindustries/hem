@@ -158,7 +158,15 @@ static const char *k_base =
     "{\"name\":\"rb\",\"kind\":\"rigid\",\"region\":\"r\","
     "\"bodies\":[{\"entity\":\"ob\"}],\"joints\":[{\"kind\":\"ball\",\"body\":\"ob\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
-    "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
+    "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}],"
+    "\"ids\":{\"seed\":\"00000000000c0ffe\",\"next\":20},"
+    "\"variables\":[{\"id\":\"0000000000000a01\",\"name\":\"w\",\"expression\":\"3 mm\"}],"
+    "\"datums\":[{\"id\":\"0000000000000a02\",\"name\":\"D1\",\"kind\":\"plane\"}],"
+    "\"sketches\":[{\"id\":\"0000000000000a03\",\"name\":\"S1\",\"plane\":\"XY\","
+    "\"entities\":[{\"id\":\"0000000000000a04\",\"name\":\"P1\",\"kind\":\"point\","
+    "\"at\":[0,0]},{\"id\":\"0000000000000a05\",\"name\":\"P2\",\"kind\":\"point\","
+    "\"at\":[0.01,0]}],\"constraints\":[{\"id\":\"0000000000000a06\",\"name\":\"K1\","
+    "\"kind\":\"fix\",\"of\":[\"0000000000000a05\"]}]}]}";
 
 /* Where each JSON-kept set's object sits in k_base. A set missing here fails the test: add it
  * (and an entry of it to k_base) with the set. */
@@ -214,6 +222,12 @@ static const struct {
     {"material.mechanical", "materials/m/mechanical"},
     {"material.acoustic", "materials/m/acoustic"},
     {"material.phase_change", "materials/m/phase_change"},
+    {"variable", "variables/w"},
+    {"datum", "datums/D1"},
+    {"sketch", "sketches/S1"},
+    {"sketch.entity", "sketches/S1/entities/P1"},
+    {"sketch.constraint", "sketches/S1/constraints/K1"},
+    {"sketch.solve", "sketches/S1/solve"},
 };
 
 static const char *where_of(const char *set) {

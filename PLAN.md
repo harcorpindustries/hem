@@ -1252,6 +1252,8 @@ Design: [docs/suite/cad.md](docs/suite/cad.md). Geometry is binary64 ([IEEE 754-
 | C1.8 Implicit geometry, stage 1 | Signed-distance primitives, smooth booleans and extrude/revolve of a closed sketch profile as field nodes (CPU reference and GPU), voxelised into simulation regions by the existing code | `unit.cad_sdf`: distances exact for primitives, GPU within binary32 tolerance of the CPU reference, voxelised volume against the analytic volume | C1.5, C0.4 |
 | C1.9 Cross-domain integration | A sketch drives a heat region: profile → field extrude → material → heat module; changing a dimension variable re-evaluates the shape, the region and the run setup; undo restores all of it | `integration.design_heat` in CI | C1.8 |
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-CAD-001, REQ-CAD-002, REQ-CAD-003, REQ-CAD-004, REQ-CAD-005, REQ-CAD-006 (C1.5, C1.7).
+
 Stage 2 (exact B-rep booleans, fillets and chamfers with persistent names) and stage 3 (healing imported geometry) follow C1 as their own items, before and alongside Phase C2.
 
 ### Phase C2—CAD: parametric part modelling
