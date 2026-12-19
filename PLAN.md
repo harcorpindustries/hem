@@ -30,7 +30,10 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
 - **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), optimised by use (12e), Apple Silicon speed (12f), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
-- **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
+- **Design suite (Part C)**: Phases C1–C15 (CAD, electronics, harnesses (C5b), components and
+  supply chain (C5c), 3D content creation, rendering, animation, VFX, compositing, assets,
+  collaboration, release and requirements (C14b), sharing and access (C14c), algorithmic and
+  computational design (C15)).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
 - **Plugin platform (Part F)**: Phases F1–F2 (stable SDK for third-party developers, safety, distribution, tooling).
@@ -303,6 +306,11 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 - **Fluid–structure interaction** (later): immersed boundary with LBM.
 - Nonlinear materials (plasticity), fracture: later, via MPM (Phase 6).
 - **Large structures and superstructures**: beams, shells and cables at building, bridge, tower, dam, ship, aircraft and space-station scale (structural elements on top of the voxel solver, sparse/AMR grids from Phase 9), wind and seismic loading from the fluid and elastic-wave modules, buckling, modal and fatigue analysis, construction sequencing.
+- **Simulation in the design**: a part or assembly from Part C is a structural scene with no
+  export; mates and fasteners become connections automatically (bonded, contact with friction,
+  bolted with pre-load, pinned, sliding); parts can be marked rigid to save time; results include
+  safety factor against the material's yield and fatigue limits, probes, and a results table
+  across configurations and versions that runs in the background (Phase 12b item 7).
 - Validation: cantilever deflection (beam theory), Lamb's problem ([Lamb 1904](docs/standards.md#lamb-problem)), plate modes, thermal expansion of a bar, rigid pendulum/projectile.
 - Standards followed: [ASME V&V 10-2019](docs/standards.md#vv-10) (with ASME V&V 10.1-2012 as the worked example) and the [NAFEMS benchmarks](docs/standards.md#nafems); for any medical-device use, [ASME V&V 40-2018](docs/standards.md#vv-40).
 
@@ -613,9 +621,11 @@ The 3D view's navigation, as the user approved it for v1.13:
   grid and every view keep X, Y and Z right-handed.
 
 Later, each as its own step: move, rotate and scale handles with snapping; a measure tool
-(distance and angle); fly and walk navigation for the world layer (Phase 7). Not planned: pie
-menus and dense shortcut schemes, since they are hard to discover and hard to use with a
-keyboard or a screen reader.
+(distance and angle); fly and walk navigation for the world layer (Phase 7). Pie menus come
+only as an **optional** mode, off by default (owner decision, 2026-12-19): every pie item is
+also in the normal menus, the command search and on the keyboard, and the pie menus themselves
+are keyboard-navigable and named for screen readers. Dense shortcut schemes stay not planned,
+since they are hard to discover and hard to use with a keyboard or a screen reader.
 
 Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as each item is built.
 
@@ -639,6 +649,8 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
    probe traces, spectra) move into chart panels that dock beside the view, several at once.
 3. **Workspaces.** Model, Simulate and Results first, then the Phase C0 set (Design, Electronics,
    Animate and the rest); each is a saved layout of the same panels, and users can save their own.
+   Workspaces are layout presets, never modes, and only those of the project's capabilities
+   are offered (Phase 12g).
 4. **Docking and split views.** Any panel to any edge, split viewports (3D beside a slice beside a
    chart), layouts saved per workspace, glass over the view as today. The top header is glass
    as well, with the view running under it.
@@ -677,7 +689,14 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
 9. **Smaller things that add up.** Unit-aware fields everywhere ("3 mm", "2.4 GHz", "25 °C");
    a visible undo history; the command palette also finds objects, settings and help pages; a
    "?" on every setting (Phase 14b); a Simple/Advanced switch that hides expert options until
-   wanted.
+   wanted. A quick-favourites menu each person fills, operator search by name, fully
+   customisable keymaps saved per person, and an optional keymap that follows common industry
+   conventions.
+
+   **Pie menus** as an **optional** mode, off by default (owner decision, Phase 12.1), with
+   accessible alternatives always present: every pie item is also in the normal menus, the
+   command search and on the keyboard, and the pie menus themselves are keyboard-navigable and
+   named for screen readers.
 10. **Charts and probes to explore.** Every chart (probe traces, S-parameters, spectra,
     far-field plots) zooms with scroll or pinch, pans by dragging, box-zooms with a modifier and
     resets on double-click; hover shows exact values with units; clicks drop markers, and two
@@ -971,6 +990,51 @@ memory, and the finer grid is what improves accuracy.
 
 Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as each item is built.
 
+## Phase 12g—One tool: capabilities, tools panel and project home
+
+The owner approved this direction on 2026-12-19 (the **Unified**, **ProjectHome**,
+**ModelTools** and **Capabilities** mock-ups). DESIGN.md "One tool, not a bundle" holds the
+rules; this phase breaks them into pull requests. It is how "One universal tool" above looks
+to a person: one tool that shows only what a project uses, not a bundle of programs. It
+follows ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) and ISO 9241-112
+([ISO 9241-112:2025](docs/standards.md#iso-9241-112)) for the interaction and the presentation,
+the human-centred process of ISO 9241-210 ([ISO 9241-210:2019](docs/standards.md#iso-9241-210))
+(moderated sessions before the minor release that ships it), [WCAG 2.2](docs/standards.md#wcag)
+level AA, and serves interaction capability in ISO/IEC 25010:2023. Project words follow
+ISO 21502 ([ISO 21502:2020](docs/standards.md#iso-21502)).
+
+Every item is local first: it works on one machine, offline, with no account, for one person
+and the local agent over MCP ([MCP 2026-07-28](docs/standards.md#mcp)). What needs a network or
+an account is in Phase 15, "Networked and account features (last)".
+
+Each item is one pull request with UI and MCP parity, DESIGN.md and docs updated, a CHANGELOG
+entry, the gui-smoke screenshots and the accessibility walk. Requirement IDs go into
+[docs/requirements.md](docs/requirements.md) with their tests when each item is built; the test
+names below are the planned ones.
+
+| Item | Content | Acceptance tests | Base |
+| --- | --- | --- | --- |
+| 12g.1 Capabilities in the document | A capability registry (Modelling, Electronics, Drawings, Project management, one per physics module, World, Generate, Content; a module or plugin registers its own); the project's set as a document option; one operator `capability.set` (one undo step) used by the app, templates and MCP; every operator, panel, tab, menu item, inspector section, library section and health check names its capability; old projects open with the capabilities their contents use, so nothing disappears | `unit.capabilities`: turning a capability off and on gives a byte-identical document, undo restores the set, `.hem` round trip, every operator names a known capability; `unit.option_parity` and `unit.operator_parity` cover the operator; `gui.capabilities_mcp`: the set changed through MCP shows in the app in the same frame and the reverse | Phase C0 items C0.1 and C0.2 |
+| 12g.2 No trace when off | Menus, context menus, the command list, side-panel tabs, tree groups, inspector sections, library sections, view types, health checks and shortcut hints are filtered by the capabilities that are on | `gui.capability_off`: for each capability in turn, off: no node of it in `app_ui_tree`, no menu or context-menu item, no tab, no drawn label (`hem_ui_audit_text`); on again: all back; screenshots of a heat-only project | 12g.1 |
+| 12g.3 Search finds what is off | The command search lists tools of capabilities that are off, dimmed, with "Turn on Electronics to use this" (the capability's name); choosing it turns the capability on (one undo step) and starts the tool | `gui.search_disabled_tool`: type a tool's name with its capability off, it is listed with the hint, Enter turns it on and opens the tool; `gui.a11y` names the row and its hint | 12g.2 |
+| 12g.4 Capabilities page, suggestions and new projects | The project home's Capabilities page (groups, a toggle and one line each, Apply a template, Ask the agent); suggestions from detectors each capability registers, one-click **Turn on** and **Not now**, never automatic, a dismissal kept per project; File > New project: "What are you making?" with templates (each listing its capabilities) or a description while an agent is linked | `unit.capability_suggest`: a detector suggests, nothing turns on by itself, a dismissed suggestion stays dismissed until its reason changes; `gui.new_project`: a template sets its capabilities; `gui.a11y_capabilities` walk; screenshots at 1x, 2x and the narrow window | 12g.1 |
+| 12g.5 Side panel tabs | The left panel becomes tabs: Project (today's Scene tree grown into the outliner, Phase 12b item 1), Tools, Library, and Tasks while project management is on; each tab shown only with content | `gui.side_tabs`: tabs follow the capabilities, Tab order tabs then content (WCAG 2.2 2.4.3), the tab kept in `prefs.txt`; screenshots | 12g.2, Phase 12b item 1 |
+| 12g.6 The Tools tab | Context sections from operator metadata (each operator names the selection kinds it applies to): create with nothing selected; sketch tools and constraints; face tools; routing for a net; edit and sculpt for a mesh; physics, boundaries and probes for a region; each row with name, one-line description and shortcut; Your recent (this session, and over time only with the opt-in records of Phase 12e item 5), Favourites (pinned, in the prefs), All tools grouped and folded; a picked tool's settings open in the panel from the option schema, with its preview in the view, OK and Cancel; never a dialog over the model | `unit.tools_context`: selection kind to tool list for every kind; `unit.keymap_clash`: no shortcut clash within a context; `gui.tools_panel`: through `app_ui_act`, pick a face, pick a tool, its settings show in the panel and no sheet opens over the view, Esc cancels with the document unchanged; `gui.a11y` over every row | 12g.5, C0.1 |
+| 12g.7 Nothing over the view but the content | The working area draws only the navigation gizmo with its view column (Phase 12.1), the selection pill, the corner label and a lens's colour bar; today's field header and hint line move into the view's header and the status bar | `gui.view_clear`: every control and label drawn over a view is one of the allowed four, in every view type and at 75 % to 200 %; `gui.a11y_3d_*` unchanged; screenshots | 12g.5, Phase 12.1 |
+| 12g.8 Layouts, split views and cross-probing | Workspaces as layout presets from **Layout** in the top bar (presets follow the capabilities; the person's own saved by name); split views of any editors, each with a header naming its editor and what it shows; one selection across every view and window (the selection service of C0.5), with the inspector saying where the selection is shown | `unit.layout_presets`: a preset changes no document data; `gui.split_views`: two editors side by side, each with its own camera; `gui.cross_probe`: select in one view, highlighted in every other and in the inspector, through the app and MCP | 12g.7, C0.5, Phase 12b item 4 |
+| 12g.9 Simulation as a lens; one inspector | A result shown over design views as a lens with its colour bar and value at the pointer, chosen in the view's header; a requirement's verdict beside the value in words; the right panel as the one inspector with sections (shape, electrical, material, physics, results, requirement, task, comments) | `gui.lens`: a heat result on the 3D view, colour bar and readout present, the description for screen readers names the lens; `unit.inspector_sections`: sections follow the aspects and the capabilities | 12g.8, Phase 12b items 1 and 2 |
+| 12g.10 One search | ⌘K (Ctrl+K) and the top bar's search field find commands, tools, objects, nets, variables, results, settings, help pages and people (the authors in the project's history), grouped by kind | `unit.search_index`: every kind indexed, ranking stable, 20 most used commands within 3 typed characters (DESIGN.md usability goal); `gui.palette_kinds` | 12g.3 |
+| 12g.11 One health list | **Health** in the top bar with its count; one list of every check (sketches, rules, requirements, out-of-date simulations, drawing checks, pre-run checks) from providers each capability registers; Go to and a fix per row | `unit.health`: providers follow the capabilities, counts match; `gui.health_goto`: Go to selects the object and shows it in a view | 12g.2, Phase 12b item 5 |
+| 12g.12 Project home and tasks | Project home: status cards, milestones, task board (To do, Doing, In review, Done), activity, watching; tasks as document entities with owner, date and milestone, linked by stable id to design objects (selecting a task selects them), assignable to the agent, which works and reports through MCP; notifications on this machine | `unit.tasks`: links survive rename and undo, a task's objects resolve; `gui.project_home` screenshots and a11y walk; `gui.agent_task`: a task assigned to the agent is picked up through MCP and its changes are labelled "Agent" and undoable | 12g.4, C0.3 |
+| 12g.13 Requirements as live checks | Requirements in the document that name a result and a limit, re-checked when the design or its simulation changes, shown on the cards, the inspector, the health list and beside the value in views (ISO/IEC/IEEE 29148) | `unit.requirement_check`: pass, fail and out of date on a fixture as a variable changes; `gui.requirement_lens`: a failing limit shows its words beside the value | 12g.9, 12g.11 |
+| 12g.14 Branches, reviews, releases and changes, local | Branches of the project from the operation history (C0.2), compare (parameters, geometry overlay, netlists) and merge; reviews, releases, change requests and change orders as local records with where-used (Phase C14 and the release, change and requirements management that follows it); templates for project kinds | `unit.branch_merge`: three-way merge of operations, conflicts listed; `unit.where_used`; `gui.compare` screenshots | 12g.12, C0.2, C0.3 |
+| 12g.15 Pie menus (optional) | Pie menus as an optional mode, off by default (owner decision, 2026-12-19), every item also in the menus, the search and on the keyboard; keyboard-navigable and named for screen readers | `gui.pie_menu`: off by default, on through Settings and MCP, Tab and arrows reach every item; `gui.a11y` | 12g.6 |
+| 12g.16 Cross-domain integration | One project through the whole path | `integration.one_tool`: a template sets Modelling, Electronics, Heat and Project management; a processor selected on the board is selected in 3D; the heat lens shows its temperature; its requirement fails; a task is assigned to the agent through MCP, which changes a variable; the requirement passes; Electronics off leaves no trace (as 12g.2) and on again gives the board back unchanged | 12g.1 to 12g.13 |
+
+Order: 12g.1 to 12g.3 first (they make "everything earns its place" true and are cheap), with
+Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; then 12g.4,
+12g.8 to 12g.11; then 12g.12 to 12g.14 and 12g.16; 12g.15 when the Tools tab exists.
+
 ## Phase 13—Automation, scripting, optimisation
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
@@ -989,6 +1053,14 @@ Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as eac
 - **The whole interface for agents** (v1.8.0): the app's accessibility tree, the one screen readers get, served on the agent link as `app_ui_tree` and the subscribable resource `hem://ui/tree` (stable ids, filters, bounded answers, changes since a revision; REQ-MCP-004), with `app_ui_act` acting on any control through the screen reader's own action path (REQ-MCP-005); only on the app's link, with secrets never returned (REQ-SEC-003).
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny—recommended).
 - **Optimisation & inverse design**: parameter sweeps, gradient-free optimisers (Nelder–Mead, CMA-ES), then **adjoint methods** (adjoint FDTD for EM inverse design, adjoint heat/flow) for gradient-based shape/topology optimisation.
+- **Design of experiments**: full and fractional factorial, central composite, Latin hypercube,
+  Sobol and Halton sequences ([ISO 3534-3](docs/standards.md#iso-3534-3)).
+- **Multi-objective optimisation** (NSGA-II class, [Deb et al. 2002](docs/standards.md#nsga-ii))
+  with Pareto fronts, **Bayesian optimisation** for expensive runs, and robust and
+  reliability-based design using the UQ below.
+- **Design-space explorer**: every sweep, DOE or optimisation as a table with parallel-coordinate
+  plots, scatter matrices, sensitivity ranking (Sobol indices) and the Pareto front; any row
+  opens the design and its results (Phase 12b item 7).
 - Uncertainty quantification: Monte Carlo/Latin hypercube over material and geometry tolerances.
 - Plugin SDK: see Part F (stable C ABI, every plugin feature exposed in the app and through MCP).
 
@@ -1072,6 +1144,27 @@ HEM becomes the place where things are **designed, built, animated and simulated
 
 Every feature below follows the ground rules: editable in the app **and** through MCP (generated from the same option schema and operator registry, Phase C0), validated where it has a correct answer, documented, and kept in DESIGN.md's theme.
 
+**Breadth target.** In each area of Part C, HEM offers at least what the leading cloud
+parametric CAD tools, the leading PCB design tools with their cloud collaboration platforms,
+the leading open 3D content creation suites and the leading computational-design tools
+offer. The parity checklist is kept in `docs/parity.md`, one line per capability with the phase
+that delivers it. A CI check fails when a line has no phase.
+
+Beyond that target, because HEM's solvers share the design's document:
+
+- **Physics while designing**: an interactive-speed preview (Phase 1 "two speeds") of the chosen
+  physics updates as geometry, parts or routes are edited, with the accurate run one click away.
+- **EMC pre-compliance**: radiated and conducted emissions of a board or product computed with
+  HEM's EM solvers and compared with limit lines ([CISPR 32](docs/standards.md#cispr-32),
+  [FCC Part 15](docs/standards.md#fcc-15)), with immunity set-ups from the
+  [IEC 61000-4](docs/standards.md#iec-61000-4) series.
+- **Simulation-aware layout**: placement and routing scored live by board temperature and EMI
+  from the solvers.
+- **Digital twins**: a released design linked to measured data from the real product (sensor
+  logs, thermal images; Phase C13b), with the model calibrated against it and deviations shown.
+- **Cost and carbon**: estimated cost per process and a cradle-to-gate carbon footprint from
+  materials, mass and processes ([ISO 14067](docs/standards.md#iso-14067)).
+
 ### Phase C0—Document model, operators and workspaces (foundation for the whole tool)
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-DOC-001, REQ-DOC-002, REQ-DOC-003.
@@ -1081,7 +1174,7 @@ Every feature below follows the ground rules: editable in the app **and** throug
 - **Undo/redo** over the whole document (operator-based, with memory-bounded history), autosave, crash recovery.
 - **Dependency graph**: parametric features, modifiers, constraints, drivers, node trees and simulations re-evaluate incrementally on the GPU/CPU when inputs change.
 - **Project file**: one container (chunked, compressed, versioned, checksummed—the checkpoint format from Phase 1.8) with embedded or linked assets; incremental saves; linked libraries across files.
-- **Workspaces** in the app: Model (CAD), Mesh & Sculpt, Texture & Shade, Schematic, Board (PCB), Rig & Animate, Render, Compose & Edit (video), Simulate, World, Results—each a saved layout of editors over the same document, all multi-window capable.
+- **Workspaces** in the app: Model (CAD), Mesh & Sculpt, Texture & Shade, Schematic, Board (PCB), Rig & Animate, Render, Compose & Edit (video), Simulate, World, Results—each a saved layout of editors over the same document, all multi-window capable; picked from **Layout** in the top bar as layout presets, never modes, and offered only for the project's capabilities (Phase 12g items 12g.1 and 12g.8). The **operator registry** above also records each operator's capability and the selection kinds it applies to, which drives the Tools tab, the menus and the command search (Phase 12g items 12g.2, 12g.3 and 12g.6).
 - **Editors** (panels usable in any workspace or window): 3D viewport, 2D sketch view, outliner/scene tree, properties/inspector, node editor (shading, geometry, compositing, simulation graphs), timeline, dope sheet, graph editor, NLA, UV editor, image/texture editor, schematic editor, board editor, library browser, asset browser, spreadsheet (attribute data), console, text/script editor, file browser, info/log, 2D drawing canvas, sequencer, movie-clip tracker, preferences.
 - **Selection, snapping and transforms** shared by all editors: pivot modes, orientations (global/local/normal/view/custom), precision input with units and expressions, snapping to grid/vertex/edge/face/centre/perpendicular/tangent/increment, measure tools.
 
@@ -1103,6 +1196,17 @@ The design note is [docs/suite/cad.md](docs/suite/cad.md). The C0 base shipped i
 - **Geometry kernel in C** (staged, because this is the largest piece of the suite): robust predicates (exact/adaptive arithmetic), curves (lines, arcs, conics, splines, NURBS), surfaces (planes, quadrics, tori, NURBS, offsets, sweeps, lofts), topology (B-rep: solids, shells, faces, loops, edges, vertices), tessellation for display and simulation, tolerant modelling. Stage 1: mesh + SDF + NURBS; stage 2: exact B-rep booleans and fillets; stage 3: healing imported geometry.
 - **Sketcher**: lines, polylines, arcs, circles, ellipses, splines, slots, polygons, text, construction geometry, offsets, trims/extends, mirrors, patterns; **geometric constraints** (coincident, parallel, perpendicular, tangent, concentric, equal, symmetric, horizontal/vertical, fix, midpoint, curvature continuity) and **dimensional constraints** with expressions and variables; a GPU/CPU constraint solver with diagnosis of under/over-constrained sketches.
 - Reference geometry: planes, axes, points, coordinate systems.
+- **More sketch tools**: Bézier curves with split, trim, degree raising and lowering; projecting
+  model edges, intersection curves and silhouettes into a sketch (kept associative); pierce and
+  normal constraints; live constraint inference while drawing (horizontal, tangent, coincident and
+  others proposed and shown before they are added); G2 and G3 transitions between sketch curves.
+- **3D curves and frames**: helix and spiral; 3D fit spline through points; bridging curve
+  (G0–G3); composite, projected, offset, intersection and isoparametric curves; control-point
+  editing of any curve; points and curves from CSV tables. **Mate connectors**: named coordinate
+  frames on parts (at a vertex, the centre of a face or edge, or offset from another mate
+  connector) that features, patterns, transforms and assembly mates attach to.
+- **Routing curves**: a 3D path through points with a bend radius per corner and an optional set
+  total length, for pipes, tubes, wires and cables (used by Phase C3 routing and Phase C5b).
 
 #### C1 breakdown (started 2026-12-19)
 
@@ -1131,6 +1235,26 @@ Stage 2 (exact B-rep booleans, fillets and chamfers with persistent names) and s
 - Weldments/frames: structural profiles along sketches, trims, gussets, cut lists.
 - Mould tools: parting lines/surfaces, core/cavity, draft analysis.
 - Mass properties, interference/clearance checks, section views, measurement.
+- **More features**: enclose (fill a volume bounded by surfaces); transform as a history feature
+  (move, rotate, scale, copy, by mate connector); copy and paste of features between part documents
+  and documents with their references remapped; mesh bodies used directly in features (booleans,
+  splits and offsets between imported meshes and B-rep bodies).
+- **Sheet metal, complete**: convert a solid, faces or a sketch into sheet metal; lofted sheet
+  metal between two profiles; corner treatments (open, closed, overlap, butt, custom relief
+  shapes), rip and joint (rip or bend) editing; a live flat pattern shown beside the folded model
+  and a sheet-metal table (each bend with angle, radius, K-factor and order) that edits both;
+  bend allowance from K-factor, tables or DIN 6935 ([DIN 6935](docs/standards.md#din-6935)).
+- **Freeform**: control-point editing of curves and surfaces; subdivision-surface modelling that
+  converts to exact B-rep (G2 except at extraordinary points); surfaces fitted to meshes and point
+  clouds for reverse engineering, with a deviation map; deviation, minimum-radius and
+  wall-thickness analyses.
+- **Variables, derived parts and links**: variables measured from geometry (a length, an angle,
+  a mass) that drive other features; shared variable documents that many part documents and
+  assemblies reference, themselves configurable; derived parts (bring parts, sketches, variables
+  and mate connectors from another part document, at a chosen version and configuration);
+  every link pinned to a version, with "update available" shown and one-click update or compare.
+- **Materials per configuration and per variable**, persistent centre of mass shown in parts and
+  drawings.
 
 ### Phase C3—CAD: assemblies, drawings and manufacturing
 
@@ -1139,6 +1263,32 @@ Stage 2 (exact B-rep booleans, fillets and chamfers with persistent names) and s
 - **Tolerancing**: tolerance stack-up analysis (worst case, RSS, Monte Carlo—reusing Phase 13 UQ).
 - **Manufacturing (CAM)**: 2.5/3/5-axis milling toolpaths (facing, pocketing, contour, adaptive clearing, drilling, finishing), turning, laser/plasma/waterjet cutting, tool libraries, simulation of material removal (voxel/SDF), G-code post-processors; **3D printing**: slicing for FDM, resin (SLA/DLP), powder (SLS/MJF) and multi-material printers; supports (tree, linear, organic), infill and lattice structures (gyroid, TPMS, graded), adaptive layers, non-planar paths, printer and material profiles, print-time and cost estimates, print simulation (thermal warping and residual stress from Phases 2 and 5), export (G-code, 3MF). **Stencils**: solder-paste stencils generated from the PCB paste layer (Phase C5) with aperture reduction rules, spray/paint and lettering stencils from 2D designs with automatic bridges, laser-cut and 3D-printed stencil output.
 - **Import/export**: STEP (AP203/214/242), IGES, STL, 3MF, OBJ, DXF/DWG (DXF first), Parasolid/ACIS where specs allow, glTF, USD; PMI (product manufacturing information) where the format carries it.
+- **Mates, complete**: mates by degrees of freedom (fastened, revolute, slider, cylindrical,
+  planar, pin-slot, ball, parallel, tangent, width/centring) built on mate connectors, alongside
+  the geometric mates already listed; group, fix and insert-and-mate; replicate (one instance
+  placed on every matching hole or face); patterns of instances driven by part patterns, and
+  assembly mirror; flexible sub-assemblies; replace instance and update to a newer version.
+- **Named positions** (stored mate values) and configured positions, kinematic animation of mates
+  without dynamics, and display states (isolate, hide, transparency per instance).
+- **Standard content in holes**: fasteners chosen and sized from the hole they go into (thread,
+  length from the stack, washer and nut) to ISO and ASME fastener standards
+  ([ISO 4762](docs/standards.md#iso-4762), [ASME B18](docs/standards.md#asme-b18)).
+- **Pipe and tube routing**: routes on routing curves with fittings, flanges, elbows and reducers
+  from pipe-size tables ([ASME B36.10](docs/standards.md#asme-b36-10)), bend tables for bent
+  tube, cut lists and spool drawings; design checks to the chosen piping code
+  ([ASME B31.3](docs/standards.md#asme-b31-3)); the fluid inside is a Phase 4 domain directly.
+- **CAM, complete**: setups with stock, fixtures and work-holding; machine models with their
+  kinematics and limits, and full machine simulation (tool, holder, spindle, fixtures, collisions,
+  over-travel) beside the voxel stock simulation; tool data per ISO 13399
+  ([ISO 13399](docs/standards.md#iso-13399)); G-code per ISO 6983
+  ([ISO 6983](docs/standards.md#iso-6983)) and STEP-NC export
+  ([ISO 10303-238](docs/standards.md#step-nc)); manufacturability checks for machined, moulded,
+  cast and sheet-metal parts (tool access, minimum radii, wall thickness, undercuts, bend reliefs)
+  with a cost estimate per process.
+- **More import/export**: JT ([ISO 14306](docs/standards.md#jt)); the open NURBS exchange format
+  used by freeform modellers; import of native files from the major commercial CAD systems
+  through optional converter processes kept outside the core (the Phase 10 rule), with a
+  conversion report; drawings of configurations as configuration tables (Phase C3b).
 
 ### Phase C3b—Engineering drawings and blueprints
 
@@ -1156,6 +1306,11 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Checking and release**: drawing checker against the chosen standard (missing dimensions, over-dimensioning, unattached annotations, outdated views), compare drawing revisions (overlay diff), sign-off/approval workflow, release states and watermarks.
 - **Output**: print and plot (scales, paper, plot styles, tiling for large sheets), PDF (vector, layered, with 3D PDF where open specs allow), DXF/DWG-class export, SVG, high-resolution images; model-based definition (PMI on the 3D model itself, STEP AP242 with semantic PMI) for paperless manufacturing.
 - Every view, dimension, annotation and table is an operator/property, so drawings can be created and edited through MCP too (for example, an agent can produce a fully dimensioned drawing from a part).
+- **Assisted drawing creation**: views, dimensions and notes proposed from the model's features
+  and its semantic PMI ([ASME Y14.41](docs/standards.md#asme-y14-41),
+  [ISO 16792](docs/standards.md#iso-16792)), checked against the chosen standard, and accepted or
+  edited by the person or an agent; configuration tables (one table that lists every variant's
+  values).
 
 ### Phase C4—Electronics: schematics and circuit simulation
 
@@ -1164,6 +1319,24 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Circuit simulation**: SPICE-class analog simulator in C (DC operating point, DC sweep, AC, transient, noise, Monte Carlo, temperature sweeps) with standard device models (R, L, C, sources, diodes, BJTs, MOSFETs incl. BSIM-class models, transmission lines, controlled sources, behavioural sources); digital logic simulation (event-driven, Verilog subset) and mixed-signal; **S-parameter blocks from HEM's EM solver** inside the circuit (a board trace or antenna simulated in 3D becomes a circuit element).
 - RF tools: Smith chart, matching-network synthesis, filter design (lumped and distributed), transmission-line calculators, link budgets.
 - Power: power-tree, regulator/thermal checks.
+- **Schematic, complete**: signal harnesses (named bundles of mixed signals through the
+  hierarchy); alternate symbol views (for example IEEE/IEC graphic styles per
+  [IEEE 315](docs/standards.md#ieee-315) and [IEC 60617](docs/standards.md#iec-60617));
+  **multichannel design** (one sheet used N times with designator schemes, and the matching
+  rooms and placement replicated on the board); reusable circuit blocks and snippets with
+  where-used and update; directives that carry net classes, differential pairs and rule
+  parameters from the schematic to the board; board-level and positional annotation with
+  back-annotation; schematic PDF with net and part bookmarks.
+- **Simulation, complete**: pole-zero, transfer function, sensitivity, worst-case and parameter
+  sweeps; a fast piecewise-linear mode for switching power supplies with periodic operating
+  point and small-signal AC of the switching circuit; reading vendor models written in the common
+  SPICE dialects (with a compatibility report per model); compact and behavioural models in
+  Verilog-A and VHDL-AMS ([Accellera Verilog-AMS](docs/standards.md#verilog-ams),
+  [IEEE 1076.1](docs/standards.md#vhdl-ams)); digital in Verilog/SystemVerilog subsets
+  ([IEEE 1800](docs/standards.md#systemverilog)); a measurement and probe dashboard on the
+  Phase 12b charts.
+- **IBIS and IBIS-AMI** driver and receiver models ([IBIS](docs/standards.md#ibis), the line that
+  began as ANSI/EIA-656) in the circuit and SI tools.
 
 ### Phase C5—Electronics: PCB layout and verification
 
@@ -1172,6 +1345,87 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Analysis with HEM's own solvers** (the reason this belongs here): impedance and crosstalk (2D field solver + 3D FDTD), signal integrity (eye diagrams, S-parameters of nets and connectors), power integrity (PDN impedance, IR drop via DC solver), EMI/EMC radiation (FDTD of the whole board in its enclosure), antenna design on board, **thermal** (Phase 2: component power → board temperature), **mechanical** (Phase 5: warpage, vibration), drop tests.
 - **Outputs**: Gerber X2/X3, Excellon drill, ODB++, IPC-2581, IPC-D-356 netlists, pick-and-place, BOM, assembly drawings, fabrication drawings, 3D board export (STEP) to the CAD side of the same document (enclosure fit checks live).
 - IC/chip-level layout (polygons, DRC/LVS on simple processes) and FPGA flows are listed as later packs.
+- **Stack-up, complete**: a dielectric library with frequency-dependent permittivity and loss
+  (wideband Debye / Djordjevic–Sarkar) and copper roughness (Huray), impedance profiles
+  (single-ended, differential, coplanar) that set the trace width per layer while routing, at
+  least 128 signal layers, rigid-flex with several sub-stacks, bending lines and 3D fold and
+  unfold, HDI build-ups with stacked and staggered microvias, via protection and fill types
+  ([IPC-4761](docs/standards.md#ipc-4761)), and design to
+  [IPC-2221](docs/standards.md#ipc-2221), [IPC-2222](docs/standards.md#ipc-2222),
+  [IPC-2223](docs/standards.md#ipc-2223) (flex) and [IPC-2226](docs/standards.md#ipc-2226) (HDI)
+  with fabrication classes from [IPC-6012](docs/standards.md#ipc-6012) and
+  [IPC-6013](docs/standards.md#ipc-6013).
+- **Placement and routing, complete**: pin, part and gate swapping with back-annotation; unions
+  and reusable placed blocks; assisted placement (clusters from the schematic, thermal- and
+  SI-aware scoring from the Phase 2 and EM solvers); any-angle routing; glossing and retrace
+  (clean-up of existing routes); multi-trace bus routing; **signal paths across series parts**
+  (length and delay matched from driver to receiver through resistors, capacitors and branches);
+  delay-based tuning in picoseconds from the stack-up's propagation speed; BGA fan-out and escape
+  routing; net ties; split planes; a pour manager (order, names, repour).
+- **Rules, complete**: a rule query language (scopes by net, class, layer, object type, region
+  and any parameter) with priorities; reusable rule sets; a constraint spreadsheet showing every
+  rule with minimum, maximum and preferred values; 3D clearance between objects on different
+  layers; **engineering change orders**: schematic and board compared and synchronised both ways
+  with a reviewed change list.
+- **More technologies**: printed electronics (printed conductive and dielectric layers);
+  chip-on-board with wire bonds in 3D and their clearances; panelisation (arrays, rails,
+  fiducials, tooling holes, V-score and tab routing); test points with a manager, coverage report
+  and flying-probe/bed-of-nails outputs ([IPC-D-356](docs/standards.md#ipc-d-356)); FPGA and
+  ASIC pin assignment synchronised with the board.
+- **Power and signal integrity, complete**: trace and via current capacity and temperature rise
+  ([IPC-2152](docs/standards.md#ipc-2152)), decoupling-capacitor selection and placement
+  optimisation against a target PDN impedance, channel compliance with standard eye masks for
+  memory and serial links ([JEDEC JESD79](docs/standards.md#jedec-ddr) and the published serial-link
+  specifications), component junction temperatures from the Phase 2 board thermal with package
+  models per [JEDEC JESD51](docs/standards.md#jedec-jesd51).
+- **Outputs, complete**: Gerber per the latest Gerber Layer Format Specification
+  ([Gerber](docs/standards.md#gerber)) with X2 attributes and X3 component data; ODB++
+  ([ODB++](docs/standards.md#odbpp)) and [IPC-2581](docs/standards.md#ipc-2581) with a choice of
+  what is exported (protecting design data); one-click **output release**: every output in one
+  checked, versioned package (Phase C14b); a CAM viewer that imports Gerber, drill, ODB++ and
+  IPC-2581 and compares them with the design; netlists in common formats; STEP AP242 and AP210
+  ([ISO 10303-242](docs/standards.md#step), [ISO 10303-210](docs/standards.md#step-ap210));
+  incremental board/enclosure exchange with external mechanical tools through IDX
+  ([ProSTEP iViP EDMD](docs/standards.md#idx)); land patterns per
+  [IPC-7352](docs/standards.md#ipc-7352); assembly to [IPC-A-610](docs/standards.md#ipc-a-610).
+- **Multi-board, complete**: connectivity checked across connectors, cables and harnesses
+  (pin-to-pin, swapped pins, missing nets), and the multi-board system as one Phase 2/4 thermal
+  and Phase 0 EM scene.
+
+### Phase C5b—Wire harness and cable design
+
+- **Wiring diagrams** linked to the schematics of every board in the system: connectors, pins,
+  wires (gauge, colour, insulation), splices, shields, twisted pairs, cables.
+- **3D harness** on routing curves (Phase C1) through the assembly: bundles with diameters from
+  their wires, minimum bend radii, clips and grommets, lengths with service loops.
+- **Harness layout drawing (formboard)** generated from the 3D harness: flattened bundles,
+  connector views, connection tables split across pages, labels, harness BOM and cut lists
+  (Phase C3b).
+- Electrical checks: voltage drop and wire current capacity, and temperature rise in a bundle
+  from Phase 2; EMC coupling between wires from the EM solvers.
+- Standards: workmanship to [IPC/WHMA-A-620](docs/standards.md#ipc-whma-a-620), aerospace wiring
+  to [SAE AS50881](docs/standards.md#sae-as50881), harness data exchange through KBL/VEC
+  ([VDA 4964 / VDA 4968](docs/standards.md#vda-kbl-vec)).
+
+### Phase C5c—Components, libraries and supply chain
+
+- **Managed component library**: each component (symbol, footprint, 3D model, simulation model,
+  thermal and mechanical properties, parameters) has revisions and lifecycle states (new, in
+  design, released, not recommended, obsolete), templates, where-used across every design, and
+  part requests routed to librarians (Phase C14b workflows).
+- **Footprint generator** for every standard package family to
+  [IPC-7352](docs/standards.md#ipc-7352) density levels (most, nominal, least), with pad trimming,
+  moulded packages and courtyard rules; a padstack editor (per-layer pads, thermals, masks and
+  paste, via-in-pad).
+- **Parametric part search** over manufacturer catalogues (specifications, datasheets, models)
+  through optional data providers configured by the user; live price, stock, lifecycle and risk;
+  approved alternates per part; several providers merged.
+- **BOM management**: the BOM is live data (quantities by variant, alternates, prices at build
+  quantity, stock and lead-time risks, cost roll-up), checked before release, and the same BOM is
+  used by the mechanical side (Phase C3); materials declarations per
+  [IPC-1752](docs/standards.md#ipc-1752).
+- Database libraries linked to a company's own part databases, library health checks, and
+  import of libraries and complete designs from other ECAD formats with a conversion report.
 
 ### Phase C6—3D content: polygon modelling and procedural geometry
 
@@ -1180,11 +1434,25 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Curves and surfaces for art**: Bézier and NURBS curves, bevelled/extruded curves, text objects with fonts, metaballs, point clouds, volumes (OpenVDB-style sparse grids reused from Phase 9).
 - **Geometry nodes**: a procedural node system for modelling, scattering, instancing, attribute processing, simulation zones (connected to the physics modules), field evaluation on GPU.
 - Instances and collections, linked duplicates, attributes on any element (spreadsheet editor to inspect them).
+- Full selection tool set (more/less, linked, similar, loops, rings, shortest path, by
+  attribute, by trait); edge and vertex slide, shrink/fatten, push/pull, to sphere, shear,
+  randomise, smooth vertices; mesh analysis overlays (thickness, intersections, distortion,
+  sharp edges, overhangs) with 3D-print checks ([ISO/ASTM 52910](docs/standards.md#iso-astm-52910)).
+- Remaining modifiers: hook, laplacian deform, warp, wave, corrective smooth, explode, particle
+  instance, UV project, UV warp, vertex-weight edit/mix/proximity, build, mask, edge split, volume
+  to mesh; modifiers built as node groups and shared as assets.
+- Geometry-node zones (simulation, repeat, for-each), bundles, lists, closures and menu switches;
+  **node tools** (operators built from nodes, run in edit and sculpt modes).
+- Volume files in the open sparse-volume format ([OpenVDB](docs/standards.md#openvdb)), import
+  and export.
+- Speakers (positioned sound sources played through the Phase 3 acoustics or the mixer).
 
 ### Phase C7—3D content: sculpting
 
 - Brushes: draw, clay, clay strips, inflate, blob, crease, smooth, flatten, fill, scrape, pinch, grab, snake hook, thumb, nudge, rotate, elastic deform, pose, boundary, cloth (simulated), layer, mask, draw face sets, multiplane scrape, displacement eraser/smear, paint (vertex colour)—each with falloff curves, stroke methods (space, dots, drag-dot, line, curve, anchored), spacing, stabiliser, pressure/tilt support for tablets, symmetry (radial and mirrored), dyntopo (dynamic topology), multiresolution levels, voxel remesh, masking/face sets/auto-masking, alphas/stencils, custom brush assets.
 - GPU sculpt engine for millions of polygons; undo per stroke.
+- Sculpt filters (mesh, cloth, colour), hide/trim/project tools (box, lasso, line, polyline) and
+  expand masks and face sets.
 
 ### Phase C8—3D content: UVs, texturing and materials
 
@@ -1192,6 +1460,9 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Texture painting**: paint on the model and in 2D, layers with blend modes and masks, brushes shared with sculpting, stencils, clone/smear/soften, projection painting, baking (normal, AO, curvature, position, thickness, cavity, displacement, lightmaps, from high-poly to low-poly with cages), procedural textures (noise, Voronoi, wave, gradient, brick, checker, musgrave/fractal), smart materials and generators driven by mesh curvature/AO.
 - **Materials**: physically based shading (metal/roughness, specular, clearcoat, sheen, transmission with dispersion, subsurface scattering, emission, thin film, anisotropy, volume absorption/scattering) in a **shader node editor**; material layers; the same material carries **physical properties** for HEM's solvers (Phase 1.5) so the render look and the simulated physics come from one asset.
 - Image editor: layers, adjustments, colour management (ACES/OCIO-style transforms, display transforms), HDR/EXR support.
+- Shaders written in the open shading language ([OSL](docs/standards.md#osl)); light-path,
+  ray-portal, bevel, AO, AOV-output and raycast nodes; true displacement with adaptive
+  subdivision; line-style rendering for non-photorealistic outlines.
 
 ### Phase C9—Rendering
 
@@ -1200,6 +1471,10 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Physically based camera and sensor** shared with optics (Phase 8d): lenses with real aberrations if wanted, exposure, ISO, shutter, white balance.
 - Lights: point, spot, area (rect/disk/mesh), sun/sky (physical sky from the environment layer, any planet), HDRI, IES profiles, emissive meshes.
 - Batch rendering, render farm through the job runner (Phase 9), render queue in the app.
+- Path guiding, shadow catcher, light and shadow linking, null-scattering volumes, a texture cache
+  for scenes with very many textures; light probes and irradiance
+  ([ISO 80000-7:2019](docs/standards.md#radiation-quantities)) volumes with light baking for the
+  real-time renderer; panoramic (equirectangular, fisheye) and stereo cameras for batch renders.
 
 ### Phase C10—Rigging and animation
 
@@ -1207,17 +1482,22 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Animation**: keyframes on **any property** (because every property is in the option schema—including simulation parameters, environments and EM sources), timeline, dope sheet, graph editor (Bézier/linear/constant, handles, F-curve modifiers: noise, cycles, envelope), non-linear animation (actions, strips, blending), motion paths, onion skinning, pose library, auto-keying, keying sets, retiming, baking.
 - **Character tools**: motion capture import (BVH, FBX-style skeletons), retargeting, walk-cycle helpers, crowd basics (instanced agents with simple behaviours).
 - Camera animation, camera rigs (crane, dolly, follow path), shot management.
+- Curved (B-spline) bones and bone collections; animation layers (several layered actions
+  blended per property).
 
 ### Phase C11—Simulation for animation and VFX (reusing the world engine)
 
 - The same physics modules, in "art direction" mode with controllable parameters and caches: rigid bodies, soft bodies, **cloth** (with self-collision), **hair/fur** (grooming tools: comb, cut, length, clump, guides, children, dynamics), particles (emitters, forces, collisions), **liquids** (free-surface fluids, Phase 4), **smoke and fire** (Phase 4 + Phase 8 combustion), destruction/fracture (MPM/rigid fracture, Phase 6), force fields (wind, vortex, turbulence, magnetic, gravity from the environment), ocean surfaces.
 - Caching to disk (per frame, streamed), cache editing/retiming, simulation nodes in geometry nodes.
+- Dynamic paint (surfaces that record contact: wetness, ripples, displacement).
 
 ### Phase C12—Compositing, video editing, 2D and motion tracking
 
 - **Compositor**: node-based, GPU: colour correction, keying (chroma/luminance/difference), mattes, blurs, glare, lens distortion, defocus from depth, denoise, render-pass compositing, masks, file and render inputs, viewer/split views, outputs.
 - **Video sequence editor** (the basics here; Phase E3 grows it into a professional editor): tracks/channels, cuts, transitions, effects, speed changes, colour grading, titles/text, audio tracks with waveform, mixing, scopes (waveform, vectorscope, histogram), proxies, export (image sequences; video via royalty-free codecs such as AV1/VP9 with optional encoders).
 - **2D drawing and animation in 3D space**: stroke-based drawing with layers, frames, onion skin, fills, modifiers and effects.
+- Line art (contours and creases from 3D as editable strokes), stroke fill with holes, stroke
+  interpolation and sequences, vertex paint on strokes.
 - **Motion tracking**: 2D feature tracking, camera solving (match-moving), planar tracking, object tracking, masks from tracks, lens undistortion; used to put rendered or simulated objects into filmed footage.
 - **2D vector design and layout**: paths and shapes with booleans, gradients and patterns, typography, artboards and pages, export SVG/PDF/PNG; used for drawings, panels, labels, silkscreen art and presentation sheets.
 - **Audio**: import, playback, scrubbing, sync with the timeline; acoustics module (Phase 3) can auralise a scene into the soundtrack.
@@ -1227,6 +1507,14 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - Asset browser: local and shared libraries of materials, parts, footprints, symbols, brushes, rigs, environments, node groups, HDRIs; tags, search, previews generated in CI-style batch jobs; drag-and-drop into any document.
 - Standard parts: fasteners, bearings, profiles, electronic components (with symbol + footprint + 3D model + physical properties).
 - Interchange (3D; for 2D, vector and image formats see C13b): glTF 2.0, USD (layers, variants, references), FBX-class skeleton/animation import, Alembic-class caches, OBJ/MTL, PLY, STL/3MF, STEP/IGES, DXF/SVG, image formats (PNG, JPEG, EXR, HDR, TIFF), audio (WAV, FLAC), all import/export operators exposed through MCP with the same limits discipline.
+- **Online asset libraries**: libraries hosted on a server (the user's own or a shared one),
+  browsed in the app and downloaded on demand, with versions and licences shown.
+- **Library overrides**: a linked asset (character, part, rig) can be overridden locally in one
+  document while still receiving updates from its source; relative paths, pack and unpack of
+  resources.
+- Export as well as import for every interchange format: glTF, USD
+  ([OpenUSD](docs/standards.md#openusd)) with export hooks, FBX-class, OBJ, Alembic, STL, PLY, X3D
+  ([ISO/IEC 19775](docs/standards.md#x3d)), BVH, SVG and PDF.
 
 ### Phase C13b—2D, vector and image import and use everywhere
 
@@ -1247,14 +1535,130 @@ HEM opens and uses 2D content as a first-class input to every part of the tool, 
 
 ### Phase C14—Collaboration, versioning and extensibility
 
-- Multi-user editing of one document (operation-based sync over the same operator registry), presence and selection of collaborators, comments/markups pinned to geometry, review mode.
-- Version history and branching of designs (built on the project container), diff of documents (geometry, parameters, netlists), design approvals.
+- **Real-time multi-user editing** of one document (operation-based sync over the operator
+  registry, so every edit by a person or an agent is one operation), presence, **follow mode**
+  (watch another person's view and selection live), comments and mark-ups pinned to geometry,
+  nets, frames or table cells, @mentions, and tasks with assignee, due date and status.
+- **History, versions, branches and merge**: every change recorded automatically and restorable;
+  named immutable versions; branches of a whole document; **merge** of one branch into another
+  with a three-way merge over the operation log (features, sketches, mates, schematic objects,
+  board objects, nodes, keyframes) and a visual conflict view where each conflict is resolved by
+  choosing or editing; visual compare of any two versions (geometry overlay, parameter table,
+  schematic and board diff, BOM diff, image diff of renders); history kept compact (Phase 11b).
+- **Design reviews**: a review is a set of versions, checklists and comments with reviewers and
+  a sign-off; open review items block a release when the workflow says so (Phase C14b).
 - Scripting (embedded Lua + Python over the C SDK), macros recorded from operators, custom panels from scripts, add-ons/plugins (C + WGSL modules, sandboxed), custom node types, custom brushes/materials/parts.
 - Localisation and accessibility: translatable UI strings, keyboard-only use, screen-reader labels where the platform allows, colour-blind-safe palettes inside the theme.
 
+### Phase C14b—Release, change and requirements management
+
+- **Release management**: part and document numbers (schemes set per company), revision schemes,
+  release candidates checked automatically (drawings up to date, DRC clean, outputs generated,
+  open reviews closed), approvals, released and obsolete states, watermarks; configuration
+  management per [ISO 10007](docs/standards.md#iso-10007) and
+  [EIA-649](docs/standards.md#eia-649).
+- **Workflows** set by each team: release, change request, change order, part request, review;
+  states, transitions, approvers and required fields, shown as a diagram and editable in the app
+  and through MCP.
+- **Change management**: change requests and change orders that list the affected items,
+  versions before and after, impact (where-used) and approvals.
+- **Requirements**: requirements written in the document or imported
+  ([ReqIF](docs/standards.md#reqif), CSV, documents with assisted extraction), linked to any
+  object (a part, a net, a simulation result, a test), with status; **requirements verified by
+  simulation**: a requirement can name a result ("junction temperature ≤ 105 °C at 40 °C
+  ambient", "S11 ≤ −10 dB from 2.4 to 2.5 GHz") and HEM re-checks it whenever the design changes,
+  following ISO/IEC/IEEE 29148 ([ISO/IEC/IEEE 29148:2018](docs/standards.md#iso-29148)).
+- **Projects, search and where-used**: projects, folders and labels; search across every
+  document a person can open (names, properties, part numbers, nets, text in drawings);
+  where-used for any part, component, material or asset.
+- **Release packages for manufacturing**: a release is shared with a supplier as a package
+  (drawings, models, board outputs, BOM, notes), with their questions and comments kept on it.
+
+### Phase C14c—Sharing, access from anywhere, identity and integrations
+
+- **Sharing and permissions**: per document and project: view, comment, export, copy, edit,
+  link-share with expiry, teams, companies and guests; roles set by administrators.
+- **HEM in a browser**: a viewer (Phase 12c item 2) that grows into full editing on the same
+  engine interface: models, drawings, schematics, boards, BOMs and results can be viewed,
+  measured, marked up and commented on with nothing installed.
+- **Phones and tablets**: viewing, measuring, mark-up, comments, review and approvals, AR view of
+  a part at real size, touch and pen (Phase 12c item 3).
+- **Local first, sync when online**: HEM keeps working without a network; changes sync when
+  connected, through the same operation log as multi-user editing; documents can stay entirely
+  on the user's own machines or servers.
+- **Identity and audit**: single sign-on ([SAML 2.0](docs/standards.md#saml),
+  [OpenID Connect](docs/standards.md#oidc)), user provisioning ([SCIM 2.0](docs/standards.md#scim)),
+  an audit log of who did what and when, usage analytics for administrators, data-residency and
+  export-control settings for regulated work; security managed per
+  [ISO/IEC 27001](docs/standards.md#iso-27001).
+- **Web API and integrations**: an HTTP API ([OpenAPI 3.2](docs/standards.md#openapi)) with
+  OAuth 2.0 ([RFC 6749](docs/standards.md#oauth2)) and webhooks, generated from the operator
+  registry like MCP (one parity rule for both); connectors to PLM, ERP, issue trackers and chat
+  tools as plugins (Part F), using [OSLC](docs/standards.md#oslc) where the other side supports it.
+- **Release channels**: stable and early-access channels so new features can be tried before
+  they are the default.
+
+### Phase C15—Algorithmic and computational design
+
+Design by rules, code, fields and optimisation, on the same document, graph and solvers as
+everything else.
+
+- **Visual programming for CAD**: the one node system (Phase C0) gains CAD nodes: sketches,
+  features, B-rep queries, mate connectors, parts and assemblies as node inputs and outputs;
+  number sliders, lists and nested data trees, galleries of variants; a node graph can output a
+  feature in the feature tree that regenerates with it.
+- **Custom features in code**: a feature language (on the embedded scripting of Phase C14) whose
+  features appear in the feature tree with their own dialogs, previews, manipulators and
+  editing logic, regenerate like built-in features, and are versioned and shared as documents;
+  custom part properties, custom tables and custom analyses; the built-in features themselves are
+  written the same way where practical, and their source is readable.
+- **Code-first CAD**: a whole part or assembly written as a script (text, diffable, in version
+  control), round-tripping with the interactive model; **notebooks** that keep parameters, code,
+  geometry, results and notes together.
+- **Implicit and field-driven modelling**: signed-distance bodies (Phase 10) with smooth
+  booleans, offsets, shells and blends that never fail; **fields** from formulas, images, distances,
+  curvature, or any simulation result (stress, temperature, flow speed, field strength) driving
+  thickness, offsets, lattice density, cell size and material grading; exact conversion between
+  implicit, mesh, SubD and B-rep with stated tolerances.
+- **Lattices**: beam lattices from unit cells (cubic, BCC, FCC, octet, Kelvin and others),
+  conformal lattices that follow curved volumes, stochastic (Voronoi) lattices, TPMS sheets and
+  networks (gyroid, Schwarz P and D, diamond) with graded thickness; exported through the
+  3MF beam-lattice and volumetric extensions ([3MF](docs/standards.md#3mf)); homogenised
+  lattice properties computed with the Phase 5 and Phase 2 solvers so a lattice region can be
+  simulated as a material.
+- **Topology optimisation, complete**: density and level-set methods on the adjoint solvers of
+  Phase 13 ([Bendsøe and Sigmund 2003](docs/standards.md#topology-optimisation)), several load
+  cases, any physics (structural, thermal, flow, EM, acoustic) and couplings; manufacturing
+  constraints (additive overhang angle, minimum member size, symmetry, extrusion and milling
+  directions, cast draft); results rebuilt as smooth editable SubD or B-rep bodies with their
+  deviation shown; design for additive manufacturing per
+  [ISO/ASTM 52910](docs/standards.md#iso-astm-52910) and
+  [ISO/ASTM 52911](docs/standards.md#iso-astm-52911).
+- **Generative design**: from preserved regions, obstacles, loads and goals, many outcomes across
+  materials and processes are produced on the GPU and shown in a gallery to filter, compare and
+  turn into parts.
+- **CAD-parameter sensitivities**: gradients of any result with respect to sketch dimensions and
+  feature parameters (adjoint shape derivatives mapped to parameters), shown on the model and
+  used by gradient-based optimisers.
+- **Pattern and form generators**: Voronoi and Delaunay patterns, circle and sphere packing,
+  tilings, attractor-driven patterns, panelling of freeform surfaces, L-systems, growth and
+  reaction-diffusion forms; each a node.
+- **Design rules**: rules written by a team ("wall ≥ 1.2 mm", "no trace within 0.5 mm of the
+  enclosure", "every hole has a callout") checked live across CAD, board and drawing, with fixes
+  offered.
+- **Generation through agents**: text, sketches or images to a parametric model built from real
+  features and constraints through MCP operators, so the result is editable and every step is in
+  the undo history (Phase 12c item 7).
+- Validation: classic topology-optimisation benchmarks (MBB beam, cantilever) against published
+  compliance values; lattice homogenised moduli against analytic and published values; round trip
+  of code-first models.
+
 ### Later packs (listed so nothing is forgotten)
 
-Architecture/BIM (walls, floors, roofs, stairs, IFC exchange), cable and wire-harness design, enclosure and plastic-part design helpers, IC/chip layout (DRC/LVS), FPGA flows, firmware/embedded co-simulation with the circuit simulator, product rendering configurators, game-ready export (LODs, lightmaps, collision meshes), VR/AR review.
+Architecture/BIM (walls, floors, roofs, stairs, IFC exchange), enclosure and plastic-part design
+helpers, IC/chip layout (DRC/LVS), FPGA synthesis flows, firmware/embedded co-simulation with
+the circuit simulator, product rendering configurators, game-ready export (LODs, lightmaps,
+collision meshes), VR/AR review. (Cable and harness design moved to Phase C5b.)
 
 ### MCP for the whole suite (no rate limits)
 
@@ -1387,6 +1791,35 @@ Parallel tracks (the user's choice is to keep Part C a parallel track; track B s
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 builds on the module and operator interfaces (versioned for plugins since 1.6); F2 follows once third parties use it |
+
+### Networked and account features (last)
+
+Owner decision, 2026-12-19: HEM is local first. Everything works on one machine, offline, with
+no account, and every feature that needs a network or an account is scheduled **last**, after
+all the local features. Project management, tasks, requirements, branches, compare and merge,
+reviews (as local records), releases and change management are built first in local form, for
+one person and the local agent over MCP (Phase 12g, and the local parts of Phase C14 and of
+the release, change and requirements management and the sharing and access phases that follow
+it).
+
+Built last, in this order of need:
+
+- cloud storage and sync of projects (local first, sync when online);
+- real-time multi-user editing, presence and follow mode;
+- sharing, permissions and share links;
+- accounts, sign-in, single sign-on, user provisioning and the audit log;
+- notifications to other people (mentions, assignments, review requests);
+- the web API and webhooks;
+- PLM, ERP and issue-tracker connectors;
+- access from a browser, phones and tablets;
+- live supply-chain data (price, stock, lifecycle) for components;
+- online asset libraries (Phase C13).
+
+These are the networked items of Phase C14 and of the sharing and access phase after it; they
+belong here, not to the release of their phase. The local data model is built so they can be
+added later without breaking files: stable ids for every item (Phase C0 item C0.3) and one
+operation-based history (C0.2), which sync and merge build on. No local feature may need any of
+them, and no UI asks for an account or a network for local work (DESIGN.md, principle 8).
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
 

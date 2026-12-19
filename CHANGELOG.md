@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sockets (number, vector, curve, sketch, body, mesh, field, list), re-running only the nodes
   that changed and what depends on them. Tested by `unit.graph`.
 
+### Fixed
+
+- Focus on the working area: leaving it always shows the panels again. In 1.12.0, anything
+  that saved the preferences while the mode was on (changing the 3D volume, a splitter, the
+  interface size, ...) wrote the hidden panels to `prefs.txt`, so the next launch started
+  with every panel hidden and the mode off; the maximise button then went in and out of the
+  mode with nothing to bring back, and only View > Reset layout showed the panels. Now
+  `prefs.txt` keeps the panels' states from before the mode, and leaving the mode opens the
+  panels when every one was hidden (which also mends a `prefs.txt` already written so).
+  Opening a project while in the mode now takes the project's panels as they are saved.
+- Cmd/Ctrl shortcuts (Cmd/Ctrl+Shift+F, Cmd/Ctrl+K, ...), the function keys (F1, Shift+F10,
+  F11) and the Menu key did nothing while the pointer rested over a panel, the view or a
+  button (on macOS too: the system menu bar hands its shortcuts to the same handler), so
+  Cmd/Ctrl+Shift+F could not leave the mode with the pointer still on the button; they now
+  work wherever the pointer is. Plain keys still act only away from the controls.
+
 ### Security
 
 - Mesh paths in scene files and projects are confined to the document's own folder
