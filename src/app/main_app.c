@@ -42,6 +42,7 @@
 #include <cJSON.h>
 #include <math.h>
 #include <stdarg.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,12 +56,13 @@ typedef struct AppArgs {
     const char *timeline_shot; /* --timeline-shot FILE: the timeline row and colour bar, close */
     const char *scene;         /* scene file to open */
     int width, height;
-    int view3d;         /* start in the 3D view (1) or the Photons view (2) */
-    int plane;          /* --plane: slice normal 0..2 + 1, 0 = the default */
-    const char *tour;   /* examples directory for the scripted tour */
-    const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
-    int start;          /* open the start screen even with a scene or in smoke mode */
-    int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
+    int view3d;               /* start in the 3D view (1) or the Photons view (2) */
+    const char *capabilities; /* --capabilities: all, none or a comma-separated list of ids */
+    int plane;                /* --plane: slice normal 0..2 + 1, 0 = the default */
+    const char *tour;         /* examples directory for the scripted tour */
+    const char *record;       /* MP4 path: pipe every frame to ffmpeg at 30 fps */
+    int start;                /* open the start screen even with a scene or in smoke mode */
+    int open_mode;            /* a project given: 0 open, 1 resume, 2 replay */
     int offer_recovery; /* scripted runs too look for work to recover (shown, never changed) */
     int dialog_default; /* smoke mode: answer the mesh files dialog with Enter (its default) */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
@@ -156,7 +158,10 @@ static void usage(void) {
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
         "                        as the system settings of these names, for this run\n"
         "  --view 3d|photons|sound|flow|structures  start in the 3D, Photons, Sound, Flow or\n"
-        "                        Structures view (sound, flow, structures: the world runs)\n"
+        "                        Structures view (sound, flow, structures: the world runs);\n"
+        "                        its capability is turned on if it is off\n"
+        "  --capabilities all|none|ID,...  set the project's capabilities at the start, as\n"
+        "                        File > Capabilities does (physics.heat, modelling, ...)\n"
         "  --start               open the start screen (examples, recent files)\n"
         "  --welcome-time S      the start screen's background as it is S s in\n"
         "  --welcome-motion      its background moves without the window's focus (CI)\n"
@@ -285,6 +290,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->tour = argv[++i];
         } else if (strcmp(s, "--record") == 0 && i + 1 < argc) {
             a->record = argv[++i];
+        } else if (strcmp(s, "--capabilities") == 0 && i + 1 < argc) {
+            a->capabilities = argv[++i];
         } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
             ++i;
             a->view3d = strcmp(argv[i], "3d") == 0           ? 1
@@ -4686,6 +4693,22 @@ static char *agent_state(App *app) {
     }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
+    {
+        /* the project's capabilities that are on, as the app shows them this frame */
+        hem_app_caps_refresh(app);
+        cJSON *caps = cJSON_AddArrayToObject(o, "capabilities");
+        for (int i = 0; i < hem_capability_count(); ++i) {
+            if (hem_app_cap_on(app, hem_capability_at(i)->id)) {
+                cJSON_AddItemToArray(caps, cJSON_CreateString(hem_capability_at(i)->id));
+            }
+        }
+        cJSON *views = cJSON_AddArrayToObject(v, "available");
+        for (int m = 0; m < N_VIEW_NAMES; ++m) {
+            if (hem_app_cap_on(app, hem_view_mode_capability(m))) {
+                cJSON_AddItemToArray(views, cJSON_CreateString(k_view_names[m]));
+            }
+        }
+    }
     if (sim->has_setup) {
         const double cell[3] = {sim->setup.dx, sim->setup.dy, sim->setup.dz};
         cJSON_AddNumberToObject(v, "position_m",
@@ -4802,6 +4825,86 @@ static int agent_meshes(const cJSON *req) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "allow_outside_meshes"))
                ? HEM_MESHES_ALLOW
                : HEM_MESHES_REFUSE;
+}
+
+/* app_control search: the command search (Help > Find a command, Cmd/Ctrl+K) over MCP. Every
+ * command whose words match `query`, those of capabilities that are off too, each with the
+ * hint the search shows ("Turn on Fluids to use this"); with `run` (an index into them) the
+ * command runs as choosing it does: a capability that is off is turned on first (one undo
+ * step). */
+static int control_search(App *app, const cJSON *req, char **answer, char *err, size_t n) {
+    static HemCommand all[512];
+    const char *query = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "query"));
+    const int n_all = hem_menu_commands_all(app, all, 512);
+    int idx[512], m = 0;
+    for (int pass = 0; pass < 2; ++pass) { /* those that can run first, as the search lists */
+        for (int i = 0; i < n_all; ++i) {
+            if ((all[i].off[0] != 0) != pass) {
+                continue;
+            }
+            int ok = 1;
+            char words[96];
+            snprintf(words, sizeof words, "%s", query ? query : "");
+            for (char *w = strtok(words, " "); w && ok; w = strtok(NULL, " ")) {
+                int found = 0;
+                for (const char *t = all[i].path; *t && !found; ++t) {
+                    size_t k = 0;
+                    while (w[k] && t[k] &&
+                           tolower((unsigned char)t[k]) == tolower((unsigned char)w[k])) {
+                        ++k;
+                    }
+                    found = w[k] == '\0';
+                }
+                ok = found;
+            }
+            if (ok) {
+                idx[m++] = i;
+            }
+        }
+    }
+    const cJSON *run = cJSON_GetObjectItemCaseSensitive(req, "run");
+    if (cJSON_IsNumber(run)) {
+        const int k = (int)run->valuedouble;
+        if (k < 0 || k >= m) {
+            snprintf(err, n, "run: no match %d (%d match)", k, m);
+            return -1;
+        }
+        const HemCommand cmd = all[idx[k]];
+        if (app->sheet == HEM_SHEET_PALETTE) {
+            app->sheet = HEM_SHEET_NONE; /* as choosing a row closes the search */
+        }
+        if (!cmd.enabled && !cmd.off[0]) {
+            snprintf(err, n, "'%s' cannot run now", cmd.path);
+            return -1;
+        }
+        if (cmd.off[0]) {
+            return hem_menu_run_off(app, &cmd);
+        }
+        hem_menu_run(app, &cmd);
+        return 0;
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(o, "matches");
+    for (int k = 0; k < m; ++k) {
+        const HemCommand *c = &all[idx[k]];
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "path", c->path);
+        if (c->key[0]) {
+            cJSON_AddStringToObject(r, "key", c->key);
+        }
+        cJSON_AddBoolToObject(r, "enabled", c->enabled);
+        if (c->off[0]) {
+            const HemCapability *cap = hem_capability_find(c->off);
+            char hint[96];
+            snprintf(hint, sizeof hint, "Turn on %s to use this", cap ? cap->title : c->off);
+            cJSON_AddStringToObject(r, "capability_off", c->off);
+            cJSON_AddStringToObject(r, "hint", hint);
+        }
+        cJSON_AddItemToArray(arr, r);
+    }
+    *answer = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return 0;
 }
 
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
@@ -5355,15 +5458,27 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         } else {
             apply_edits(app); /* like the agent's other edits: applied, one undo step */
         }
+    } else if (strcmp(a, "search") == 0) {
+        rc = control_search(app, req, &answer, err, err_size);
     } else if (strcmp(a, "view") == 0) {
         const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "mode"));
         const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
         const char *comp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "component"));
         const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
         for (int i = 0; mode && i < N_VIEW_NAMES; ++i) {
-            if (strcmp(mode, k_view_names[i]) == 0) {
-                app->w->view_mode = i;
+            if (strcmp(mode, k_view_names[i]) != 0) {
+                continue;
             }
+            const char *cap = hem_view_mode_capability(i);
+            if (!hem_app_cap_on(app, cap)) {
+                const HemCapability *c = hem_capability_find(cap);
+                snprintf(err, err_size,
+                         "the %s view belongs to %s, which is turned off in this project: turn it "
+                         "on with op_call project.capability.set {capability: \"%s\", on: true}",
+                         mode, c ? c->title : cap, cap);
+                return -1;
+            }
+            app->w->view_mode = i;
         }
         if (mode &&
             (strcmp(mode, "sound") == 0 || strcmp(mode, "flow") == 0 ||
@@ -8368,6 +8483,30 @@ static int resize_test_parse(const char *spec) {
     return g_rt.n > 0 ? 0 : -1;
 }
 
+/* --capabilities all|none|id,...: the project's set at the start, through the same operator as
+ * File > Capabilities (one undo step per capability that changes). */
+static void start_capabilities(App *app, const char *spec) {
+    hem_app_caps_refresh(app);
+    for (int i = 1; i < hem_capability_count(); ++i) {
+        const char *id = hem_capability_at(i)->id;
+        int want = strcmp(spec, "all") == 0;
+        if (strcmp(spec, "all") != 0 && strcmp(spec, "none") != 0) {
+            const size_t n = strlen(id);
+            for (const char *p = spec; *p;) {
+                const char *e = strchr(p, ',');
+                const size_t len = e ? (size_t)(e - p) : strlen(p);
+                want |= len == n && strncmp(p, id, n) == 0;
+                p += len + (e ? 1 : 0);
+            }
+        }
+        char err[256];
+        if (want != hem_app_cap_on(app, id) &&
+            hem_app_set_capability(app, id, want, err, sizeof err) != 0) {
+            HEM_WARN("--capabilities: %s", err);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
@@ -8580,12 +8719,22 @@ int main(int argc, char **argv) {
     if (args.start || (!args.scene && !scripted && app.prefs.show_start)) {
         hem_start_show(&app);
     }
+    if (args.capabilities && app.sim.has_scene) {
+        start_capabilities(&app, args.capabilities);
+    }
     if (args.view3d) {
-        app.w->view_mode = args.view3d == 5   ? 7
-                           : args.view3d == 4 ? 6
-                           : args.view3d == 3 ? 5
-                           : args.view3d == 2 ? 4
-                                              : 3;
+        const int mode = args.view3d == 5   ? 7
+                         : args.view3d == 4 ? 6
+                         : args.view3d == 3 ? 5
+                         : args.view3d == 2 ? 4
+                                            : 3;
+        /* asking for a view asks for its capability, as choosing it in the search does */
+        const char *cap = hem_view_mode_capability(mode);
+        char err[256];
+        if (!hem_app_cap_on(&app, cap) && hem_app_set_capability(&app, cap, 1, err, sizeof err)) {
+            HEM_WARN("--view: %s", err);
+        }
+        app.w->view_mode = mode;
     }
     if (args.plane) {
         app.w->view.axis = args.plane - 1;
@@ -9475,6 +9624,7 @@ done:
         hem_gpu_wait_idle(&app.gpu);
     }
     hem_history_free(&app.hist);
+    free(app.caps_src);
     hem_sim_destroy(&app.sim);
     hem_volume_destroy(&app.volume);
     hem_view3d_destroy(&app.w->v3d);

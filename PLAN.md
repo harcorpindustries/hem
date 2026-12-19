@@ -1059,7 +1059,7 @@ names below are the planned ones.
 | 12g.15 Pie menus (optional) | Pie menus as an optional mode, off by default (owner decision, 2026-12-19), every item also in the menus, the search and on the keyboard; keyboard-navigable and named for screen readers | `gui.pie_menu`: off by default, on through Settings and MCP, Tab and arrows reach every item; `gui.a11y` | 12g.6 |
 | 12g.16 Cross-domain integration | One project through the whole path | `integration.one_tool`: a template sets Modelling, Electronics, Heat and Project management; a processor selected on the board is selected in 3D; the heat lens shows its temperature; its requirement fails; a task is assigned to the agent through MCP, which changes a variable; the requirement passes; Electronics off leaves no trace (as 12g.2) and on again gives the board back unchanged | 12g.1 to 12g.13 |
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-011.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-011, REQ-UI-012.
 
 Order: 12g.1 to 12g.3 first (they make "everything earns its place" true and are cheap), with
 Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; then 12g.4,

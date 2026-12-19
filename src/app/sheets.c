@@ -392,16 +392,27 @@ static const char *last_part(const char *path) {
     return name;
 }
 
+/* A row that can be chosen: a command that can run, or one of a capability that is off (it
+ * turns the capability on, then runs if it can). */
+static int can_pick(const HemCommand *c) {
+    return c->enabled || c->off[0];
+}
+
 static void palette_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     static HemCommand all[PALETTE_MAX];
     static int shown[PALETTE_MAX];
     static char last_query[96] = "\x01";
-    const int n_all = hem_menu_commands(app, all, PALETTE_MAX);
+    /* every command, those of capabilities that are off as well: they are listed dimmed with
+     * "Turn on X to use this", and choosing one turns X on and runs it (DESIGN.md "One tool,
+     * not a bundle", rule A.5); they come after the ones that can run */
+    const int n_all = hem_menu_commands_all(app, all, PALETTE_MAX);
     int n = 0;
-    for (int i = 0; i < n_all; ++i) {
-        if (matches(all[i].path, app->palette_query)) {
-            shown[n++] = i;
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < n_all; ++i) {
+            if ((all[i].off[0] != 0) == pass && matches(all[i].path, app->palette_query)) {
+                shown[n++] = i;
+            }
         }
     }
     if (strcmp(last_query, app->palette_query) != 0) {
@@ -409,7 +420,7 @@ static void palette_sheet(App *app) {
         snprintf(last_query, sizeof last_query, "%s", app->palette_query);
         app->palette_hot = -1;
         for (int i = 0; i < n && app->palette_hot < 0; ++i) {
-            if (all[shown[i]].enabled) {
+            if (can_pick(&all[shown[i]])) {
                 app->palette_hot = i;
             }
         }
@@ -423,7 +434,7 @@ static void palette_sheet(App *app) {
         /* the arrow keys: the next match that can run, below (2) or above (3) */
         const int dir = app->palette_run == 2 ? 1 : -1;
         for (int i = app->palette_hot + dir; i >= 0 && i < n; i += dir) {
-            if (all[shown[i]].enabled) {
+            if (can_pick(&all[shown[i]])) {
                 app->palette_hot = i;
                 break;
             }
@@ -490,14 +501,27 @@ static void palette_sheet(App *app) {
         const HemCommand *cmd = &all[shown[i]];
         const struct nk_rect r = nk_rect(list.x, y, list.w, row);
         const int hover = over && nk_input_is_mouse_hovering_rect(in, r);
-        if (hover && moved && cmd->enabled) {
+        const int pick = can_pick(cmd);
+        char hint[96] = "";
+        if (cmd->off[0]) {
+            const HemCapability *cap = hem_capability_find(cmd->off);
+            snprintf(hint, sizeof hint, "Turn on %s to use this", cap ? cap->title : cmd->off);
+        }
+        {
+            /* each row for screen readers and agents: what it is, and what choosing it does */
+            HemA11yNode *nd = hem_a11y_ui_add(ctx, HEM_A11Y_BUTTON, cmd->path, r);
+            if (nd && hint[0]) {
+                snprintf(nd->description, sizeof nd->description, "%s", hint);
+            }
+        }
+        if (hover && moved && pick) {
             app->palette_hot = i;
         }
-        if (i == app->palette_hot && cmd->enabled) {
+        if (i == app->palette_hot && pick) {
             nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(HEM_COL_PRESSED, 255));
         }
-        if (hover && cmd->enabled && hem_ui_clicked(ctx, r)) {
+        if (hover && pick && hem_ui_clicked(ctx, r)) {
             run = i;
         }
         /* a dot for a setting that is on, the path with the command's own name brighter,
@@ -515,9 +539,13 @@ static void palette_sheet(App *app) {
         }
         float right = r.x + r.w - S(HEM_UI_S3);
         /* label-3 is below 4.5:1 on a fill: on the chosen row dim text steps up to label-2 */
-        const int hot = i == app->palette_hot && cmd->enabled;
+        const int hot = i == app->palette_hot && pick;
         const unsigned dim = hot ? HEM_COL_TEXT : HEM_COL_TEXT_DIM;
-        if (cmd->key[0]) {
+        if (hint[0]) { /* in place of the shortcut, which does nothing while it is off */
+            const float hw = f->width(f->userdata, f->height, hint, (int)strlen(hint));
+            hem_ui_text_bottom(cv, f, right - hw, by, hint, dim);
+            right -= hw + S(HEM_UI_S6);
+        } else if (cmd->key[0]) {
             const int kn = (int)strlen(cmd->key);
             const float kw = m->width(m->userdata, m->height, cmd->key, kn);
             hem_ui_text_bottom(cv, m, right - kw, cy + m->height * 0.5f, cmd->key, dim);
@@ -528,9 +556,9 @@ static void palette_sheet(App *app) {
         const float tx = r.x + S(HEM_UI_PALETTE_TEXT_X);
         hem_ui_fit_text(f, text, sizeof text, right - tx);
         const char *name = last_part(text);
-        const unsigned name_col = !cmd->enabled           ? HEM_COL_TEXT_DIM
-                                  : i == app->palette_hot ? HEM_COL_TITLE
-                                                          : HEM_COL_TEXT;
+        const unsigned name_col = !cmd->enabled || cmd->off[0] ? HEM_COL_TEXT_DIM
+                                  : i == app->palette_hot      ? HEM_COL_TITLE
+                                                               : HEM_COL_TEXT;
         if (name != text) {
             char head[160];
             snprintf(head, sizeof head, "%.*s", (int)(name - text), text);
@@ -544,11 +572,15 @@ static void palette_sheet(App *app) {
     hem_ui_text_bottom(cv, f, c.x + S(HEM_UI_SHEET_PAD), c.y + c.h - S(HEM_UI_S4),
                        "\xe2\x86\x91 \xe2\x86\x93 to choose, Enter to run, Esc to close",
                        HEM_COL_TEXT_DIM);
-    if (run >= 0 && run < n && all[shown[run]].enabled) {
+    if (run >= 0 && run < n && can_pick(&all[shown[run]])) {
         const HemCommand cmd = all[shown[run]];
         app->sheet = HEM_SHEET_NONE; /* the command may open a sheet of its own */
         hem_ui_cancel_press();
-        hem_menu_run(app, &cmd);
+        if (cmd.off[0]) {
+            hem_menu_run_off(app, &cmd); /* turns its capability on, then runs it */
+        } else {
+            hem_menu_run(app, &cmd);
+        }
     }
 }
 

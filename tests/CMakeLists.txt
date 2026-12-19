@@ -373,6 +373,13 @@ set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
+# project capabilities in the document: what each example uses, off and on byte for byte,
+# loader, writer and .hem round trips, undo, and operators refused while their capability is off
+hem_test_exe(test_capabilities unit/test_capabilities.c)
+target_link_libraries(test_capabilities PRIVATE hem_cjson)
+add_test(NAME unit.capabilities COMMAND test_capabilities ${CMAKE_SOURCE_DIR}/examples
+                                        ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(unit.capabilities PROPERTIES LABELS "unit" TIMEOUT 120)
 # the tools registry: the Tools tab's lists for every selection kind, and the one keymap
 hem_test_exe(test_tools unit/test_tools.c)
 target_link_libraries(test_tools PRIVATE hem_cjson)
@@ -1515,6 +1522,21 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
+    # capability in the UI tree or the menus, and the command search turning one on
+    foreach(mode mcp off search)
+      set(name gui.capabilities_mcp)
+      if(mode STREQUAL "off")
+        set(name gui.capability_off)
+      elseif(mode STREQUAL "search")
+        set(name gui.search_disabled_tool)
+      endif()
+      add_test(NAME ${name}
+               COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/capabilities.py
+                       $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples ${mode})
+      set_tests_properties(${name} PROPERTIES LABELS "gui" TIMEOUT 600
+                           ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/capabilities-config-${mode};HEM_SHOT_DIR=${CMAKE_BINARY_DIR}")
+    endforeach()
     # the Slice slider dragged by the pointer on YZ, XZ and XY, in the slice and the 3D
     # view: it follows the pointer to the cell, the playback bar stays, and no plane drags
     # slower than XY (tests/gui/slice_drag_planes.py)

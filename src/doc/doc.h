@@ -143,6 +143,38 @@ typedef struct HemOpContext {
     void *user;
 } HemOpContext;
 
+/* A document's capabilities (docs/scene-format.md, "capabilities"): which are on, by registry
+ * index. A document either names its set (`chosen`: the "capabilities" key, set by the person,
+ * a template or an agent through project.capability.set) or has none, and then the set
+ * follows what it holds (hem_capabilities_used: a scene with sources has Electromagnetics, one
+ * with a heat module Heat, ...), so a document made before capabilities shows everything it
+ * uses. Core is always on. */
+#define HEM_CAPABILITY_MAX 32
+typedef struct HemCapabilitySet {
+    unsigned char on[HEM_CAPABILITY_MAX];
+    int chosen; /* the document names its set */
+} HemCapabilitySet;
+
+/* The registry index of a capability, or -1. */
+int hem_capability_index(const char *id);
+/* The capability of a world physics module's kind ("heat" -> "physics.heat"), or NULL (the
+ * reference modules belong to core). */
+const char *hem_capability_of_module(const char *kind);
+/* What the document's contents use (core always). */
+void hem_capabilities_used(const cJSON *doc, HemCapabilitySet *out);
+/* The document's set: the one it names, else what it uses. */
+void hem_capabilities_get(const cJSON *doc, HemCapabilitySet *out);
+/* 1 when capability `id` is on in the set (core: always; an unknown id: never). */
+int hem_capabilities_on(const HemCapabilitySet *set, const char *id);
+/* Turn one capability on or off in the document. The "capabilities" key is written only while
+ * the set differs from what the contents use, so turning one off and on again gives the
+ * document back byte for byte. Core cannot be turned off. 0, or -1 with a message. */
+int hem_capabilities_set(cJSON *doc, const char *id, int on, char *err, size_t err_size);
+/* The operator context of a document: an operator is refused when its capability is off in a
+ * document that names its set (one that does not, takes every operator, as before). `set`
+ * must outlive the context. */
+HemOpContext hem_capabilities_context(const HemCapabilitySet *set);
+
 /* ------------------------------------------------------------------ entities (entity.c) */
 
 /* An object of the scene with all its aspects (shape, material and its physical groups,
