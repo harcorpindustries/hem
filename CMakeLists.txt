@@ -183,6 +183,7 @@ set(HEM_CORE_SOURCES
   src/cad/curve2d.c
   src/cad/sketch.c
   src/cad/solver.c
+  src/cad/sketch_edit.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c

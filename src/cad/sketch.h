@@ -40,6 +40,14 @@ typedef struct HemSkEntity {
     double *w;     /* spline: weights (heap) */
     int degree;    /* spline */
     double *knots; /* spline: n + degree + 1 (heap) */
+    /* Where a generated entity came from (persistent naming, docs/suite/cad.md): the editing
+     * operation that made it (HemSkOp in cad/sketch_edit.h; 0 for geometry drawn directly),
+     * that operation's id in the document (0: none), the entities it came from (0: none) and
+     * its place among the pieces made from them (the split key). */
+    int origin_op;
+    uint64_t origin_op_id;
+    uint64_t origin_from, origin_from2;
+    int origin_key;
 } HemSkEntity;
 
 typedef enum HemSkCon {
@@ -96,6 +104,11 @@ typedef struct HemSketch {
 
 void hem_sketch_init(HemSketch *s);
 void hem_sketch_free(HemSketch *s);
+/** A deep copy into dst (initialised here). 0 or -1. */
+int hem_sketch_copy(HemSketch *dst, const HemSketch *src);
+/** The index of the entity or constraint with this id, or -1. */
+int hem_sketch_find(const HemSketch *s, uint64_t id);
+int hem_sketch_find_constraint(const HemSketch *s, uint64_t id);
 /** Append an entity or constraint (copied; a spline's arrays too). Its index, or -1. */
 int hem_sketch_add_entity(HemSketch *s, const HemSkEntity *e);
 int hem_sketch_add_constraint(HemSketch *s, const HemSkConstraint *c);
@@ -115,6 +128,10 @@ int hem_sketch_constrain(HemSketch *s, HemSkCon kind, int a, int b, int c, doubl
 /** Is the sketch well formed: references in range and of the right kinds, finite values,
  *  valid splines? 0, or -1 with a message naming the entity or constraint. */
 int hem_sketch_check(const HemSketch *s, char *err, size_t err_size);
+
+/** Is constraint i well formed (references in range and of the right kinds)? 0, or -1 with a
+ *  message. */
+int hem_sketch_check_constraint(const HemSketch *s, int i, char *err, size_t err_size);
 
 /** Fill in sense and end_a / end_b of constraint i from the current geometry. */
 void hem_sketch_orient(HemSketch *s, int i);
@@ -162,6 +179,11 @@ void hem_solve_report_free(HemSolveReport *r);
  *  it was. Returns 0 when solved (WELL, UNDER or OVER_REDUNDANT), -1 otherwise; the report says
  *  which and why (report may be NULL). */
 int hem_sketch_solve(HemSketch *s, const HemSolveOptions *o, HemSolveReport *report);
+
+/** Which constraints hold at the current geometry, without solving: holds[i] = 1 when every
+ *  residual of constraint i is within the linear resolution (m) and the angular one (rad);
+ *  driven dimensions always hold. The sketch must pass hem_sketch_check. 0 or -1. */
+int hem_sketch_holds(const HemSketch *s, double resolution, double angular, char *holds);
 
 const char *hem_sketch_status_name(HemSkStatus st);
 const char *hem_sketch_kind_name(HemSkKind k);
