@@ -83,7 +83,12 @@ What is missing for CAD:
    angles and coordinates are IEEE 754 binary64 ([IEEE 754-2019](../standards.md#ieee-754))
    on the CPU. The GPU sees binary32 copies only for drawing and simulation, after the
    floating origin of Phase 1.1b.
-6. **Pure core, thin editors.** `src/cad/` and `src/doc/` know nothing about the app; the
+6. **Local first.** Everything in C0 and C1, and later the version history with branches and
+   merges, works fully offline for one person and the local agent connected through MCP, with
+   no account. The data model is ready for sync and several people (stable ids, persistent
+   names, operation-based history), but no networking, accounts, sync or sharing is built
+   until the end of the roadmap.
+7. **Pure core, thin editors.** `src/cad/` and `src/doc/` know nothing about the app; the
    app and hem-mcp are clients. Everything is testable on CI runners without a GPU.
 
 ## The document model (C0)
@@ -149,11 +154,33 @@ grid by the existing voxeliser and conformal code, with the tessellation toleran
 `HemOperator` (internal, `src/doc/doc.h`) gains, at the end of the struct so every existing
 table stays valid:
 
-- `category` (`sketch`, `datum`, `design`, `scene`, `physics`, ...) for the palette and menus;
-- `flags`: `HEM_OPF_INTERNAL` (not listed for people), `HEM_OPF_NEEDS_SELECTION`,
-  `HEM_OPF_MODAL` (an interactive tool in the app that ends in one operator call),
-  `HEM_OPF_NO_UNDO` (reads only);
-- `label`: the undo label, with parameters filled in ("Add line", "Set D3 to 25 mm").
+- `capability`: the project capability the operator belongs to (`modelling`, `electronics`,
+  `drawings`, `project`, each simulation physics such as `physics.heat`, `world`, `generate`,
+  `content`, or `core` for what every project has). Capabilities are switched on per project,
+  stored in the project, and switching one is itself an operator (`project.capability.set`),
+  so the app and MCP do it alike. Operators, panels, menu entries, library sections and tools
+  of a capability that is off leave no trace in the interface; command search still finds
+  their operators and offers "Turn on Modelling to use this".
+- `context`: a selection-context test, `int (*relevant)(const HemSelection *sel, const cJSON
+  *doc)`, separate from `poll`. `poll` says whether the operator *can* run with these
+  parameters; `relevant` says whether it belongs in the **Tools** tab for what is selected now
+  (a sketch line selected: trim, extend, offset, constraints that take a line). The Tools tab,
+  the context menus and command search rank by it.
+- `category` (`sketch`, `datum`, `design`, `scene`, `physics`, ...) for grouping in the Tools
+  tab, menus and search;
+- `description` (already there) as the one-line text the Tools tab and search show, and
+  `shortcut` (a default key, user-remappable in preferences);
+- `flags`: `HEM_OPF_INTERNAL` (not listed for people), `HEM_OPF_MODAL` (an interactive tool in
+  the app that ends in one operator call, such as drawing a line), `HEM_OPF_NO_UNDO` (reads
+  only);
+- `label`: the undo label, with parameters filled in ("Add line", "Set D3 to 25 mm");
+- a **usage hook**: every run through `hem_operator_run` (app, MCP, scripts) reports the
+  operator's name to an optional per-user usage counter kept with the preferences, not in the
+  project, so the Tools tab can show **Recent** and usage-ranked tools next to **Favourites**.
+  The hook is a function pointer set by the app; the core keeps no global state for it.
+
+A tool's parameters are its operator's option set, so they open in the Tools tab of the left
+panel, drawn by the same inspector code as any other options, never in a dialog over the view.
 
 Registries:
 
@@ -196,7 +223,8 @@ That gives three things at once:
    by id, so most calls replay unchanged) and falls back to a three-way merge of the JSON by
    id for the rest, reporting a conflict per property path when both sides changed the same
    value. This lands with Phase C14 (collaboration); C0.2 stores what it needs.
-3. **Real-time multi-user editing, later.** Operation-based steps on stable ids are what
+3. **Real-time multi-user editing, last.** (Networking, accounts and sync come after
+   everything that works locally.) Operation-based steps on stable ids are what
    replicated editing needs: each site applies its own operations at once and the others' in
    a causal order, and concurrent edits of different items commute. The approach follows the
    conflict-free replicated data type literature ([Shapiro et al. 2011](../standards.md#crdt)) for lists
@@ -434,27 +462,34 @@ field with the existing voxeliser.
   and compares bytes with the file from the previous release (`unit.design_migration`); the
   validation suite, the GPU-vs-CPU tests and the `.hem` resume tests run unchanged.
 
-## The app: proposed placement of the Sketcher
+## The app: placement of the Sketcher
 
-DESIGN.md has a structure for editors and workspaces but no workspace switcher yet. Proposed,
-to be confirmed by the user before the Sketcher's app pull request:
+This follows the owner's interface decisions recorded in DESIGN.md (workspaces are layout
+presets; one selection across all views, one inspector, one search, one health list; no tool
+rows over the viewport; tools in a context-sensitive **Tools** tab of the left panel; features
+grouped by per-project capabilities). The Sketcher belongs to the **Modelling** capability.
 
-- **Scene tree**: a new **Design** group above Materials, with Variables, Datums and Sketches.
-  Selecting a sketch shows its properties (plane, solve status, DOF); **Edit sketch** (double
-  click, Enter, or the context menu) opens it.
-- **Sketch view**: a working-area tab that appears while a sketch is open (and in view
+- **Scene tree**: a **Design** group with Variables, Datums and Sketches. Selecting a sketch
+  shows it in the inspector (plane, solve status, DOF); **Edit sketch** (double click, Enter,
+  the context menu, or the Tools tab) opens it.
+- **Sketch view**: a working-area view that appears while a sketch is open (and in view
   windows), looking straight at the sketch plane in 2D, with the 3D view's grid and the
-  navigation of the slice view (pan, zoom, no orbit).
-- **Tools**: a floating toolbar at the top left of the view (as the 3D view's toolbar): select,
-  line, arc, circle, ellipse, spline, rectangle, slot, polygon, then trim, extend, offset,
-  mirror, pattern, then constraint and dimension tools, then construction toggle. Each tool is
-  an icon button with its name as tooltip and accessible name, and each is also a command in
-  the palette with a shortcut.
+  navigation of the slice view (pan, zoom, no orbit). Nothing is drawn over it but the sketch
+  itself, its constraint glyphs and dimensions, and the snapping cues.
+- **Tools tab**: the sketch tools are operators of the `sketch` category, listed in the left
+  panel's Tools tab by relevance to the selection: with nothing selected, the drawing tools
+  (line, arc, circle, ellipse, spline, rectangle, slot, polygon, point, construction toggle);
+  with geometry selected, the editing tools (trim, extend, split, offset, mirror, pattern,
+  fillet, chamfer) and the constraints that accept that selection (two lines: parallel,
+  perpendicular, collinear, equal, angle). Each entry shows its name, description and
+  shortcut; **Recent** and **Favourites** sit at the top. A tool's parameters (offset
+  distance, pattern count) open in the same tab, never as a dialog over the view.
 - **Constraints and dimensions** are drawn as small glyphs and dimension lines in the view;
-  a dimension's value is edited in place with the expression field.
-- **Status**: the bottom bar shows the solve status and DOF ("Fully defined", "2 degrees of
-  freedom", "Over-defined: D3 conflicts with K7"), with **Show free points** and a list of
-  conflicting constraints in Properties.
+  a dimension's value is edited in the inspector, or in place with the expression field.
+- **Inspector**: the selected entity's options; the sketch's constraints and dimensions as a
+  list, its solve status and DOF ("Fully defined", "2 degrees of freedom", "Over-defined: D3
+  conflicts with K7"), **Show free points**, and the redundant and conflicting constraints.
+  Problems also go to the one health list.
 - **Colour**: fully defined geometry in the text colour, free geometry in accent, conflicting
   constraints in the error tone, construction geometry dashed; never colour alone: status text
   and glyph shapes say the same (WCAG 2.2 ([WCAG 2.2](../standards.md#wcag)) 1.4.1).
