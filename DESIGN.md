@@ -560,7 +560,10 @@ Alignment rules:
   viewport takes the room.
 - **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button left
   of the view tabs) hides every panel but the top bar; the same again brings back the
-  layout as it was. It lasts for the session. **Full screen** (View menu, F11, Ctrl+Cmd+F
+  layout as it was (and opens the panels when every one was hidden before, so leaving the
+  mode always shows them). It lasts for the session: `prefs.txt`, whenever it is saved in
+  the mode, keeps the panels' states from before it, never the hidden ones. Showing or
+  hiding a panel by hand, Reset layout or opening a project ends the mode where it is. **Full screen** (View menu, F11, Ctrl+Cmd+F
   on macOS) puts the window on the whole monitor and back. View > Reset layout restores
   every size and state.
 - **Display scale:** every size is multiplied by the display scale: the framebuffer to
@@ -2700,6 +2703,10 @@ another app every frame was refused as occluded and 19 of its 25 ms were the loo
 events. `gui.frame_profile` runs the profile for 2 s and checks the report is logged.
 
 ## Keyboard
+
+Cmd/Ctrl shortcuts, the function keys and the Menu key work wherever the pointer is; the
+plain keys below act when the pointer is not over a panel or a control. A control being
+changed (a drag in progress, a text field with the cursor) keeps every key.
 
 | Key | Action |
 | --- | --- |
