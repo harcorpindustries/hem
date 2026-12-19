@@ -2499,6 +2499,9 @@ static void checks_block(App *app) {
     }
     if (app->checks_frame < 0 || app->frame - app->checks_frame >= 15) {
         hem_checks_run(&sim->scene, &app->checks);
+        if (!hem_app_cap_on(app, "physics.em")) {
+            app->checks.n = 0; /* the pre-run checks are the electromagnetic run's */
+        }
         app->checks_frame = app->frame;
     }
     const HemCheckReport *r = &app->checks;
@@ -4989,7 +4992,9 @@ static void build_panels(App *app) {
     }
     if (L->right == HEM_PANEL_OPEN) {
         control_panel(app);
-        probes_panel(app);
+        if (hem_app_cap_on(app, "physics.em")) { /* the electromagnetic probes' plot */
+            probes_panel(app);
+        }
     } else if (L->right == HEM_PANEL_COLLAPSED) {
         column_strip(app, "control_strip", app->w->r_right, 1);
     }
@@ -5036,7 +5041,9 @@ static void build_window(App *app, int kind) {
         app->w->r_probes = (HemRect){gap, app->w->r_sim.y + app->w->r_sim.h + gap, W - 2 * gap,
                                      H - app->w->r_sim.h - 3 * gap};
         control_panel(app);
-        probes_panel(app);
+        if (hem_app_cap_on(app, "physics.em")) { /* the electromagnetic probes' plot */
+            probes_panel(app);
+        }
         break;
     default: /* HEM_WIN_LOG */
         app->w->r_log = all;
