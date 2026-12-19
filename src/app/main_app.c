@@ -3928,13 +3928,13 @@ static char *agent_state(App *app) {
             void *st = hem_particles_module_at(app, i, &name);
             const int k = hem_particles_frame_shown(app, st);
             const PtFrame *fr = pt_module_frame(st, k);
-            cJSON *o = cJSON_CreateObject();
-            cJSON_AddStringToObject(o, "name", name);
-            cJSON_AddNumberToObject(o, "frames", pt_module_frame_count(st));
-            cJSON_AddNumberToObject(o, "frame_shown", k);
-            cJSON_AddNumberToObject(o, "time", fr ? fr->time : 0.0);
-            cJSON_AddNumberToObject(o, "held", fr ? (double)fr->held : 0.0);
-            cJSON_AddItemToArray(pm, o);
+            cJSON *pmo = cJSON_CreateObject();
+            cJSON_AddStringToObject(pmo, "name", name);
+            cJSON_AddNumberToObject(pmo, "frames", pt_module_frame_count(st));
+            cJSON_AddNumberToObject(pmo, "frame_shown", k);
+            cJSON_AddNumberToObject(pmo, "time", fr ? fr->time : 0.0);
+            cJSON_AddNumberToObject(pmo, "held", fr ? (double)fr->held : 0.0);
+            cJSON_AddItemToArray(pm, pmo);
         }
     }
     cJSON_AddNumberToObject(v, "particle_slab", app->particle_slab);

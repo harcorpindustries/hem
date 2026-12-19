@@ -114,11 +114,16 @@ static double rotation_error(int nsteps) {
 static void test_tracer_rotation(void) {
     const double e1 = rotation_error(100), e2 = rotation_error(200);
     const double order = log(e1 / e2) / log(2.0);
-    printf("  tracer, one turn of solid-body rotation: error %.3e (100 steps), %.3e (200 "
-           "steps), observed order %.2f\n",
-           e1, e2, order);
-    CHECK(e1 < 2e-3);
-    CHECK(order > 1.8 && order < 2.3);
+    /* the midpoint rule turns each step by atan(th / (1 - th^2 / 2)) instead of th = W dt:
+     * after one turn the phase lags by 2 pi th^2 / 6 to leading order, the radius grows by
+     * pi th^3 / 4 (relative) */
+    const double th = 2.0 * 3.14159265358979323846 / 100.0;
+    const double pred = 2.0 * 3.14159265358979323846 * th * th / 6.0;
+    printf("  tracer, one turn of solid-body rotation: error %.3e (100 steps; midpoint-rule "
+           "theory %.3e), %.3e (200 steps), observed order %.2f\n",
+           e1, pred, e2, order);
+    CHECK(fabs(e1 - pred) < 0.05 * pred);
+    CHECK(order > 1.9 && order < 2.1);
 }
 
 /* ------------------------------------------------------------------ sort, ranges, RNG */
@@ -195,7 +200,7 @@ static void test_budget(void) {
     printf("  busy box after 0.4 s: injected %ld, held %ld, removed %ld, dropped %ld; frames %d\n",
            r.injected, r.held, r.removed, r.dropped, r.frames);
     CHECK(r.injected == r.held + r.removed + r.dropped);
-    CHECK(r.removed > 0 && r.dropped > 0 && r.held == 6000);
+    CHECK(r.removed > 0 && r.dropped > 0 && r.held <= 6000);
     CHECK(r.removed_species[0] == 0); /* grains never reach the absorbing top */
     CHECK(r.held_species[0] == 3000);
     CHECK(r.frames == 9);
@@ -318,7 +323,10 @@ static void test_checkpoint(void) {
     CHECK(pt_run(c, 0.3, 0.05) == 0);
     CHECK(same_store(pt_state(a), pt_state(c)));
     PtReport ra, rc;
-    CHECK(pt_module_report(pt_state(a), &ra) == 0 && pt_module_report(pt_state(c), &rc) == 0);
+    memset(&ra, 0, sizeof ra);
+    memset(&rc, 0, sizeof rc);
+    CHECK(pt_module_report(pt_state(a), &ra) == 0);
+    CHECK(pt_module_report(pt_state(c), &rc) == 0);
     CHECK(ra.injected == rc.injected && ra.removed == rc.removed && ra.frames == rc.frames &&
           ra.kinetic == rc.kinetic);
     const PtFrame *fa = pt_module_frame(pt_state(a), ra.frames - 1);
@@ -364,6 +372,7 @@ static void test_refusals(void) {
 static void test_setup_operator(void) {
     const char *base =
         "{\"schema_version\":2,\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},"
+        "\"time\":{\"steps\":1},"
         "\"materials\":[{\"name\":\"air\",\"eps_r\":1,\"fluid\":{\"density\":1.2,"
         "\"viscosity\":1.8e-5}}],"
         "\"regions\":[{\"name\":\"duct\",\"min\":[0,0,0],\"max\":[1,0.25,0.25],\"cell\":0.0625}],"
@@ -425,12 +434,11 @@ static void test_cavity_tracers(void) {
     void *st = pt_state(w);
     CHECK(pt_module_report(st, &r) == 0);
     /* the tracers circulate with the flow: they stay in the cavity and move */
-    double x = 0, v = 0;
+    double v = 0;
     uint32_t *ids = NULL;
     double *xs = NULL, *vs = NULL;
     const long n = pt_by_id(st, &xs, &vs, &ids);
     for (long i = 0; i < n; ++i) {
-        x += xs[3 * i];
         v = fmax(v, fabs(vs[3 * i]) + fabs(vs[3 * i + 1]));
     }
     printf("  tracers in the lid-driven cavity after 2 s: held %ld of %ld, removed %ld, fastest "

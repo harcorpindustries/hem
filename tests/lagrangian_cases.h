@@ -98,7 +98,7 @@ static inline void pt_busy_scene(char *out, size_t n, const char *device, long c
         "\"sources\":[{\"species\":\"grain\",\"min\":[2,2,5],\"max\":[8,8,9],\"count\":3000,"
         "\"velocity\":[0,0,-1],\"velocity_spread\":[2,2,2]},"
         "{\"species\":\"smoke\",\"min\":[0.5,4,0.5],\"max\":[1.5,6,1.5],\"rate\":20000,"
-        "\"velocity\":[4,0.5,6],\"velocity_spread\":1}],"
+        "\"velocity\":[4,0.5,30],\"velocity_spread\":1}],"
         "\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"},"
         "{\"where\":\"xmin\",\"type\":\"periodic\"},{\"where\":\"xmax\",\"type\":\"periodic\"},"
         "{\"where\":\"zmax\",\"type\":\"absorb\"}]",
