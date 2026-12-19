@@ -89,6 +89,7 @@ static int elastic_column(const char *device, int cells, ColumnResult *out, doub
     }
     void *st = pt_state(w);
     PtReport r;
+    memset(&r, 0, sizeof r);
     if (pt_module_report(st, &r) != 0) {
         hem_world_destroy(w);
         return -1;
@@ -214,6 +215,8 @@ static int collapse(const char *device, double a, int res, double t_end, Collaps
     }
     void *st = pt_state(w);
     PtReport r0, r1;
+    memset(&r0, 0, sizeof r0);
+    memset(&r1, 0, sizeof r1);
     CHECK(pt_module_report(st, &r0) == 0);
     o->held0 = r0.held;
     const uint32_t nid = (uint32_t)r0.held;
@@ -295,6 +298,8 @@ static void test_snow(void) {
     }
     void *st = pt_state(w);
     PtReport r0, r1;
+    memset(&r0, 0, sizeof r0);
+    memset(&r1, 0, sizeof r1);
     CHECK(pt_module_report(st, &r0) == 0);
     CHECK(pt_run(w, 0.4, 0.05) == 0);
     CHECK(pt_module_report(st, &r1) == 0);
@@ -362,6 +367,7 @@ static void test_lattice_and_limits(void) {
     }
     void *st = pt_state(w);
     PtReport r;
+    memset(&r, 0, sizeof r);
     CHECK(pt_module_report(st, &r) == 0);
     /* 4 x 4 x 32 sites, each of volume (h / 2)^3 */
     const PtStore *s = pt_module_store(st);

@@ -387,14 +387,14 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
         void *st = hem_particles_module_at(app, i, &name);
         const int k = hem_particles_frame_shown(app, st);
         const PtFrame *fr = pt_module_frame(st, k);
-        char t[32], buf[160];
+        char t[32], buf[256];
         hem_format_si(fr ? fr->time : 0.0, "s", 3, 1, t, sizeof t);
         if (fr) {
             /* the top of the ramp when it shows plastic strain or stress */
             const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
                            : app->particle_color == HEM_PART_COLOR_STRESS ? 6
                                                                           : 0;
-            char top[48] = "";
+            char top[64] = "";
             if (ch) {
                 double mx = 0.0;
                 for (long q = 0; q < fr->n; ++q) {

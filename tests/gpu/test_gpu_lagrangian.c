@@ -209,6 +209,7 @@ static int column_trace(const char *device, int cells, int steps, double *d, dou
     }
     void *st = pt_state(w);
     PtReport r;
+    memset(&r, 0, sizeof r);
     int rc = pt_module_report(st, &r);
     *dt = r.dt;
     const double z0 = pt_mean_z(st);
@@ -253,6 +254,8 @@ static void test_mpm_collapse_gpu(void) {
     CHECK(pt_run(c, 0.6, 0.05) == 0);
     CHECK(pt_run(g, 0.6, 0.05) == 0);
     PtReport rc, rg;
+    memset(&rc, 0, sizeof rc);
+    memset(&rg, 0, sizeof rg);
     CHECK(pt_module_report(pt_state(c), &rc) == 0);
     CHECK(pt_module_report(pt_state(g), &rg) == 0 && rg.on_gpu);
     double *xc = NULL, *vc = NULL, *xg = NULL, *vg = NULL;
