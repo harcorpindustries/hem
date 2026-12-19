@@ -450,6 +450,9 @@ as it was.
   `app_control` `layout` takes `side_tab` (`project` or `tools`), and the app's state gives
   `panels.side_tab`, the tool whose settings are open (`tool`: its `op`, `params` and the
   `error` of a refused OK) and the open `sheet` (0: none).
+- Layout presets: `app_control` `layout` with `preset` (Simulate, Model, Results, as the
+  capabilities offer them, or a saved layout's name), `save_as` and `remove`; a layout changes
+  the panels, the side panel's tab and the view, never the scene.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

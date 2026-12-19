@@ -16,6 +16,10 @@
 #define HEM_FAV_MAX  16
 #define HEM_FAV_NAME 48
 
+/* the person's own layouts (Layout > Save current layout), by name */
+#define HEM_USER_LAYOUTS 8
+#define HEM_LAYOUT_NAME  32
+
 /* interface size (View > Interface size, Settings > General), percent */
 #define HEM_UI_SIZE_MIN  75
 #define HEM_UI_SIZE_MAX  200 /* WCAG 2.2 1.4.4: text to 200 % */
@@ -98,6 +102,13 @@ typedef struct HemPrefs {
     int autosave_minutes; /* Settings > Projects: every so many minutes (0: off) */
     int reference_meshes; /* Settings > Projects: mesh files referred to by path, not embedded */
     double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
+    /* the person's own layouts: name, panel states and sizes, the side tab and the view */
+    int n_layouts;
+    struct {
+        char name[HEM_LAYOUT_NAME];
+        HemLayout layout;
+        int side_tab, view_mode;
+    } layouts[HEM_USER_LAYOUTS];
     int side_tab; /* the left panel's tab: 0 Project, 1 Tools (DESIGN.md "One tool, not a
                      bundle", rule B) */
     int n_fav;    /* the Tools tab's Favourites, in the order pinned */

@@ -1354,7 +1354,11 @@ tabs and Tools tab (B.1 to B.6 for today's operators: **Project** and **Tools** 
 tools for the selection with their one line and shortcut, Your recent for this session,
 Favourites kept in `prefs.txt`, All tools by category, folded; a tool's settings in the panel
 with OK and Cancel, Enter and Esc; the keymap check in CI; the command search finds every
-tool). The Library and Tasks tabs come when they have content. These rules set
+tool). The Library and Tasks tabs come when they have content. Rule C.1 is built: **Layout**
+in the top bar applies a preset (Simulate: the slice with every panel; Model: the 3D view with
+the Tools tab, the run controls folded, no log; Results: the first results view of the
+capabilities that are on, the scene tree folded, no log) or a layout of the person's own,
+saved by name in `prefs.txt`; a layout never changes the document. These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1820,7 +1824,8 @@ keep what is used all the time (run controls, the scene tree and its editors, th
 settings); everything else lives in the menus, with a shortcut where one helps. Each menu
 holds one kind of thing: **File** (scene files), **Edit** (changing the selection and the
 edits), **Insert** (adding to the scene), **Simulation** (running), **View** (what the
-working area shows and the panels around it), **Display** (how the field is drawn),
+working area shows and the panels around it), **Layout** (workspaces as layout presets:
+"One tool, not a bundle", rule C.1), **Display** (how the field is drawn),
 **Agent**, **Help**. Long menus are grouped under dim captions.
 
 | Menu | Items |
@@ -1831,6 +1836,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Layout | *Presets:* Simulate, Model, Results (only those the capabilities offer: Results needs a physics with a results view) *Yours:* the layouts saved by name · Save current layout, Remove ▸ |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 

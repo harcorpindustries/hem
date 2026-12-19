@@ -337,6 +337,8 @@ if(HEM_BUILD_APP)
     src/app/brand_fit.c
     src/app/capabilities.c
     src/app/tools_tab.c
+    src/app/layouts.c
+    src/app/workspaces.c
     src/app/commands.c
     src/app/edit.c
     src/app/frame_prof.c

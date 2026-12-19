@@ -143,6 +143,27 @@ void hem_prefs_load(HemPrefs *p) {
             continue;
         } else if (pref_int(line, "side_tab", &iv) && iv >= 0 && iv <= 1) {
             p->side_tab = iv;
+        } else if (strncmp(line, "user_layout=", 12) == 0 && p->n_layouts < HEM_USER_LAYOUTS) {
+            /* name,left_w,right_w,log_h,split_left,split_right,left,right,log,side_tab,view */
+            const char *v = line + 12;
+            const char *comma = strchr(v, ',');
+            float lv[5];
+            int k[5];
+            if (comma && comma > v && (size_t)(comma - v) < HEM_LAYOUT_NAME &&
+                sscanf(comma + 1, "%f,%f,%f,%f,%f,%d,%d,%d,%d,%d", &lv[0], &lv[1], &lv[2], &lv[3],
+                       &lv[4], &k[0], &k[1], &k[2], &k[3], &k[4]) == 10 &&
+                k[0] >= 0 && k[0] <= 2 && k[1] >= 0 && k[1] <= 2 && k[2] >= 0 && k[2] <= 2 &&
+                k[3] >= 0 && k[3] <= 1 && k[4] >= 0 && k[4] < 8) {
+                int at = p->n_layouts++;
+                memcpy(p->layouts[at].name, v, (size_t)(comma - v));
+                p->layouts[at].name[comma - v] = '\0';
+                HemLayout *U = &p->layouts[at].layout;
+                U->left_w = lv[0], U->right_w = lv[1], U->log_h = lv[2];
+                U->split_left = lv[3], U->split_right = lv[4];
+                U->left = k[0], U->right = k[1], U->log = k[2];
+                p->layouts[at].side_tab = k[3];
+                p->layouts[at].view_mode = k[4];
+            }
         } else if (strncmp(line, "tool_fav=", 9) == 0 && p->n_fav < HEM_FAV_MAX) {
             const char *nm = line + 9;
             size_t n = strcspn(nm, "\r\n");
@@ -247,6 +268,13 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "welcome_motion=%d\n", p->welcome_motion ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);
     fprintf(f, "side_tab=%d\n", p->side_tab);
+    for (int i = 0; i < p->n_layouts && i < HEM_USER_LAYOUTS; ++i) {
+        const HemLayout *U = &p->layouts[i].layout;
+        fprintf(f, "user_layout=%s,%.1f,%.1f,%.1f,%.3f,%.3f,%d,%d,%d,%d,%d\n", p->layouts[i].name,
+                (double)U->left_w, (double)U->right_w, (double)U->log_h, (double)U->split_left,
+                (double)U->split_right, U->left, U->right, U->log, p->layouts[i].side_tab,
+                p->layouts[i].view_mode);
+    }
     for (int i = 0; i < p->n_fav && i < HEM_FAV_MAX; ++i) {
         fprintf(f, "tool_fav=%s\n", p->fav[i]);
     }

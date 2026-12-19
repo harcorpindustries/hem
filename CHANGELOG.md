@@ -45,6 +45,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
+- Layout in the top bar (PLAN.md Phase 12g item 12g.8; DESIGN.md "One tool, not a bundle",
+  rule C.1): workspaces as layout presets, Simulate, Model and Results, offered as the
+  project's capabilities allow, and layouts of one's own saved by name (Save current layout,
+  Remove), kept in `prefs.txt`. A layout arranges the panels, the left panel's tab and the
+  view, and never changes the document. MCP: `app_control` `layout` `preset`, `save_as`,
+  `remove`; the state's `panels.layout`, `presets` and `yours`. `unit.layout_presets`,
+  `gui.layout_presets`.
 - The left panel's tabs and the Tools tab (PLAN.md Phase 12g items 12g.5 and 12g.6; DESIGN.md
   "One tool, not a bundle", rule B): **Project** (the scene tree) and **Tools**, the tab kept in
   `prefs.txt`. The Tools tab lists the tools for what is selected ("1 object selected": its
