@@ -1384,7 +1384,7 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_RESET_LAYOUT:
         memset(app->w->layout, 0, sizeof *app->w->layout);
-        app->focus = 0;
+        hem_app_focus_drop(app);
         hem_prefs_save(&app->prefs);
         break;
     case M_FIT:
