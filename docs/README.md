@@ -49,7 +49,7 @@ is for, and the rules the docs follow, are in the [documentation plan](doc-plan.
 | [The world engine](world.md) | Regions, fields, modules, couplings, time steps and checkpoints |
 | [Numerics](numerics.md) | The shared GPU numerics library |
 | [Native Metal kernels](metal-kernels.md) | Why the GPU kernels stay in WGSL on Macs: what wgpu-native shares with Metal, and the measurements |
-| Physics modules: [heat](physics/heat.md), [acoustics](physics/acoustics.md), [fluids](physics/fluids.md), [thermodynamics](physics/thermo.md) | Each module's equations, numerics and validation |
+| Physics modules: [heat](physics/heat.md), [acoustics](physics/acoustics.md), [fluids](physics/fluids.md), [structures](physics/structures.md), [rigid bodies](physics/rigid.md), [particles](physics/particles.md), [thermodynamics](physics/thermo.md) | Each module's equations, numerics and validation |
 | [Validation](validation.md) | How each physics case is checked, and against which standard |
 | [Testing](testing.md) | The test plan and test design |
 | [Secure development](secure-development.md) | How HEM is built and released securely |
