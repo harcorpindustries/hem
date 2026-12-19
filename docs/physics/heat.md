@@ -135,7 +135,7 @@ rays that leave the region or land on a face that does not take part go to the s
 face is the power that arrives from the others, `A_j G_j = sum_i A_i F_ij J_i`, so every watt a
 face sends lands somewhere and the exchange conserves energy exactly, whatever the statistical
 error of the view factors (which only blurs where it lands). Rays use the counter-based
-Philox generator with `exchange_seed`, so the view factors, and the run, are deterministic.
+Philox ([Salmon et al. 2011](../standards.md#philox)) generator with `exchange_seed`, so the view factors, and the run, are deterministic.
 
 Before every step the radiosity of the enclosure, `J = eps sigma T^4 + (1 - eps) G`, is solved by
 Jacobi iteration from the temperatures, and each face then

@@ -154,8 +154,20 @@ the particle count, energies and escaped charge. In the 3D view, the view action
 field as a volume: `volume` (`off`, `cloud`, `iso` or `both`), `volume_threshold` (0 to 1 on
 the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1),
 `iso_level_db` and `iso_level2_db` (isosurfaces in dB below the colour range; 0 turns the
-second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
-then shows it, and the state reports the settings and the volume's range.
+second off), `volume_quality` (`low`, `medium` or `high`), `xray` and `show_slice`.
+`app_screenshot` then shows it, and the state reports the settings and the volume's range.
+
+The view action also moves the 3D view's camera as the navigation gizmo and its column do
+(DESIGN.md, "3D view navigation"; right-handed axes with Z up, [ISO 80000-2:2019](standards.md#iso-80000-2)):
+`look_from` (`+x`, `-x`, `+y`, `-y`, `+z` or `-z`: look along that axis from that side, the
+Right, Left, Back, Front, Top or Bottom view; always that side, the gizmo's flip on a second
+click is the app's), `projection` (`perspective` or `orthographic`), `frame` (`all`, the
+domain from the same direction, or `selected`, the selection, refused when nothing is
+selected) and `grid` (the ground grid on the XY plane at the domain's floor). Each shows the
+3D view. The state's `view.camera` reports `projection`, `look_from` (null in a user view),
+`view_name` (as the corner label), `yaw_deg`, `pitch_deg`, `distance`, `target`, `moving`
+(an eased move still under way: wait for false before a screenshot), `grid` and
+`grid_spacing` (metres).
 
 The view action's `colormap`, like the `colormap` argument of the picture tools, is `auto`
 (viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)) for magnitudes, the cyan–amber diverging map for signed components), `viridis`,
@@ -420,7 +432,10 @@ as it was.
   whether it is internal (generic edits agents use but the app's Tools tab does not list), and
   the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
   operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
-  operators. `op_call` records its undo step under the operator's label.
+  operators, and `selection` gives the selection's kind and the Tools tab's title for it ("1
+  object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
+  nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
+  ...; each domain adds its own). `op_call` records its undo step under the operator's label.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

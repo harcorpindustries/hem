@@ -194,6 +194,34 @@ a selection, and `unit.operator_parity`. Turning capabilities on and off in a pr
 interface that hides what is off, land with the app's Tools tab and capabilities (with the
 owner's interface decisions), so no setting appears before both the app and MCP can change it.
 
+**The tools registry** (`src/doc/tools.h`, PLAN.md Phase 12g item 12g.6) is what the Tools tab,
+the command search and `op_list` build on, so the Sketcher (C1.7) and every later domain join
+the Tools tab with constant tables only:
+
+- **Selection kinds** (`HemSelectionKind`: id, capability, "one" and "many" words, a
+  `match(path, doc)` test). The core registers one kind per list of the scene (`object`,
+  `material`, `region`, `physics`, `source`, ...). A domain adds a table
+  (`hem_sketch_selection_kinds`: `sketch.line`, `sketch.arc`, ..., then `sketch`, the most
+  specific first) to the list in `tools.c`. `hem_selection_kind_id` gives a selection's kind
+  (`none`, a kind, or `mixed`) and `hem_selection_title` the first section's title ("1 face
+  selected").
+- **Which tools a kind gets**: `HemOperatorInfo.kinds`, space-separated kind ids (`none` for
+  nothing selected, `any` for any selection), used when the row has no `relevant` function;
+  `hem_operator_applies(op, kind)`. A domain adds its metadata table
+  (`hem_sketch_operator_info`) to the list in `capability.c`; fields are only ever appended, so
+  positional rows stay valid.
+- **The lists**: `hem_tools_for_selection` (the first section), `hem_tools_all` (All tools,
+  sorted by category title and title; `hem_tool_category_title`), `hem_tools_search` (every
+  listed tool, best match first, with `capability_off` set for those whose capability is off;
+  `hem_tool_off_hint` gives "Turn on Modelling to use this").
+- **The keymap**: `hem_key_normalise` (one written form, "Mod" for Cmd on macOS and Ctrl
+  elsewhere) and `hem_keymap_clashes` (operators' shortcuts and the app's fixed keys clash
+  when they share a key in an overlapping context).
+
+In the app, picking a tool shows its option set in the Tools tab with OK and Cancel (the
+default), unless the tool registers an app hook: an interactive tool (`HEM_OPF_MODAL`, such as
+drawing a line) gets `start`, `preview` and `cancel` calls and ends in one operator call.
+
 A tool's parameters are its operator's option set, so they open in the Tools tab of the left
 panel, drawn by the same inspector code as any other options, never in a dialog over the view.
 

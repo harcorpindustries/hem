@@ -87,6 +87,7 @@ set(HEM_CORE_SOURCES
   src/scene/mesh_gate.c
   src/scene/checks.c
   src/fdtd/fdtd_setup.c
+  src/fdtd/mat_pack.c
   src/fdtd/conformal.c
   src/fdtd/thin.c
   src/fdtd/fdtd_cpu.c
@@ -175,11 +176,12 @@ set(HEM_CORE_SOURCES
   src/world/module_em.c
   src/world/module_particles.c
   src/world/frames.c
+  src/doc/capability.c
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
-  src/doc/capability.c
   src/scene/scene_design.c
+  src/doc/tools.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
@@ -364,6 +366,8 @@ if(HEM_BUILD_APP)
     src/app/start.c
     src/app/timeline.c
     src/app/timeline_marks.c
+    src/app/cam3d.c
+    src/app/plot_cols.c
     src/app/view3d.c
     src/app/volume.c
     src/app/welcome_bg.c

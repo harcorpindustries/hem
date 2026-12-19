@@ -109,7 +109,12 @@ yet.
   capability and category follow the name's first part: `heat.setup` belongs to
   `physics.heat`) have no row. `hem_operator_run_ctx` refuses an operator whose capability the
   caller has turned off and tells a usage hook about each operator that ran, so the app can
-  keep Recent tools. CI (`unit.operator_parity`) checks the registry is complete and that MCP
+  keep Recent tools. The tools registry (`src/doc/tools.h`) builds on it: selection kinds
+  (what a selected path is; each domain registers a constant table), the operators each kind
+  gets (an operator names its kinds in `HemOperatorInfo.kinds`), the Tools tab's lists (for
+  the selection, all tools by category, the command search with the tools of capabilities that
+  are off marked "Turn on X to use this") and the one keymap's clash check (`unit.tools_context`,
+  `unit.keymap_clash`). CI (`unit.operator_parity`) checks the registry is complete and that MCP
   `op_call` gives the same result as a direct call for every operator.
 - There is one history per document. The app, MCP and scripts all record steps in it, and
   `batch` records several operators as one step.
@@ -372,7 +377,10 @@ instead of stretching them, with its `contentsScale` kept equal to the window's 
 scale so frames show at their real size on Retina displays, and presents in step with the
 window's edge during a live resize (DESIGN.md "Resizing a window").
 `hem_glfw_surface_scales` reads both scales back for `--layout-out`, so the HiDPI checks
-(docs/testing.md "HiDPI displays") can compare them. A menu held open, a window
+(docs/testing.md "HiDPI displays") can compare them. Full screen on macOS is the window's
+own (`hem_glfw_toggle_native_fullscreen`, `toggleFullScreen:`; `hem_glfw_native_fullscreen`
+reads the state back each frame), never a monitor video mode: a mode switch reconfigures
+the displays and stalled the app for seconds (DESIGN.md, "Layout"). A menu held open, a window
 moved or an open or save panel also runs the system's own loop: a timer that loop runs too
 (`src/platform/modal_tick.c`: a CFRunLoop timer in the common modes on macOS, a window timer
 on Windows) steps the solver and draws the frame while the frame loop is held, so a run never
@@ -422,6 +430,20 @@ to 32 x 4 x 4 nodes, each brick contiguous) was measured against it on an Apple 
 stand-alone Yee update of 7.1 M and 16.8 M nodes: the best brick ran at 91.5 steps/s against
 93.3 for the x-fastest order with a 32 x 8 x 1 workgroup at 16.8 M nodes, and within 2 % at
 7.1 M nodes, so it was not adopted.
+
+The FDTD material indices are packed on the GPU (`src/fdtd/mat_pack.c`; docs/numerics.md
+"Material indices on the GPU"): each node's six coefficient indices take 1, 2, 5 or 8 bits
+each, as few as the scene's coefficient entries need, so a scene with up to four entries
+(vacuum, PEC and two more) needs 26 bytes per node for its fields and indices instead of 32.
+The kernels unpack them to the same words, so results are bit-identical (`gpu.mat_pack`;
+every `bench_workloads` and `bench_gpu` digest unchanged). Measured on an Apple M3 Pro (Metal;
+Release builds of this change and its base, alternated, `bench_workloads --repeat 5
+fdtd_demo fdtd_large` and `bench_gpu rcs pw box plasma`, 10 to 15 rounds each, the machine busy
+with other work: medians of the per-round ratio): `fdtd_large` (9.66 M nodes, two bits per
+index) ran 4.9 % faster (93.6 against 97.9 steps/s by median), `fdtd_demo` 3.1 %, `box` 2.6 to
+4.0 %, `rcs` and `pw` within their noise (-9 to +3 % and -1 to +2 % across two series). The
+peak memory of `hem-cli run` on a 31.9 M-node scene with one dielectric fell from 1700 MB to
+1350 MB.
 
 The device asks for the subgroups feature where the adapter offers it (wgpu-native names it
 as its own feature on Metal). Reduction shaders then compile with subgroup operations in place
