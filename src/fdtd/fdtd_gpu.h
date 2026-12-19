@@ -96,6 +96,7 @@ typedef struct HemFdtdGpu {
     uint32_t wg[3];     /* field update workgroup shape */
     int tiling;         /* field updates through workgroup memory (8 x 8 x 4) */
     int half;           /* E and H stored as 16-bit floats, H as 256 H (the preview precision) */
+    HemMatPack mat;     /* layout of mat_e / mat_h on the GPU (mat_pack.c) */
     WGPUBuffer mon_tab; /* every DFT monitor (one dispatch, z = monitor) */
     /* multi-GPU halo exchange: (kind, word) lists, the packed words (sent, then received)
      * and each pass's (count, first word) */
@@ -125,6 +126,8 @@ uint16_t hem_float_to_half(float f);
 const char *hem_fdtd_preview_refusal(const HemFdtdSetup *s);
 /** `wgsl` (fdtd.wgsl or reduce.wgsl) with 16-bit field storage (malloc'd). */
 char *hem_fdtd_half_variant(const char *wgsl);
+/** `wgsl` (fdtd.wgsl or reduce.wgsl) reading material indices in layout `f` (malloc'd). */
+char *hem_fdtd_mat_variant(const char *wgsl, HemMatPack f);
 
 /** -1 on failure with the reason in g->error (kept after the cleanup). */
 int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s);

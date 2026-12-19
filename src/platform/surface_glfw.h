@@ -12,6 +12,14 @@ WGPUSurface hem_glfw_create_surface(WGPUInstance instance, GLFWwindow *window);
  *  there the frames drawn from GLFW's size and refresh callbacks are the live resize. */
 int hem_glfw_in_live_resize(GLFWwindow *window);
 
+/** macOS: the system's own full screen (the window in a Space of its own, as the green
+ *  button does: NSWindow toggleFullScreen:), entered or left with its animation. The change
+ *  is asynchronous: hem_glfw_native_fullscreen says when it has happened. Returns 1, or 0
+ *  elsewhere (the caller uses glfwSetWindowMonitor there). */
+int hem_glfw_toggle_native_fullscreen(GLFWwindow *window);
+/** macOS: 1 while the window is in the system's full screen; -1 elsewhere. */
+int hem_glfw_native_fullscreen(GLFWwindow *window);
+
 /** macOS: present the window's frames inside Core Animation's transaction (CAMetalLayer
  *  presentsWithTransaction), so a frame drawn during a live resize appears together with the
  *  window's new edge, and fill area no frame has reached yet with `bg_rgb` (0xRRGGBB). Only
