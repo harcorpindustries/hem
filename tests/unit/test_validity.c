@@ -127,7 +127,7 @@ static void test_em(void) {
                  "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"m\",\"eps_r\":1,\"sigma\":"
                  "%.9g}],\"objects\":[{\"name\":\"plate\",\"type\":\"box\",\"material\":\"m\","
                  "\"min\":[0.01,0.01,0.01],\"max\":[0.02,0.02,0.012]}],"
-                 "\"sources\":[{\"name\":\"d\",\"type\":\"dipole\",\"component\":\"ez\","
+                 "\"sources\":[{\"name\":\"d\",\"type\":\"current\",\"component\":\"Ez\","
                  "\"position\":[0.005,0.015,0.015],\"waveform\":{\"type\":\"sine\",\"f0\":1e9}}]}",
                  cell, (out ? 1.2 : 0.8) * sig_c);
         scene_case(out ? "skin depth below the cell" : "skin depth above the cell", json,
