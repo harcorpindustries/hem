@@ -479,9 +479,10 @@ typedef struct HemWorldScene {
     HemObjectFrame *object_frames;
     int n_object_frames;
     /* coupling detection (docs/world.md, "Couplings found, not only declared"):
-     * world.auto_couplings false (1 here) keeps the coupler from wiring anything by itself;
+     * world.auto_couplings: 0 not given (on), 1 true, 2 false (the coupler wires nothing by
+     * itself);
      * dismissed holds "id|key" of each coupling advice the person or the agent set aside */
-    int auto_couplings_off;
+    int auto_couplings;
     int n_dismissed;
     char (*dismissed)[HEM_DISMISSED_MAX];
     double reserved[14];
