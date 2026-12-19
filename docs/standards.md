@@ -74,6 +74,19 @@ Rules:
 - **Terms:** —
 - **Cite as:** ISO 80000-1:2022
 
+<a id="iso-80000-2"></a>
+
+### Mathematics: signs, symbols and coordinate systems
+
+- **Standard:** ISO 80000-2, *Quantities and units—Part 2: Mathematics*
+- **Edition:** ISO 80000-2:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** the coordinate-systems clause (Cartesian, cylindrical and spherical coordinates)
+- **Definition:** Mathematical signs and symbols, and coordinate systems; Cartesian axes x, y and z form a right-handed system, so the 3D view's axes and gizmo keep that orientation.
+- **Terms:** right-handed
+- **Cite as:** ISO 80000-2:2019
+
 <a id="space-time-quantities"></a>
 
 ### Space and time quantities
