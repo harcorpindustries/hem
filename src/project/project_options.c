@@ -54,6 +54,10 @@ static const HemOption k_open[] = {
       "open: the project as it was saved, its run paused where it stopped; resume: the same, "
       "and the run goes on; replay: its recording plays from the first frame.",
       NULL),
+    P("allow_outside_meshes", HEM_OPT_BOOL, "", 0, 0, 0.0, NULL, NULL,
+      "Also load mesh files the project or scene names outside its own folder, for this open "
+      "only. Off: they are refused and the error names each one (the app asks the user).",
+      NULL),
 };
 
 /* ------------------------------------------------------------------ settings.json */

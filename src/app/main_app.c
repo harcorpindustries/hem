@@ -62,6 +62,7 @@ typedef struct AppArgs {
     int start;          /* open the start screen even with a scene or in smoke mode */
     int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
     int offer_recovery; /* scripted runs too look for work to recover (shown, never changed) */
+    int dialog_default; /* smoke mode: answer the mesh files dialog with Enter (its default) */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
     int timeline_marks; /* smoke mode: a loop over 25..75 % and markers at 10, 50 and 90 % */
     int agent;          /* start the agent link */
@@ -102,6 +103,7 @@ typedef struct AppArgs {
     const char *resize_shot;   /* --resize-screenshot PREFIX: its first and last steps */
     const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
+    int focus_toggle_test;     /* --focus-toggle-test: focus mode in and out, every way */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
     int activity_test;         /* --activity-test: the run activity held and released (CI) */
@@ -130,6 +132,9 @@ static void usage(void) {
         "                        ones are not read or written), drag the Interface size\n"
         "                        slider, use the sheet's controls and Cmd/Ctrl + and -, then\n"
         "                        exit, non-zero if any did not take effect (CI)\n"
+        "  --focus-toggle-test   with --smoke-test (at least 130 frames): focus on the working\n"
+        "                        area and back by its button, the View menu and the shortcut;\n"
+        "                        non-zero if the panels did not hide or come back (CI)\n"
         "  --no-drag-budget      ... without the drag's frame budget and same-frame slice\n"
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
         "                        as the system settings of these names, for this run\n"
@@ -139,6 +144,8 @@ static void usage(void) {
         "  --welcome-time S      the start screen's background as it is S s in\n"
         "  --welcome-motion      its background moves without the window's focus (CI)\n"
         "  --open-mode M         a project given: open (default), resume or replay\n"
+        "  --dialog-default      with --smoke-test: answer the mesh files dialog (a document\n"
+        "                        naming mesh files outside its folder) with Enter, its default\n"
         "  --offer-recovery      with --smoke-test: still offer to recover work left by a\n"
         "                        session that did not close (the dialog only; CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
@@ -294,6 +301,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->start = 1;
         } else if (strcmp(s, "--offer-recovery") == 0) {
             a->offer_recovery = 1;
+        } else if (strcmp(s, "--dialog-default") == 0) {
+            a->dialog_default = 1;
         } else if (strcmp(s, "--open-mode") == 0 && i + 1 < argc) {
             ++i;
             a->open_mode = strcmp(argv[i], "resume") == 0   ? 1
@@ -391,6 +400,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->timeline_views_test = 1;
         } else if (strcmp(s, "--size-slider-test") == 0) {
             a->size_slider_test = 1;
+        } else if (strcmp(s, "--focus-toggle-test") == 0) {
+            a->focus_toggle_test = 1;
         } else if (strcmp(s, "--drag-slice") == 0) {
             a->drag_slice = 1;
         } else if (strcmp(s, "--no-drag-budget") == 0) {
@@ -915,26 +926,78 @@ static void load_new(App *app) {
     }
 }
 
-static int project_open(App *app, const char *path, int mode, char *err, size_t err_size);
+static int project_open(App *app, const char *path, int mode, int meshes, char *err,
+                        size_t err_size);
+
+/* The mesh policy of an open (HemMeshAsk) for the scene loader (scene/mesh_gate.h). Asking
+ * happens before the load, so a load that would still meet an outside file refuses it. */
+static void mesh_gate_for(HemMeshGate *g, int meshes) {
+    memset(g, 0, sizeof *g);
+    g->policy = meshes == HEM_MESHES_ALLOW  ? HEM_MESH_ALLOW
+                : meshes == HEM_MESHES_SKIP ? HEM_MESH_SKIP
+                                            : HEM_MESH_REFUSE;
+}
+
+/* The document `doc` names mesh files outside its folder (in `g`): the "Load mesh files from
+ * outside?" dialog asks the user, and the open waits for the answer. */
+static void ask_meshes(App *app, const char *doc, int mode, const HemMeshGate *g) {
+    snprintf(app->mesh_doc, sizeof app->mesh_doc, "%s", doc);
+    app->mesh_doc_mode = mode;
+    app->mesh_gate = *g;
+    app->mesh_frame = (long)app->frame;
+    app->confirm_kind = HEM_CONFIRM_MESHES;
+    app->confirm_open = 1;
+    app->confirm_choice = 0;
+    char list[1200];
+    hem_mesh_gate_list(g, list, sizeof list);
+    HEM_WARN("%s names mesh files outside its folder: %s (asking whether to load them)", doc, list);
+}
+
+/* After an open: say which outside mesh files were left out, or loaded this once. */
+static void meshes_said(App *app, const char *doc, const HemMeshGate *g) {
+    if (g->n_outside <= 0) {
+        return;
+    }
+    char list[1200];
+    hem_mesh_gate_list(g, list, sizeof list);
+    if (g->policy == HEM_MESH_SKIP) {
+        HEM_WARN("%s opened without %d mesh object%s whose files are outside its folder: %s", doc,
+                 g->n_outside, g->n_outside == 1 ? "" : "s", list);
+        hem_app_notice(app, HEM_COL_WARN,
+                       "Opened without %d mesh file%s from outside its folder (see the log)",
+                       g->n_outside, g->n_outside == 1 ? "" : "s");
+    } else {
+        HEM_WARN("%s: mesh files outside its folder loaded for this open only: %s", doc, list);
+    }
+}
 
 static void load_path(App *app, const char *path) {
     char p[sizeof app->path_edit];
     snprintf(p, sizeof p, "%s", path); /* path may be app->path_edit itself */
+    const int meshes = app->mesh_next; /* for this open only */
+    app->mesh_next = HEM_MESHES_ASK;
     if (hem_project_is_file(p)) {
-        char err[512];
+        char err[1024];
         const int mode = app->load_mode;
         app->load_mode = 0;
-        if (project_open(app, p, mode, err, sizeof err) != 0) {
+        if (project_open(app, p, mode, meshes, err, sizeof err) != 0) {
             HEM_WARN("Could not open %s: %s", p, err);
             hem_app_notice(app, HEM_COL_ALERT, "Could not open %s: %s", p, err);
             app->start_view = 0;
         }
         return;
     }
+    HemMeshGate g;
+    if (meshes == HEM_MESHES_ASK && hem_scene_file_outside_meshes(p, &g) > 0) {
+        ask_meshes(app, p, 0, &g);
+        return;
+    }
+    mesh_gate_for(&g, meshes);
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
-    if (hem_sim_load_file(&app->sim, p) == 0) {
+    if (hem_sim_load_file(&app->sim, p, &g) == 0) {
         hem_prefs_add_recent(&app->prefs, p);
         loaded(app);
+        meshes_said(app, p, &g);
     } else {
         /* the scene in memory is still the old one: so is its file (Save must not write
          * over the file that failed to open) */
@@ -1520,23 +1583,54 @@ void hem_app_set_panel(App *app, int which, int state) {
     HemLayout *L = app->w->layout;
     int *p = which == 0 ? &L->left : (which == 1 ? &L->right : &L->log);
     *p = state < HEM_PANEL_OPEN || state > HEM_PANEL_HIDDEN ? HEM_PANEL_OPEN : state;
-    app->focus = 0; /* a panel changed by hand ends the focus mode */
+    hem_app_focus_drop(app); /* a panel changed by hand ends the focus mode */
     hem_prefs_save(&app->prefs);
 }
 
+void hem_app_focus_drop(App *app) {
+    app->focus = 0;
+    app->prefs.layout_kept = NULL;
+}
+
+/* Panel `which` (0 Scene, 1 Simulation, 2 log) is in a window of its own. */
+static int panel_in_window(const App *app, int which) {
+    static const HemWinKind kinds[3] = {HEM_WIN_SCENE, HEM_WIN_SIM, HEM_WIN_LOG};
+    for (int i = 0; i < app->n_wins; ++i) {
+        if (app->wins[i] && app->wins[i]->kind == kinds[which]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Focus on the working area hides the panels for now: what prefs.txt keeps (saved by
+ * anything while the mode is on) are the states to come back to, never the hidden ones,
+ * or the next launch would start with every panel hidden and the mode off. Leaving the mode
+ * always shows the panels again: when every panel was hidden before (by hand, or by a
+ * prefs.txt an older version wrote in the mode), they open. */
 void hem_app_toggle_focus(App *app) {
     HemLayout *L = app->w->layout;
     if (app->focus) {
         L->left = app->focus_saved.left;
         L->right = app->focus_saved.right;
         L->log = app->focus_saved.log;
-        app->focus = 0;
+        if (L->left == HEM_PANEL_HIDDEN && L->right == HEM_PANEL_HIDDEN &&
+            L->log == HEM_PANEL_HIDDEN) {
+            int *st[3] = {&L->left, &L->right, &L->log};
+            for (int k = 0; k < 3; ++k) {
+                if (!panel_in_window(app, k)) {
+                    *st[k] = HEM_PANEL_OPEN;
+                }
+            }
+            hem_prefs_save(&app->prefs);
+        }
+        hem_app_focus_drop(app);
     } else {
         app->focus_saved = *L;
         L->left = L->right = L->log = HEM_PANEL_HIDDEN;
         app->focus = 1;
+        app->prefs.layout_kept = &app->focus_saved;
     }
-    /* the focus mode is for now; the panels come back at the next launch */
 }
 
 void hem_app_toggle_fullscreen(App *app) {
@@ -2020,6 +2114,14 @@ static void modal_focus_key(App *app, int key, int mods) {
     hem_ui_focus_use(&app->w->focus, app->w->scale);
 }
 
+/* 1 when the ring of the open dialog or sheet is on one of its controls (after Tab). */
+static int modal_ring_on(App *app) {
+    hem_ui_focus_use(&app->w->modal_focus, app->w->scale);
+    const int on = hem_ui_focus_active();
+    hem_ui_focus_use(&app->w->focus, app->w->scale);
+    return on;
+}
+
 static void key_input(App *app, int key, int scancode, int action, int mods) {
     (void)scancode;
     struct nk_context *ctx = app->w->nk;
@@ -2081,6 +2183,9 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     if (app->confirm_open) { /* Esc is Cancel; Tab and Space / Enter reach its buttons */
         if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) {
             app->confirm_choice = 3;
+        } else if (app->confirm_kind == HEM_CONFIRM_MESHES && action == GLFW_PRESS &&
+                   (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && !modal_ring_on(app)) {
+            app->confirm_choice = 3; /* Enter takes the default, Don't load */
         } else {
             modal_focus_key(app, key, mods);
         }
@@ -2175,7 +2280,14 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
             return;
         }
     }
-    if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
+    /* a control being changed (a drag, a text field) keeps the keys; the pointer resting
+     * over the panels or the view keeps only the plain keys from the shortcuts below:
+     * Cmd/Ctrl shortcuts, the function keys and the Menu key work wherever it is */
+    const int busy =
+        (ctx->last_widget_state & NK_WIDGET_STATE_MODIFIED) != 0 || hem_ui_text_editing(ctx);
+    const int anywhere =
+        ctrl || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F25) || key == GLFW_KEY_MENU;
+    if (action != GLFW_PRESS || busy || (!anywhere && nk_window_is_any_hovered(ctx))) {
         return;
     }
     if ((key == GLFW_KEY_F10 && (mods & GLFW_MOD_SHIFT)) || key == GLFW_KEY_MENU) {
@@ -3063,6 +3175,125 @@ static int size_slider_test(App *app) {
 /* hem --timeline-views-test (gui.timeline_views): run the scene to its end, then go 3D, slice,
  * 3D, slice, ten frames each; the playback bar must be on screen in every one, and the slice
  * plane must not move. Returns the failures on the last frame. */
+/* hem --focus-toggle-test (gui.focus_toggle, in each view): focus on the working area and
+ * back, each way twice over. The pointer, scripted, clicks the button left of the view tabs;
+ * the View menu's item is opened and taken from the keyboard; Cmd/Ctrl+Shift+F is pressed
+ * with the pointer still over the button. After each the mode must have changed and, on the
+ * way out, every panel be as it was. Then the state an older version's prefs.txt could
+ * leave (every panel hidden, the mode off): the button twice must bring the panels back.
+ * Last, with HEM_CONFIG_DIR set, prefs.txt saved while in the mode must keep the panels'
+ * states, not the hidden ones. Returns the failures, once, at the end. */
+static int focus_layout_is(const App *app, const HemLayout *want) {
+    const HemLayout *L = app->w->layout;
+    return L->left == want->left && L->right == want->right && L->log == want->log;
+}
+
+static int focus_toggle_test(App *app) {
+    static int fails, done;
+    static HemLayout before;
+    enum { BUTTON, MENU, KEYS };
+    static const char *const how[3] = {"the button", "the View menu", "the shortcut"};
+    /* the way each toggle takes: in and out by each, then the stale layout by the button,
+     * then the shortcut with prefs.txt saved in the mode */
+    static const int ways[] = {BUTTON, BUTTON, MENU, MENU, KEYS, KEYS, BUTTON, BUTTON, KEYS, KEYS};
+    const long n = (long)(sizeof ways / sizeof ways[0]);
+#ifdef __APPLE__
+    const int mod = GLFW_MOD_SUPER | GLFW_MOD_SHIFT;
+#else
+    const int mod = GLFW_MOD_CONTROL | GLFW_MOD_SHIFT;
+#endif
+    const long f = app->frame, t0 = 20, per = 10;
+    if (done || f < t0) {
+        return 0;
+    }
+    HemLayout *L = app->w->layout;
+    if (f == t0) {
+        before = *L;
+    }
+    const long k = (f - t0) / per, ph = (f - t0) % per;
+    if (k >= n) {
+        done = 1;
+        app->w->mouse_fake = 0;
+        HEM_INFO("focus toggle test: %ld toggles by the button, the View menu and the shortcut, "
+                 "from a stale layout and with prefs.txt saved: %d problem(s)",
+                 n, fails);
+        return fails;
+    }
+    const int way = ways[k], entering = (k % 2) == 0;
+    if (ph == 0) {
+        if (k == 6) {
+            /* every panel hidden and the mode off, as an older prefs.txt could start it */
+            L->left = L->right = L->log = HEM_PANEL_HIDDEN;
+            hem_app_focus_drop(app);
+        }
+        if (app->focus != !entering) {
+            HEM_FAIL("focus toggle test: before toggle %ld (%s) focus is %d", k + 1, how[way],
+                     app->focus);
+            ++fails;
+        }
+        if (way == MENU) {
+            hem_menu_open_at(app, hem_menu_for_letter('V'), "Focus on the working area");
+        } else if (way == KEYS) {
+            key_input(app, GLFW_KEY_F, 0, GLFW_PRESS, mod);
+            key_input(app, GLFW_KEY_F, 0, GLFW_RELEASE, mod);
+        }
+    } else if (ph == 1 && way == BUTTON) {
+        /* where the button is drawn now (a frame after any change of layout) */
+        const HemRect b = app->w->r_focus_btn;
+        if (b.w <= 0.0f) {
+            HEM_FAIL("focus toggle test: no focus button drawn before toggle %ld", k + 1);
+            ++fails;
+        }
+        fake_move(app, b.x + 0.5 * b.w, b.y + 0.5 * b.h);
+    } else if (ph == 2 && way == BUTTON) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (ph == 3 && way == BUTTON) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (ph == 2 && way == MENU) {
+        key_input(app, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
+        key_input(app, GLFW_KEY_ENTER, 0, GLFW_RELEASE, 0);
+    } else if (ph == per - 1) {
+        HemLayout want = before;
+        if (k >= 6) {
+            want.left = want.right = want.log = HEM_PANEL_OPEN; /* the panels came back */
+        }
+        if (app->focus != entering) {
+            HEM_FAIL("focus toggle test: toggle %ld by %s left focus at %d", k + 1, how[way],
+                     app->focus);
+            ++fails;
+        } else if (entering && (L->left != HEM_PANEL_HIDDEN || L->right != HEM_PANEL_HIDDEN ||
+                                L->log != HEM_PANEL_HIDDEN)) {
+            HEM_FAIL("focus toggle test: %s entered focus with a panel showing", how[way]);
+            ++fails;
+        } else if (!entering && !focus_layout_is(app, &want)) {
+            HEM_FAIL("focus toggle test: toggle %ld by %s left focus with the panels at %d %d "
+                     "%d, not %d %d %d",
+                     k + 1, how[way], L->left, L->right, L->log, want.left, want.right, want.log);
+            ++fails;
+        }
+        const char *cfg = getenv("HEM_CONFIG_DIR");
+        if (k == 8 && cfg && cfg[0]) {
+            /* saved in the mode (anything may save prefs.txt): the panels' states are kept */
+            const int ro = app->prefs.read_only;
+            app->prefs.read_only = 0;
+            hem_prefs_save(&app->prefs);
+            app->prefs.read_only = ro;
+            HemPrefs back;
+            memset(&back, 0, sizeof back);
+            hem_prefs_load(&back);
+            if (back.layout.left != want.left || back.layout.right != want.right ||
+                back.layout.log != want.log) {
+                HEM_FAIL("focus toggle test: prefs.txt saved in the mode keeps the panels at %d "
+                         "%d %d, not %d %d %d",
+                         back.layout.left, back.layout.right, back.layout.log, want.left,
+                         want.right, want.log);
+                ++fails;
+            }
+        }
+    }
+    return 0;
+}
+
 static int timeline_views_test(App *app, int frames) {
     static int fails, axis0 = -1, index0 = -1;
     const long f = app->frame, start = frames - 65;
@@ -4133,6 +4364,14 @@ static int timeline_marks_request(App *app, const cJSON *req, int navigate, char
     return 0;
 }
 
+/* An agent's open: mesh files outside the document's folder only with allow_outside_meshes
+ * (op.project.open, app_control open), and never a dialog. */
+static int agent_meshes(const cJSON *req) {
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "allow_outside_meshes"))
+               ? HEM_MESHES_ALLOW
+               : HEM_MESHES_REFUSE;
+}
+
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
     HemSim *sim = &app->sim;
     cJSON *req = cJSON_Parse(request ? request : "{}");
@@ -4327,11 +4566,12 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                          "the open scene has unsaved changes: save it first, or pass "
                          "discard_unsaved true");
             } else if (hem_project_is_file(path)) {
-                rc = project_open(app, path, m, err, err_size);
+                rc = project_open(app, path, m, agent_meshes(req), err, err_size);
             } else if (m != 0) {
                 rc = -1;
                 snprintf(err, err_size, "only a project (.hem) can resume or replay");
             } else {
+                app->mesh_next = agent_meshes(req);
                 load_path(app, path);
                 if (strcmp(app->current_path, path) != 0) {
                     rc = -1;
@@ -4430,7 +4670,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const cJSON *fs = cJSON_GetObjectItemCaseSensitive(req, "fullscreen");
         if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "reset"))) {
             memset(app->w->layout, 0, sizeof *app->w->layout);
-            app->focus = 0;
+            hem_app_focus_drop(app);
             hem_prefs_save(&app->prefs);
         }
         if (cJSON_IsBool(fo) && cJSON_IsTrue(fo) != app->focus) {
@@ -4482,6 +4722,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             rc = -1;
             snprintf(err, err_size, "no file %.400s", file);
         } else {
+            app->mesh_next = agent_meshes(req);
             load_path(app, file);
             if (!sim->has_scene || strcmp(app->current_path, file) != 0) {
                 rc = -1;
@@ -4894,7 +5135,7 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
         /* the user is answering a question about this scene: leave it alone until then */
         snprintf(err, err_size,
                  "the app is waiting for the user to answer a dialog (%s); try again shortly",
-                 app->confirm_kind == HEM_CONFIRM_RESET ? "discard the run?" : "save changes?");
+                 hem_confirm_question(app));
         return -1;
     }
     switch (kind) {
@@ -5884,7 +6125,6 @@ static void recovery_offer(App *app) {
 
 /* Recover (1), discard (2) or keep for later (3) the offered recovery project. 0, or -1 with
  * the reason. */
-static int project_open(App *app, const char *path, int mode, char *err, size_t err_size);
 static int recovery_answer(App *app, int choice, char *err, size_t err_size) {
     if (!app->recover_path[0]) {
         snprintf(err, err_size, "there is no work to recover");
@@ -5894,7 +6134,9 @@ static int recovery_answer(App *app, int choice, char *err, size_t err_size) {
     if (choice == 1) {
         HemProjectInfo info;
         const int peeked = hem_project_peek(app->recover_path, &info, err, err_size) == 0;
-        rc = peeked ? project_open(app, app->recover_path, 0, err, err_size) : -1;
+        /* this session's own autosave, in the settings folder: its mesh files are the ones
+         * the user had open, wherever they were */
+        rc = peeked ? project_open(app, app->recover_path, 0, HEM_MESHES_ALLOW, err, err_size) : -1;
         if (rc == 0) {
             /* the work belongs to its own file (or to none) and is not saved there yet */
             hem_utf8_copy(app->current_path, sizeof app->current_path, info.origin);
@@ -6008,7 +6250,8 @@ static int project_save(App *app, const char *path, int run, int recording, int 
 /* Open a project: its scene, its run paused where it stopped, then its settings and layout
  * (windows on the next frame). `mode`: 0 open, 1 resume (the run goes on at once; 2 replay
  * joins in a later part of Phase 11b). 0, or -1 with the reason (the open scene is kept). */
-static int project_open(App *app, const char *path, int mode, char *err, size_t err_size) {
+static int project_open(App *app, const char *path, int mode, int meshes, char *err,
+                        size_t err_size) {
     char p[sizeof app->current_path];
     snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
     HemProject pr;
@@ -6018,7 +6261,16 @@ static int project_open(App *app, const char *path, int mode, char *err, size_t 
         HEM_FAIL("open: %s: %s", p, err);
         return -1;
     }
-    if (hem_sim_load_text_in(&app->sim, pr.scene, p) != 0) {
+    HemMeshGate g;
+    if (meshes == HEM_MESHES_ASK && hem_scene_outside_meshes(pr.scene, p, &g) > 0) {
+        /* opened again once the user has answered */
+        hem_file_close(f);
+        hem_project_free(&pr);
+        ask_meshes(app, p, mode, &g);
+        return 0;
+    }
+    mesh_gate_for(&g, meshes);
+    if (hem_sim_load_text_in(&app->sim, pr.scene, p, &g) != 0) {
         snprintf(err, err_size, "%s", app->sim.error);
         hem_file_close(f);
         hem_project_free(&pr);
@@ -6046,6 +6298,9 @@ static int project_open(App *app, const char *path, int mode, char *err, size_t 
         hem_app_settings_apply(app, pr.settings);
     }
     if (pr.layout) {
+        /* the project's panels replace the layout, and the focus mode starts again from
+         * them when it was saved on: what the mode hid before is not brought back */
+        hem_app_focus_drop(app);
         app->n_pending_wins = hem_app_layout_apply(app, pr.layout, app->pending_wins, 6);
         app->request_wins_restore = 1;
         const int focus = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pr.layout, "focus"));
@@ -6060,6 +6315,7 @@ static int project_open(App *app, const char *path, int mode, char *err, size_t 
         HEM_WARN("open %s: %s", p, warning);
     }
     hem_prefs_add_recent(&app->prefs, p);
+    meshes_said(app, p, &g);
     HEM_INFO("project %s opened (%s, %s)", p, pr.info.title, hem_project_state_name(pr.info.state));
     hem_project_free(&pr);
     return 0;
@@ -6765,6 +7021,23 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
     g_a11y.have_prev = 1;
 }
 
+/* The mesh files dialog over the panels, as a document naming two files outside its folder
+ * would open it; with no document behind it, an answer opens nothing. */
+static void a11y_mesh_dialog(App *app) {
+    HemMeshGate g;
+    memset(&g, 0, sizeof g);
+    hem_mesh_gate_add(&g, "/outside/the/folder/of/the/document/part.stl");
+    hem_mesh_gate_add(&g, "/another/place/a/very/long/folder/name/to/show/how/a/long/path/is/"
+                          "cut/from/its/front/so/the/name/stays/bracket.stl");
+    app->mesh_answer = 0;
+    app->mesh_doc[0] = '\0';
+    app->mesh_gate = g;
+    app->mesh_frame = (long)app->frame;
+    app->confirm_kind = HEM_CONFIRM_MESHES;
+    app->confirm_open = 1;
+    app->confirm_choice = 0;
+}
+
 /* Before the panels are built: the next key of the script. */
 static void a11y_before(App *app) {
     if (!g_a11y.on || g_a11y.done || app->frame < 30) {
@@ -6812,6 +7085,19 @@ static void a11y_before(App *app) {
         break;
     case 8:
         a11y_key(app, GLFW_KEY_ESCAPE, 0); /* Cancel */
+        g_a11y.wait = 2;
+        break;
+    case 10: /* "Load mesh files from outside?" (a test's: nothing to open) */
+    case 12:
+        a11y_mesh_dialog(app);
+        g_a11y.wait = 3;
+        break;
+    case 11: /* Enter, with the ring on nothing: the default, Don't load */
+        a11y_key(app, GLFW_KEY_ENTER, 0);
+        g_a11y.wait = 2;
+        break;
+    case 13: /* Esc: Don't load too */
+        a11y_key(app, GLFW_KEY_ESCAPE, 0);
         g_a11y.wait = 2;
         break;
     default:
@@ -6969,7 +7255,41 @@ static void a11y_after(App *app, AppArgs *args) {
         if (app->confirm_open) {
             a11y_fail("2.1.2 no keyboard trap: Esc did not cancel the dialog");
         }
-        g_a11y.step = 9;
+        g_a11y.step = 10;
+        break;
+    case 10: {
+        /* the mesh files dialog: named, both answers reachable by Tab and big enough */
+        const int n = a11y_count(modal_ring);
+        int dont = 0, once = 0;
+        for (int i = 1; i <= n; ++i) {
+            const char *name = a11y_name_of(app, modal_ring, i);
+            dont |= strcmp(name, "Don't load") == 0;
+            once |= strcmp(name, "Load once") == 0;
+        }
+        printf("a11y: %d controls in the mesh files dialog\n", n);
+        if (!dont || !once) {
+            a11y_fail("2.1.1 keyboard: the mesh files dialog's Don't load and Load once are "
+                      "not both in its ring");
+        }
+        a11y_check_targets(app, modal_ring);
+        g_a11y.step = 11;
+        break;
+    }
+    case 11:
+    case 13:
+        if (app->confirm_open) {
+            a11y_fail("2.1.2 no keyboard trap: %s did not answer the mesh files dialog",
+                      g_a11y.step == 11 ? "Enter" : "Esc");
+            app->confirm_open = 0;
+        } else if (app->mesh_answer != 3) {
+            a11y_fail("3.3.4 error prevention: %s answered the mesh files dialog with %d, not its "
+                      "safe default Don't load",
+                      g_a11y.step == 11 ? "Enter" : "Esc", app->mesh_answer);
+        }
+        g_a11y.step = g_a11y.step == 11 ? 12 : 9;
+        break;
+    case 12:
+        g_a11y.step = 13;
         break;
     default:
         /* 4.1.2 in the view windows: each has a tree of its own, its controls named, and a 3D
@@ -7928,6 +8248,13 @@ int main(int argc, char **argv) {
         if (args.activity_test && args.smoke_frames > 0 && activity_test(&app) != 0) {
             rc = 1;
         }
+        if (args.dialog_default && args.smoke_frames > 0 && app.confirm_open &&
+            app.confirm_kind == HEM_CONFIRM_MESHES && (long)app.frame >= app.mesh_frame + 10) {
+            /* as the user would: Enter, with the ring on nothing, takes the default */
+            printf("dialog-default: Enter on \"%s\"\n", hem_confirm_question(&app));
+            key_input(&app, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
+            key_input(&app, GLFW_KEY_ENTER, 0, GLFW_RELEASE, 0);
+        }
         int fw, fh;
         glfwGetFramebufferSize(app.w->window, &fw, &fh);
         if (fw != app.w->fb_w || fh != app.w->fb_h) {
@@ -7991,7 +8318,20 @@ int main(int argc, char **argv) {
             app.confirm_open = 0;
             /* the path field may hold the file about to be opened: Save must write to the
              * scene's own file, and Cancel leaves the field as it was */
-            if (app.confirm_kind == HEM_CONFIRM_RECOVER) {
+            if (app.confirm_kind == HEM_CONFIRM_MESHES) {
+                /* Load once, or Don't load (Esc, Enter): the document opens either way; the
+                 * answer holds for this open only */
+                app.mesh_answer = choice == 1 ? 1 : 3;
+                app.pending = HEM_PENDING_NONE;
+                if (app.mesh_doc[0]) {
+                    char doc[sizeof app.mesh_doc];
+                    memcpy(doc, app.mesh_doc, sizeof doc);
+                    app.mesh_doc[0] = '\0';
+                    app.mesh_next = choice == 1 ? HEM_MESHES_ALLOW : HEM_MESHES_SKIP;
+                    app.load_mode = app.mesh_doc_mode;
+                    load_path(&app, doc);
+                }
+            } else if (app.confirm_kind == HEM_CONFIRM_RECOVER) {
                 char err[512] = "";
                 if (recovery_answer(&app, choice, err, sizeof err) != 0) {
                     hem_app_notice(&app, HEM_COL_ALERT, "Not recovered: %s", err);
@@ -8362,6 +8702,9 @@ int main(int argc, char **argv) {
         }
         a11y_after(&app, &args);
         if (args.size_slider_test && size_slider_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.focus_toggle_test && focus_toggle_test(&app) > 0) {
             rc = 1;
         }
         if (args.timeline_views_test && timeline_views_test(&app, args.smoke_frames) > 0) {

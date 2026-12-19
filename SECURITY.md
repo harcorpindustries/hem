@@ -37,6 +37,12 @@ In scope: memory-safety and logic flaws in the C code, scene and result-file par
 MCP ([MCP 2026-07-28](docs/standards.md#mcp)) server (including the HTTP transport, its Origin check and token), and the release
 packages.
 
+Also in scope: a scene or project that makes HEM read a file outside the document's own
+folder, or copy one into a saved project, without the user allowing it for that open
+([docs/scene-format.md](docs/scene-format.md#security)). Scene files and projects are data
+only and carry no executable content; their digests detect damage but do not prove who wrote
+them, and they are not signed or encrypted ([docs/hem-format.md](docs/hem-format.md#security)).
+
 Out of scope: denial of service through scenes that are simply very large (the MCP safety
 limits are the defence there and are configurable, see [docs/mcp.md](docs/mcp.md)), and
 issues in third-party components that are already fixed upstream in the pinned version.
