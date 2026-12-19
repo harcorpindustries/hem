@@ -418,7 +418,7 @@ Rules:
 
 ### Angle of repose
 
-- **Standard:** ISO 4324, *Surface active agents — Powders and granules — Measurement of the angle of repose*
+- **Standard:** ISO 4324, *Surface active agents—Powders and granules—Measurement of the angle of repose*
 - **Edition:** ISO 4324:1977 (reviewed and confirmed 2024)
 - **Status:** current (confirmed)
 - **Last checked:** 2026-12-19
@@ -431,7 +431,7 @@ Rules:
 
 ### Smoothed particle hydrodynamics (SPH)
 
-- **Standard:** no formal standard. R. A. Gingold and J. J. Monaghan, Mon. Not. R. Astron. Soc. 181, 375–389 (1977); L. B. Lucy, Astron. J. 82, 1013–1024 (1977); J. J. Monaghan, "Smoothed particle hydrodynamics", Rep. Prog. Phys. 68, 1703–1759 (2005); H. Wendland, Adv. Comput. Math. 4, 389–396 (1995) for the kernel.
+- **Standard:** no formal standard. Robert A. Gingold and Joseph J. Monaghan, Mon. Not. R. Astron. Soc. 181, 375–389 (1977); L. B. Lucy, Astron. J. 82, 1013–1024 (1977); Joseph J. Monaghan, "Smoothed particle hydrodynamics", Rep. Prog. Phys. 68, 1703–1759 (2005); H. Wendland, Adv. Comput. Math. 4, 389–396 (1995) for the kernel.
 - **Edition:** 2005 review
 - **Status:** no formal standard
 - **Last checked:** 2026-12-19
@@ -483,7 +483,7 @@ Rules:
 
 ### Stokes drag and drag correlations
 
-- **Standard:** no formal standard. G. G. Stokes, "On the effect of the internal friction of fluids on the motion of pendulums", Trans. Camb. Phil. Soc. 9, 8–106 (1851); L. Schiller and A. Naumann, "Über die grundlegenden Berechnungen bei der Schwerkraftaufbereitung", Z. Ver. Dtsch. Ing. 77, 318–320 (1933); C. T. Crowe, J. D. Schwarzkopf, M. Sommerfeld and Y. Tsuji, *Multiphase Flows with Droplets and Particles*, 2nd ed., CRC Press (2011).
+- **Standard:** no formal standard. George G. Stokes, "On the effect of the internal friction of fluids on the motion of pendulums", Trans. Camb. Phil. Soc. 9, 8–106 (1851); L. Schiller and A. Naumann, "Über die grundlegenden Berechnungen bei der Schwerkraftaufbereitung", Z. Ver. Dtsch. Ing. 77, 318–320 (1933); C. T. Crowe, J. D. Schwarzkopf, M. Sommerfeld and Y. Tsuji, *Multiphase Flows with Droplets and Particles*, 2nd ed., CRC Press (2011).
 - **Edition:** 1851 and 1933 papers; 2011 book
 - **Status:** no formal standard
 - **Last checked:** 2026-12-19
