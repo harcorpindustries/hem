@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Expressions with units for the CAD track (PLAN.md Phase C1.3, docs/suite/cad.md):
+  `src/cad/expr.c` evaluates text such as `width / 2 + 3 mm` or `atan2(h, w)` to SI units with
+  its dimension checked ([SI Brochure 9th ed.](docs/standards.md#si-units)) ("at 5: cannot add an angle to a length"), with functions, limits on
+  length and nesting, and refusal of every non-finite result; and evaluates a list of
+  variables in dependency order, naming any cycle. Tested by `unit.cad_expr`, fuzzed by
+  `fuzz_expr`. The document's `variables` section follows with sketches (C1.5).
 - The document's dependency graph (PLAN.md Phase C0.4, docs/architecture.md, "One dependency
   graph"): `src/doc/graph.c` builds a graph of a scene's items from the option schema's
   references (regions to objects, modules to regions, frames to parents, couplings and outputs
