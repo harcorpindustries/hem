@@ -79,7 +79,8 @@ typedef struct HemWindow {
     int mouse_fake; /* a scripted pointer (tests): fake_x, fake_y in window coords */
     double fake_x, fake_y;
     HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
-    HemRect r_plot;                       /* the Probes panel's plot, as drawn (tests) */
+    HemRect r_focus_btn; /* the focus button beside the view tabs, as drawn (tests) */
+    HemRect r_plot;      /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
@@ -354,6 +355,9 @@ typedef enum HemSplit {
 
 /** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
 void hem_app_toggle_focus(App *app);
+/** End the focus mode where it is, the panels as they are now (a panel changed by hand,
+ *  Reset layout, a project's layout applied). */
+void hem_app_focus_drop(App *app);
 /** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 5 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
