@@ -197,6 +197,11 @@ if (hem_solver_detector_info(sv, 0, &di) == 0) {
 The model is semi-classical: photons are random detection events drawn from the classical
 wave's flux. See [the scene format](scene-format.md#photon_detector).
 
+Large requests use several CPU threads: `hem_solver_detector_hits` and
+`hem_solver_write_photons_csv` split 131 072 events or more into fixed blocks. The events, and
+the CSV file's bytes, are the same whatever the thread count and the same as in 1.12 for the
+same seed ([numerics](numerics.md#photon-detectors-sampling-and-export)).
+
 ## Compatibility
 
 From 1.0.0 the API follows [Semantic Versioning 2.0.0](https://semver.org):

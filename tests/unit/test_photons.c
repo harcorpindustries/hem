@@ -2,7 +2,8 @@
  * Photon detectors on the CPU path: the sampler follows the flux it is given (chi-square),
  * the same seed gives the same photons, the scene format round-trips, and a short run gives
  * a flux that travels away from the source, is symmetric about it, and whose sampled photons
- * agree with it.
+ * agree with it. The sampler, the histogram and the CSV writer give exactly what the first,
+ * single-threaded versions gave (reference copies below, and recorded digests).
  *
  * usage: test_photons OUT_DIR
  */
@@ -11,7 +12,9 @@
 
 #include "fdtd/photons.h"
 
+#include <float.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,6 +97,375 @@ static void test_sampler(void) {
     CHECK(hem_photon_sample(zero, NU, NV, 10, 1u, a) == -1); /* no light: no photons */
     free(a);
     free(b);
+}
+
+/* ------------------------------------------------------------------ the first versions
+ * Copies of the single-threaded sampler, histogram and CSV writer as they were before the
+ * speed-up (v1.12.0). The current ones must give the same bits. */
+
+static uint64_t ref_next_u64(uint64_t *x) {
+    uint64_t z = (*x += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+
+static double ref_next_unit(uint64_t *x) {
+    return (double)(ref_next_u64(x) >> 11) * (1.0 / 9007199254740992.0);
+}
+
+static int ref_sample(const double *flux, int nu, int nv, long n, uint32_t seed, double *out) {
+    const size_t cells = (size_t)nu * (size_t)nv;
+    if (nu < 1 || nv < 1 || n < 0) {
+        return -1;
+    }
+    double *cdf = (double *)malloc(cells * sizeof(double));
+    if (!cdf) {
+        return -1;
+    }
+    double total = 0.0;
+    for (size_t i = 0; i < cells; ++i) {
+        const double w = fabs(flux[i]);
+        total += isfinite(w) ? w : 0.0;
+        cdf[i] = total;
+    }
+    if (!(total > 0.0)) {
+        free(cdf);
+        return -1;
+    }
+    uint64_t state = 0x6A09E667F3BCC909ull ^ (((uint64_t)seed << 32) | seed);
+    for (long k = 0; k < n; ++k) {
+        const double r = ref_next_unit(&state) * total;
+        size_t lo = 0, hi = cells - 1;
+        while (lo < hi) {
+            const size_t mid = lo + (hi - lo) / 2;
+            if (cdf[mid] > r) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        const int iu = (int)(lo % (size_t)nu), iv = (int)(lo / (size_t)nu);
+        out[2 * k] = (double)iu + ref_next_unit(&state);
+        out[2 * k + 1] = (double)iv + ref_next_unit(&state);
+    }
+    free(cdf);
+    return 0;
+}
+
+static void ref_histogram(const double *hits, long n, int nu, int bins, double *out) {
+    for (int b = 0; b < bins; ++b) {
+        out[b] = 0.0;
+    }
+    for (long k = 0; k < n; ++k) {
+        int b = (int)floor(hits[2 * k] / nu * bins);
+        b = b < 0 ? 0 : (b >= bins ? bins - 1 : b);
+        out[b] += 1.0;
+    }
+}
+
+static int ref_write_csv(const char *path, const char *name, int axis, double frequency,
+                         double energy_per_hz, const double *hits_m, long n) {
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        return -1;
+    }
+    static const char *const k_axis[3] = {"x", "y", "z"};
+    const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
+    const double photon_j = HEM_PLANCK * frequency;
+    fprintf(f, "# photon detector %s, normal %s, frequency %.9g Hz\n", name, k_axis[axis % 3],
+            frequency);
+    fprintf(f, "# energy through the detector %.6e J/Hz, photon energy %.6e J, %.6e photons/Hz\n",
+            energy_per_hz, photon_j, photon_j > 0.0 ? energy_per_hz / photon_j : 0.0);
+    fprintf(f, "index,%s_m,%s_m\n", k_axis[ua], k_axis[va]);
+    for (long k = 0; k < n; ++k) {
+        fprintf(f, "%ld,%.9g,%.9g\n", k, hits_m[2 * k], hits_m[2 * k + 1]);
+    }
+    const int bad = ferror(f);
+    return (fclose(f) != 0 || bad) ? -1 : 0;
+}
+
+/* FNV-1a */
+static uint64_t fnv(const void *p, size_t bytes) {
+    const unsigned char *b = (const unsigned char *)p;
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < bytes; ++i) {
+        h = (h ^ b[i]) * 1099511628211ull;
+    }
+    return h;
+}
+
+static int same_file(const char *a, const char *b) {
+    FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+    int same = fa && fb;
+    while (same) {
+        const int ca = fgetc(fa), cb = fgetc(fb);
+        same = ca == cb;
+        if (ca == EOF || cb == EOF) {
+            break;
+        }
+    }
+    if (fa) {
+        fclose(fa);
+    }
+    if (fb) {
+        fclose(fb);
+    }
+    return same;
+}
+
+/* Test maps: kind 0 smooth fringes with dark cells, 1 one bright cell, 2 non-finite and
+ * negative values among the cells, 3 a huge dynamic range, 4 long dark runs between a few
+ * bright cells. */
+static void make_map(int kind, int nu, int nv, double *flux) {
+    for (int v = 0; v < nv; ++v) {
+        for (int u = 0; u < nu; ++u) {
+            const size_t i = (size_t)u + (size_t)nu * v;
+            const double c = cos(0.37 * u) * cos(0.11 * v);
+            double w = c * c * (u % 13 == 0 ? 0.0 : 1.0);
+            switch (kind) {
+            case 1:
+                w = i == (size_t)nu * nv / 3 ? 2.5 : 0.0;
+                break;
+            case 2:
+                w = i % 7 == 0 ? NAN : (i % 11 == 0 ? INFINITY : -w);
+                break;
+            case 3:
+                w = pow(10.0, (double)((int)(i % 41) - 20) * 7.0) * (0.5 + c * c);
+                break;
+            case 4:
+                w = i % 997 == 5 ? 1.0 + (double)(i % 3) : 0.0;
+                break;
+            default:
+                break;
+            }
+            flux[i] = w;
+        }
+    }
+}
+
+/* The sampler gives the events of the first version for the same seed, on any map, any
+ * count (including counts split across threads) and any seed. */
+static void test_sampler_identical(void) {
+    static const struct {
+        int kind, nu, nv;
+        long n;
+        uint32_t seed;
+    } cases[] = {
+        {0, 8, 3, 1000, 5u},          {0, 300, 4, 0, 1u},
+        {0, 300, 4, 1, 1u},           {0, 300, 4, 300000, 1u},
+        {1, 300, 4, 70000, 2u},       {2, 61, 17, 250000, 3u},
+        {3, 50, 40, 200000, 4u},      {4, 1000, 300, 300000, 9u},
+        {1, 1, 1, 5000, 4294967295u}, {0, 1024, 1024, 400000, 12345u},
+    };
+    for (size_t c = 0; c < sizeof cases / sizeof cases[0]; ++c) {
+        const size_t cells = (size_t)cases[c].nu * (size_t)cases[c].nv;
+        const long n = cases[c].n;
+        double *flux = (double *)malloc(cells * sizeof(double));
+        double *a = (double *)malloc((2 * (size_t)n + 1) * sizeof(double));
+        double *b = (double *)malloc((2 * (size_t)n + 1) * sizeof(double));
+        CHECK(flux && a && b);
+        if (flux && a && b) {
+            make_map(cases[c].kind, cases[c].nu, cases[c].nv, flux);
+            const int ra = ref_sample(flux, cases[c].nu, cases[c].nv, n, cases[c].seed, a);
+            const int rb = hem_photon_sample(flux, cases[c].nu, cases[c].nv, n, cases[c].seed, b);
+            CHECK(ra == 0 && rb == 0);
+            const int same = memcmp(a, b, 2 * (size_t)n * sizeof(double)) == 0;
+            if (!same) {
+                fprintf(stderr, "case %zu: events differ from the first version\n", c);
+            }
+            CHECK(same);
+        }
+        free(flux);
+        free(a);
+        free(b);
+    }
+}
+
+/* Events mapped to metres in the sampler's pass equal the first version's events mapped
+ * afterwards (as the API did), across threads too. */
+static void test_sample_at_identical(void) {
+    enum { NU = 300, NV = 4 };
+    const long n = 300000;
+    const double place[4] = {-0.15, 0.001, 0.0005, 0.001};
+    double *flux = (double *)malloc((size_t)NU * NV * sizeof(double));
+    double *a = (double *)malloc(2 * (size_t)n * sizeof(double));
+    double *b = (double *)malloc(2 * (size_t)n * sizeof(double));
+    CHECK(flux && a && b);
+    if (flux && a && b) {
+        make_map(0, NU, NV, flux);
+        CHECK(ref_sample(flux, NU, NV, n, 17u, a) == 0);
+        for (long k = 0; k < n; ++k) {
+            a[2 * k] = place[0] + a[2 * k] * place[1];
+            a[2 * k + 1] = place[2] + a[2 * k + 1] * place[3];
+        }
+        CHECK(hem_photon_sample_at(flux, NU, NV, n, 17u, place, b) == 0);
+        CHECK(memcmp(a, b, 2 * (size_t)n * sizeof(double)) == 0);
+    }
+    free(flux);
+    free(a);
+    free(b);
+}
+
+/* Recorded digests of the first version's output (v1.12.0): the reference copy above can
+ * not drift either. */
+static void test_recorded_digests(void) {
+    enum { NU = 300, NV = 4, N = 200000, BINS = 60 };
+    double *flux = (double *)malloc((size_t)NU * NV * sizeof(double));
+    double *hits = (double *)malloc(2 * (size_t)N * sizeof(double));
+    CHECK(flux && hits);
+    if (flux && hits) {
+        make_map(0, NU, NV, flux);
+        CHECK(hem_photon_sample(flux, NU, NV, N, 7u, hits) == 0);
+        const uint64_t he = fnv(hits, 2 * (size_t)N * sizeof(double));
+        double count[BINS];
+        hem_photon_histogram(hits, N, NU, BINS, count);
+        const uint64_t hh = fnv(count, sizeof count);
+        printf("digests: events %016llx, histogram %016llx\n", (unsigned long long)he,
+               (unsigned long long)hh);
+        CHECK(he == 0x395a0bd0291c8d6dull);
+        CHECK(hh == 0x2b50e2a7bf38e376ull);
+    }
+    free(flux);
+    free(hits);
+}
+
+/* The histogram counts the first version's way, also for hits outside the detector. */
+static void test_histogram_identical(void) {
+    enum { NU = 300, NV = 4 };
+    const long n = 300000;
+    double *flux = (double *)malloc((size_t)NU * NV * sizeof(double));
+    double *hits = (double *)malloc(2 * (size_t)n * sizeof(double));
+    CHECK(flux && hits);
+    if (flux && hits) {
+        make_map(0, NU, NV, flux);
+        CHECK(hem_photon_sample(flux, NU, NV, n, 21u, hits) == 0);
+        hits[0] = -3.5; /* outside: clamped into the first and last bins */
+        hits[2] = 1e9;
+        hits[4] = (double)NU;
+        static const int bins[] = {1, 7, 60, 299, 300, 1000};
+        for (size_t i = 0; i < sizeof bins / sizeof bins[0]; ++i) {
+            double a[1000], b[1000];
+            ref_histogram(hits, n, NU, bins[i], a);
+            hem_photon_histogram(hits, n, NU, bins[i], b);
+            CHECK(memcmp(a, b, (size_t)bins[i] * sizeof(double)) == 0);
+        }
+        double a[60], b[60];
+        ref_histogram(hits, 1000, NU, 60, a); /* a count below the thread threshold */
+        hem_photon_histogram(hits, 1000, NU, 60, b);
+        CHECK(memcmp(a, b, sizeof a) == 0);
+    }
+    free(flux);
+    free(hits);
+}
+
+/* The fast "%.9g" gives printf's text: random bit patterns, random values in every decade,
+ * values next to roundings at a half and to powers of ten, and special values. */
+static int g9_mismatches;
+static void check_g9(double x) {
+    char a[64], b[64];
+    snprintf(a, sizeof a, "%.9g", x);
+    const int n = hem_photon_format_g9(x, b);
+    if (strcmp(a, b) != 0 || n != (int)strlen(a)) {
+        if (g9_mismatches++ < 10) {
+            fprintf(stderr, "%%.9g of %a: printf '%s', fast '%s'\n", x, a, b);
+        }
+    }
+}
+
+static void test_format_g9(void) {
+    uint64_t st = 0x1234567ull;
+    g9_mismatches = 0;
+    for (long i = 0; i < 500000; ++i) {
+        uint64_t bits = ref_next_u64(&st);
+        double x;
+        memcpy(&x, &bits, sizeof x);
+        check_g9(x); /* any bit pattern */
+        /* a value in a random decade from 1e-20 to 1e35 */
+        const double u = ref_next_unit(&st);
+        const int dec = (int)(ref_next_u64(&st) % 56u) - 20;
+        check_g9((1.0 + 9.0 * u) * pow(10.0, dec) * (i % 2 ? -1.0 : 1.0));
+        /* positions in metres, as the detector writes them */
+        check_g9(-0.15 + 0.3 * u);
+        check_g9(0.004 * u);
+    }
+    /* next to a half at the 9th digit, and next to powers of ten */
+    for (int dec = -16; dec <= 32; ++dec) {
+        for (long m = 100000000; m < 1000000000; m += 7654321) {
+            const double h = ((double)m + 0.5) * pow(10.0, dec - 8);
+            double x = h;
+            for (int k = 0; k < 4; ++k) {
+                x = nextafter(x, 0.0);
+            }
+            for (int k = 0; k < 9; ++k, x = nextafter(x, INFINITY)) {
+                check_g9(x);
+                check_g9(-x);
+            }
+        }
+        const double p = pow(10.0, dec);
+        double x = p;
+        for (int k = 0; k < 4; ++k) {
+            x = nextafter(x, 0.0);
+        }
+        for (int k = 0; k < 9; ++k, x = nextafter(x, INFINITY)) {
+            check_g9(x);
+            check_g9(x * 0.9999999995);
+            check_g9(x * 0.99999999949999);
+        }
+    }
+    static const double special[] = {
+        0.0,         -0.0,         1.0,         -1.0,    0.1,         0.5,
+        1e-5,        1e-4,         1e-15,       99999.5, 999999999.0, 1e9,
+        1e300,       1e-300,       5e-324,      1.5,     2.5e-12,     0.30000000000000004,
+        123456789.5, 1234567885.0, 1.0000000005};
+    for (size_t i = 0; i < sizeof special / sizeof special[0]; ++i) {
+        check_g9(special[i]);
+        check_g9(-special[i]);
+    }
+    check_g9(NAN);
+    check_g9(INFINITY);
+    check_g9(-INFINITY);
+    check_g9(DBL_MAX);
+    check_g9(DBL_MIN);
+    CHECK(g9_mismatches == 0);
+}
+
+/* The CSV file has the first version's bytes. */
+static void test_csv_identical(void) {
+    const long n = 300000;
+    double *hits = (double *)malloc(2 * (size_t)n * sizeof(double));
+    CHECK(hits != NULL);
+    if (!hits) {
+        return;
+    }
+    for (long k = 0; k < n; ++k) {
+        /* metres around an origin, and the odd awkward value */
+        hits[2 * k] = -0.15 + 0.3 * (double)((k * 7919) % 100003) / 100003.0;
+        hits[2 * k + 1] = 1e-3 * (double)(k % 4) + 1e-12 * (double)k;
+    }
+    hits[2] = 0.0;
+    hits[3] = -0.0;
+    hits[4] = 1e300;
+    hits[5] = -1e-300;
+    hits[6] = NAN;
+    hits[7] = INFINITY;
+    hits[8] = 123456789.0;
+    hits[9] = 0.1;
+    static const long counts[] = {0, 1, 5, 300000};
+    for (size_t i = 0; i < sizeof counts / sizeof counts[0]; ++i) {
+        char pa[1024], pb[1024];
+        snprintf(pa, sizeof pa, "%s/photons_ref.csv", g_out);
+        snprintf(pb, sizeof pb, "%s/photons_new.csv", g_out);
+        CHECK(ref_write_csv(pa, "screen", 2, 10e9, 1.25e-20, hits, counts[i]) == 0);
+        CHECK(hem_photon_write_csv(pb, "screen", 2, 10e9, 1.25e-20, hits, counts[i]) == 0);
+        CHECK(same_file(pa, pb));
+        remove(pa);
+        remove(pb);
+    }
+    char bad[1024];
+    snprintf(bad, sizeof bad, "%s/no_such_dir/photons.csv", g_out);
+    CHECK(hem_photon_write_csv(bad, "screen", 2, 10e9, 1.0, hits, 10) != 0);
+    free(hits);
 }
 
 #define DETECTOR_SCENE                                                                             \
@@ -227,6 +599,14 @@ static void test_run(void) {
         CHECK(hem_solver_detector_hits(sv, 0, n, 11u, hits, 2 * (size_t)n) == 0);
         CHECK(hem_solver_detector_hits(sv, 0, n, 11u, again, 2 * (size_t)n) == 0);
         CHECK(memcmp(hits, again, 2 * (size_t)n * sizeof(double)) == 0);
+        /* the first version's events, mapped to metres the way the API did it before */
+        CHECK(ref_sample(flux, di.width, di.height, n, 11u, again) == 0);
+        const double ou = di.origin[0], du = di.cell[0], ov = di.origin[1], dv = di.cell[1];
+        for (long k = 0; k < n; ++k) {
+            again[2 * k] = ou + again[2 * k] * du;
+            again[2 * k + 1] = ov + again[2 * k + 1] * dv;
+        }
+        CHECK(memcmp(hits, again, 2 * (size_t)n * sizeof(double)) == 0);
         int inside = 1;
         const double u0 = di.origin[0], v0 = di.origin[1];
         const double u1 = u0 + di.cell[0] * di.width, v1 = v0 + di.cell[1] * di.height;
@@ -275,6 +655,12 @@ int main(int argc, char **argv) {
         g_out = argv[1];
     }
     RUN_TEST(test_sampler);
+    RUN_TEST(test_sampler_identical);
+    RUN_TEST(test_sample_at_identical);
+    RUN_TEST(test_recorded_digests);
+    RUN_TEST(test_histogram_identical);
+    RUN_TEST(test_format_g9);
+    RUN_TEST(test_csv_identical);
     RUN_TEST(test_format);
     RUN_TEST(test_run);
     return TEST_EXIT();
