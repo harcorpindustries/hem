@@ -116,7 +116,7 @@ def walk(node):
 def tree():
     """The main window's whole tree (every node, the caps at their maximum)."""
     for _ in range(3):  # the tree of the frame after the change
-        res, d, _ = call("app_ui_tree", {"filter": "all", "max_depth": 32, "max_nodes": 4096})
+        res, d, _ = call("app_ui_tree", {"filter": "all", "max_depth": 16, "max_nodes": 2048})
     return d.get("tree", {}) if not res.get("isError") else {}
 
 
@@ -203,7 +203,7 @@ try:
         check("fluid" in scene_text, "the flow module is still in the scene (off hides)")
         # app -> MCP: the command search's Flow row turns Fluids on
         rows = search("view flow")
-        k = next((i for i, r in enumerate(rows) if r.get("path", "").endswith("Flow")), None)
+        k = next((i for i, r in enumerate(rows) if r.get("path", "") == "View \u203a Flow"), None)
         check(k is not None and rows[k].get("capability_off") == "physics.fluid" and
               rows[k].get("hint") == "Turn on Fluids to use this",
               "the search lists View > Flow with 'Turn on Fluids to use this'")
@@ -222,7 +222,7 @@ try:
         for cap in SHOWS:
             check(cap in st.get("capabilities", []), "%s is on to start" % cap)
         t0 = tree()
-        scene0 = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        scene0 = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                             sort_keys=True)
         for cap, s in SHOWS.items():
             before = present(t0, cap)
@@ -242,7 +242,7 @@ try:
             check(set_cap(cap, True), "%s: turned on again" % cap)
             back = present(tree(), cap)
             check(sorted(back) == sorted(before), "%s on: all back (%s)" % (cap, back))
-        scene1 = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        scene1 = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                             sort_keys=True)
         check(scene0 == scene1, "the scene is as it was after every capability went off and on")
         shot = os.path.join(os.environ.get("HEM_SHOT_DIR", "."), "capability_heat_only.png")
@@ -303,7 +303,7 @@ try:
         check(proj is not None, "and a Project tab")
         check(node(t, lambda n: n.get("name") in ("Library", "Tasks")) is None,
               "no Library or Tasks tab while they have nothing to show")
-        sc = call("scene_get", {"scene": "app"})[1].get("scene", {})
+        sc = call("scene_get", {"scene": "app"})[1].get("json", {})
         obj = (sc.get("objects") or [{}])[0].get("name", "")
         row = node(t, lambda n: n.get("role") == "treeitem" and n.get("name", "").startswith(obj))
         check(bool(obj) and row is not None, "the object %s is in the Project tab" % obj)
@@ -318,7 +318,7 @@ try:
         heat = node(t, lambda n: n.get("name") == "Heat physics" and n.get("role") == "button")
         check(heat is not None and heat.get("description", "").startswith("Give an object"),
               "Heat physics is a button with its one line")
-        before = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        before = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                             sort_keys=True)
         if heat:
             act(heat)
@@ -335,7 +335,7 @@ try:
             act(cancel)
         st = status()
         check("tool" not in st, "Cancel closes the tool")
-        after = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+        after = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                            sort_keys=True)
         check(before == after, "Cancel leaves the document unchanged")
         undo0 = st.get("can_undo")
@@ -355,13 +355,12 @@ try:
         st = status()
         check("physics.fluid" not in st.get("capabilities", []), "Fluids is off (--capabilities none)")
         t = tree()
-        row = next((n for n in walk(t) if n.get("name", "").endswith("Flow") and
+        row = next((n for n in walk(t) if n.get("name", "") == "View \u203a Flow" and
                     "Turn on Fluids to use this" in n.get("description", "")), None)
         check(row is not None, "the open search lists View > Flow with its hint, for screen "
                                "readers too")
         rows = search("flow")
-        k = next((i for i, r in enumerate(rows) if r.get("path", "").endswith("View › Flow")
-                  or r.get("path", "").endswith("Flow")), None)
+        k = next((i for i, r in enumerate(rows) if r.get("path", "") == "View \u203a Flow"), None)
         check(k is not None and rows[k].get("hint") == "Turn on Fluids to use this",
               "app_control search lists it with the hint")
         undo0 = st.get("can_undo")
