@@ -1,0 +1,266 @@
+/*
+ * Particles of the world engine (internal): the shared machinery of PLAN.md Phase 6 and the
+ * world module "lagrangian" (docs/physics/particles.md).
+ *
+ * One store holds every particle of a module, whatever its species, as a structure of arrays
+ * in binary32: position x (m, relative to the region's origin: the floating origin), velocity
+ * v (m/s), species and a unique id. Each step
+ *
+ *   1. sources inject new particles at the end of the store (their random numbers come from
+ *      Philox keyed by the particle's id, so they do not depend on order, threads or device)
+ *   2. every particle moves by its species' method (tracer: midpoint rule through the carrier
+ *      velocity; ballistic: kick-drift-kick under gravity), then meets the region's faces
+ *      (reflect, absorb or periodic)
+ *   3. a key per particle (its cell of the region's grid; removed particles: the dead key) is
+ *      sorted by a stable radix sort, each cell's range is found from the sorted keys, and the
+ *      store is gathered into the sorted order, so neighbours sit together and the order is
+ *      the same on the CPU and the GPU
+ *   4. each cell sums its particles in that order: the deposits (count, mass, momentum,
+ *      kinetic energy, first moment of mass, volume) behind the module's fields.
+ *
+ * pt_cpu_* is the reference; particles_gpu.c runs the same steps with the same arithmetic in
+ * binary32 (shaders/particles.wgsl), and the sort gives the same permutation bit for bit.
+ */
+#ifndef HEM_PARTICLES_PARTICLES_H
+#define HEM_PARTICLES_PARTICLES_H
+
+#include "hem/scene.h"
+#include "hem/world.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define PT_MAGIC       "LAGR" /* first bytes of a PtSetup (a JSON string starts with {) */
+#define PT_MAX_SPECIES 16
+#define PT_MAX_SOURCES 32
+#define PT_DEPOSIT                                                                                 \
+    10 /* floats per cell: count, mass, momentum (3), kinetic energy,                              \
+        * first moment of mass (3), volume */
+
+/* random-number purposes (the third word of the counter) */
+enum { PT_RNG_POSITION = 0, PT_RNG_VELOCITY = 1 };
+
+typedef enum PtMethod {
+    PT_TRACER = 0, /* follows the carrier velocity (no carrier: keeps its own) */
+    PT_BALLISTIC   /* a point mass under gravity */
+} PtMethod;
+
+typedef enum PtWall { PT_WALL_ABSORB = 0, PT_WALL_REFLECT, PT_WALL_PERIODIC } PtWall;
+
+typedef enum PtGravity {
+    PT_GRAVITY_NONE = 0,
+    PT_GRAVITY_ENVIRONMENT,
+    PT_GRAVITY_STANDARD
+} PtGravity;
+
+typedef enum PtDevice { PT_DEVICE_AUTO = 0, PT_DEVICE_CPU, PT_DEVICE_GPU } PtDevice;
+
+typedef enum PtColor { PT_COLOR_SPECIES = 0, PT_COLOR_SPEED, PT_COLOR_ID } PtColor;
+
+typedef struct PtSpecies {
+    char name[HEM_NAME_MAX];
+    PtMethod method;
+    double density;  /* kg/m^3 of the material */
+    double diameter; /* m */
+    double weight;   /* real particles per computational particle */
+    double mass;     /* kg per computational particle: weight density pi d^3 / 6 */
+    double volume;   /* m^3 per computational particle */
+} PtSpecies;
+
+typedef struct PtSource {
+    char name[HEM_NAME_MAX];
+    int species;
+    double lo[3], hi[3]; /* box, m (scene); a point: lo == hi */
+    double count;        /* particles at the start */
+    double rate;         /* particles per second */
+    double start, stop;  /* s: when the rate runs (stop <= start: forever) */
+    double velocity[3];  /* m/s */
+    double spread[3];    /* m/s: uniform in +-spread per component */
+} PtSource;
+
+typedef struct PtConfig {
+    PtDevice device;
+    PtGravity gravity;
+    double dt; /* s */
+    uint64_t seed;
+    long cap;       /* most particles held */
+    PtWall wall[6]; /* xmin xmax ymin ymax zmin zmax */
+    int nspecies;
+    PtSpecies species[PT_MAX_SPECIES];
+    int nsource;
+    PtSource source[PT_MAX_SOURCES];
+    double record_interval; /* s: frames this often (0: every window) */
+    long record_max;        /* particles per frame */
+    int max_frames;
+} PtConfig;
+
+/* Everything create() needs, from a scene (prepare) or from the JSON alone. */
+typedef struct PtSetup {
+    char magic[4];       /* "LAGR" */
+    char *json;          /* the physics entry: options of module.lagrangian */
+    int coupled_carrier; /* a coupling feeds <name>.carrier_velocity */
+} PtSetup;
+
+/** Parse and check a configuration. 0, or -1 with a message. */
+int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t err_size);
+
+/* ------------------------------------------------------------------ store */
+
+typedef struct PtStore {
+    long n, cap;
+    float *x;     /* [3 cap]: x of every particle, then y, then z */
+    float *v;     /* [3 cap] */
+    uint32_t *sp; /* [cap] species */
+    uint32_t *id; /* [cap] */
+} PtStore;
+
+int pt_store_init(PtStore *s, long cap);
+void pt_store_free(PtStore *s);
+
+/* ------------------------------------------------------------------ random numbers */
+
+/** Four Philox4x32-10 words for (particle id, purpose) under the module's seed: the counter is
+ *  (id, purpose, 0, 0), the key the seed's two halves (the same words on the GPU). */
+void pt_rand4(uint64_t seed, uint32_t id, uint32_t purpose, uint32_t out[4]);
+
+/* ------------------------------------------------------------------ the step (shared state) */
+
+/* What one step needs besides the store: the grid, the fields read, the walls and the
+ * species' methods, all as the GPU gets them (binary32). */
+typedef struct PtStep {
+    uint32_t n[3]; /* cells */
+    float h[3];    /* cell size, m */
+    float L[3];    /* region size, m */
+    float dt;
+    uint32_t wall[6];
+    const float *carrier; /* [3 ncell] m/s, or NULL */
+    const float *gravity; /* [3 ncell] m/s^2, or NULL (then g below) */
+    float g[3];
+    int nspecies;
+    uint32_t method[PT_MAX_SPECIES];
+    float mass[PT_MAX_SPECIES], volume[PT_MAX_SPECIES];
+} PtStep;
+
+/* An injection of `count` particles by source `src` with ids from `first_id` on. */
+typedef struct PtInject {
+    uint32_t count, first_id, species;
+    float lo[3], ext[3]; /* box relative to the region's origin */
+    float vel[3], spread[3];
+} PtInject;
+
+/* Scratch of the CPU step: keys and values (and their sort copies), each cell's first
+ * particle in the sorted store (kept: the bins neighbour searches read), the gather target. */
+typedef struct PtWork {
+    uint32_t *keys, *vals, *keys2, *vals2;
+    uint32_t *cell_start; /* [ncell + 3] */
+    PtStore tmp;          /* gather target */
+    long cap;
+    size_t ncell;
+} PtWork;
+
+int pt_work_init(PtWork *w, long cap, size_t ncell);
+void pt_work_free(PtWork *w);
+
+/** Place injection `inj` at the end of the store (as the GPU does). Returns how many were
+ *  added; the rest are dropped. */
+long pt_cpu_inject(PtStore *s, const PtInject *inj, uint64_t seed);
+/** Move every particle by its method, apply the walls, and write the keys (removed particles:
+ *  the dead key ncell, counted per species into removed). */
+void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed);
+/** Stable sort of (keys, vals) of the first n items by a least-significant-bit-first radix
+ *  sort over `bits` bits, as the GPU does it pass by pass. The result is in keys/vals. */
+void pt_radix_sort(uint32_t *keys, uint32_t *vals, uint32_t *keys2, uint32_t *vals2, uint32_t n,
+                   int bits);
+/** Bits (an even number) that hold keys up to max_key. */
+int pt_key_bits(size_t max_key);
+/** First index of each key 0 .. nkeys - 1 in sorted keys, and start[nkeys] = n (keys: cells
+ *  0 .. ncell - 1, ncell removed, ncell + 1 empty slot; so nkeys = ncell + 2 and
+ *  start[ncell] is the first removed particle). */
+void pt_cell_ranges(const uint32_t *keys, uint32_t n, size_t nkeys, uint32_t *start);
+/** Sort, find the ranges, gather the store into the sorted order and drop the removed
+ *  particles. */
+void pt_cpu_sort(PtStore *s, PtWork *w);
+/** Bin the store where it is (no motion): keys from the positions, sort, ranges. */
+void pt_cpu_rebin(PtStore *s, const PtStep *st, PtWork *w);
+/** Deposits per cell (PT_DEPOSIT floats each, cell-major) of the sorted store. */
+void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *dep);
+
+/** The carrier or gravity field at x (relative position), trilinear between cell centres,
+ *  clamped to the grid (as the GPU does). */
+void pt_sample(const float *f, const uint32_t n[3], const float h[3], const float x[3],
+               float out[3]);
+
+/* ------------------------------------------------------------------ GPU */
+
+typedef struct PtGpu PtGpu;
+
+PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size);
+void pt_gpu_destroy(PtGpu *g);
+const char *pt_gpu_adapter(const PtGpu *g);
+/** Upload the whole store (count n) and the fields of `st`. */
+int pt_gpu_set_store(PtGpu *g, const PtStore *s);
+int pt_gpu_set_fields(PtGpu *g, const PtStep *st);
+/** Record one step: the injections, the push, the sort and the gather (nothing is read back:
+ *  the GPU counts what it holds, and the work is bounded by the count last read plus what was
+ *  injected since). */
+int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint64_t seed);
+/** Bin the store where it is (after pt_gpu_set_store from a checkpoint). */
+int pt_gpu_rebin(PtGpu *g, const PtStep *st);
+/** Read the store back (count, every array) and the removal counters. */
+int pt_gpu_get_store(PtGpu *g, PtStore *s, long *removed, long *dropped);
+/** Deposits of the sorted store (ncell PT_DEPOSIT floats). */
+int pt_gpu_deposit(PtGpu *g, float *dep);
+/** The particles held now. */
+int pt_gpu_count(PtGpu *g, long *n);
+
+/** Test hooks: the GPU sort of given keys (with vals = 0 .. n - 1) and the ranges of nkeys keys
+ *  (nkeys + 1 words; at most ncell + 2 keys), and Philox words for ids 0 .. n - 1. */
+int pt_gpu_sort_test(PtGpu *g, const uint32_t *keys, uint32_t n, size_t nkeys, uint32_t *out_keys,
+                     uint32_t *out_vals, uint32_t *cell_start);
+int pt_gpu_rand_test(PtGpu *g, uint64_t seed, uint32_t purpose, uint32_t n, uint32_t *out);
+
+/* ------------------------------------------------------------------ the module */
+
+extern const HemModuleClass hem_lagrangian_module;
+
+void *hem_lagrangian_prepare_config(const HemScene *s, const HemPhysicsSpec *p,
+                                    const HemGridSpec *g, char *err, size_t err_size);
+void hem_lagrangian_release_config(void *config);
+
+#define PT_FRAME_CHANNELS 5 /* x, y, z (m, scene), speed (m/s), species */
+
+/* A recorded frame: a sample of the particles (every k-th of the sorted store). */
+typedef struct PtFrame {
+    double time;
+    long n;       /* particles in the sample */
+    long held;    /* particles held when it was taken */
+    float *data;  /* PT_FRAME_CHANNELS per particle */
+    uint32_t *id; /* [n] */
+} PtFrame;
+
+typedef struct PtReport {
+    double time, dt;
+    long steps;
+    long held, injected, removed, dropped;
+    int on_gpu;
+    double kinetic, potential; /* J (potential: uniform gravity only, else 0) */
+    double mass;               /* kg held */
+    double momentum[3];        /* kg m/s */
+    long held_species[PT_MAX_SPECIES], injected_species[PT_MAX_SPECIES],
+        removed_species[PT_MAX_SPECIES];
+    int frames;
+} PtReport;
+
+/** The module state of world module `module` when it is a lagrangian module (its name in
+ *  *name), else NULL. */
+void *pt_world_module(HemWorld *w, int module, const char **name);
+int pt_module_report(void *state, PtReport *out);
+const PtConfig *pt_module_config(void *state);
+/** The current store (read back from the GPU first when it runs there). */
+const PtStore *pt_module_store(void *state);
+int pt_module_frame_count(void *state);
+const PtFrame *pt_module_frame(void *state, int index);
+/** Origin of the module's region (positions in the store are relative to it). */
+const double *pt_module_origin(void *state);
+
+#endif
