@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 - Stable ids for design items (PLAN.md Phase C0.3, docs/suite/cad.md): 16 hex digits minted
   from the document's `ids` section (a random seed and a counter), never changed or reused, so
-  references survive renames and copies edited apart do not collide. Paths in MCP and the
+  references survive renames and copies edited apart do not collide. Paths in MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) and the
   operators find list items by id as well as by name or index. `HemScene` keeps the document's
   design sections in `design` (in place of a reserved slot; the struct's size is unchanged),
   so they round-trip through the app's history and `.hem` files. Documents without design
