@@ -154,8 +154,20 @@ the particle count, energies and escaped charge. In the 3D view, the view action
 field as a volume: `volume` (`off`, `cloud`, `iso` or `both`), `volume_threshold` (0 to 1 on
 the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1),
 `iso_level_db` and `iso_level2_db` (isosurfaces in dB below the colour range; 0 turns the
-second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
-then shows it, and the state reports the settings and the volume's range.
+second off), `volume_quality` (`low`, `medium` or `high`), `xray` and `show_slice`.
+`app_screenshot` then shows it, and the state reports the settings and the volume's range.
+
+The view action also moves the 3D view's camera as the navigation gizmo and its column do
+(DESIGN.md, "3D view navigation"; right-handed axes with Z up, [ISO 80000-2:2019](standards.md#iso-80000-2)):
+`look_from` (`+x`, `-x`, `+y`, `-y`, `+z` or `-z`: look along that axis from that side, the
+Right, Left, Back, Front, Top or Bottom view; always that side, the gizmo's flip on a second
+click is the app's), `projection` (`perspective` or `orthographic`), `frame` (`all`, the
+domain from the same direction, or `selected`, the selection, refused when nothing is
+selected) and `grid` (the ground grid on the XY plane at the domain's floor). Each shows the
+3D view. The state's `view.camera` reports `projection`, `look_from` (null in a user view),
+`view_name` (as the corner label), `yaw_deg`, `pitch_deg`, `distance`, `target`, `moving`
+(an eased move still under way: wait for false before a screenshot), `grid` and
+`grid_spacing` (metres).
 
 The view action's `colormap`, like the `colormap` argument of the picture tools, is `auto`
 (viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)) for magnitudes, the cyan–amber diverging map for signed components), `viridis`,
@@ -444,6 +456,11 @@ their input schemas come from `options_schema` too.
   kept with the scene and written back by the next `project_save`, so a project made in the
   app keeps them when an agent edits its scene. `scene_open` with a project's `path` does the
   same.
+- `scene_open` and `project_open` refuse a scene file or project that names mesh files
+  outside its own folder (after every link is resolved; a project's embedded meshes are
+  fine), and the error names each file. `allow_outside_meshes: true` loads them for that call
+  only; `app_control`'s `open` takes it too. `--root` bounds every mesh path either way
+  ([docs/scene-format.md](scene-format.md#security)).
 - `project_info` reads what a project file says about itself without opening it: title, run
   state (`new`, `running`, `paused`, `done`, `failed`), steps or simulated time done, the HEM
   that wrote it, and every chunk with its size. `settings` true adds its settings and layout;

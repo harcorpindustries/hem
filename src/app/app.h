@@ -61,8 +61,14 @@ typedef struct HemWindow {
     int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
     double glass_last;  /* when its last frame was drawn (glfwGetTime), for the tint's easing */
     double scale_changed_at; /* when its scale last changed (glfwGetTime): fonts wait */
-    int more3d_open;         /* the 3D toolbar's overflow menu is open */
-    HemRect r_toolbar;       /* the view's toolbar as drawn (clipped to the view), or empty */
+    int vol_menu_open;       /* the 3D view's Volume popover is open */
+    HemRect r_toolbar;       /* the 3D view's navigation column as drawn, or empty */
+    HemRect r_gizmo;         /* the 3D view's navigation gizmo as drawn, or empty */
+    int gizmo_drag;          /* a press on the gizmo: dragging it orbits */
+    int gizmo_press;         /* the end (view 0..5) the press was on, or -1 */
+    double gizmo_travel;     /* how far the pointer moved since (framebuffer px) */
+    int gizmo_ring;          /* the end (view 0..5) the keyboard ring was on last frame, or -1 */
+    float gizmo_x[6], gizmo_y[6]; /* each end's centre as drawn, by view (tests) */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;
@@ -79,7 +85,8 @@ typedef struct HemWindow {
     int mouse_fake; /* a scripted pointer (tests): fake_x, fake_y in window coords */
     double fake_x, fake_y;
     HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
-    HemRect r_plot;                       /* the Probes panel's plot, as drawn (tests) */
+    HemRect r_focus_btn; /* the focus button beside the view tabs, as drawn (tests) */
+    HemRect r_plot;      /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
@@ -202,6 +209,15 @@ typedef struct App {
     struct HemProjectInfo *recent_info; /* [HEM_RECENT_MAX] */
     unsigned char recent_project[HEM_RECENT_MAX];
     int load_mode; /* the next load_path of a project: 0 open, 1 resume, 2 replay */
+    /* mesh files a document names outside its folder (scene/mesh_gate.h): what the next
+     * load_path does with them (HemMeshAsk), and the document the "Load mesh files from
+     * outside?" dialog asks about */
+    int mesh_next;
+    char mesh_doc[512];    /* "" while the dialog is a test's, with nothing to open */
+    int mesh_doc_mode;     /* its load_mode */
+    HemMeshGate mesh_gate; /* the files: how many, and the resolved paths */
+    int mesh_answer;       /* the dialog's last answer: 1 load once, 3 don't load */
+    long mesh_frame;       /* frame the dialog opened on */
 
     HemCheckReport checks; /* pre-run checks on the in-memory scene */
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */
@@ -345,6 +361,9 @@ typedef enum HemSplit {
 
 /** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
 void hem_app_toggle_focus(App *app);
+/** End the focus mode where it is, the panels as they are now (a panel changed by hand,
+ *  Reset layout, a project's layout applied). */
+void hem_app_focus_drop(App *app);
 /** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 5 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
@@ -532,8 +551,17 @@ int hem_open_url(const char *url);
 typedef enum HemConfirmKind {
     HEM_CONFIRM_SAVE = 0, /* "Save changes?": Save / Don't save / Cancel */
     HEM_CONFIRM_RESET,    /* "Discard this run?": Reset / Cancel */
-    HEM_CONFIRM_RECOVER   /* "Recover unsaved work?": Recover / Discard / Not now */
+    HEM_CONFIRM_RECOVER,  /* "Recover unsaved work?": Recover / Discard / Not now */
+    HEM_CONFIRM_MESHES    /* "Load mesh files from outside?": Don't load (default) / Load once */
 } HemConfirmKind;
+
+/** What opening a document does with mesh files it names outside its own folder. */
+typedef enum HemMeshAsk {
+    HEM_MESHES_ASK = 0, /* the user opened it: the dialog asks */
+    HEM_MESHES_REFUSE,  /* an agent opened it without allow_outside_meshes: an error */
+    HEM_MESHES_ALLOW,   /* "Load once", or an agent's allow_outside_meshes */
+    HEM_MESHES_SKIP     /* "Don't load": the document opens without them */
+} HemMeshAsk;
 
 /** Actions that discard the current scene (or run) and so ask first. */
 typedef enum HemPending {
@@ -674,6 +702,14 @@ void hem_results_view(App *app);
 void hem_app_default_view(App *app);
 /** Next volume display in the 3D view (off, cloud, isosurface, both); saved in the prefs. */
 void hem_app_cycle_volume(App *app);
+/** The 3D view's projection: 1 orthographic, 0 perspective (View menu, Alt+5, the column). */
+void hem_app_set_projection(App *app, int ortho);
+/** Frame the 3D view on everything (selected 0) or on the selection (1; a notice when nothing
+ *  is selected); shows the 3D view. */
+void hem_app_frame3d(App *app, int selected);
+/** Look from axis view 0..5 (+x, -x, +y, -y, +z, -z) in the 3D view, which it shows; from the
+ *  other side when already there. */
+void hem_app_look_from(App *app, int view);
 /** Load a scene file (same as Open). */
 void hem_app_load(App *app, const char *path);
 /** Start screen (src/app/start.c): open it, and build it for this frame. */
@@ -689,6 +725,8 @@ void hem_start_bg_button(App *app);
 /** The confirmation dialog (src/app/panels.c): "Save changes?" or "Discard this run?"
  *  (app->confirm_kind); sets app->confirm_choice. */
 void hem_confirm_dialog(App *app);
+/** What the open dialog asks, in a few words (for an agent told to wait). */
+const char *hem_confirm_question(const App *app);
 
 /** Show a short message over the viewport for a few seconds; warnings and errors from the
  *  log show up here too. `color` is a palette colour. */

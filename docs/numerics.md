@@ -15,7 +15,7 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | --- | --- | --- |
 | Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers); within a workgroup through subgroup operations where the GPU has them ([Subgroup reductions](#subgroup-reductions)) |
 | Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
-| Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |
+| Random numbers | `philox.h`: Philox4x32-10 ([Salmon et al. 2011](standards.md#philox)) | the same function; bit-identical words |
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
@@ -283,3 +283,37 @@ update of 7.1 M nodes ran 1.76x faster with 16-bit storage (390 against 222 step
 workgroups); the solver gains less because the material indices, the CPML ([Roden and Gedney 2000](standards.md#cpml)) auxiliary fields and
 the coefficients stay 32-bit. A run bound by its DFT monitors and far field ([IEEE Std 145-2025](standards.md#far-field)) (`rcs`) gains
 nothing: those accumulate in 32 bits.
+
+## Material indices on the GPU
+
+Each FDTD node carries the coefficient index of its three E components and of its three H
+components (`mat_e`, `mat_h` in `src/fdtd/fdtd.h`: bytes 0, 1 and 2 of one 32-bit word each).
+A coefficient entry is a material, a lumped port's load or a thin-wire correction; the setup
+allows at most 256. On the GPU the indices are packed with only as many bits as the scene's
+entries need (`src/fdtd/mat_pack.c`), and several nodes share a 32-bit word, a power of two so
+that the kernels find a node's word with a shift:
+
+| Coefficient entries | Bits per index | Nodes per word | Material bytes per node (E and H) | GPU bytes per node with E and H |
+| --- | --- | --- | --- | --- |
+| up to 2 (vacuum and PEC) | 1 | 8 | 1 | 25 |
+| up to 4 | 2 | 4 | 2 | 26 |
+| up to 32 | 5 | 2 | 4 | 28 |
+| up to 256 | 8 | 1 | 8 | 32 (as before) |
+
+E and H take 24 bytes per node in 32-bit floats ([IEEE 754-2019](standards.md#ieee-754)
+binary32); CPML ([Roden and Gedney 2000](standards.md#cpml)) auxiliary fields, monitors and
+tables come on top and do not depend on this. Every kernel that reads the indices
+(`shaders/fdtd.wgsl` through `mat_e_at` and `mat_h_at`, the field energy in
+`shaders/reduce.wgsl`, the slice view and the timeline recording) unpacks them into the same
+32-bit word as before, so the coefficients, and therefore the results, are bit for bit those of
+the unpacked layout. The setup keeps its own unpacked words for the CPU reference, and
+checkpoints, `.hem` projects and recordings hold the unpacked indices, so their formats are
+unchanged. `gpu.mat_pack` runs scenes with plane waves, conformal PEC, thin wires, ports,
+Drude media, particles, 20 materials and 256 entries in every layout that holds their entries,
+tiled and not, and compares fields, probes, port voltages, DFT monitors and the field energy
+with the unpacked layout bit for bit; `unit.mat_pack` checks the layouts themselves.
+
+The largest grid is set by the largest buffer binding, not by the material indices: E (three
+components) must fit one binding, so with the 4 GiB binding of an Apple M3 Pro (Metal) a grid
+holds at most 357.8 million nodes either way. At that size the solver's field and material
+buffers take 9.3 GB instead of 11.5 GB for a scene with up to 4 entries.

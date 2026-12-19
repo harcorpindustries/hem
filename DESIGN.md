@@ -8,22 +8,28 @@ design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
 
 ## Principles
 
-1. **Minimal and flat.** Surfaces are separated by spacing, tone, and on glass by tint and
+1. **Everything earns its place.** Nothing is on screen that the work in hand does not use. A
+   project shows only the capabilities it has turned on, the view shows only the content and
+   its navigation, and tools appear where they apply ("One tool, not a bundle").
+2. **Minimal and flat.** Surfaces are separated by spacing, tone, and on glass by tint and
    blur, never by borders, rims or gradients. Only floating layers (menus, sheets, popovers)
    cast a shadow; the panels over the view, plots and the 3D view stay flat. If a divider seems
    necessary, try more space first.
-2. **Dark and quiet.** The field data is the brightest thing on screen. Chrome stays
+3. **Dark and quiet.** The field data is the brightest thing on screen. Chrome stays
    near-black so the colormapped slice and plot traces carry the attention.
-3. **Monochrome, with colour for state.** The chrome is white, greys and black. Orange and
+4. **Monochrome, with colour for state.** The chrome is white, greys and black. Orange and
    red are reserved for warnings and errors, always with an icon and words; OK and ready are
    white. Colour is never used just for decoration.
-4. **Soft but tight corners.** No corner is rounder than 8 px at 1x, scaled with the
+5. **Soft but tight corners.** No corner is rounder than 8 px at 1x, scaled with the
    interface size (`HEM_UI_RADIUS_MAX`; see "Corner radii").
-5. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
+6. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
    is set in JetBrains Mono so it doesn't jitter while it updates.
-6. **Calm motion.** State changes move on Harc's spring (0.28 s), hover and press fade in a
+7. **Calm motion.** State changes move on Harc's spring (0.28 s), hover and press fade in a
    few frames, and under Reduce Motion everything is instant. Only the
    status dot of a running simulation pulses, and nothing else moves on its own.
+8. **Local first.** Everything works on one machine, offline, with no account. No UI may
+   require an account or a network for local work ("Local first" under "One tool, not a
+   bundle").
 
 ## Human-centred design
 
@@ -307,6 +313,9 @@ the screen's full resolution (HiDPI included), while material boundaries are dra
 lines one screen pixel wide exactly on the cell edges, so they stay crisp at any zoom (the
 material index travels in the texture's alpha). Off, every cell is a flat block with its
 outline drawn into it. The 3D view's slice is always interpolated.
+The slice and the timeline recording read the solver's material indices in its packed
+layout (docs/numerics.md "Material indices on the GPU"); a recording keeps the plane's
+indices unpacked, so recorded and live slices show the same materials.
 
 Linear magnitudes get a 0.6 gamma. The optional log scale maps a fixed dB dynamic range
 onto the ramp instead. The colour bar in the corner of the field view is drawn with the same
@@ -350,6 +359,10 @@ and no rims, recorded in the token map as `hem-kept` (b). It holds at three leve
 - the lint: `tests/lint/radius_cap.py` (`unit.radius_cap`, and the format job) fails a
   radius token above 8, or a radius written as a number above 8 in `src/app`, and checks the
   renderer and the glass still apply the cap.
+
+The 3D view's navigation gizmo is not a component: its circles are marks the 3D view draws
+in its own picture (like its markers), exact at any size, outside the UI renderer and its
+cap (see "3D view navigation").
 
 The steps are Harc's. Sliders and scrollbars use 3 px. Toggle tracks, toggle knobs and status
 dots are fully round (pills and circles), which is allowed because they are smaller than the
@@ -519,8 +532,8 @@ Alignment rules:
 - **Text never overflows.** A label that doesn't fit ends in an ellipsis and shows the
   whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
   key–value values all do this.
-- **Overlays share edges.** The field header, the 3D toolbar and the view tabs share the
-  top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
+- **Overlays share edges.** The view tabs, the field header and the top of the 3D view's
+  navigation gizmo share the top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
 ```text
@@ -534,6 +547,11 @@ Alignment rules:
 ┌───────────────────────────── Log (132) ──────────────────────────┐
 └──────────────────────────────────────────────────────────────────┘
 ```
+
+This is today's layout. The approved direction keeps the floating panels but changes what is
+in them: the left panel becomes tabs (Project, Tools, Library, and Tasks with project
+management), the right panel the one inspector, the bottom one timeline, and nothing but the
+navigation, the selection pill and the corner label over the view ("One tool, not a bundle").
 
 - **Floating panels:** each panel floats on `HEM_COL_BG` with an **8 px gap** on every side
   (`compute_layout()` in `src/app/main_app.c`). The left column stacks **Scene** (the tree)
@@ -558,9 +576,12 @@ Alignment rules:
   the log to a 36 px row with its latest line); the strip's chevron opens it again. View >
   Scene panel, Simulation panel and Log (Cmd/Ctrl+1, 2, 3) hide or show them; the
   viewport takes the room.
-- **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button left
-  of the view tabs) hides every panel but the top bar; the same again brings back the
-  layout as it was. It lasts for the session. **Full screen** (View menu, F11, Ctrl+Cmd+F
+- **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button at the
+  right end of the timeline bar, after **Live**) hides every panel but the top bar; the same again brings back the
+  layout as it was (and opens the panels when every one was hidden before, so leaving the
+  mode always shows them). It lasts for the session: `prefs.txt`, whenever it is saved in
+  the mode, keeps the panels' states from before it, never the hidden ones. Showing or
+  hiding a panel by hand, Reset layout or opening a project ends the mode where it is. **Full screen** (View menu, F11, Ctrl+Cmd+F
   on macOS) puts the window on the whole monitor and back. View > Reset layout restores
   every size and state.
 - **Display scale:** every size is multiplied by the display scale: the framebuffer to
@@ -592,16 +613,13 @@ Alignment rules:
 - **Plots** shrink before anything else is clipped (minimum height 64 px). The probe legend
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
-- **Viewport overlays** keep clear of the view tabs in the top-right corner: the field
-  header sits beside them while it fits, else under them (with a shorter hint line); the 3D
-  toolbar moves under them when both don't fit on one row; the agent card opens under them.
-  The 3D toolbar is responsive and never wider than the view (its window is clipped to it):
-  when the whole row doesn't fit, Fit and X, Y, Z move into a More menu (three dots; a glass
-  popover of ordinary buttons, so Tab and screen readers reach them; MCP is unchanged), and
-  when that doesn't fit either the X-ray and Slice switches drop their words, which stay their
-  accessible names and become their tooltips. The accessibility walk fails if a control's
-  rectangle runs out of its own area (header, columns, log, toolbar, timeline, view) or into
-  another (`a11y_check_regions`; `gui.a11y_3d_*` at narrow windows and 75 % to 200 %).
+- **Viewport overlays** keep clear of the view tabs at the top left, in every view: the
+  field header sits right of them while it fits, else under them (with a shorter hint line);
+  the top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
+  "3D view navigation"); the agent card opens under the tabs' row at the right. The
+  accessibility walk fails if a control's rectangle runs out of its own area (header,
+  columns, log, the 3D view's column, timeline, view) or into another
+  (`a11y_check_regions`; `gui.a11y_3d_*` at narrow windows and 75 % to 200 %).
   The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
   lines when the slice reaches up beside them. The pointer readout goes below right of the
   pointer, else below left, above right or above left: the first place wholly inside the
@@ -795,7 +813,8 @@ panel. Sizes are logical px.
 
 Glass goes on containers only: menus and submenus, context menus, sheets and dialogs,
 popovers (combo lists, tooltips, notices) and the panels over the viewport (the view tabs,
-the 3D view's bar, tour captions) and the panels that float over the view (below). A glass
+the 3D view's navigation column and its Volume popover, tour captions; not the navigation
+gizmo, which is drawn bare on the view) and the panels that float over the view (below). A glass
 surface has four layers, from the back:
 
 1. the backdrop, blurred (and bent just inside the edge, where the bend is allowed);
@@ -821,9 +840,9 @@ Motion), so the text never drops under 4.5:1. `unit.contrast` proves the tint ov
 backdrop from black to white (a coloured backdrop whose brightest channel is the same is
 darker). Harc's lens setting (60 %, 6 px) isn't used. CI
 takes screenshots of glass over the bright running field (`smoke_glass_field`), over the 3D
-view (`smoke_glass_3d`), over dark chrome (`smoke_glass_dark`), and of the 3D view's bar
-over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the whole bar is one glass panel, its
-switches on solid patches.
+view (`smoke_glass_3d`), over dark chrome (`smoke_glass_dark`), and of the 3D view's
+navigation column over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the column is one
+glass panel.
 
 **Panels over the view.** The view (the slice, the 3D view, the other tabs' backdrop) is drawn
 over the whole window (`r_canvas`), and the header (logo, status, clock; on macOS the system
@@ -841,7 +860,7 @@ inside the glass, so its thin traces keep at least 6.27:1 whatever is behind the
 (`unit.contrast`, `test_glass_panels`, which also proves label-2 on panel glass over grey
 backdrops from black to white). Glass Off, Increase Contrast and Reduce Transparency draw every
 panel and the header solid again. `smoke_3d_toolbar_zoomed` shows the zoomed 3D view under
-the header, the toolbar and the panels. Collapsed columns float as glass strips; in a compact window the columns
+the header, the navigation column and the panels. Collapsed columns float as glass strips; in a compact window the columns
 close to them as before.
 
 **Cost.** Blurring the panels every frame is the largest glass area HEM draws. Measured the way
@@ -1314,6 +1333,240 @@ Each of steps 2 to 4 carries before-and-after screenshots in its CI artifacts fo
 Step 2 replaced the colour and shape values above and principles 3 and 4; step 4 rewrote
 principles 1 and 6 and the component sections.
 
+## One tool, not a bundle
+
+**Status: approved direction (owner decision, 2026-12-19); not built yet.** These rules set
+where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
+("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
+pull requests. Until an item lands, the sections above describe the app as it is; when it
+lands, the section it changes is rewritten and the rule here is marked as built. The approved
+mock-ups are the artboards **Unified**, **ProjectHome**, **ModelTools** and **Capabilities** of
+the owner's design canvas. Where they differ, the later **ModelTools** wins: the row of tool
+buttons over the view in **Unified** is replaced by the Tools tab (rule B below).
+
+Each rule names the standard behind it: the interaction principles of
+ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)), the presentation of
+information of ISO 9241-112 ([ISO 9241-112:2025](docs/standards.md#iso-9241-112)), the
+human-centred process of ISO 9241-210 ([ISO 9241-210:2019](docs/standards.md#iso-9241-210)),
+[WCAG 2.2](docs/standards.md#wcag) for accessibility, the product qualities of
+ISO/IEC 25010 ([ISO/IEC 25010:2023](docs/standards.md#iso-25010)), and for project terms the
+practices of ISO 21502 ([ISO 21502:2020](docs/standards.md#iso-21502)).
+
+### A. Capabilities: everything earns its place
+
+A **capability** is one area of work a project can use. The list, as the **Capabilities**
+mock-up shows it on the project home:
+
+| Group | Capabilities |
+| --- | --- |
+| Design | Modelling (parts, sketches, features, assemblies), Electronics (schematics, boards, components, outputs), Drawings (engineering drawings from the model) |
+| Simulation, one physics module at a time | Heat, Airflow and fluids, Fields (EM), Structures, Acoustics, Particles, Chemistry, and each further module as it ships |
+| Further | World (terrain, weather, coverage), Generate (algorithmic design: optimisation, lattices, design graphs, scripts), Content (materials, render, animation, video), Project management |
+
+Rules:
+
+1. **Only what is on is shown.** A capability that is off leaves no trace anywhere in the
+   interface: no panel, side-panel tab, tool, menu item, context-menu item, library section,
+   inspector section, view type, health check or shortcut hint. A project that only simulates
+   heat shows nothing of boards or drawings. This is principle 1 ("Everything earns its
+   place") applied per project: suitability for the user's tasks and freedom from distraction
+   (ISO 9241-110:2020; ISO 9241-112:2025, conciseness and freedom from distraction).
+2. **Off hides, never deletes.** Turning a capability off hides its interface; the document
+   keeps every object, aspect and result it made, saved in the file as before. Turning it on
+   again shows them at once, with no import, rebuild or restart (controllability,
+   ISO 9241-110:2020). Turning a capability off never needs a confirmation, because
+   nothing is lost; it is one undo step like any other document change.
+3. **One setting, three ways to set it.** The set of capabilities is a document option,
+   changed by one operator: by the person (the **Capabilities** page of the project home, or
+   the command search), by a template when a project is made, or by the AI agent through MCP
+   ([MCP 2026-07-28](docs/standards.md#mcp)) with the same operator and the same undo step
+   (UI and MCP parity, REQ-MCP-001 and REQ-OPT-001).
+4. **Suggested, never automatic.** When the design holds something a capability would help
+   with (a bracket under a load and Generate off; a board and Heat off), HEM may show one
+   suggestion on the Capabilities page and in the health list: what it saw, in one sentence,
+   with **Turn on** and the capability's name ("Turn on Generate") and **Not now**. A dismissed suggestion does not come back
+   for that project unless the design changes in a way that gives a new reason. HEM never
+   turns a capability on by itself (controllability, ISO 9241-110:2020; and user engagement).
+5. **Search still finds everything.** The command search (⌘K, Ctrl+K) finds tools and
+   commands of capabilities that are off and lists them dimmed, with "Turn on Electronics to
+   use this" (the capability's name) as the action, so a feature is never undiscoverable (learnability,
+   ISO 9241-110:2020). Choosing it turns the capability on, then runs the tool.
+6. **New project: "What are you making?"** File > New project asks one question: pick a
+   template (each with its capabilities listed) or describe the project in words; the
+   description is offered only while an agent is linked (PLAN.md Phase 12b item 6). The
+   answer sets the capabilities, which the project home shows and the person can change before
+   the first edit or at any time later.
+7. **Accessible and testable.** Capability switches are ordinary toggles with their name and
+   state for screen readers (WCAG 2.2 4.1.2), each with a one-line description of what it
+   adds; a hidden capability's controls are absent from the accessibility tree too, not only
+   from the screen.
+
+### B. The view holds only the content
+
+The working area shows the design, the simulation or the result, and only four things over
+it (**ModelTools** mock-up):
+
+- the **navigation gizmo** with its **view column** (the 3D view's navigation, PLAN.md
+  Phase 12.1; in 2D views, the column alone with frame and zoom);
+- a small **selection pill** at the bottom centre that names what is selected ("1 face
+  selected", "U3 · Processor"), and nothing else: no buttons on it;
+- the **corner label** at the bottom left (view, projection, grid spacing: "Iso ·
+  Perspective · Grid 10 mm");
+- the colour bar of a lens while one is on (rule C.4), since it is the key to the colours.
+
+**No rows of tool buttons over the view**, in any capability. The 3D view's toolbar row and
+its Fit and X, Y, Z buttons ("Viewport overlays", "3D view" above) are replaced by the gizmo
+and its column as Phase 12.1 sets out; their actions stay in the column, the menus, the keys
+and MCP. Data is never under a control the person did not ask for (ISO 9241-112:2025,
+detectability and freedom from distraction), and the content keeps the largest area
+(suitability for the task, ISO 9241-110:2020).
+
+**Tools live in the side panel.** The left side panel has tabs: **Project** (the outliner of
+everything in the project), **Tools**, **Library**, and **Tasks** while Project management is
+on. Each tab is shown only when it has content (rule A.1).
+
+The **Tools** tab:
+
+1. **Follows the selection.** Its first section is titled for what is selected and lists the
+   tools that apply to it: nothing selected, the ways to create (sketch, part, board, region,
+   probe); a sketch, the sketch tools and constraints; a face, extrude, fillet, hole, shell,
+   draft and sketch on this face; a net, the routing tools; a mesh, the edit and sculpt tools;
+   a simulation region, its physics, boundaries and probes. The same holds for every
+   capability: electronics, drawings, content, world and simulation each add their context
+   sections (suitability for the task, ISO 9241-110:2020).
+2. **Says what each tool does.** Each tool is one row: icon, name, a one-line description
+   ("Push or pull the face into a solid") and its shortcut, right-aligned in dim mono text
+   (self-descriptiveness, ISO 9241-110:2020). A greyed-out tool says why on its row.
+3. **Your recent** lists the tools this person used most recently and most often in this
+   kind of selection, learned on this machine from use (PLAN.md Phase 12e, opt-in records
+   only, never sent anywhere); **Favourites** holds the tools the person pinned; **All tools**
+   lists every tool of the capabilities that are on, grouped (Sketch · Features · Surfaces;
+   Sheet metal · Frames · Assembly; Measure · Inspect · Mass), folded by default
+   (progressive disclosure, rule C.11).
+4. **Settings open in the panel, never over the model.** Picking a tool shows its settings
+   in the panel (the same option-schema editors as the inspector), with its preview in the
+   view, **OK** (primary) and **Cancel**; Enter and Esc do the same. No tool opens a dialog
+   over the model (ISO 9241-112:2025, freedom from distraction; controllability,
+   ISO 9241-110:2020).
+5. **One keymap.** Shortcuts shown on tool rows come from the one command list and must not
+   clash with each other or with the shortcuts in "Keyboard" within any one context; a CI
+   check lists clashes. The mock-up's letters (E, F, H, S) are examples, not assignments: F
+   and H already mean Fit view and Hide.
+6. **Keyboard and screen readers.** Every row is a focusable button named by its tool and
+   described by its one line (WCAG 2.2 2.1.1, 4.1.2), at least 24 px high (2.5.8); Tab
+   reaches the tabs, then the sections in reading order (2.4.3).
+
+### C. Merged, not bundled
+
+1. **Workspaces are layout presets, not modes.** A workspace (Model, Electronics, Simulate,
+   Results, and the person's own) only arranges editors and panels over the one document; it
+   never changes what can be selected, edited or undone. It is picked from **Layout** in the
+   top bar, not from a row of tabs, and the presets offered follow the capabilities that are
+   on (conformity with user expectations, ISO 9241-110:2020).
+2. **One selection, shown in every view.** Selecting an object, net, pin, face or result in
+   any view selects it in every other one (cross-probing): the processor picked on the
+   schematic is highlighted on the board, in 3D, in the bill of materials and on the drawing.
+   The inspector says where it is shown ("Shown in schematic, 3D, board, BOM and drawing").
+3. **Split views of any editors.** The working area splits into views side by side, each
+   any editor (schematic, 3D, board, drawing, chart, node graph); each view's header names
+   its editor and what it shows ("Schematic · sheet Processor", "3D · lens: Temperature")
+   and its editor menu changes it.
+4. **Simulation is a lens.** A simulation result is shown over the design views as a lens
+   (temperature on the 3D model and the board, current density on a trace), with its colour
+   bar and the value at the pointer, not only in separate result tabs. A lens is chosen in the
+   view's header. A requirement checked by a result shows its verdict where the value is
+   ("81 °C · limit 75 °C"), in words as well as colour (WCAG 2.2 1.4.1).
+5. **One inspector.** The right panel shows everything about the selection in sections
+   (shape, electrical, material, physics, results, requirement, task, comments), from the
+   option schema, whatever view it was picked in.
+6. **One timeline.** The bottom bar is one timeline with lanes for design history,
+   simulation time and animation (PLAN.md Phase 12c item 1); its lanes follow the
+   capabilities that are on.
+7. **One search** (⌘K, Ctrl+K) finds commands, tools, objects, nets, variables, results,
+   people, settings and help in one list, grouped by kind, every row with what it is and
+   where (learnability, ISO 9241-110:2020). It is the search field in the top bar and the
+   command palette of today, grown.
+8. **One library** holds parts, components, materials, textures, templates and scripts, in
+   the side panel's Library tab, its sections following the capabilities that are on.
+9. **One health list.** The top bar's **Health** names the count ("Health · 1 failing ·
+   2 warnings"; "Health · all good") and opens one list of every check: sketches, design and
+   electrical rules, requirements, out-of-date simulations, drawing checks, pre-run checks.
+   Each row says what is wrong, where, and has **Go to** (selects it and shows it in a view)
+   and a fix where one exists (use error robustness, ISO 9241-110:2020). It grows from
+   today's pre-run checks (PLAN.md Phase 12b item 5).
+10. **One visual language.** An object, net or material keeps the same name and the same
+    colour in every view, list and chart (consistency, ISO 9241-112:2025). Colour is never
+    the only cue: the name is always beside it (WCAG 2.2 1.4.1).
+11. **Progressive disclosure.** Common choices show first; rarer ones are one fold away, in
+    a section or under **More**, never removed (learnability and suitability for the task, ISO 9241-110:2020; PLAN.md Phase
+    12b item 9, Simple and Advanced).
+12. **The AI agent is a teammate.** The agent appears where a teammate would: its comments
+    on objects, tasks assigned to it, its changes in the history and the activity list, each
+    labelled "Agent" and undoable (PLAN.md Phase 12c item 7). **Ask the agent** and **Try in a
+    branch** sit beside a failing requirement or a task. It changes the document only through
+    the same operators as a person, so every change is visible and undoable (controllability,
+    ISO 9241-110:2020).
+
+### D. Project home and project management
+
+**Project management** is a capability (rule A): while it is off, none of this is shown.
+While it is on, **Project home** (top bar, and the Project tab's first row) opens a page over
+the working area, laid out as the **ProjectHome** mock-up:
+
+- **Status cards** in one row: requirements met ("11 / 12", the failing one named), open
+  tasks ("7, 2 due this week"), reviews, unit cost, simulations up to date ("4 / 5, 1 out of
+  date"); each card opens its list.
+- **Milestones** as a line of named points, done ones checked.
+- **Task board** with To do, Doing, In review and Done; each task names what it is on (a part,
+  a net, a requirement, a branch), its owner and its date. A task is linked to design
+  objects, and selecting it selects them. A task can be assigned to the agent, which then
+  works on it through MCP and reports on it.
+- **Activity**: who changed what, when, in plain words ("MR changed wall 1.6 → 2.0 mm").
+- **Branches** with what each changes ("R-07 passes here"); **compare** shows the difference
+  and **merge** brings it in.
+- **Watching**: the objects, nets and releases the person follows.
+
+Further rules:
+
+- **Requirements are live checks.** A requirement names a result and a limit; HEM re-checks
+  it whenever the design or its simulation changes and shows pass or fail with the value,
+  following ISO/IEC/IEEE 29148 ([ISO/IEC/IEEE 29148:2018](docs/standards.md#iso-29148)).
+- **Reviews and releases** (PLAN.md Phase C14 and the release, change and requirements
+  management phase that follows it): a review is a set of versions, checklists and comments
+  with a sign-off; a release is a checked, versioned package. **Change requests and change
+  orders** list what they affect with **where-used**.
+- **Templates** set capabilities, milestones, task columns and requirement lists for a kind
+  of project.
+- **Notifications** on this machine tell the person what changed in what they watch.
+- Project words (task, milestone, deliverable, review) are used as ISO 21502:2020 uses them.
+
+### Local first
+
+Every capability above works on one machine, offline, with no account: projects, tasks,
+milestones, requirements, branches, compare and merge, reviews and releases as local records,
+for one person and the local agent over MCP. No screen, button or flow may require an account
+or a network for local work, and nothing networked is shown until the person sets it up
+(rule A.1). Sharing, other people's presence, follow mode, sign-in and cloud sync come last
+(PLAN.md Phase 15, "Networked and account features (last)"); the mock-ups' **Share** button
+and people's initials appear only once those exist and are set up. The data model is built so
+they can be added without breaking files: stable ids and an operation-based history
+(PLAN.md Phase C0).
+
+### E. Pie menus
+
+Pie menus are an **optional** mode, off by default (owner decision, 2026-12-19). Every pie
+item is also in the menus, the command search and on the keyboard, and the pie menus
+themselves are keyboard-navigable and named for screen readers (WCAG 2.2 2.1.1, 4.1.2).
+
+### How these rules are checked
+
+Each Phase 12g item in PLAN.md names its tests. Together they check that a capability that is
+off leaves nothing in the window or the accessibility tree, that the capability operator gives
+the same document from the app and from MCP, that the command search finds the tools of a
+capability that is off, that nothing but the four items of rule B is drawn over the view, and
+the accessibility walk over every new panel. UI pull requests answer the seven-question review
+checklist above as before.
+
 ## Windows, editors and workspaces
 
 ### View windows (`src/app/windows.c`)
@@ -1446,14 +1699,18 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
 - **Workspaces** will be saved arrangements of editors for one kind of work: Model, Mesh &
   Sculpt, Texture & Shade, Schematic, Board, Rig & Animate, Render, Compose & Edit,
   Simulate, World, Results. A workspace is a layout (the `HemLayout` of the main window plus
-  the view windows and what each shows), saved by name, picked from a row of tabs at the
-  left of the top bar. Only **Simulate** (today's layout) and **Results** (the result views)
-  have content now, so no workspace switcher is drawn yet: empty workspaces are not shown.
+  the view windows and what each shows), saved by name, picked from **Layout** in the top
+  bar (a layout preset, never a mode; rule C.1 of "One tool, not a bundle"), and the presets
+  offered follow the project's capabilities. Only **Simulate** (today's layout) and
+  **Results** (the result views) have content now, so no workspace switcher is drawn yet:
+  empty workspaces are not shown.
 - **Commands**: the menus and the command palette are built from one list of commands
   (`HemCommand`: name and menu path as category, shortcut, enabled state, and the function
   that runs it, `hem_menu_run`). An operator registry (each operator with a name, category,
   shortcut, enabled test and run function) plugs into the same list, so every operator is
-  in the palette, and menus can be generated from categories.
+  in the palette, and menus can be generated from categories. Each operator will also name
+  its capability and the selections it applies to, so the Tools tab, the menus and the
+  command search show it only where it applies ("One tool, not a bundle", rules A and B).
 - **One tool, one document.** Workspaces are only arrangements of editors over the same
   document; none locks data away in a mode. Every window and editor shares one
   **selection** (pick an object in any 3D view and it is selected in the Scene tree, in
@@ -1709,6 +1966,25 @@ outside, or the click that opened the sheet, never closes one.
   A typed path that ends with `.json` saves the scene file; any other saves a project.
   Enter confirms. Tab takes the cursor out of the field and on to the buttons, as in a
   system dialog; Tab back to the field and Space or Enter puts the cursor in it again.
+
+- **Load mesh files from outside the folder?** (a confirmation dialog, `HEM_CONFIRM_MESHES`):
+  opening a scene or project that names mesh files outside its own folder
+  ([docs/scene-format.md](docs/scene-format.md#security)) asks first. The card is 600 px wide
+  (`HEM_UI_DIALOG_W_PATHS`, shrinking to the window less 16 px a side) and as tall as its
+  lines: the title, "*document* names *N* mesh files outside its own folder:", up to four
+  resolved paths (`HEM_UI_DIALOG_PATHS_MAX`; a long path is cut from its front with an
+  ellipsis so the file name stays, and the accessibility tree has it whole), "and *N* more"
+  when there are more, and one dim line on the risk. **Don't load** is primary and the
+  default: Enter (with the ring on nothing) and Esc choose it, and the document then opens
+  without those mesh objects, with a warning notice and the paths in the log. **Load once**
+  (secondary) loads them for this open only. Following ISO 9241-110:2020 error robustness
+  (the safe answer is the easy one) and [WCAG 2.2](docs/standards.md#wcag) 3.3.4, the dialog
+  is the one confirmation whose way out is its default answer rather than a Cancel button;
+  `gui.a11y_*` checks that both answers are in its Tab ring with full-size targets and that
+  Enter and Esc each answer Don't load, and `gui.mesh_dialog*` open a real scene with it (a
+  screenshot of the card at 1600 x 900 and 900 x 640, and Enter opening the scene without the
+  outside mesh). An agent never sees the dialog: its open fails with the paths unless it
+  passed `allow_outside_meshes`.
 
 ### Keyboard focus
 
@@ -2142,7 +2418,10 @@ with the recording when the view returns to its plane.
   right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
   menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
   right a **Live** status tag (white, pulsing while the solver runs) or, while replaying, a
-  **Live** button that returns to the current fields. The row is padded 8 px. When it is too
+  **Live** button that returns to the current fields; 16 px, a 1 px divider, 16 px, and the
+  **Focus on the working area** button (maximise; restore while in the mode), the row's last.
+  Views without the bar reach the mode from View > Focus on the working area and
+  Cmd/Ctrl+Shift+F. The row is padded 8 px. When it is too
   narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing
   overlaps.
 - **Everywhere a run is shown:** the bar is on screen whenever there is a recording, in the
@@ -2239,7 +2518,9 @@ right after a load or a fix.
   boundary", not "CPML").
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
-  and a very soft edge falloff.
+  and a very soft edge falloff. The 3D view has the card plain, with no dot grid: a grid fixed
+  to the screen behind a moving scene read as part of it, and the view has its own ground
+  grid on the floor ("3D view navigation"). The slice and the other views keep the dots.
 - **Overlays:**
   - Slice outline and axis ticks: accent at reduced alpha.
   - TF/SF box and source markers: warn. A source marker pulses while it is radiating.
@@ -2265,7 +2546,8 @@ right after a load or a fix.
 ### 3D view
 
 `src/app/view3d.c`, `shaders/view3d.wgsl`. Rendered offscreen with 4× MSAA and depth, then
-composited (premultiplied) over the backdrop card, so the dot grid shows through.
+composited (premultiplied) over the backdrop card, plain here (no dot grid; the ground grid
+takes its place).
 
 - **Shading:** two-sided head-light diffuse with a soft rim. No specular, shadows or
   gradients.
@@ -2281,10 +2563,9 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
   part of the scene's mesh, built again only when the scene changes, and have no names, so
   thousands of them cost one draw call and no UI vertices.
 - **Field slice:** the live slice texture is drawn in place at 85 % opacity.
-- **Toolbar:** at the top left, with toggles for **X-ray** (30 % fills, no depth) and
-  **Slice**, the **volume** button (112 px; reads Volume off / Cloud / Isosurface /
-  Cloud + iso and cycles them, primary while on), a **Fit** button, and **X / Y / Z**
-  buttons that look along each axis. A dim one-line hint sits at the bottom left.
+- **Navigation:** the gizmo and the column under it at the top right, the corner label at
+  the bottom left and the ground grid (see "3D view navigation" below). There is no toolbar
+  row: the old Fit and X / Y / Z buttons are the column's **Frame all** and the gizmo.
 - **Input:**
   - Drag (or two-finger scroll) to orbit; Shift or Option/Alt + drag, Shift + two fingers,
     or right- or middle-drag to pan; pinch, the wheel or Cmd/Ctrl + scroll to zoom; a
@@ -2292,6 +2573,87 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
   - A click (under 4 px of travel) selects the object, source or probe under the pointer
     by ray casting against the exact shapes. STL meshes are tested per triangle, and thin
     wires and sheets get a 7 px tolerance. Clicking empty space clears the selection.
+
+### 3D view navigation
+
+`src/app/cam3d.c` (the camera as plain maths, `unit.cam3d`), `src/app/view3d.c`, the
+`view3d_overlay` part of `src/app/panels.c`. The approved design (option A of the 3D view
+review): the view's corner keeps the controls that turn and frame the camera, the way
+modelling tools do, and nothing sits over the scene's top edge but the tabs.
+
+- **Axes.** Right-handed coordinates with Z up ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)), the
+  colours of the axes `HEM_COL_AXIS_X` (red), `_Y` (green), `_Z` (blue), always with a
+  letter or a name beside the colour ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). The six
+  views: **Right** from +X (Y to the right), **Left** from −X, **Back** from +Y (X to the
+  left), **Front** from −Y (X to the right), **Top** from +Z (X right, Y up), **Bottom** from
+  −Z (X right, Y down); Z is up in the four side views. The mock-up named +Y "front"; that
+  would make the frame left-handed with X to the right and Z up, so front is −Y here.
+- **Gizmo** (top right, 12 px down like the tabs): a 132 px square at 1x, scaled with the
+  interface size, as large as the room right of the tabs allows and never under 100 px (the
+  tabs keep that room, wrapping to two rows sooner in 3D). Drawn bare on the view, with no
+  disc or glass behind it: three axis lines (3 px) from its centre to the filled **+X**,
+  **+Y**, **+Z** circles (15 px radius) with their letter in near-black, and the hollow
+  **−X**, **−Y**, **−Z** circles (12 px radius, a 2.5 px rim in the axis colour over a 14 %
+  fill). It turns with the camera; the circles are drawn back to front, so the nearer is on
+  top, and a letter is left out where a nearer circle covers its own. Every line and circle
+  has a 1.5 px near-black halo at 75 %, so it keeps 3:1 against the bright field or a white
+  object behind it ([WCAG 2.2](docs/standards.md#wcag) 1.4.11). The circles are exact at any
+  size because the 3D view draws them, as part of its picture, after its image
+  (`hem_view3d_mark_*`, `fs_mark` in `shaders/view3d.wgsl`); the letters are the app's text
+  on top. The UI renderer's 8 px radius cap ("Corner radii") still holds for every component:
+  these are marks in the view, like its markers and the far-field sphere, not components.
+  - Under the pointer or the keyboard ring a circle grows by 3 px and gets a white ring; a
+    negative one fills near-black and shows its name (−X). The tooltip reads "Look from −X
+    (left)"; the accessible name "Look from minus X (left)".
+  - A click looks along that axis from that side; a click on the side already looked from
+    (the circle in the middle) looks from the opposite side. A drag anywhere on the gizmo
+    orbits like a drag on the view; while it is dragged a faint disc (22 %) shows the area.
+  - The camera eases there in 0.28 s (smoothstep, the short way round), at once under the
+    system's reduce motion (or Settings > Appearance > Reduce motion).
+- **Column** (under the gizmo, 12 px below it, one glass panel with 6 px padding): icon
+  buttons of 40 px (WCAG 2.5.8: at least 24 px), the camera's group, a 1 px divider, then the
+  display's: **Orthographic / Perspective** (a box in perspective while perspective, a square
+  with a cross, on the white primary fill, while orthographic; named "Orthographic (now
+  perspective)" or "Perspective (now orthographic)"), **Frame all** (the domain, from the
+  same direction), **Frame selected** (the object, source or probe selected; a notice when
+  nothing is), then **X-ray** and **Slice** (toggle buttons, pressed state for screen
+  readers, the white fill while on) and **Volume** (on while a volume shows; it opens a glass
+  popover left of it with Off, Cloud, Isosurfaces, Cloud + isosurfaces, the current one
+  primary, closed by a choice or a click elsewhere; B still cycles them). Each has a tooltip
+  with its key. In a short view the buttons shrink to 28 px; when even that does not fit
+  above the bottom band, the column becomes two columns of three with the divider between.
+  It never reaches the timeline or the volume's colour bar and its title.
+- **Order.** Tab goes from the view tabs to the gizmo's circles in a fixed order (+X, −X, +Y,
+  −Y, +Z, −Z, whatever their depth), then the column top to bottom, then the timeline
+  ([WCAG 2.2](docs/standards.md#wcag) 2.4.3); Space or Enter acts.
+- **Projection.** Orthographic keeps the perspective view's height at the target, so
+  switching keeps the scene's size; its rays are parallel, so picking, the slice, the volume's
+  ray marching (rays start on the near plane, `shaders/volume.wgsl`), the shading's view
+  direction and the far-field and TF/SF boxes all follow it. The eye stays outside the scene
+  at any zoom. Top and bottom are exact (pitch ±90°): the camera keeps no roll there.
+- **Corner label** (bottom left, above the timeline): the view, " · ", then Perspective or Orthographic,
+  the view one of the six names or "User view" off them ("Top · Orthographic"), and under it,
+  dim, the grid's spacing ("Grid 10 mm").
+- **Ground grid:** lines on the XY plane at the domain's floor (z = the domain's lowest z),
+  so it lies under the scene and never cuts through it; 40 spacings each way about the point
+  under the camera's target, snapped to the spacing; the spacing is the 1-2-5 step that keeps
+  lines at least 24 px apart at the target (`hem_grid_spacing`), shown in the corner label;
+  every tenth line brighter (34 % against 16 %), all fading out towards the edge; the X axis
+  (y = 0) red and the Y axis (x = 0) green where they cross it. View > Ground grid, Alt+G,
+  MCP `grid`; kept in `prefs.txt` (`grid3d`).
+- **Keys** (they show the 3D view): the axis views as on a numeric keypad, 1 front, 3 right,
+  7 top, with Cmd/Ctrl the opposite side (back, left, bottom), 5 perspective or
+  orthographic, from the keypad or with Alt (Option) on the number row, since plain 1, 2, 3
+  pick the slice's plane; Home or F frames everything, Shift+F (or the keypad's decimal
+  point) the selection. View > Look from, Orthographic, Frame selected and Ground grid have
+  them too, and MCP `app_control` `view` takes `look_from`, `projection`, `frame` and `grid`
+  (docs/mcp.md).
+- **Tests:** `unit.cam3d` (both signs of every axis view and their screen axes, the
+  projections against the picking rays, the gizmo's layout and hit test, the grid's steps);
+  `gui.gizmo_*` (a scripted pointer clicks the ends, the flip, a drag and Orthographic at 1x,
+  narrow, 200 % and 2x); `gui.smoke_3d_top_ortho`, `gui.smoke_3d_narrow`,
+  `gui.smoke_3d_2x`, `gui.smoke_3d_volume_menu` (screenshots); `gui.a11y_3d_*` (the walk
+  over the gizmo and the column); `gui.agent_view3d` (MCP).
 
 ### Volume
 
@@ -2360,14 +2722,15 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 
 ### Results views
 
-- **View switch:** a segmented control in the viewport's top-right corner switches between
+- **View switch:** a segmented control in the viewport's top-left corner (every view: the
+  top-right corner stays free, for the 3D view's gizmo) switches between
   **Slice**, **3D**, **Far field**, **S-parameters**, **Photons**, **Sound**, **Flow** and
   **Structures** (`src/app/results.c`). Its names are never shortened: each segment is as
   wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so the eight take one
   row (about 520 px at 1x) while the view has room for them. In a narrower view the switch
   wraps into two rows of four (Slice to S-parameters, then Photons to Structures), 56 px
   high, as the S-parameter legend wraps; the indicator slides between the rows, and the
-  overlays beside the switch (the focus button, the field header, the 3D toolbar) keep to its
+  overlays beside the switch (the field header) keep to its
   first row while the ones under it (the agent card, the header in a narrow view, the slice)
   move down with it. The other views replace the field slice and keep the same rounded card
   behind them.
@@ -2682,6 +3045,10 @@ events. `gui.frame_profile` runs the profile for 2 s and checks the report is lo
 
 ## Keyboard
 
+Cmd/Ctrl shortcuts, the function keys and the Menu key work wherever the pointer is; the
+plain keys below act when the pointer is not over a panel or a control. A control being
+changed (a drag in progress, a text field with the cursor) keeps every key.
+
 | Key | Action |
 | --- | --- |
 | Tab / Shift+Tab | Move the focus ring over buttons, switches, segmented controls, icon buttons and tree rows, in the order they are drawn |
@@ -2691,7 +3058,13 @@ events. `gui.frame_profile` runs the profile for 2 s and checks the report is lo
 | R | Reset fields (asks first once the solver has run) |
 | 1 / 2 / 3 | Slice plane X / Y / Z |
 | [ / ] | Previous / next slice |
-| F | Fit view (reset zoom and pan; in 3D, reframe the domain) |
+| F | Fit view (reset zoom and pan; in 3D, frame the domain from the same direction) |
+| Alt+1 / 3 / 7, keypad 1 / 3 / 7 | 3D: look from the front (−Y), right (+X), top (+Z) |
+| Cmd/Ctrl+Alt+1 / 3 / 7, Cmd/Ctrl+keypad | 3D: look from the back (+Y), left (−X), bottom (−Z) |
+| Alt+5, keypad 5 | 3D: perspective or orthographic |
+| Home | 3D: frame all |
+| Shift+F, keypad . | 3D: frame the selection |
+| Alt+G | 3D: the ground grid on or off |
 | V | Switch between the slice and the 3D view |
 | B | 3D volume: off, cloud, isosurface, both (opens the 3D view) |
 | Wheel, pinch, Cmd/Ctrl+scroll | Zoom about the pointer |

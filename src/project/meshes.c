@@ -15,6 +15,7 @@
 #include "project/project.h"
 
 #include "io/sha256.h"
+#include "scene/mesh_gate.h"
 
 #include <cJSON.h>
 
@@ -49,7 +50,7 @@ static int mesh_objects(cJSON *doc, cJSON **files, int max) {
 }
 
 static unsigned char *read_whole(const char *path, size_t *size) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = hem_open_regular(path, NULL, 0); /* never a device or a pipe */
     if (!f) {
         return NULL;
     }
@@ -107,6 +108,17 @@ int hem_project_put_meshes(HemFileWriter *w, const char *scene_json, char *err, 
         if (seen) {
             continue;
         }
+        if (!hem_mesh_was_loaded(path)) {
+            /* only the bytes of a mesh this process loaded with permission go into a
+             * project (mesh_gate.h): never any other file the scene text names */
+            snprintf(err, n,
+                     "mesh '%s' was not loaded from a permitted place, so it is not embedded "
+                     "(open the scene or project first; a file outside its folder needs "
+                     "allow_outside_meshes)",
+                     path);
+            rc = -1;
+            break;
+        }
         size_t size = 0;
         unsigned char *data = read_whole(path, &size);
         if (!data) {
@@ -145,33 +157,6 @@ int hem_project_put_meshes(HemFileWriter *w, const char *scene_json, char *err, 
     return rc == 0 ? added : -1;
 }
 
-/* The cache folder for embedded meshes: HEM_MESH_CACHE, else hem-meshes in the system's
- * temporary folder. */
-static int cache_dir(char *out, size_t n) {
-    const char *over = getenv("HEM_MESH_CACHE");
-    const char *tmp = over && over[0] ? NULL : getenv("TMPDIR");
-#ifdef _WIN32
-    if (!tmp || !tmp[0]) {
-        tmp = getenv("TEMP");
-    }
-#endif
-    int w;
-    if (over && over[0]) {
-        w = snprintf(out, n, "%s", over);
-    } else {
-        w = snprintf(out, n, "%s/hem-meshes", tmp && tmp[0] ? tmp : "/tmp");
-    }
-    if (w <= 0 || (size_t)w >= n) {
-        return -1;
-    }
-#ifdef _WIN32
-    (void)_mkdir(out);
-#else
-    (void)mkdir(out, 0700);
-#endif
-    return 0;
-}
-
 /* 1 when `path` holds exactly the bytes whose digest is `hex` */
 static int cached_ok(const char *path, const char *hex) {
     size_t size = 0;
@@ -195,7 +180,7 @@ int hem_project_get_meshes(HemFile *f, char **scene_json, char *err, size_t n) {
     cJSON *doc = index ? cJSON_Parse(*scene_json) : NULL;
     char dir[1024];
     int rc = index && doc && cJSON_IsArray(index) && cJSON_GetArraySize(index) <= MAX_MESHES &&
-                     cache_dir(dir, sizeof dir) == 0
+                     hem_mesh_cache_dir(dir, sizeof dir, 1) == 0
                  ? 0
                  : -1;
     if (rc != 0 && !err[0]) {
