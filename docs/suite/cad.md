@@ -248,6 +248,15 @@ node types over fields. The graph evaluator lands in C0.4; node graphs as an edi
   another point, extension of a line. Priority order and tolerance are options. The Sketcher
   is the first client; the 3D view's move, rotate and scale handles and measure tool
   (Phase 12.1, later steps) use the same module.
+- Built (C0.5, snapping): `src/cad/snap.c`. Every enabled kind proposes candidates within
+  the pointer's reach; the first kind in the priority order wins and, within it, the nearest
+  candidate. The default order is end point, intersection, midpoint (by length, so an
+  ellipse's midpoint halves its length), centre, quadrant, tangent and perpendicular (from the
+  tool's start point), extension, nearest, alignment, then the grid, which applies wherever the
+  pointer is. `unit.cad_snap` checks each kind on reference configurations, the default and a
+  custom order, kinds turned off, the reach at three zooms (6 px at 1 µm, 1 mm and 1 m per
+  pixel: just inside snaps, just outside does not) and the nearest candidate winning. The
+  selection service and its MCP tools come with the app work.
 - **Precise input**: every length or angle field takes an expression with units
   (`25 mm`, `width/2 + 3 mm`, `30 deg`), parsed by `src/cad/expr.c` (C1.3), also for transform
   input in the 3D view.
