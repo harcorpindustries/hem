@@ -202,32 +202,49 @@ static void test_microwave_slab(void) {
         const HemGridSpec *g = hem_world_region_grid(w, fi.region);
         const size_t nc = (size_t)g->n[0] * g->n[1] * g->n[2];
         const double inc = e0 / sqrt(2.0);
-        double worst = 0.0, worst_z = 0.0, cross = 0.0;
+        /* the slab's face in the FDTD grid sits within a cell of z = 0.06 (the E_x samples lie
+         * on it): the reflection plane that fits best, searched over +-1.5 cells, must be
+         * within one cell, and the field there within 3 % of the incident RMS field */
+        double best = INFINITY, best_shift = 0.0;
         int compared = 0;
+        for (int sh = -15; sh <= 15; ++sh) {
+            const double z0 = 0.06 + sh * 0.1 * g->cell[2];
+            double worst = 0.0;
+            int n = 0;
+            for (unsigned k = 0; k < g->n[2]; ++k) {
+                const double z = g->origin[2] + (k + 0.5) * g->cell[2];
+                if (z < 0.035 || z > 0.055) {
+                    continue;
+                }
+                const size_t q = (size_t)1 + g->n[0] * (1 + (size_t)g->n[1] * k);
+                const double a = standing_wave(F0, z - 0.5 * g->cell[2], z0);
+                const double b = standing_wave(F0, z + 0.5 * g->cell[2], z0);
+                const double want_rms = e0 * sqrt(0.25 * (a * a + b * b));
+                worst = fmax(worst, fabs(erms[q] - want_rms) / inc);
+                ++n;
+            }
+            if (worst < best) {
+                best = worst;
+                best_shift = sh * 0.1 * g->cell[2];
+            }
+            compared = n;
+        }
+        double cross = 0.0;
         for (unsigned k = 0; k < g->n[2]; ++k) {
-            const double z = g->origin[2] + (k + 0.5) * g->cell[2];
-            if (z < 0.035 || z > 0.055) {
-                continue;
-            }
             const size_t q = (size_t)1 + g->n[0] * (1 + (size_t)g->n[1] * k);
-            const double a = standing_wave(F0, z - 0.5 * g->cell[2], 0.06);
-            const double b = standing_wave(F0, z + 0.5 * g->cell[2], 0.06);
-            const double want_rms = e0 * sqrt(0.25 * (a * a + b * b));
-            const double rel_e = fabs(erms[q] - want_rms) / inc;
-            if (rel_e > worst) {
-                worst = rel_e;
-                worst_z = z;
+            const double z = g->origin[2] + (k + 0.5) * g->cell[2];
+            if (z >= 0.035 && z <= 0.055) {
+                cross = fmax(cross, fmax(erms[nc + q], erms[2 * nc + q]) / inc);
+                CHECK(jr[q] == 0.0f); /* vacuum carries no current */
             }
-            cross = fmax(cross, fmax(erms[nc + q], erms[2 * nc + q]) / inc);
-            CHECK(jr[q] == 0.0f); /* vacuum carries no current */
-            ++compared;
         }
         printf("  slab: RMS E_x in front of the slab against the standing wave at %d cells: "
-               "largest difference %.2e of the incident RMS field (z = %.4f m); E_y, E_z at "
-               "most %.1e of it\n",
-               compared, worst, worst_z, cross);
+               "largest difference %.2e of the incident RMS field with the reflection plane "
+               "%+.2f mm from the slab's face; E_y, E_z at most %.1e of it\n",
+               compared, best, 1e3 * best_shift, cross);
         CHECK(compared >= 15);
-        CHECK(worst < 0.03);
+        CHECK(best < 0.03);
+        CHECK(fabs(best_shift) <= g->cell[2] * (1.0 + 1e-9));
         CHECK(cross < 1e-3);
         /* inside the slab, away from its faces, each cell's loss is sigma times the sum of its
          * mean squares: J_rms^2 / sigma summed over the components is the loss density */
