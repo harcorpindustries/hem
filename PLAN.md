@@ -649,6 +649,8 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
    probe traces, spectra) move into chart panels that dock beside the view, several at once.
 3. **Workspaces.** Model, Simulate and Results first, then the Phase C0 set (Design, Electronics,
    Animate and the rest); each is a saved layout of the same panels, and users can save their own.
+   Workspaces are layout presets, never modes, and only those of the project's capabilities
+   are offered (Phase 12g).
 4. **Docking and split views.** Any panel to any edge, split viewports (3D beside a slice beside a
    chart), layouts saved per workspace, glass over the view as today. The top header is glass
    as well, with the view running under it.
@@ -988,6 +990,51 @@ memory, and the finer grid is what improves accuracy.
 
 Requirement IDs are added to [docs/requirements.md](docs/requirements.md) as each item is built.
 
+## Phase 12g—One tool: capabilities, tools panel and project home
+
+The owner approved this direction on 2026-12-19 (the **Unified**, **ProjectHome**,
+**ModelTools** and **Capabilities** mock-ups). DESIGN.md "One tool, not a bundle" holds the
+rules; this phase breaks them into pull requests. It is how "One universal tool" above looks
+to a person: one tool that shows only what a project uses, not a bundle of programs. It
+follows ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) and ISO 9241-112
+([ISO 9241-112:2025](docs/standards.md#iso-9241-112)) for the interaction and the presentation,
+the human-centred process of ISO 9241-210 ([ISO 9241-210:2019](docs/standards.md#iso-9241-210))
+(moderated sessions before the minor release that ships it), [WCAG 2.2](docs/standards.md#wcag)
+level AA, and serves interaction capability in ISO/IEC 25010:2023. Project words follow
+ISO 21502 ([ISO 21502:2020](docs/standards.md#iso-21502)).
+
+Every item is local first: it works on one machine, offline, with no account, for one person
+and the local agent over MCP ([MCP 2026-07-28](docs/standards.md#mcp)). What needs a network or
+an account is in Phase 15, "Networked and account features (last)".
+
+Each item is one pull request with UI and MCP parity, DESIGN.md and docs updated, a CHANGELOG
+entry, the gui-smoke screenshots and the accessibility walk. Requirement IDs go into
+[docs/requirements.md](docs/requirements.md) with their tests when each item is built; the test
+names below are the planned ones.
+
+| Item | Content | Acceptance tests | Base |
+| --- | --- | --- | --- |
+| 12g.1 Capabilities in the document | A capability registry (Modelling, Electronics, Drawings, Project management, one per physics module, World, Generate, Content; a module or plugin registers its own); the project's set as a document option; one operator `capability.set` (one undo step) used by the app, templates and MCP; every operator, panel, tab, menu item, inspector section, library section and health check names its capability; old projects open with the capabilities their contents use, so nothing disappears | `unit.capabilities`: turning a capability off and on gives a byte-identical document, undo restores the set, `.hem` round trip, every operator names a known capability; `unit.option_parity` and `unit.operator_parity` cover the operator; `gui.capabilities_mcp`: the set changed through MCP shows in the app in the same frame and the reverse | Phase C0 items C0.1 and C0.2 |
+| 12g.2 No trace when off | Menus, context menus, the command list, side-panel tabs, tree groups, inspector sections, library sections, view types, health checks and shortcut hints are filtered by the capabilities that are on | `gui.capability_off`: for each capability in turn, off: no node of it in `app_ui_tree`, no menu or context-menu item, no tab, no drawn label (`hem_ui_audit_text`); on again: all back; screenshots of a heat-only project | 12g.1 |
+| 12g.3 Search finds what is off | The command search lists tools of capabilities that are off, dimmed, with "Turn on Electronics to use this" (the capability's name); choosing it turns the capability on (one undo step) and starts the tool | `gui.search_disabled_tool`: type a tool's name with its capability off, it is listed with the hint, Enter turns it on and opens the tool; `gui.a11y` names the row and its hint | 12g.2 |
+| 12g.4 Capabilities page, suggestions and new projects | The project home's Capabilities page (groups, a toggle and one line each, Apply a template, Ask the agent); suggestions from detectors each capability registers, one-click **Turn on** and **Not now**, never automatic, a dismissal kept per project; File > New project: "What are you making?" with templates (each listing its capabilities) or a description while an agent is linked | `unit.capability_suggest`: a detector suggests, nothing turns on by itself, a dismissed suggestion stays dismissed until its reason changes; `gui.new_project`: a template sets its capabilities; `gui.a11y_capabilities` walk; screenshots at 1x, 2x and the narrow window | 12g.1 |
+| 12g.5 Side panel tabs | The left panel becomes tabs: Project (today's Scene tree grown into the outliner, Phase 12b item 1), Tools, Library, and Tasks while project management is on; each tab shown only with content | `gui.side_tabs`: tabs follow the capabilities, Tab order tabs then content (WCAG 2.2 2.4.3), the tab kept in `prefs.txt`; screenshots | 12g.2, Phase 12b item 1 |
+| 12g.6 The Tools tab | Context sections from operator metadata (each operator names the selection kinds it applies to): create with nothing selected; sketch tools and constraints; face tools; routing for a net; edit and sculpt for a mesh; physics, boundaries and probes for a region; each row with name, one-line description and shortcut; Your recent (this session, and over time only with the opt-in records of Phase 12e item 5), Favourites (pinned, in the prefs), All tools grouped and folded; a picked tool's settings open in the panel from the option schema, with its preview in the view, OK and Cancel; never a dialog over the model | `unit.tools_context`: selection kind to tool list for every kind; `unit.keymap_clash`: no shortcut clash within a context; `gui.tools_panel`: through `app_ui_act`, pick a face, pick a tool, its settings show in the panel and no sheet opens over the view, Esc cancels with the document unchanged; `gui.a11y` over every row | 12g.5, C0.1 |
+| 12g.7 Nothing over the view but the content | The working area draws only the navigation gizmo with its view column (Phase 12.1), the selection pill, the corner label and a lens's colour bar; today's field header and hint line move into the view's header and the status bar | `gui.view_clear`: every control and label drawn over a view is one of the allowed four, in every view type and at 75 % to 200 %; `gui.a11y_3d_*` unchanged; screenshots | 12g.5, Phase 12.1 |
+| 12g.8 Layouts, split views and cross-probing | Workspaces as layout presets from **Layout** in the top bar (presets follow the capabilities; the person's own saved by name); split views of any editors, each with a header naming its editor and what it shows; one selection across every view and window (the selection service of C0.5), with the inspector saying where the selection is shown | `unit.layout_presets`: a preset changes no document data; `gui.split_views`: two editors side by side, each with its own camera; `gui.cross_probe`: select in one view, highlighted in every other and in the inspector, through the app and MCP | 12g.7, C0.5, Phase 12b item 4 |
+| 12g.9 Simulation as a lens; one inspector | A result shown over design views as a lens with its colour bar and value at the pointer, chosen in the view's header; a requirement's verdict beside the value in words; the right panel as the one inspector with sections (shape, electrical, material, physics, results, requirement, task, comments) | `gui.lens`: a heat result on the 3D view, colour bar and readout present, the description for screen readers names the lens; `unit.inspector_sections`: sections follow the aspects and the capabilities | 12g.8, Phase 12b items 1 and 2 |
+| 12g.10 One search | ⌘K (Ctrl+K) and the top bar's search field find commands, tools, objects, nets, variables, results, settings, help pages and people (the authors in the project's history), grouped by kind | `unit.search_index`: every kind indexed, ranking stable, 20 most used commands within 3 typed characters (DESIGN.md usability goal); `gui.palette_kinds` | 12g.3 |
+| 12g.11 One health list | **Health** in the top bar with its count; one list of every check (sketches, rules, requirements, out-of-date simulations, drawing checks, pre-run checks) from providers each capability registers; Go to and a fix per row | `unit.health`: providers follow the capabilities, counts match; `gui.health_goto`: Go to selects the object and shows it in a view | 12g.2, Phase 12b item 5 |
+| 12g.12 Project home and tasks | Project home: status cards, milestones, task board (To do, Doing, In review, Done), activity, watching; tasks as document entities with owner, date and milestone, linked by stable id to design objects (selecting a task selects them), assignable to the agent, which works and reports through MCP; notifications on this machine | `unit.tasks`: links survive rename and undo, a task's objects resolve; `gui.project_home` screenshots and a11y walk; `gui.agent_task`: a task assigned to the agent is picked up through MCP and its changes are labelled "Agent" and undoable | 12g.4, C0.3 |
+| 12g.13 Requirements as live checks | Requirements in the document that name a result and a limit, re-checked when the design or its simulation changes, shown on the cards, the inspector, the health list and beside the value in views (ISO/IEC/IEEE 29148) | `unit.requirement_check`: pass, fail and out of date on a fixture as a variable changes; `gui.requirement_lens`: a failing limit shows its words beside the value | 12g.9, 12g.11 |
+| 12g.14 Branches, reviews, releases and changes, local | Branches of the project from the operation history (C0.2), compare (parameters, geometry overlay, netlists) and merge; reviews, releases, change requests and change orders as local records with where-used (Phase C14 and the release, change and requirements management that follows it); templates for project kinds | `unit.branch_merge`: three-way merge of operations, conflicts listed; `unit.where_used`; `gui.compare` screenshots | 12g.12, C0.2, C0.3 |
+| 12g.15 Pie menus (optional) | Pie menus as an optional mode, off by default (owner decision, 2026-12-19), every item also in the menus, the search and on the keyboard; keyboard-navigable and named for screen readers | `gui.pie_menu`: off by default, on through Settings and MCP, Tab and arrows reach every item; `gui.a11y` | 12g.6 |
+| 12g.16 Cross-domain integration | One project through the whole path | `integration.one_tool`: a template sets Modelling, Electronics, Heat and Project management; a processor selected on the board is selected in 3D; the heat lens shows its temperature; its requirement fails; a task is assigned to the agent through MCP, which changes a variable; the requirement passes; Electronics off leaves no trace (as 12g.2) and on again gives the board back unchanged | 12g.1 to 12g.13 |
+
+Order: 12g.1 to 12g.3 first (they make "everything earns its place" true and are cheap), with
+Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; then 12g.4,
+12g.8 to 12g.11; then 12g.12 to 12g.14 and 12g.16; 12g.15 when the Tools tab exists.
+
 ## Phase 13—Automation, scripting, optimisation
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
@@ -1127,7 +1174,7 @@ Beyond that target, because HEM's solvers share the design's document:
 - **Undo/redo** over the whole document (operator-based, with memory-bounded history), autosave, crash recovery.
 - **Dependency graph**: parametric features, modifiers, constraints, drivers, node trees and simulations re-evaluate incrementally on the GPU/CPU when inputs change.
 - **Project file**: one container (chunked, compressed, versioned, checksummed—the checkpoint format from Phase 1.8) with embedded or linked assets; incremental saves; linked libraries across files.
-- **Workspaces** in the app: Model (CAD), Mesh & Sculpt, Texture & Shade, Schematic, Board (PCB), Rig & Animate, Render, Compose & Edit (video), Simulate, World, Results—each a saved layout of editors over the same document, all multi-window capable.
+- **Workspaces** in the app: Model (CAD), Mesh & Sculpt, Texture & Shade, Schematic, Board (PCB), Rig & Animate, Render, Compose & Edit (video), Simulate, World, Results—each a saved layout of editors over the same document, all multi-window capable; picked from **Layout** in the top bar as layout presets, never modes, and offered only for the project's capabilities (Phase 12g items 12g.1 and 12g.8). The **operator registry** above also records each operator's capability and the selection kinds it applies to, which drives the Tools tab, the menus and the command search (Phase 12g items 12g.2, 12g.3 and 12g.6).
 - **Editors** (panels usable in any workspace or window): 3D viewport, 2D sketch view, outliner/scene tree, properties/inspector, node editor (shading, geometry, compositing, simulation graphs), timeline, dope sheet, graph editor, NLA, UV editor, image/texture editor, schematic editor, board editor, library browser, asset browser, spreadsheet (attribute data), console, text/script editor, file browser, info/log, 2D drawing canvas, sequencer, movie-clip tracker, preferences.
 - **Selection, snapping and transforms** shared by all editors: pivot modes, orientations (global/local/normal/view/custom), precision input with units and expressions, snapping to grid/vertex/edge/face/centre/perpendicular/tangent/increment, measure tools.
 
@@ -1744,6 +1791,35 @@ Parallel tracks (the user's choice is to keep Part C a parallel track; track B s
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 builds on the module and operator interfaces (versioned for plugins since 1.6); F2 follows once third parties use it |
+
+### Networked and account features (last)
+
+Owner decision, 2026-12-19: HEM is local first. Everything works on one machine, offline, with
+no account, and every feature that needs a network or an account is scheduled **last**, after
+all the local features. Project management, tasks, requirements, branches, compare and merge,
+reviews (as local records), releases and change management are built first in local form, for
+one person and the local agent over MCP (Phase 12g, and the local parts of Phase C14 and of
+the release, change and requirements management and the sharing and access phases that follow
+it).
+
+Built last, in this order of need:
+
+- cloud storage and sync of projects (local first, sync when online);
+- real-time multi-user editing, presence and follow mode;
+- sharing, permissions and share links;
+- accounts, sign-in, single sign-on, user provisioning and the audit log;
+- notifications to other people (mentions, assignments, review requests);
+- the web API and webhooks;
+- PLM, ERP and issue-tracker connectors;
+- access from a browser, phones and tablets;
+- live supply-chain data (price, stock, lifecycle) for components;
+- online asset libraries (Phase C13).
+
+These are the networked items of Phase C14 and of the sharing and access phase after it; they
+belong here, not to the release of their phase. The local data model is built so they can be
+added later without breaking files: stable ids for every item (Phase C0 item C0.3) and one
+operation-based history (C0.2), which sync and merge build on. No local feature may need any of
+them, and no UI asks for an account or a network for local work (DESIGN.md, principle 8).
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
 
