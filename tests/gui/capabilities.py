@@ -266,7 +266,7 @@ try:
         if sw:
             call("app_ui_act", {"id": sw["id"], "action": "click"})
         check(caps_mcp().get("physics.acoustics") is True, "the Acoustics switch turns it on")
-        mat = (call("scene_get", {"scene": "app"})[1].get("scene", {}).get("materials") or
+        mat = (call("scene_get", {"scene": "app"})[1].get("json", {}).get("materials") or
                [{}])[-1].get("name", "")
         res, _, _ = call("material_physics", {"scene": "app", "material": mat,
                                               "set": {"thermal": {"conductivity": 200}}})
