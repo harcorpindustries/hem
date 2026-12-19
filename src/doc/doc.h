@@ -13,6 +13,7 @@
 
 #include <cJSON.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* ------------------------------------------------------------------ JSON helpers */
 
@@ -36,6 +37,24 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
  * "outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is ignored" (the
  * same words property.set refuses it with). Empty when there are none; caller deletes. */
 cJSON *hem_doc_warnings(const cJSON *doc);
+
+/* ------------------------------------------------------------------ stable ids */
+
+/* Design items, sketch entities and constraints have an immutable id beside their name
+ * (docs/suite/cad.md, "Identity"): 16 lower-case hex digits, unique in the document, never
+ * reused. The document's "ids" object holds the site's random seed and the next counter value;
+ * a path segment may name a list item by its id as well as by its name or index. */
+#define HEM_DOC_ID_LEN 16
+
+int hem_doc_is_id(const char *s);
+void hem_doc_id_text(uint64_t id, char out[HEM_DOC_ID_LEN + 1]);
+/* Give the document an "ids" object with this seed when it has none. 0 or -1. */
+int hem_doc_ids_init(cJSON *doc, uint64_t seed);
+/* A new id from the document's seed and counter (created with fallback_seed when absent);
+ * the counter advances, so the change is part of the operator's undo step. 0 or -1. */
+int hem_doc_mint_id(cJSON *doc, uint64_t fallback_seed, char out[HEM_DOC_ID_LEN + 1]);
+/* A seed for a new document: from the clock and the process (not for security). */
+uint64_t hem_doc_new_seed(void);
 
 /* ------------------------------------------------------------------ operators */
 

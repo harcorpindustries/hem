@@ -232,6 +232,9 @@ documented columns, the GUI, and command-line output formatting.
 
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
+`HemScene` gained `design` (1.13) in place of one of its `reserved` doubles: the document's
+design sections (`ids`, and the CAD sections as they are added) as JSON text, owned by the scene
+and freed by `hem_scene_free`; NULL, as zero always was, means there are none.
 
 Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
 `HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8), `HEM_MAX_PHOTONS` (10,000,000
