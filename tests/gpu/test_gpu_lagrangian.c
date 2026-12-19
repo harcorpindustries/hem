@@ -56,7 +56,7 @@ static void test_sort_gpu(void) {
     pt_cell_ranges(k, n, nkeys, cs);
     const int same = memcmp(k, gk, n * 4) == 0 && memcmp(v, gv, n * 4) == 0 &&
                      memcmp(cs, gs, (nkeys + 1) * 4) == 0;
-    printf("  GPU sort of %u keys (%u bits) and %u ranges: %s the CPU's\n", n,
+    printf("  GPU sort of %u keys (%d bits) and %u ranges: %s the CPU's\n", n,
            pt_key_bits(nkeys - 1), nkeys, same ? "bit for bit" : "DIFFERENT from");
     CHECK(same);
     /* Philox */
