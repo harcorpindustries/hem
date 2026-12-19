@@ -851,6 +851,86 @@ Rules:
 - **Terms:** Dzhanibekov
 - **Cite as:** Ashbaugh et al. 1991
 
+## Geometry and design (CAD)
+
+<a id="robust-predicates"></a>
+
+### Exact adaptive geometric predicates
+
+- **Standard:** no formal standard. J. R. Shewchuk, "Adaptive precision floating-point arithmetic and fast robust geometric predicates", *Discrete & Computational Geometry* 18(3), 305–363 (1997)
+- **Edition:** 1997
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** Sections 2–4 (expansion arithmetic, adaptive orient and in-circle tests)
+- **Definition:** Orientation and in-circle tests whose sign is exact for floating-point inputs: a fast filtered evaluation with an error bound, and exact expansion arithmetic only when the filter cannot decide.
+- **Terms:** —
+- **Cite as:** Shewchuk 1997
+
+<a id="nurbs"></a>
+
+### NURBS curves and surfaces
+
+- **Standard:** no formal standard. L. Piegl and W. Tiller, *The NURBS Book*, 2nd edition, Springer (1997); the representation is also the one ISO 10303-42 uses for B-spline geometry
+- **Edition:** 2nd edition (1997)
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** Chapters 2–5 (B-spline basis, rational curves, fundamental algorithms)
+- **Definition:** Non-uniform rational B-splines: piecewise rational polynomial curves and surfaces defined by control points, weights, a degree and a knot vector; they represent conics and free-form shapes exactly in one form.
+- **Terms:** NURBS
+- **Cite as:** Piegl and Tiller 1997
+
+<a id="levenberg-marquardt"></a>
+
+### Levenberg–Marquardt method
+
+- **Standard:** no formal standard. K. Levenberg, *Q. Appl. Math.* 2, 164–168 (1944); D. W. Marquardt, *J. SIAM* 11(2), 431–441 (1963); Jorge J. Moré, "The Levenberg–Marquardt algorithm: implementation and theory", *Lecture Notes in Mathematics* 630, 105–116 (1978)
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A damped Gauss–Newton method for nonlinear least squares: the damping moves each step between a Gauss–Newton step and a short gradient step until the residual falls.
+- **Terms:** —
+- **Cite as:** Levenberg 1944, Marquardt 1963, Moré 1978
+
+<a id="persistent-naming"></a>
+
+### Persistent naming of topology
+
+- **Standard:** no formal standard. J. Kripac, "A mechanism for persistently naming topological entities in history-based parametric solid models", *Computer-Aided Design* 29(2), 113–122 (1997)
+- **Edition:** 1997
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Naming generated faces, edges and vertices by the operations and source elements that made them, so references to them survive when the model is regenerated.
+- **Terms:** —
+- **Cite as:** Kripac 1997
+
+<a id="crdt"></a>
+
+### Conflict-free replicated data types
+
+- **Standard:** no formal standard. M. Shapiro, N. Preguiça, C. Baquero and M. Zawirski, "Conflict-free replicated data types", *Stabilization, Safety, and Security of Distributed Systems* (SSS 2011), LNCS 6976, 386–400 (2011)
+- **Edition:** 2011
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Data structures that several sites edit at the same time without coordination, whose copies converge to the same state once every site has seen every operation.
+- **Terms:** —
+- **Cite as:** Shapiro et al. 2011
+
+<a id="technical-drawings"></a>
+
+### Technical drawings and dimensioning
+
+- **Standard:** ISO 128-1, *Technical product documentation (TPD)—General principles of representation—Part 1: Introduction and fundamental requirements*; ISO 129-1, *Technical product documentation (TPD)—Presentation of dimensions and tolerances—Part 1: General principles*
+- **Edition:** ISO 128-1:2020; ISO 129-1:2018
+- **Status:** current
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** How views, lines, sections and dimensions are drawn on engineering drawings; used by Phase C3b drawings and the Sketcher's dimension display.
+- **Terms:** —
+- **Cite as:** ISO 128-1:2020, ISO 129-1:2018
+
 ## Other physics references (future phases)
 
 <a id="fluid-benchmarks"></a>
