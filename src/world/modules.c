@@ -7,6 +7,7 @@
 #include "schema/options.h"
 #include "struct/struct.h"
 #include "world/module_em.h"
+#include "world/advisor.h"
 #include "world/module_particles.h"
 #include "world/quantities.h"
 
@@ -416,17 +417,26 @@ HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
     /* the same scene with every coupling end in the modules' own field names */
     HemScene sc = *s;
     HemWorldScene ws = *ws0;
+    /* and the couplings the coupler wires by itself: two modules on, one object, a heat
+     * source one publishes and the other reads (advisor.h) */
+    HemCouplingSpec wired[HEM_ADVICE_MAX];
+    const int nw = hem_advice_wired(s, wired, HEM_ADVICE_MAX);
     HemCouplingSpec *cp = NULL;
-    if (ws.n_couplings > 0) {
-        cp = (HemCouplingSpec *)malloc((size_t)ws.n_couplings * sizeof *cp);
+    if (ws.n_couplings + nw > 0) {
+        cp = (HemCouplingSpec *)malloc((size_t)(ws.n_couplings + nw) * sizeof *cp);
         if (!cp) {
             snprintf(err, n, "out of memory");
             return NULL;
         }
-        memcpy(cp, ws0->couplings, (size_t)ws.n_couplings * sizeof *cp);
+        if (ws.n_couplings) {
+            memcpy(cp, ws0->couplings, (size_t)ws.n_couplings * sizeof *cp);
+        }
         for (int i = 0; i < ws.n_couplings; ++i) {
             resolve_end(&ws, cp[i].from, sizeof cp[i].from, 1);
             resolve_end(&ws, cp[i].to, sizeof cp[i].to, 0);
+        }
+        for (int i = 0; i < nw && ws.n_couplings < HEM_MAX_COUPLINGS; ++i) {
+            cp[ws.n_couplings++] = wired[i];
         }
         ws.couplings = cp;
     }

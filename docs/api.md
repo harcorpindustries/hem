@@ -235,6 +235,9 @@ field registry names each field's catalogue quantity (`hem_world_field_quantity`
 "heat_source_density", ...), and `hem_world_find_field` accepts a quantity's name in place of a
 module's own field name (`heat.temperature` for `heat.T`).
 
+`HemWorldScene` gained `auto_couplings_off`, `n_dismissed` and `dismissed` (coupling detection,
+docs/world.md) in place of two of its `reserved` doubles; zero keeps the coupler's default.
+
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
 
