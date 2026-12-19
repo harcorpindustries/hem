@@ -405,8 +405,44 @@ face) and stores its geometry in the plane's 2D coordinates, in metres:
    `over_conflicting`, `failed`), the DOF, iterations, the largest residual, the redundant and
    conflicting constraints, and the free points. MCP returns the same block.
 
-A dragged point in the app is solved with the point's target position as a weak goal, so
-dragging moves the free geometry smoothly and stops where constraints hold it.
+A dragged point in the app is first held at the pointer; when that cannot hold, the sketch is
+solved from there without it, so the point stops as close as the constraints allow and the
+free geometry moves as little as possible.
+
+Built (C1.4): `src/cad/sketch.c` (the in-memory sketch: entities, constraints, checks, and the
+side or ends a non-smooth constraint keeps, chosen from the geometry when it is made) and
+`src/cad/solver.c`. Details beyond the outline above:
+
+- **Equations.** Residuals are written once over dual numbers that carry derivatives only for
+  the unknowns a constraint touches, so the Jacobian is exact and cheap. Angle-like rows
+  (parallel, perpendicular, tangent directions, angles) are compared with the angular
+  resolution, the rest with the linear one. Tangency where a line or arc ends on another arc
+  uses the perpendicular-radius form at the shared point (its root is simple, where the
+  distance form's is double), and arcs carry one internal equation each.
+- **Linear algebra.** The Jacobian is kept by rows; J J^T is formed from the overlaps of rows
+  and factored by an envelope Cholesky (each row from its first nonzero), which is narrow for
+  sketches drawn in order. Once within the tolerances, up to three more steps take the
+  residual to rounding level while they still reduce it.
+- **Diagnosis.** The same factorisation in row order finds the dependent rows: a pivot below
+  1e-12 of its diagonal (an independent part under 1e-6 of the row's length) marks the row
+  dependent. An entity's own free DOF is |E| − rank(J) + rank(J without E's columns), worked
+  out only for components that are not fully defined.
+
+`unit.cad_solver` checks a library of reference sketches: a free point (2 DOF) and the
+minimum-movement case (a point 2 m from a fixed origin, held at 1 m, moves straight in to
+(1, 0)); a rectangle (4 DOF, then 1 with only the top edge's points free up and down, then
+fully defined at 30 × 20 mm, then a fifth length redundant, then a wrong fifth length
+conflicting and named, with the geometry left as it was); a triangle whose third side breaks the
+triangle inequality (all three distances named); a circle tangent to a line on the side it was
+drawn; a fillet arc tangent to two perpendicular lines (centre and tangent points exact to
+1e-12 m); concentric, equal and externally tangent circles; angle, equal-length,
+symmetric, midpoint, perpendicular, parallel and collinear constraints; a driven dimension
+that measures without constraining; a point on an ellipse and a line tangent to it; two cubic
+splines joined with G2 (tangent directions within 1e-12, curvatures within 1e-9) and a point on
+a spline; dragging (held where it cannot go, following the free circle where it can); checks
+of bad sketches; and a 201-entity chain solved fully defined. `bench.cad` on the same laptop:
+the 201-entity chain solves in 3.7 ms on average (worst 3.9 ms, 8 iterations); 900 separate
+rectangles (7 200 entities, 900 components) in 50 to 80 ms.
 
 Performance target: a 200-entity sketch solves in under 10 ms on a CI runner, measured by a
 benchmark in `tests/bench/`.
