@@ -434,8 +434,20 @@ const HemOperator *hem_operator_find(const char *name) {
 
 int hem_operator_run(const HemOperator *op, cJSON *doc, const cJSON *params, cJSON *result,
                      char *err, size_t n) {
+    return hem_operator_run_ctx(op, doc, params, result, NULL, err, n);
+}
+
+int hem_operator_run_ctx(const HemOperator *op, cJSON *doc, const cJSON *params, cJSON *result,
+                         const HemOpContext *ctx, char *err, size_t n) {
     if (!op || !cJSON_IsObject(doc)) {
         return oerr(err, n, "no operator or document");
+    }
+    const char *capability = hem_operator_capability(op);
+    if (ctx && ctx->capability_on && !ctx->capability_on(capability, ctx->user)) {
+        const HemCapability *cap = hem_capability_find(capability);
+        const char *title = cap ? cap->title : capability;
+        return oerr(err, n, "%s is turned off in this project: turn it on to use %s", title,
+                    op->name);
     }
     const cJSON *p = params;
     cJSON *empty = NULL;
@@ -465,5 +477,8 @@ int hem_operator_run(const HemOperator *op, cJSON *doc, const cJSON *params, cJS
         cJSON_Delete(work);
     }
     cJSON_Delete(empty);
+    if (rc == 0 && ctx && ctx->used) {
+        ctx->used(op->name, ctx->user);
+    }
     return rc;
 }

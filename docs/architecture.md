@@ -102,7 +102,15 @@ yet.
   own table instead of growing a single file: `heat.setup`, `acoustics.setup`, `fluid.setup`
   and `struct.setup` each live with their module.
 - Every operator's parameters are an option set (`op.*`), so `op_list` gives agents a JSON
-  Schema for each one, and the app can build its dialog from the same description.
+  Schema for each one, and the app can build its parameter panel from the same description.
+- Every operator has metadata (`HemOperatorInfo`, `src/doc/capability.c`): the project
+  capability it belongs to, its category, default shortcut, undo label, flags and a rule for
+  when it is relevant to the selection. Operators that need nothing beyond the defaults (the
+  capability and category follow the name's first part: `heat.setup` belongs to
+  `physics.heat`) have no row. `hem_operator_run_ctx` refuses an operator whose capability the
+  caller has turned off and tells a usage hook about each operator that ran, so the app can
+  keep Recent tools. CI (`unit.operator_parity`) checks the registry is complete and that MCP
+  `op_call` gives the same result as a direct call for every operator.
 - There is one history per document. The app, MCP and scripts all record steps in it, and
   `batch` records several operators as one step.
 
