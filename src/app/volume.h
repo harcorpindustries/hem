@@ -50,11 +50,13 @@ void hem_volume_update(HemVolume *v, HemSim *sim, const HemSliceSettings *st,
 
 /** Ray-march the volume into `color` (the 3D view's resolved image, premultiplied), behind
  *  the geometry whose depth is in `depth_ms` (4x multisampled). `inv_vp` is the inverse
- *  view-projection (column-major), `interacting` lowers the step budget while the camera
- *  moves or the solver runs. */
+ *  view-projection (column-major), `ortho` an orthographic camera (the rays parallel, from
+ *  the near plane, instead of from `eye`), `interacting` lowers the step budget while the
+ *  camera moves or the solver runs. */
 void hem_volume_encode(HemVolume *v, WGPUCommandEncoder enc, WGPUTextureView color,
                        WGPUTextureView depth_ms, uint32_t w, uint32_t h, const float inv_vp[16],
-                       const double eye[3], const HemVolumeSettings *vs, int interacting);
+                       const double eye[3], int ortho, const HemVolumeSettings *vs,
+                       int interacting);
 
 /** The 3D view recreated its render targets (resize): drop the bind group made for the old
  *  depth view, so the next draw binds the new one. */
