@@ -29,7 +29,6 @@ typedef struct HemPicCollPart {
     HemPicCollisions sum;
 } HemPicCollPart;
 
-
 /* hit[] value: absorbed() still to be evaluated (serially) */
 #define PIC_HIT_LATER (-3)
 /* below this many particles the push stays on one thread (unless HEM_THREADS is set) */
