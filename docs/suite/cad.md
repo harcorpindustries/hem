@@ -151,8 +151,9 @@ grid by the existing voxeliser and conformal code, with the tessellation toleran
 
 ### Operators (C0.1)
 
-`HemOperator` (internal, `src/doc/doc.h`) gains, at the end of the struct so every existing
-table stays valid:
+Every operator gets this metadata. It is kept in a table of `HemOperatorInfo` rows beside the
+operator tables (`src/doc/capability.c`), so the existing tables stay as they are, and
+anything a row leaves out takes a default:
 
 - `capability`: the project capability the operator belongs to (`modelling`, `electronics`,
   `drawings`, `project`, each simulation physics such as `physics.heat`, `world`, `generate`,
@@ -178,6 +179,12 @@ table stays valid:
   operator's name to an optional per-user usage counter kept with the preferences, not in the
   project, so the Tools tab can show **Recent** and usage-ranked tools next to **Favourites**.
   The hook is a function pointer set by the app; the core keeps no global state for it.
+
+Built (C0.1): the metadata table and accessors, the capability registry, `hem_operator_run_ctx`
+(capability gating and the usage hook), `op_list` with capabilities, metadata and relevance to
+a selection, and `unit.operator_parity`. Turning capabilities on and off in a project, and the
+interface that hides what is off, land with the app's Tools tab and capabilities (with the
+owner's interface decisions), so no setting appears before both the app and MCP can change it.
 
 A tool's parameters are its operator's option set, so they open in the Tools tab of the left
 panel, drawn by the same inspector code as any other options, never in a dialog over the view.
@@ -292,6 +299,17 @@ with one floating-point evaluation and an error bound; only near-degenerate inpu
 exact stages. The file is compiled with floating-point contraction off (no fused multiply-add),
 which the error bounds assume, and a unit test checks that contraction really is off on every
 compiler CI uses.
+
+Built (C1.1). The exact stage scales the inputs by a common power of two (exact), forms the
+coordinate differences as two-term expansions, and expands each determinant by cofactors with
+exact expansion sums and products; the result is exact whenever the largest nonzero
+coordinate is at most 2^200 times the smallest. `unit.cad_predicates` checks every test
+against an independent big-integer evaluation on random, grid-degenerate and few-ulp
+near-degenerate inputs (20 000 cases each), the near-collinear grid where a plain
+floating-point determinant gets 4674 of 65 536 signs wrong, scaling by 2^±300, coordinates
+near the overflow limit and subnormal ones. `bench.cad` on an Apple M-series laptop (one
+core): orient2d 57, orient3d 50, incircle 42, insphere 18 million calls per second when the
+filter decides; 3.7, 0.78, 0.38 and 0.16 million on inputs that need the exact stage.
 
 ### Curves (C1.2)
 

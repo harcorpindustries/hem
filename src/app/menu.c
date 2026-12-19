@@ -200,13 +200,13 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900,         /* particles: 900 show, 901 / 902 colour, 910 + k slab */
-    M_VOL0 = 1000,         /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
-                            * level, 50 + quality */
-    M_WINVIEW0 = 1100,     /* a new view window showing view mode + k */
-    M_WINFOCUS0 = 1200,    /* bring view window k to the front */
-    M_WINMAIN = 1300,      /* bring the main window to the front */
-    M_DOCK = 1301,         /* a panel window: put the panel back in the main window */
+    M_PART0 = 900,      /* particles: 900 show, 901 - 903 colour, 904 - 906 frame, 910 + k slab */
+    M_VOL0 = 1000,      /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                         * level, 50 + quality */
+    M_WINVIEW0 = 1100,  /* a new view window showing view mode + k */
+    M_WINFOCUS0 = 1200, /* bring view window k to the front */
+    M_WINMAIN = 1300,   /* bring the main window to the front */
+    M_DOCK = 1301,      /* a panel window: put the panel back in the main window */
     M_SOUND_PROBE0 = 1400, /* the Sound view shows probe k */
     M_FLOW_QTY0 = 1500,    /* the Flow view shows quantity k */
     M_FLOW_AXIS0 = 1600,   /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
@@ -1024,6 +1024,16 @@ static void sub_items(App *app, int sub, MList *l) {
             app->particle_color == HEM_PART_COLOR_ENERGY);
         add(l, MI_RADIO, M_PART0 + 2, "Colour by species", "", 1,
             app->particle_color == HEM_PART_COLOR_SPECIES);
+        add(l, MI_RADIO, M_PART0 + 3, "Colour by particle", "", 1,
+            app->particle_color == HEM_PART_COLOR_ID);
+        if (hem_particles_module_count(app) > 0) {
+            /* the particle modules' recorded frames (replay) */
+            sep(l);
+            add(l, MI_CHECK, M_PART0 + 4, "Follow the latest frame", "", 1,
+                app->particle_frame < 0);
+            add(l, MI_ACTION, M_PART0 + 5, "Earlier frame", "", 1, 0);
+            add(l, MI_ACTION, M_PART0 + 6, "Later frame", "", app->particle_frame >= 0, 0);
+        }
         sep(l);
         for (int k = 0; k < N_SLAB; ++k) {
             char label[48];
@@ -1157,8 +1167,14 @@ static void menu_do(App *app, int menu, int id) {
         const int k = id - M_PART0;
         if (k == 0) {
             app->show_particles = !app->show_particles;
-        } else if (k == 1 || k == 2) {
-            app->particle_color = k == 1 ? HEM_PART_COLOR_ENERGY : HEM_PART_COLOR_SPECIES;
+        } else if (k == 1 || k == 2 || k == 3) {
+            app->particle_color = k == 1   ? HEM_PART_COLOR_ENERGY
+                                  : k == 2 ? HEM_PART_COLOR_SPECIES
+                                           : HEM_PART_COLOR_ID;
+        } else if (k == 4) {
+            hem_particles_step_frame(app, 0);
+        } else if (k == 5 || k == 6) {
+            hem_particles_step_frame(app, k == 5 ? -1 : 1);
         } else if (k >= 10 && k < 10 + N_SLAB) {
             app->particle_slab = k_slab[k - 10];
         }
