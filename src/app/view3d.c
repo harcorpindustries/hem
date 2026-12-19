@@ -1061,7 +1061,12 @@ static void build_grid(HemView3D *v, const HemScene *s) {
     const double cx = floor(v->target[0] / sp + 0.5) * sp, cy = floor(v->target[1] / sp + 0.5) * sp;
     v->grid_spacing = sp;
     const double key[4] = {sp, cx, cy, z};
-    if (v->ngverts && memcmp(key, v->gkey, sizeof key) == 0) {
+    /* values, not bytes, are compared (EXP42-C, FLP37-C) */
+    int same = v->ngverts > 0;
+    for (int k = 0; k < 4 && same; ++k) {
+        same = key[k] == v->gkey[k];
+    }
+    if (same) {
         return;
     }
     memcpy(v->gkey, key, sizeof key);
