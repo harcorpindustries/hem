@@ -967,7 +967,7 @@ cJSON *hem_advice_apply_calls(const HemScene *s, const HemAdvice *a) {
         }
         cJSON *p = cJSON_CreateObject();
         char rname[80];
-        snprintf(rname, sizeof rname, "%s_heat", a->object);
+        snprintf(rname, sizeof rname, "%.42s_heat", a->object);
         cJSON_AddStringToObject(p, "entity", a->object);
         cJSON_AddStringToObject(p, "region", rname);
         cJSON_AddNumberToObject(p, "cell", cell_for(s, a->object));
@@ -979,7 +979,7 @@ cJSON *hem_advice_apply_calls(const HemScene *s, const HemAdvice *a) {
         cJSON *p = cJSON_CreateObject();
         cJSON_AddStringToObject(p, "entity", a->object);
         char rname[80];
-        snprintf(rname, sizeof rname, "%s_struct", a->object);
+        snprintf(rname, sizeof rname, "%.40s_struct", a->object);
         cJSON_AddStringToObject(p, "region", rname);
         cJSON_AddNumberToObject(p, "cell", cell);
         cJSON_AddStringToObject(p, "temperature_from", a->from);
