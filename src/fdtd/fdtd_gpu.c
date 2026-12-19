@@ -133,10 +133,24 @@ char *hem_fdtd_half_variant(const char *wgsl) {
     return hem_gpu_wgsl_edit(wgsl, "enable f16;\n", k_half_edits, 2);
 }
 
+char *hem_fdtd_mat_variant(const char *wgsl, HemMatPack f) {
+    char bits[64], log2[64];
+    snprintf(bits, sizeof bits, "const MAT_BITS: u32 = %uu; // @mat-bits", f.bits);
+    snprintf(log2, sizeof log2, "const MAT_LOG2: u32 = %uu; // @mat-log2", f.log2);
+    const char *const edits[4] = {"const MAT_BITS: u32 = 8u; // @mat-bits", bits,
+                                  "const MAT_LOG2: u32 = 0u; // @mat-log2", log2};
+    return hem_gpu_wgsl_edit(wgsl, NULL, edits, 2);
+}
+
 static char *field_shader_plain(const uint32_t wg[3]);
 
-static char *field_shader(const uint32_t wg[3], int half) {
+static char *field_shader(const uint32_t wg[3], int half, HemMatPack mat) {
     char *plain = field_shader_plain(wg);
+    if (plain && mat.bits != 8u) {
+        char *m = hem_fdtd_mat_variant(plain, mat);
+        free(plain);
+        plain = m;
+    }
     if (!plain || !half) {
         return plain;
     }
@@ -387,6 +401,7 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                  hem_fdtd_shape_source_name(shape));
     }
     g->tiling = gpu->tiling;
+    g->mat = hem_fdtd_mat_pack(s);
     const char *no_half = hem_fdtd_preview_refusal(s);
     g->half = s->preview && gpu->shader_f16 && !no_half;
     if (s->preview && !gpu->shader_f16) {
@@ -415,7 +430,7 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     const uint64_t steps = s->steps;
     if (s->dft_count >= 0xFFFFFFFFull || s->psi_count >= 0xFFFFFFFFull ||
         check_size(g, "the field grid", field_bytes) != 0 ||
-        check_size(g, "the material map", s->n * sizeof(uint32_t)) != 0 ||
+        check_size(g, "the material map", hem_mat_pack_words(g->mat, s->n) * 4u) != 0 ||
         check_size(g, "the CPML auxiliary fields", s->psi_count * sizeof(float)) != 0 ||
         check_size(g, "the DFT monitors", s->dft_count * sizeof(float)) != 0 ||
         check_size(g, "the source waveforms", steps * s->nsrc * 4u) != 0 ||
@@ -509,8 +524,21 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->params = make_buffer_from(gpu, "fdtd-params", &p, sizeof p, WGPUBufferUsage_Uniform);
     g->E = make_buffer(gpu, "fdtd-E", field_bytes, st | WGPUBufferUsage_CopySrc, NULL);
     g->H = make_buffer(gpu, "fdtd-H", field_bytes, st | WGPUBufferUsage_CopySrc, NULL);
-    g->mat_e = make_buffer_from(gpu, "fdtd-mat-e", s->mat_e, s->n * sizeof(uint32_t), st);
-    g->mat_h = make_buffer_from(gpu, "fdtd-mat-h", s->mat_h, s->n * sizeof(uint32_t), st);
+    if (g->mat.bits == 8u) {
+        g->mat_e = make_buffer_from(gpu, "fdtd-mat-e", s->mat_e, s->n * sizeof(uint32_t), st);
+        g->mat_h = make_buffer_from(gpu, "fdtd-mat-h", s->mat_h, s->n * sizeof(uint32_t), st);
+    } else {
+        /* fewer bits per index: pack, upload and free the packed copy */
+        const uint64_t words = hem_mat_pack_words(g->mat, s->n);
+        uint32_t *packed = (uint32_t *)malloc((size_t)words * sizeof(uint32_t));
+        if (packed && hem_mat_pack(g->mat, s->mat_e, s->n, packed) == 0) {
+            g->mat_e = make_buffer_from(gpu, "fdtd-mat-e", packed, words * 4u, st);
+        }
+        if (packed && hem_mat_pack(g->mat, s->mat_h, s->n, packed) == 0) {
+            g->mat_h = make_buffer_from(gpu, "fdtd-mat-h", packed, words * 4u, st);
+        }
+        free(packed);
+    }
     g->coef = make_buffer_from(gpu, "fdtd-coef", s->coef, (uint64_t)s->n_coef * 16u, st);
     g->src_idx = make_buffer_from(gpu, "fdtd-src-idx", s->src_idx, (uint64_t)s->nsrc * 4u, st);
     g->src_wave =
@@ -576,7 +604,7 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         return -1;
     }
 
-    char *src = field_shader(g->wg, g->half);
+    char *src = field_shader(g->wg, g->half, g->mat);
     WGPUShaderModule mod = src ? hem_gpu_shader_module(gpu, "fdtd", src) : NULL;
     free(src);
     if (!mod) {

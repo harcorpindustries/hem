@@ -307,6 +307,9 @@ the screen's full resolution (HiDPI included), while material boundaries are dra
 lines one screen pixel wide exactly on the cell edges, so they stay crisp at any zoom (the
 material index travels in the texture's alpha). Off, every cell is a flat block with its
 outline drawn into it. The 3D view's slice is always interpolated.
+The slice and the timeline recording read the solver's material indices in its packed
+layout (docs/numerics.md "Material indices on the GPU"); a recording keeps the plane's
+indices unpacked, so recorded and live slices show the same materials.
 
 Linear magnitudes get a 0.6 gamma. The optional log scale maps a fixed dB dynamic range
 onto the ramp instead. The colour bar in the corner of the field view is drawn with the same

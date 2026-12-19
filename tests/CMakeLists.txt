@@ -661,6 +661,13 @@ add_test(NAME unit.half_convert COMMAND test_gpu_f16 --convert)
 set_tests_properties(unit.half_convert PROPERTIES LABELS "unit" TIMEOUT 60)
 add_test(NAME gpu.f16_preview COMMAND test_gpu_f16 --gpu)
 set_tests_properties(gpu.f16_preview PROPERTIES LABELS "gpu" TIMEOUT 900)
+# packed material indices on the GPU: layouts and round trips (unit), every layout against the
+# unpacked one bit for bit (gpu)
+hem_test_exe(test_gpu_mat_pack gpu/test_gpu_mat_pack.c)
+add_test(NAME unit.mat_pack COMMAND test_gpu_mat_pack --unit)
+set_tests_properties(unit.mat_pack PROPERTIES LABELS "unit" TIMEOUT 60)
+add_test(NAME gpu.mat_pack COMMAND test_gpu_mat_pack --gpu ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(gpu.mat_pack PROPERTIES LABELS "gpu" TIMEOUT 900)
 # shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
