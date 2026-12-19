@@ -433,6 +433,14 @@ as it was.
   the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
   operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
   operators. `op_call` records its undo step under the operator's label.
+- Custom features (docs/scene-format.md, "feature_types and features"): a scene's
+  `feature_types` are operators too. `op_list` lists them (with `custom` true, their `scene`
+  and their parameters' JSON Schema; `scene` picks the scene, default the most recent),
+  `options_schema` with `scene` lists their option sets (`feature.<name>`), and `op_call` and
+  `batch` run them by name, checking their parameters as a built-in operator's: each call is
+  added to `features` and evaluated, one undo step under the type's title. Define or change a
+  type with `item_add`, `item_update` or `prop_set` on `feature_types`; every edit evaluates
+  the calls again, so they follow their inputs.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

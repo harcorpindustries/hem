@@ -5,6 +5,7 @@
 #include "app/inspect.h"
 
 #include "doc/doc.h"
+#include "doc/feature.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -31,6 +32,8 @@ static const HemWorldPageInfo k_pages[HEM_PAGE_COUNT] = {
     {"Physics", "physics", "physics", 1, "physics module"},
     {"Couplings", "coupling", "couplings", 1, "coupling"},
     {"Outputs", "output", "outputs", 1, "output"},
+    {"Feature types", "feature_type", "feature_types", 1, "feature type"},
+    {"Features", "feature", "features", 1, "feature"},
 };
 
 const HemWorldPageInfo *hem_world_page(int page) {
@@ -138,6 +141,13 @@ const HemOptionSet *hem_inspect_entry_set(int page, const cJSON *entry) {
         }
     }
     return hem_option_set_find(pg->set);
+}
+
+HemOptionSet *hem_inspect_feature_params(const cJSON *doc, const cJSON *entry) {
+    const cJSON *t = hem_feature_type_find(
+        doc, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "type")));
+    char err[256];
+    return t ? hem_feature_type_options(t, err, sizeof err) : NULL;
 }
 
 int hem_inspect_names(const cJSON *doc, const char *ref_kind, const char **names, int max) {
@@ -288,6 +298,25 @@ cJSON *hem_inspect_default_entry(int page, const cJSON *doc) {
         cJSON_AddStringToObject(e, "to", f);
         break;
     }
+    case HEM_PAGE_FEATURE_TYPES: {
+        /* an empty type: no parameters, a body that writes nothing yet (MCP or the file give
+         * it options and a body) */
+        unique_name(list, "feature", name, sizeof name);
+        cJSON_AddStringToObject(e, "name", name);
+        cJSON_AddStringToObject(e, "title", name);
+        cJSON_AddItemToObject(e, "options", cJSON_CreateArray());
+        cJSON *body = cJSON_AddObjectToObject(e, "body");
+        cJSON_AddItemToObject(body, "nodes", cJSON_CreateArray());
+        cJSON_AddItemToObject(body, "outputs", cJSON_CreateArray());
+        break;
+    }
+    case HEM_PAGE_FEATURES: {
+        /* a call of the first feature type, with its defaults */
+        const char *t = first_name(doc, "feature_types");
+        cJSON_AddStringToObject(e, "type", t ? t : "");
+        cJSON_AddItemToObject(e, "params", cJSON_CreateObject());
+        break;
+    }
     case HEM_PAGE_OUTPUTS: {
         const char *m = first_name(doc, "physics");
         char f[112];
@@ -317,6 +346,11 @@ int hem_inspect_add(HemScene *s, int page, const cJSON *item, char *err, size_t 
         cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(doc, "physics")) == 0) {
         cJSON_Delete(doc);
         return ierr(err, n, "add a physics module first");
+    }
+    if (page == HEM_PAGE_FEATURES && !item &&
+        cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(doc, "feature_types")) == 0) {
+        cJSON_Delete(doc);
+        return ierr(err, n, "define a feature type first");
     }
     cJSON *entry = item ? cJSON_Duplicate(item, 1) : hem_inspect_default_entry(page, doc);
     cJSON *p = cJSON_CreateObject();

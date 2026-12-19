@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Custom features (PLAN.md C0.6, docs/scene-format.md "feature_types and features"): a
+  document can define its own operators in `feature_types`, each with parameters written in
+  the same JSON ([RFC 8259](docs/standards.md#json)) schema language as the built-in option sets (checked the same way) and a body
+  that is a node graph reading parameters and document values and writing values into the
+  document. Calls are kept in `features` and evaluated again in dependency order whenever an
+  operator changes the document, a cycle refused. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` and `options_schema` (with
+  `scene`) describe them and `op_call` runs them; in the app they are listed under World >
+  Feature types and Features, where a call's parameters are edited like any other option.
+  Bodies are node graphs only; script bodies wait for a licence-checked choice of language.
+  Tested by `unit.custom_feature`.
 - Stable ids for design items (PLAN.md Phase C0.3, docs/suite/cad.md): 16 hex digits minted
   from the document's `ids` section (a random seed and a counter), never changed or reused, so
   references survive renames and copies edited apart do not collide. Paths in MCP

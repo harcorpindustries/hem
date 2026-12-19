@@ -158,7 +158,10 @@ static const char *k_base =
     "{\"name\":\"rb\",\"kind\":\"rigid\",\"region\":\"r\","
     "\"bodies\":[{\"entity\":\"ob\"}],\"joints\":[{\"kind\":\"ball\",\"body\":\"ob\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
-    "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
+    "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}],"
+    "\"feature_types\":[{\"name\":\"t1\",\"options\":[{\"key\":\"v\",\"type\":\"number\","
+    "\"default\":1}],\"body\":{\"nodes\":[],\"outputs\":[]}}],"
+    "\"features\":[{\"type\":\"t1\",\"params\":{}}]}";
 
 /* Where each JSON-kept set's object sits in k_base. A set missing here fails the test: add it
  * (and an entry of it to k_base) with the set. */
@@ -214,6 +217,8 @@ static const struct {
     {"material.mechanical", "materials/m/mechanical"},
     {"material.acoustic", "materials/m/acoustic"},
     {"material.phase_change", "materials/m/phase_change"},
+    {"feature_type", "feature_types/0"},
+    {"feature", "features/0"},
 };
 
 static const char *where_of(const char *set) {

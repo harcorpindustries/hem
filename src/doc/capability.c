@@ -95,6 +95,9 @@ static const char *first_part(const char *name, char *buf, size_t size) {
 }
 
 const char *hem_operator_capability(const HemOperator *op) {
+    if (!op->exec && !op->poll) {
+        return "modelling"; /* a custom feature (doc/feature.h) */
+    }
     const HemOperatorInfo *in = hem_operator_info(op);
     if (in && in->capability) {
         return in->capability;
@@ -110,6 +113,9 @@ const char *hem_operator_capability(const HemOperator *op) {
 }
 
 const char *hem_operator_category(const HemOperator *op) {
+    if (!op->exec && !op->poll) {
+        return "feature"; /* a custom feature (doc/feature.h) */
+    }
     const HemOperatorInfo *in = hem_operator_info(op);
     if (in && in->category) {
         return in->category;

@@ -207,6 +207,22 @@ Registries:
   a licence check (decision recorded when C2 custom features are built). A call of a custom
   feature is stored in the feature tree like any built-in feature and regenerates when its
   inputs change. `hem_operator_find` looks in the constant tables, then in the document.
+
+  Built (C0.6): `src/doc/feature.c`. A type's option set is read from JSON in the schema
+  language `options_schema` writes (`hem_option_set_from_json`), so `hem_option_check`
+  validates a call exactly as it validates a built-in operator's parameters, and `op_list` and
+  `options_schema` (with `scene`) describe it. The body is a node graph of the C0.4 evaluator
+  with `parameter` nodes bound to the call's parameters, `read` nodes on document values and
+  outputs written to property paths. `hem_operator_find_doc` looks in the constant tables,
+  then in the document's `feature_types`. Calls are kept in `features` and evaluated again,
+  in dependency order and with cycles refused, after every operator, so they regenerate when
+  an input changes; undo restores them like any other step. The app lists the feature types
+  and calls on the World group's Feature types and Features pages (once the document defines a
+  type), edits a type's name, title and description and a call's parameters with the same
+  editors as every other option, and adds calls. A type's options and body are written through
+  MCP or the scene file. Script bodies are not built: the script language is a later decision,
+  taken with a licence check (scene format: docs/scene-format.md, "feature_types and
+  features").
 - **The app's commands.** Menu commands that edit the document become operators one at a
   time, starting with the cheap ones (rename, duplicate, delete, add item); the command palette
   lists every operator of a listed category next to the menu commands. Commands that only

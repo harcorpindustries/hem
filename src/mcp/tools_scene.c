@@ -1399,9 +1399,10 @@ const McpTool mcp_tools_scene[] = {
      "set: id, title, location in the scene file (e.g. plane_wave, ports[], regions[]), a JSON "
      "schema with one property per key (label, help, unit, range, choices; nested sets "
      "included) and the options with their flags (animatable, readonly, advanced). set picks "
-     "one by id; without it every set is listed.",
-     "{'type':'object','properties':{'set':{'type':'string'}}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
-     mcp_tool_options_schema},
+     "one by id; without it every set is listed. With scene, the option sets of that scene's "
+     "custom features (feature.<name>) are listed too.",
+     "{'type':'object','properties':{'set':{'type':'string'},'scene':{'type':'string'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, mcp_tool_options_schema},
     {"scene_new", "New scene",
      "Create an empty scene: a box-shaped domain with absorbing (CPML) walls and no objects. "
      "Add materials, objects, sources and probes with item_add.",

@@ -27,6 +27,8 @@ typedef enum HemWorldPage {
     HEM_PAGE_PHYSICS,
     HEM_PAGE_COUPLINGS,
     HEM_PAGE_OUTPUTS,
+    HEM_PAGE_FEATURE_TYPES, /* custom features (doc/feature.h): shown when a type exists */
+    HEM_PAGE_FEATURES,
     HEM_PAGE_COUNT
 } HemWorldPage;
 
@@ -54,6 +56,9 @@ int hem_inspect_reaches(const HemOptionSet *set);
 cJSON *hem_inspect_doc(const HemScene *s);
 /* The set an entry of a page is shown with: a physics entry by its kind (module.source...). */
 const HemOptionSet *hem_inspect_entry_set(int page, const cJSON *entry);
+/* The parameters of feature call `entry` (its type's option set, from the document; free with
+ * hem_option_set_free), or NULL when its type is unknown. */
+HemOptionSet *hem_inspect_feature_params(const cJSON *doc, const cJSON *entry);
 /* Names of the entries of a scene list ("frames", "regions", "objects", "materials"), for
  * reference pickers; "domain" leads the regions. Returns the count, at most max. */
 int hem_inspect_names(const cJSON *doc, const char *ref_kind, const char **names, int max);

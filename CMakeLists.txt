@@ -179,6 +179,7 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/graph.c
   src/doc/entity.c
+  src/doc/feature.c
   src/doc/ops.c
   src/doc/capability.c
   src/scene/scene_design.c

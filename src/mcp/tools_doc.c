@@ -6,6 +6,7 @@
 #include "mcp/internal.h"
 
 #include "doc/doc.h"
+#include "doc/feature.h"
 #include "schema/options.h"
 
 #include <stdio.h>
@@ -16,8 +17,46 @@ static const char *scene_of(const cJSON *args) {
     return mcp_arg_str(args, "scene");
 }
 
+/* The custom features of a scene's document (doc/feature.h) as op_list entries. */
+static void list_features(McpCall *c, const cJSON *args, cJSON *arr, const HemSelection *sel) {
+    char id[64];
+    McpResult quiet;
+    memset(&quiet, 0, sizeof quiet);
+    quiet.data = cJSON_CreateObject();
+    char *json = mcp_scene_json(c->srv, scene_of(args), id, &quiet);
+    cJSON_Delete(quiet.data);
+    cJSON *doc = json ? cJSON_Parse(json) : NULL;
+    free(json);
+    const cJSON *t;
+    cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(doc, "feature_types")) {
+        HemOperator buf;
+        const HemOperator *op = hem_feature_operator(
+            doc, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "name")), &buf);
+        char err[256];
+        HemOptionSet *set = op ? hem_feature_type_options(t, err, sizeof err) : NULL;
+        if (!set) {
+            continue;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", op->name);
+        cJSON_AddStringToObject(o, "title", op->title);
+        cJSON_AddStringToObject(o, "description", op->description);
+        cJSON_AddStringToObject(o, "capability", hem_operator_capability(op));
+        cJSON_AddStringToObject(o, "category", hem_operator_category(op));
+        cJSON_AddStringToObject(o, "label", hem_operator_label(op));
+        cJSON_AddStringToObject(o, "scene", id);
+        cJSON_AddBoolToObject(o, "custom", 1);
+        if (sel) {
+            cJSON_AddBoolToObject(o, "relevant", sel->count == 0);
+        }
+        cJSON_AddItemToObject(o, "params", hem_option_set_json_schema(set));
+        hem_option_set_free(set);
+        cJSON_AddItemToArray(arr, o);
+    }
+    cJSON_Delete(doc);
+}
+
 static int t_op_list(McpCall *c, const cJSON *args, McpResult *r) {
-    (void)c;
     /* an optional selection: each operator then says whether it belongs with it (the app's
      * Tools tab lists the relevant ones) */
     const cJSON *sel = cJSON_GetObjectItemCaseSensitive(args, "selection");
@@ -54,6 +93,7 @@ static int t_op_list(McpCall *c, const cJSON *args, McpResult *r) {
         }
         cJSON_AddItemToArray(arr, o);
     }
+    list_features(c, args, arr, sel ? &selection : NULL);
     cJSON *caps = cJSON_AddArrayToObject(r->data, "capabilities");
     for (int i = 0; i < hem_capability_count(); ++i) {
         const HemCapability *cap = hem_capability_at(i);
@@ -84,11 +124,14 @@ int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *l
     }
     cJSON *before = cJSON_Duplicate(doc, 1);
     cJSON *results = cJSON_CreateArray();
+    char named[96];
     int i = 0, rc = 0;
     const cJSON *call;
     cJSON_ArrayForEach(call, calls) {
         const cJSON *name = cJSON_GetObjectItemCaseSensitive(call, "op");
-        const HemOperator *op = cJSON_IsString(name) ? hem_operator_find(name->valuestring) : NULL;
+        HemOperator custom;
+        const HemOperator *op =
+            cJSON_IsString(name) ? hem_operator_find_doc(doc, name->valuestring, &custom) : NULL;
         if (!op) {
             rc = mcp_fail(r, "call %d: no operator '%s' (op_list lists them); nothing was changed",
                           i, cJSON_IsString(name) ? name->valuestring : "");
@@ -96,6 +139,10 @@ int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *l
         }
         cJSON *res = cJSON_CreateObject();
         char err[1024] = "";
+        if (!label) { /* the first call's undo label (a custom feature's title) */
+            snprintf(named, sizeof named, "%s", hem_operator_label(op));
+            label = named;
+        }
         if (hem_operator_run(op, doc, cJSON_GetObjectItemCaseSensitive(call, "params"), res, err,
                              sizeof err) != 0) {
             cJSON_Delete(res);
@@ -146,7 +193,8 @@ static int t_op_call(McpCall *c, const cJSON *args, McpResult *r) {
                           params ? cJSON_Duplicate(params, 1) : cJSON_CreateObject());
     cJSON_AddItemToArray(calls, one);
     const HemOperator *found = hem_operator_find(op);
-    const int rc = mcp_run_ops(c, scene_of(args), calls, found ? hem_operator_label(found) : op, r);
+    const int rc =
+        mcp_run_ops(c, scene_of(args), calls, found ? hem_operator_label(found) : NULL, r);
     cJSON_Delete(calls);
     return rc;
 }
@@ -288,8 +336,13 @@ const McpTool mcp_tools_doc[] = {
      "category, undo label and default shortcut, and the list of capabilities. With selection "
      "(property paths, as prop_get takes), each operator also says whether it is relevant to "
      "that selection, as the app's Tools tab lists them. Call one with op_call, several at once "
-     "with batch.",
-     "{'type':'object','properties':{'selection':{'type':'array','items':{'type':'string'}}}}",
+     "with batch. The custom features a scene defines (its feature_types: operators with their "
+     "own parameters and a node-graph body) are listed too, with custom true and their scene "
+     "(scene: which one; default the most recent).",
+     "{'type':'object','properties':{"
+     "'scene':{'type':'string','description':'Scene id whose "
+     "custom features to list (default: the most recent)'},"
+     "'selection':{'type':'array','items':{'type':'string'}}}}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_op_list},
     {"op_call", "Call operator",
      "Run one operator on a scene: one undo step. The result is checked by the scene loader; "

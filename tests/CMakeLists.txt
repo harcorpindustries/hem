@@ -373,6 +373,12 @@ hem_test_exe(test_mcp_ui unit/test_mcp_ui.c)
 target_link_libraries(test_mcp_ui PRIVATE hem_mcp)
 add_test(NAME unit.mcp_ui COMMAND test_mcp_ui ${CMAKE_BINARY_DIR}/mcp-ui-out)
 set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
+# custom features (PLAN.md C0.6): parameters validate like a built-in set, calls regenerate
+# when an input changes, undo restores, the app's inspector edits calls, MCP runs and lists them
+hem_test_exe(test_custom_feature unit/test_custom_feature.c ${CMAKE_SOURCE_DIR}/src/app/inspect.c)
+target_link_libraries(test_custom_feature PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.custom_feature COMMAND test_custom_feature ${CMAKE_BINARY_DIR}/custom-feature-out)
+set_tests_properties(unit.custom_feature PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
