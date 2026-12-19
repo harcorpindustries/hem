@@ -488,7 +488,11 @@ int hem_scene_outside_meshes(const char *text, const char *file, HemMeshGate *g)
     hem_path_dir_of(file, dir, sizeof dir);
     const cJSON *objs = cJSON_GetObjectItemCaseSensitive(doc, "objects");
     const cJSON *o;
-    cJSON_ArrayForEach(o, cJSON_IsArray(objs) ? objs : (const cJSON *)NULL) {
+    const cJSON *list = objs;
+    if (!cJSON_IsArray(list)) {
+        list = NULL;
+    }
+    cJSON_ArrayForEach(o, list) {
         const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "type"));
         const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "file"));
         char real[PATH_BUF];
