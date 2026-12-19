@@ -467,7 +467,8 @@ static void test_suggest(void) {
     /* a new reason (a second material with thermal properties): suggested again */
     cJSON *m2 =
         cJSON_Parse("{\"name\":\"heatsink\",\"eps_r\":1,\"thermal\":{\"conductivity\":200}}");
-    cJSON_AddItemToArray(mats, m2);
+    /* (the operator replaced the document's items: look the list up again) */
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(doc, "materials"), m2);
     const int again = hem_capabilities_suggest(doc, sg, 8);
     CHECK(again == 1 && has_ci(sg[0].reason, "heatsink"));
     if (again > 0) {
