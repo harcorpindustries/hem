@@ -436,6 +436,7 @@ static void test_embed_only_loaded(void) {
     CHECK(hem_mesh_was_loaded(never));
     free(p.scene);
     p.scene = scene_with(f, 1);
+    err[0] = '\0';
     CHECK(hem_project_save(path, &p, err, sizeof err) == 0);
     if (err[0]) {
         fprintf(stderr, "  embed: %s\n", err);
