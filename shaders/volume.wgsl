@@ -89,7 +89,7 @@ fn build(@builtin(global_invocation_id) g: vec3<u32>) {
 
 struct DrawParams {
     inv_vp: mat4x4<f32>,
-    eye: vec4<f32>,
+    eye: vec4<f32>,     // camera position (world); w 1: orthographic
     box_min: vec4<f32>, // world position of the first texel's node
     box_max: vec4<f32>, // ... and of the last one
     dim: vec4<f32>,     // texels xyz, w: step in texels
@@ -252,8 +252,12 @@ fn unproject(ndc: vec2<f32>, z: f32) -> vec3<f32> {
 fn fs_volume(i: FullOut) -> @location(0) vec4<f32> {
     let px = i.p.xy;
     let ndc = vec2<f32>(px.x / D.screen.x * 2.0 - 1.0, 1.0 - px.y / D.screen.y * 2.0);
-    let eye = D.eye.xyz;
-    let dir = normalize(unproject(ndc, 0.0) - eye);
+    // the ray: from the eye through the pixel (perspective), or, orthographic (eye.w = 1),
+    // from the pixel's point on the near plane along the view, every ray parallel
+    let near_pt = unproject(ndc, 0.0);
+    let ortho = D.eye.w > 0.5;
+    let eye = select(D.eye.xyz, near_pt, ortho);
+    let dir = select(normalize(near_pt - eye), normalize(unproject(ndc, 1.0) - near_pt), ortho);
 
     // the ray inside the box
     let safe = select(dir, vec3<f32>(1e-12), abs(dir) < vec3<f32>(1e-12));

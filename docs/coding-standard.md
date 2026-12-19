@@ -83,7 +83,7 @@ shipped. Readers with a licensed copy of MISRA C can look the numbers up.
 
 The CWE Top 25 ranks weaknesses by how often and how badly they appear in real
 vulnerabilities. The 2025 entries that matter most for C code are memory safety (CWE-787,
-CWE-125, CWE-120, CWE-121, CWE-122, CWE-416, CWE-476), input handling (CWE-20, CWE-22,
+CWE-125, CWE-120, CWE-121, CWE-122, CWE-416, CWE-476), input handling (CWE-20, [CWE-22](standards.md#cwe),
 CWE-78, CWE-77) and resource limits (CWE-770). The job summary marks every cppcheck finding
 whose CWE id is on the list. The sanitizer jobs cover the memory-safety entries at run time,
 and the MCP ([MCP 2026-07-28](standards.md#mcp)) server's limits (`src/mcp/limits.c`) cover CWE-770.

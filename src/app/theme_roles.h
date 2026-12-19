@@ -21,6 +21,9 @@
 #define HEM_UI_STROKE_FINE      1.2f  /* the sound view's impulse response; the view's reticles */
 #define HEM_UI_STROKE_TRACE     1.5f  /* plot traces, outlines of markers, the replay cursor */
 #define HEM_UI_STROKE_EMPH      1.6f  /* polar traces, icons, check marks */
+#define HEM_UI_STROKE_GIZMO     3.0f  /* the navigation gizmo's axis lines */
+#define HEM_UI_STROKE_GIZMO_RIM 2.5f  /* the rim of its hollow (negative) circles */
+#define HEM_UI_STROKE_HALO      1.5f  /* the dark outline round its lines and circles (3:1) */
 #define HEM_UI_STROKE_MARK_MIN  0.75f /* HEM's mark: the least width that softens its petals */
 #define HEM_UI_MARK_NUCLEUS_MIN 1.5f  /* HEM's mark: the least radius of its nucleus */
 
@@ -43,6 +46,9 @@
 #define HEM_A_TICK         160 /* the slice's axis ticks */
 #define HEM_A_SOURCE_BOX   200 /* the dashed TF/SF box */
 #define HEM_A_CROSSHAIR    110 /* the crosshair at the pointer */
+#define HEM_A_GIZMO_HOLLOW 36  /* the inside of the gizmo's negative circles */
+#define HEM_A_GIZMO_HALO   190 /* the dark outline round the gizmo (3:1 over bright fields) */
+#define HEM_A_GIZMO_HOVER  56  /* the faint disc behind the gizmo while it is dragged */
 #define HEM_A_READOUT      225 /* the readout's background at the pointer */
 #define HEM_A_READOUT_EDGE 200 /* ... and its outline */
 #define HEM_A_CURSOR       220 /* the replayed step's cursor on the probe plot */
@@ -212,25 +218,43 @@
 #define HEM_UI_TOOL_ICON          36.0f        /* ... an icon button */
 #define HEM_UI_TOOL_W_NARROW      44.0f        /* ... a wide button in a narrow view */
 #define HEM_UI_MORE_W             148.0f       /* ... its overflow menu */
-#define HEM_UI_CAPTION_GAP        6.0f         /* a tour caption: the text inside its padding */
-#define HEM_UI_CAPTION_EXTRA_H    44.0f        /* ... its height past the two lines */
-#define HEM_UI_CAPTION_BOTTOM     36.0f        /* ... its bottom to the view's */
-#define HEM_UI_CAPTION_SUB_Y      26.0f        /* ... the subtitle under the title */
-#define HEM_UI_DIALOG_W           460.0f       /* the confirm dialog */
-#define HEM_UI_DIALOG_H           164.0f
-#define HEM_UI_DIALOG_BODY_Y      58.0f /* ... its body line */
-#define HEM_UI_DIALOG_BTN_H       30.0f /* ... its buttons */
-#define HEM_UI_DIALOG_BTN_W       96.0f
-#define HEM_UI_DIALOG_BTN_W_WIDE  108.0f
-#define HEM_UI_AGENT_W            392.0f /* the agent card */
-#define HEM_UI_AGENT_PAD          14.0f  /* ... its padding */
-#define HEM_UI_AGENT_ROW          22.0f  /* ... a row of its details */
-#define HEM_UI_AGENT_BTN_H        30.0f  /* ... its buttons */
-#define HEM_UI_AGENT_BTN_W        96.0f
-#define HEM_UI_AGENT_BTN_W_SM     72.0f
-#define HEM_UI_AGENT_LABEL_W      74.0f /* ... its label column */
-#define HEM_UI_AGENT_MIN_H        80.0f /* ... the least height it is cut to */
-#define HEM_UI_TOAST_MARGIN       28.0f /* a notice to the view's sides, together */
+/* the 3D view's navigation (DESIGN.md, "3D view navigation") */
+#define HEM_UI_GIZMO             132.0f /* the gizmo's square, top right of the view */
+#define HEM_UI_GIZMO_MIN         84.0f  /* ... at its smallest (narrow views) */
+#define HEM_UI_GIZMO_R_POS       15.0f  /* a +X, +Y, +Z circle's radius at full size */
+#define HEM_UI_GIZMO_R_NEG       12.0f  /* a -X, -Y, -Z circle's radius at full size */
+#define HEM_UI_GIZMO_R_GROW      3.0f   /* added to a circle under the pointer or the ring */
+#define HEM_UI_NAV_BTN           40.0f  /* a button of the column under the gizmo */
+#define HEM_UI_NAV_BTN_MIN       28.0f  /* ... in a short view (24 px targets at least) */
+#define HEM_UI_NAV_PAD           6.0f   /* the column's glass around its buttons, and between */
+#define HEM_UI_NAV_ICON          14.0f  /* the size of the column's icons */
+#define HEM_UI_NAV_DIVIDER       1.0f   /* the line between its two groups */
+#define HEM_UI_ICON_UNITS        14.0f  /* the column's icons: their size spans this many units */
+#define HEM_UI_ICON_CORNER       1.5f   /* the corners of the column's square icons (icon units) */
+#define HEM_UI_ICON_FILL_A       0.18f  /* the Volume icon's shaded faces (of the icon's alpha) */
+#define HEM_UI_GRID3D_MIN_PX     24.0f  /* the ground grid's lines at least this far apart */
+#define HEM_UI_VOLUME_MENU_W     168.0f /* the Volume button's popover */
+#define HEM_UI_CAPTION_GAP       6.0f   /* a tour caption: the text inside its padding */
+#define HEM_UI_CAPTION_EXTRA_H   44.0f  /* ... its height past the two lines */
+#define HEM_UI_CAPTION_BOTTOM    36.0f  /* ... its bottom to the view's */
+#define HEM_UI_CAPTION_SUB_Y     26.0f  /* ... the subtitle under the title */
+#define HEM_UI_DIALOG_W          460.0f /* the confirm dialog */
+#define HEM_UI_DIALOG_H          164.0f
+#define HEM_UI_DIALOG_BODY_Y     58.0f /* ... its body line */
+#define HEM_UI_DIALOG_BTN_H      30.0f /* ... its buttons */
+#define HEM_UI_DIALOG_BTN_W      96.0f
+#define HEM_UI_DIALOG_BTN_W_WIDE 108.0f
+#define HEM_UI_DIALOG_W_PATHS    600.0f /* ... asking about files: room for their paths */
+#define HEM_UI_DIALOG_PATHS_MAX  4      /* ... paths listed before "and N more" */
+#define HEM_UI_AGENT_W           392.0f /* the agent card */
+#define HEM_UI_AGENT_PAD         14.0f  /* ... its padding */
+#define HEM_UI_AGENT_ROW         22.0f  /* ... a row of its details */
+#define HEM_UI_AGENT_BTN_H       30.0f  /* ... its buttons */
+#define HEM_UI_AGENT_BTN_W       96.0f
+#define HEM_UI_AGENT_BTN_W_SM    72.0f
+#define HEM_UI_AGENT_LABEL_W     74.0f /* ... its label column */
+#define HEM_UI_AGENT_MIN_H       80.0f /* ... the least height it is cut to */
+#define HEM_UI_TOAST_MARGIN      28.0f /* a notice to the view's sides, together */
 
 /* ---- result plots (results.c, sound_view.c, flow_view.c, photons_view.c, particles_view.c) */
 #define HEM_UI_RESULTS_TABS_MIN   240.0f /* ... beside the view tabs only with this much room */
@@ -320,6 +344,12 @@
 #define HEM_COL_AXIS_X      0xFF5C5C /* the 3D view's axes */
 #define HEM_COL_AXIS_Y      0x5BFF8F
 #define HEM_COL_AXIS_Z      0x4FA3FF
+#define HEM_COL_GIZMO_INK   0x0B0B0C /* the letters on the gizmo's filled circles; its halo */
+#define HEM_COL_GRID3D      0x8A9590 /* the 3D view's ground grid */
+/* the ground grid's opacity in the 3D view (vertex alphas, 0..1) */
+#define HEM_A3D_GRID_MINOR 0.16f
+#define HEM_A3D_GRID_MAJOR 0.34f /* every tenth line */
+#define HEM_A3D_GRID_AXIS  0.85f /* the X and Y axes on it */
 /* the 3D view's object colours, in order */
 #define HEM_OBJECT_COLORS                                                                          \
     { 0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A }

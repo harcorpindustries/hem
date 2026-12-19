@@ -89,8 +89,31 @@ alias FT = f32; // @field-type
 const H_STORE: f32 = 1.0; // @field-h-store
 @group(0) @binding(1) var<storage, read_write> E: array<FT>;
 @group(0) @binding(2) var<storage, read_write> H: array<FT>;
+// Material indices of each node's x, y and z component, packed as the scene needs
+// (src/fdtd/mat_pack.c): MAT_BITS bits per index, 2^MAT_LOG2 nodes per word. fdtd_gpu.c sets
+// both for the scene; 8 and 0 is one word per node. Read them through mat_e_at / mat_h_at,
+// which give the indices in bytes 0, 1 and 2 as the setup's words.
+const MAT_BITS: u32 = 8u; // @mat-bits
+const MAT_LOG2: u32 = 0u; // @mat-log2
 @group(0) @binding(3) var<storage, read> mat_e: array<u32>;
 @group(0) @binding(4) var<storage, read> mat_h: array<u32>;
+
+fn mat_unpack(w: u32, c: u32) -> u32 {
+    if (MAT_BITS == 8u) {
+        return w;
+    }
+    let f = w >> ((c & ((1u << MAT_LOG2) - 1u)) * (3u * MAT_BITS));
+    let k = (1u << MAT_BITS) - 1u;
+    return (f & k) | (((f >> MAT_BITS) & k) << 8u) | (((f >> (2u * MAT_BITS)) & k) << 16u);
+}
+
+fn mat_e_at(c: u32) -> u32 {
+    return mat_unpack(mat_e[c >> MAT_LOG2], c);
+}
+
+fn mat_h_at(c: u32) -> u32 {
+    return mat_unpack(mat_h[c >> MAT_LOG2], c);
+}
 @group(0) @binding(5) var<storage, read> coef: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read> src_idx: array<u32>;
 @group(0) @binding(7) var<storage, read> src_wave: array<f32>;
@@ -193,7 +216,7 @@ fn update_h(@builtin(global_invocation_id) g: vec3<u32>) {
     let ny = P.ny;
     let sxy = P.nx * P.ny;
     let c = i + nx * (j + ny * k);
-    let m = mat_h[c];
+    let m = mat_h_at(c);
 
     let si = pml_slot(i, 0u);
     let sj = pml_slot(j, 1u);
@@ -240,7 +263,7 @@ fn e_node(i: u32, j: u32, k: u32, j3: vec3<f32>) {
     let ny = P.ny;
     let sxy = P.nx * P.ny;
     let c = i + nx * (j + ny * k);
-    let m = mat_e[c];
+    let m = mat_e_at(c);
     let ii = (i > 0u || is_periodic(0u)) && i + 1u < nx;
     let ij = (j > 0u || is_periodic(1u)) && j + 1u < ny;
     let ik = (k > 0u || is_periodic(2u)) && k + 1u < P.nz;
@@ -384,7 +407,7 @@ fn update_h_tiled(@builtin(global_invocation_id) g: vec3<u32>,
     let nx = P.nx;
     let ny = P.ny;
     let c = i + nx * (j + ny * k);
-    let m = mat_h[c];
+    let m = mat_h_at(c);
 
     let si = pml_slot(i, 0u);
     let sj = pml_slot(j, 1u);
@@ -463,7 +486,7 @@ fn update_e_tiled(@builtin(global_invocation_id) g: vec3<u32>,
     let nx = P.nx;
     let ny = P.ny;
     let c = i + nx * (j + ny * k);
-    let m = mat_e[c];
+    let m = mat_e_at(c);
     let ii = (i > 0u || is_periodic(0u)) && i + 1u < nx;
     let ij = (j > 0u || is_periodic(1u)) && j + 1u < ny;
     let ik = (k > 0u || is_periodic(2u)) && k + 1u < P.nz;
@@ -784,7 +807,7 @@ fn tfsf_h(@builtin(global_invocation_id) g: vec3<u32>) {
         return;
     }
     let c = lin3(q);
-    let m = mat_h[c];
+    let m = mat_h_at(c);
     for (var a = 0u; a < 3u; a = a + 1u) {
         if (!h_updated(a, q)) {
             continue;
@@ -805,7 +828,7 @@ fn tfsf_e(@builtin(global_invocation_id) g: vec3<u32>) {
         return;
     }
     let c = lin3(q);
-    let m = mat_e[c];
+    let m = mat_e_at(c);
     for (var a = 0u; a < 3u; a = a + 1u) {
         if (!e_updated(a, q)) {
             continue;

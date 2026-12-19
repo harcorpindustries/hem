@@ -244,8 +244,9 @@ int hem_recording_frame_at(const HemRecordingInfo *info, uint32_t step);
  */
 #define HEM_PROJECT_MESHES "meshes.json"
 
-/** Embed every mesh file the scene names (each once). The number embedded, or -1 with the
- *  reason (a file that cannot be read). */
+/** Embed every mesh file the scene names (each once). Only a file this process loaded as a
+ *  mesh, with permission (scene/mesh_gate.h), is embedded; any other path the scene text
+ *  names fails the save. The number embedded, or -1 with the reason. */
 int hem_project_put_meshes(HemFileWriter *w, const char *scene_json, char *err, size_t err_size);
 /** Write the embedded meshes to the cache folder (HEM_MESH_CACHE, else hem-meshes in the
  *  temporary folder), checked against their digests, and point the scene at them (the text is

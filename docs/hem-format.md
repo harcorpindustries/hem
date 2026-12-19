@@ -143,8 +143,8 @@ know are skipped, unless they are marked `required`.
 
 | Chunk | Kind | Required | Contents |
 | --- | --- | --- | --- |
-| `scene.json` | `json` | yes | The scene document: the same JSON as a scene file ([docs/scene-format.md](scene-format.md)), materials included. Mesh files are referenced by path, resolved against the project's folder |
-| `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
+| `scene.json` | `json` | yes | The scene document: the same JSON as a scene file ([docs/scene-format.md](scene-format.md)), materials included. Mesh files are referenced by path, resolved against the project's folder, and must lie in it ([Security](#security)) |
+| `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera with its projection, `perspective` or `orthographic`, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
 | `layout.json` | `json` | no | The workspace layout, as the option set `project.layout` describes it (column sizes, collapsed and hidden panels, focus, view and panel windows) |
 | `thumbnail.png` | `bytes`, stored as is | no | A small PNG of the view |
 | `meshes.json` | `json` | no | The mesh files the scene names, embedded: `[{"file", "chunk", "sha256"}]` (each file once) |
@@ -243,8 +243,32 @@ compressed when it is saved.
 
 The parameters of Save and Open are the option sets `op.project.save` (path, whether to keep
 the run and the recording, the recording's error bounds, compression level) and
-`op.project.open` (path, and mode `open`, `resume` or `replay`), shared by the app (File >
-Save and Settings > Projects), `hem-cli` and MCP.
+`op.project.open` (path, mode `open`, `resume` or `replay`, and `allow_outside_meshes`, off
+by default: [Security](#security)), shared by the app (File > Save and Settings > Projects),
+`hem-cli` and MCP.
+
+## Security
+
+A `.hem` file may come from anyone. Besides the checks of [Reading untrusted
+files](#reading-untrusted-files):
+
+- **No executable content.** A project holds data only: JSON, numbers, images and mesh bytes.
+  Nothing in it is run or loaded as code.
+- **Digests give integrity, not authenticity.** Each chunk's SHA-256 ([FIPS
+  180-4](standards.md#sha2)) and the manifest's digest detect damage and changes made after
+  the file was written. They do not say who wrote it: anyone can write a valid project.
+  Projects are not signed and not encrypted; send them over a channel you trust, and treat a
+  project from someone else as you would any document from them.
+- **Mesh paths.** The scene's mesh files must lie in the project's folder or below it, after
+  every link is resolved, or be the project's own embedded meshes (their cached copies are
+  named by their digest and checked against it). Any other path is refused by `hem-cli` and
+  MCP unless the open allows it (`--allow-outside-meshes`, `allow_outside_meshes`), and the
+  app asks, with **Don't load** as the default ([docs/scene-format.md](scene-format.md#security);
+  path traversal, [CWE-22](standards.md#cwe); link following, CWE-59).
+- **Privacy.** Save embeds mesh files by default, so a project carries their bytes. HEM embeds
+  only meshes it loaded in this session with permission, never another file a scene's text
+  names (CWE-200). The scene keeps the paths it was given, which can show folder and user
+  names, and the manifest names the HEM that wrote the file (`writer`).
 
 ## How the operating system recognises a .hem file
 
