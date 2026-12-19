@@ -445,6 +445,11 @@ as it was.
   off is refused with its name ("Heat is turned off in this project: turn it on to use
   heat.setup"); turn it on first, in the same `batch` if you like. A scene that names no set
   follows its contents and refuses nothing, as before.
+- The app's Tools tab (DESIGN.md "One tool, not a bundle", rule B) lists, for the selection,
+  what `op_list` with that `selection` marks `relevant`; agents run tools with `op_call`.
+  `app_control` `layout` takes `side_tab` (`project` or `tools`), and the app's state gives
+  `panels.side_tab`, the tool whose settings are open (`tool`: its `op`, `params` and the
+  `error` of a refused OK) and the open `sheet` (0: none).
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

@@ -10,12 +10,17 @@ off     gui.capability_off: a project with every capability on (--capabilities a
         tabs, scene-tree groups or rows in the UI tree, none of its commands in the menus (the
         command list marks every one of them off), its content still in the scene; on again:
         all back.
+tools   gui.tools_panel: through app_ui_act only, the left panel's Tools tab: an object picked
+        in the Project tab gives "1 object selected" and its tools, each a button with its
+        one line; picking one opens its settings in the panel (filled from the selection, no
+        sheet over the view), Cancel leaves the document unchanged; OK runs it as one undo
+        step or says why not in the panel; the tab is kept in the state.
 search  gui.search_disabled_tool: with Fluids off, the command search (opened on "flow") lists
         View > Flow dimmed with "Turn on Fluids to use this", for screen readers too; choosing
         it (app_control search run) turns Fluids on in one undo step and shows the Flow view;
         undo turns it off again.
 
-usage: capabilities.py HEM_EXE EXAMPLES_DIR mcp|off|search
+usage: capabilities.py HEM_EXE EXAMPLES_DIR mcp|off|search|tools
 Standard library only. Needs a display (CI: xvfb).
 """
 import json
@@ -41,6 +46,7 @@ def check(cond, what):
 SCENES = {
     "mcp": ("world/fluid_cylinder.json", []),
     "off": ("world/fluid_heated_plate.json", ["--capabilities", "all"]),
+    "tools": ("world/heat_board.json", []),
     "search": ("world/fluid_cylinder.json", ["--capabilities", "none", "--sheet", "palette:flow"]),
 }
 scene, extra = SCENES[mode]
@@ -246,6 +252,68 @@ try:
                 with open(shot, "wb") as f:
                     f.write(base64.b64decode(c["data"]))
                 print("screenshot: %s" % shot, flush=True)
+    elif mode == "tools":
+        def node(t, pred):
+            return next((n for n in walk(t) if pred(n)), None)
+
+        def act(n, action="click"):
+            return call("app_ui_act", {"id": n["id"], "action": action})
+
+        t = tree()
+        tab = node(t, lambda n: n.get("name") == "Tools" and n.get("role") in ("radio", "tab"))
+        check(tab is not None, "the left panel has a Tools tab")
+        proj = node(t, lambda n: n.get("name") == "Project" and n.get("role") in ("radio", "tab"))
+        check(proj is not None, "and a Project tab")
+        check(node(t, lambda n: n.get("name") in ("Library", "Tasks")) is None,
+              "no Library or Tasks tab while they have nothing to show")
+        sc = call("scene_get", {"scene": "app"})[1].get("scene", {})
+        obj = (sc.get("objects") or [{}])[0].get("name", "")
+        row = node(t, lambda n: n.get("role") == "treeitem" and n.get("name", "").startswith(obj))
+        check(bool(obj) and row is not None, "the object %s is in the Project tab" % obj)
+        if row:
+            act(row)
+        if tab:
+            act(tab)
+        st = status()
+        check(st.get("panels", {}).get("side_tab") == "tools", "the Tools tab is shown")
+        t = tree()
+        check("1 object selected" in " ".join(names(t)), "its first section: 1 object selected")
+        heat = node(t, lambda n: n.get("name") == "Heat physics" and n.get("role") == "button")
+        check(heat is not None and heat.get("description", "").startswith("Give an object"),
+              "Heat physics is a button with its one line")
+        before = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+                            sort_keys=True)
+        if heat:
+            act(heat)
+        st = status()
+        tool = st.get("tool", {})
+        check(tool.get("op") == "heat.setup", "picking it opens its settings (%s)" % tool)
+        check(tool.get("params", {}).get("entity") == obj, "filled from the selection")
+        check(st.get("sheet") == 0, "no sheet over the view")
+        t = tree()
+        ok = node(t, lambda n: n.get("name") == "OK" and n.get("role") == "button")
+        cancel = node(t, lambda n: n.get("name") == "Cancel" and n.get("role") == "button")
+        check(ok is not None and cancel is not None, "the settings have OK and Cancel")
+        if cancel:
+            act(cancel)
+        st = status()
+        check("tool" not in st, "Cancel closes the tool")
+        after = json.dumps(call("scene_get", {"scene": "app"})[1].get("scene", {}),
+                           sort_keys=True)
+        check(before == after, "Cancel leaves the document unchanged")
+        undo0 = st.get("can_undo")
+        if heat:
+            act(node(tree(), lambda n: n.get("name") == "Heat physics" and
+                     n.get("role") == "button"))
+            ok = node(tree(), lambda n: n.get("name") == "OK" and n.get("role") == "button")
+            if ok:
+                act(ok)
+            st = status()
+            tool = st.get("tool")
+            check(tool is None or tool.get("error"),
+                  "OK runs it, or says why not in the panel (%s)" % tool)
+            if tool is None:
+                check(st.get("can_undo") is True, "one undo step (before: %s)" % undo0)
     else:  # search
         st = status()
         check("physics.fluid" not in st.get("capabilities", []), "Fluids is off (--capabilities none)")

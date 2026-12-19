@@ -232,6 +232,16 @@ typedef struct App {
     HemCapabilitySet caps;
     char *caps_src; /* the scene text they were worked out from (NULL: no scene) */
     int caps_ready;
+    /* the Tools tab (tools_tab.c; DESIGN.md "One tool, not a bundle", rule B): the tool whose
+     * settings are open in the panel (NULL: the lists), its parameters, why the last OK was
+     * refused, the tools used this session (most recent first) and the All tools groups open */
+    const struct HemOperator *tool_op;
+    struct cJSON *tool_params;
+    char tool_error[256];
+    char tool_recent[8][48];
+    int n_tool_recent;
+    unsigned tools_open;    /* bit per All tools group, in their order */
+    int request_tool_ok;    /* Enter while a tool's settings are open */
     char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
     int request_undo, request_redo;
     int confirm_open;       /* "Save changes?" dialog is up */
@@ -768,6 +778,44 @@ const char *hem_view_mode_capability(int mode);
 const char *hem_add_kind_capability(int kind);
 /** A view mode that is on: `mode` itself, or the Slice. */
 int hem_app_view_allowed(const App *app, int mode);
+
+/* ------------------------------------------------------------------ the Tools tab (tools_tab.c) */
+
+/** An app tool: how picking an operator in the Tools tab starts it. Without one, the Tools tab
+ *  shows the operator's option set in the panel with OK and Cancel and runs it on OK. An
+ *  interactive tool (HEM_OPF_MODAL: drawing a line in the Sketcher) registers start, and
+ *  optionally preview and cancel; it ends in one operator call through hem_app_tool_run. */
+typedef struct HemAppTool {
+    const char *op; /* the operator's name */
+    /* picked: start the interactive tool (it takes the pointer in its view); 0, or -1 */
+    int (*start)(App *app, const struct HemOperator *op);
+    /* the settings changed: show the result in the view, changing no document (NULL: none) */
+    void (*preview)(App *app, const struct cJSON *params);
+    /* Esc or Cancel: drop the preview; the document stays as it was (NULL: nothing to do) */
+    void (*cancel)(App *app);
+} HemAppTool;
+
+/** The hook registered for an operator, or NULL (tools_tab.c's list of domain tables). */
+const HemAppTool *hem_app_tool_find(const char *op);
+/** What is selected, as document paths ("objects/plate"): the Tools tab's context. Returns
+ *  the count (0 or 1 today); `buf` holds the text the paths point into. */
+int hem_app_selection_paths(const App *app, const char **paths, int max, char *buf, size_t size);
+/** Pick a tool: its hook starts it, or its settings open in the Tools tab (the left panel and
+ *  its Tools tab are shown), filled from the selection. 0, or -1 (a notice says why). */
+int hem_app_tool_pick(App *app, const char *op);
+/** OK: run the open tool with its settings, one undo step; the panel goes back to the lists. */
+int hem_app_tool_ok(App *app);
+/** Cancel (Esc): close the open tool; the document is unchanged. */
+void hem_app_tool_cancel(App *app);
+/** Run an operator from the app (a tool's OK, an interactive tool's end): one undo step, the
+ *  capabilities' gate, Recent tools. 0, or -1 with a message. */
+int hem_app_tool_run(App *app, const char *op, const struct cJSON *params, char *err,
+                     size_t err_size);
+/** The Tools tab's content (panels.c calls it in the left panel). */
+void hem_tools_tab(App *app);
+/** 1 when operator `op` is in the Favourites; toggle pins or unpins it (kept in prefs.txt). */
+int hem_app_tool_favourite(const App *app, const char *op);
+void hem_app_tool_favourite_toggle(App *app, const char *op);
 
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);

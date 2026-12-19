@@ -45,6 +45,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
+- The left panel's tabs and the Tools tab (PLAN.md Phase 12g items 12g.5 and 12g.6; DESIGN.md
+  "One tool, not a bundle", rule B): **Project** (the scene tree) and **Tools**, the tab kept in
+  `prefs.txt`. The Tools tab lists the tools for what is selected ("1 object selected": its
+  physics set-ups, rename, remove; nothing selected: the ways to create), each with its one
+  line and shortcut, then Your recent (this session), Favourites (pinned, kept in
+  `prefs.txt`) and All tools by category, folded. Picking a tool opens its settings in the
+  panel, filled from the selection, with OK and Cancel (Enter and Esc); never a dialog over the
+  view. The command search finds every tool, those of a capability that is off with "Turn on
+  X to use this". Interactive tools (the Sketcher's) register a hook (`HemAppTool`).
+  `hem --keymap-check` fails when a tool's shortcut clashes with a menu key. MCP:
+  `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
+  `gui.tools_panel`, `gui.keymap_clash`.
 - Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
   bundle"): a project shows only what it uses. Each project has a set of capabilities
   (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,

@@ -1349,7 +1349,12 @@ principles 1 and 6 and the component sections.
 Built so far: rules A.1 to A.3 and A.5 for what exists today (the capabilities are in the
 document; a capability that is off leaves no view tab, scene-tree group, menu item, Insert row
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
-this"; **File > Capabilities** and MCP set them with one operator). These rules set
+this"; **File > Capabilities** and MCP set them with one operator), and rule B's side panel
+tabs and Tools tab (B.1 to B.6 for today's operators: **Project** and **Tools** tabs, the
+tools for the selection with their one line and shortcut, Your recent for this session,
+Favourites kept in `prefs.txt`, All tools by category, folded; a tool's settings in the panel
+with OK and Cancel, Enter and Esc; the keymap check in CI; the command search finds every
+tool). The Library and Tasks tabs come when they have content. These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1469,6 +1474,17 @@ The **Tools** tab:
 6. **Keyboard and screen readers.** Every row is a focusable button named by its tool and
    described by its one line (WCAG 2.2 2.1.1, 4.1.2), at least 24 px high (2.5.8); Tab
    reaches the tabs, then the sections in reading order (2.4.3).
+
+   As built (`src/app/tools_tab.c`, `hem_tools_tab` in `src/app/panels.c`): the tab row
+   (Project · Tools, a segmented control named "Side panel") replaces the Scene panel's title,
+   with the collapse button at its end; the chosen tab is kept in `prefs.txt` (`side_tab`).
+   Each tool row is 24 px plus a small line (name in text colour, one line in dim small text,
+   the shortcut right-aligned in dim mono); hover fills `HOVER`. The open tool shows its
+   title, its one line, the option-set editors of the inspector on its parameters (filled from
+   the selection: the object, region, material or path), an "In Favourites" switch, and
+   Cancel and OK (primary) side by side; a refusal shows in the panel as "Error: ..." in the
+   alert tone. An interactive tool (`HEM_OPF_MODAL`, registered with a `HemAppTool` hook)
+   shows "Working in the view; Esc stops." instead of the editors.
 
 ### C. Merged, not bundled
 
@@ -3137,7 +3153,8 @@ changed (a drag in progress, a text field with the cursor) keeps every key.
 | I / O, Shift+I / Shift+O | Set the timeline's loop in / out point at the frame on screen; clear it (I with an object selected isolates it) |
 | M, Shift+M | Add a marker on the timeline at the frame on screen, remove it |
 | Up / Down | Previous / next marker on the timeline |
-| Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
+| Esc | Close a menu, sheet, the start screen, cancel the dialog, cancel the tool open in the Tools tab, or leave the replay |
+| Enter (a tool open in the Tools tab, no field focused) | OK: run the tool with its settings |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
 shortcuts.
