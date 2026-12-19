@@ -479,8 +479,12 @@ static Body *build(const cJSON *type, const HemOptionSet *set, const cJSON *para
         return NULL;
     }
     Body *b = (Body *)calloc(1, sizeof *b);
-    b->ng = b ? hem_node_graph_new() : NULL;
-    if (!b || !b->ng) {
+    if (!b) {
+        ferr(err, n, "out of memory");
+        return NULL;
+    }
+    b->ng = hem_node_graph_new();
+    if (!b->ng) {
         free(b);
         ferr(err, n, "out of memory");
         return NULL;
