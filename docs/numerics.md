@@ -15,7 +15,8 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | --- | --- | --- |
 | Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers); within a workgroup through subgroup operations where the GPU has them ([Subgroup reductions](#subgroup-reductions)) |
 | Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
-| Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |
+| The same scan in place on part of the integer scratch (`hem_gpu_num_scan_scratch`, recorded, nothing read back), and the scratch itself for a module's kernels (`hem_gpu_num_scratch`): the particles' stable radix sort by cell ([particles](physics/particles.md)) | `src/particles/particles_core.c` (the same passes) | one flag, scan and scatter per key bit; the same permutation as the CPU, bit for bit |
+| Random numbers | `philox.h`: Philox4x32-10 ([Salmon et al. 2011](standards.md#philox)) | the same function; bit-identical words |
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
@@ -24,6 +25,7 @@ buffer. Offsets that are not a multiple of 8 bytes, and other devices, take the 
 | Matrix-free conjugate gradients for any symmetric positive definite operator a module supplies (an apply callback and a diagonal or own preconditioner): the voxel finite elements of structural statics | `krylov.c` (double) | `hem_gpu_pcg_*` (float; the operator recorded by the module's own kernels, scalars on the GPU, one readback per ten iterations, true-residual confirmation) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
 | Far-field ([IEEE Std 145-2025](standards.md#far-field)) (near-to-far-field) sums over the six faces for many directions at once (`hem_nf2ff_rcs_many`) | `src/fdtd/nf2ff.c`: complex matrix products, `cblas_zgemm` from Accelerate on macOS, a plain loop elsewhere (see "Far-field transform" below) | — |
+| Photon detector events (`hem_photon_sample`, `hem_photon_histogram`, `hem_photon_write_csv`): sampling with a guide table and counter-based blocks, threaded histogram and CSV ([RFC 4180](standards.md#csv)) formatting, bit-identical to the single-threaded versions | `src/fdtd/photons.c` (see "Photon detectors: sampling and export" below) | — |
 | Complex FFT of 2^k points (`hem_fft`: source spectra for DFT decimation, auralisation) | `fft.c`: vDSP from Apple's Accelerate framework on macOS, a portable radix-2 transform elsewhere (see "FFT" below) | — |
 | Queued steps: a stepper that reads nothing back submits each step (`hem_gpu_num_submit` gives the submit's index) and waits only for the step a few submits back (`hem_gpu_num_wait`), so the GPU always has the next step queued and the queue stays short | — | `wgpuQueueSubmitForIndex`, `wgpuDevicePoll` on that index |
 
@@ -83,6 +85,64 @@ scene's box with random face data: the largest relative difference is about 1e-1
 of five): one at a time 315 ms; batched 28 ms with Accelerate (11x), 207 ms with the plain loop
 (1.5x). Writing the CSV of the eight-frequency sphere scene of the GPU benchmark went from
 2549 ms to 461 ms.
+
+## Photon detectors: sampling and export
+
+A photon detector ([scene format](scene-format.md#photon_detector)) turns its flux map into
+detection events on the CPU (`src/fdtd/photons.c`). Three parts of that work were made faster
+in 1.13 without changing a single output bit: for the same seed the events, the histogram
+counts and the CSV ([RFC 4180](standards.md#csv)) file's bytes are those of 1.12.
+
+- **Sampling.** Event `i` takes draws `3i + 1` (the cell), `3i + 2` and `3i + 3` (the
+  position inside it) of one splitmix64 sequence. The generator's state after `m` draws is the
+  seed's state plus `m` times its constant, so any event can start the sequence on its own: 131
+  072 events or more are cut into fixed blocks of 65 536 that the CPU's threads take one at a
+  time, and the result does not depend on which thread ran a block. The cell is still the
+  first whose running sum of weights exceeds the first draw times the total; a guide table
+  (one entry per cell: the first cell whose running sum exceeds `j` times the total over the
+  table's size) narrows the search to the cells of one entry, both ends are checked against
+  the draw, and when a check fails (rounding, a NaN) the full binary search runs, so the cell
+  found is always the one the binary search over all cells finds. A Walker or Vose alias
+  table would give O(1) draws too, but it maps a draw to a different cell, so the same seed
+  would give other events; it is not used. The mapping to metres (`hem_solver_detector_hits`)
+  is done in the same pass, with the same expression as before.
+- **Histogram.** Each thread counts its share of the events; the counts are whole numbers,
+  so adding them gives the same doubles as counting one by one.
+- **CSV export.** The lines are formatted in blocks of 4096 into memory, on several threads,
+  and written in order, instead of one `fprintf` per line. A number is formatted directly
+  when one multiplication or division by an exact power of ten gives its nine significant
+  digits with a single rounding and that rounding cannot change the ninth digit (the scaled
+  value is not within 10⁻⁶ of a half); every other value (zero, infinities, NaN, very small or
+  large exponents, values next to a half) goes through the C library's `snprintf("%.9g")`.
+  `unit.photons` compares the two on 2 million values (random bit patterns, every decade,
+  positions in metres, the neighbours of halves and powers of ten).
+
+`unit.photons` checks the sampler, the histogram and the CSV writer against copies of the
+1.12 functions (maps with dark cells, a single bright cell, NaN and infinite weights, a range
+of 10²⁸⁰, long dark runs; counts on one thread and on several) and against digests recorded
+with 1.12.
+
+Measured with the `photons` reference workload (`bench_workloads --repeat 3 photons`,
+[testing](testing.md#reference-workloads-speed)), 1.12 and this version alternating, five rounds
+each, Apple M3 Pro (6 performance and 6 efficiency cores), Release build. A browser used 50 to
+150 % of a core during the runs. The table gives the median of the five round medians, with
+the range of the round medians:
+
+| Stage | 1.12 | 1.13 | Change |
+| --- | --- | --- | --- |
+| Sampling 10⁶ events | 127 ms (123 to 138) | 11.2 ms (10.2 to 15.2) | 11x faster |
+| Sampling 10⁷ events | 1340 ms (1284 to 1561) | 82.9 ms (78.8 to 101) | 16x faster |
+| Histogram of 10⁷ events, 60 bins | 32.5 ms (31.4 to 33.1) | 7.5 ms (5.4 to 9.7) | 4.3x faster |
+| CSV export of 10⁷ events (sampling and writing, 0.3 GB) | 18.6 s (18.2 to 19.1) | 0.85 s (0.75 to 0.89) | 22x faster |
+| Flux map, 300 x 4 cells | 0.015 ms | 0.015 ms | unchanged |
+| DFT readback and one flux map | 1.68 ms | 1.69 ms | unchanged |
+
+Every digest of the workload (fields, flux map, events, histogram, CSV bytes) was equal in all
+ten runs. The flux map was left as it is: 15 µs for this detector, about 13 ms for a
+1000 x 1000 one at the same rate, small beside the DFT readback, so threads or Accelerate
+would not pay. Writing one round of the CSV file while the next is formatted was also tried
+and was not faster (medians 764, 627 and 762 ms against 742, 691 and 760 ms without it, three
+alternating rounds), so it was removed.
 
 ## Subgroup reductions
 
@@ -224,3 +284,37 @@ update of 7.1 M nodes ran 1.76x faster with 16-bit storage (390 against 222 step
 workgroups); the solver gains less because the material indices, the CPML ([Roden and Gedney 2000](standards.md#cpml)) auxiliary fields and
 the coefficients stay 32-bit. A run bound by its DFT monitors and far field ([IEEE Std 145-2025](standards.md#far-field)) (`rcs`) gains
 nothing: those accumulate in 32 bits.
+
+## Material indices on the GPU
+
+Each FDTD node carries the coefficient index of its three E components and of its three H
+components (`mat_e`, `mat_h` in `src/fdtd/fdtd.h`: bytes 0, 1 and 2 of one 32-bit word each).
+A coefficient entry is a material, a lumped port's load or a thin-wire correction; the setup
+allows at most 256. On the GPU the indices are packed with only as many bits as the scene's
+entries need (`src/fdtd/mat_pack.c`), and several nodes share a 32-bit word, a power of two so
+that the kernels find a node's word with a shift:
+
+| Coefficient entries | Bits per index | Nodes per word | Material bytes per node (E and H) | GPU bytes per node with E and H |
+| --- | --- | --- | --- | --- |
+| up to 2 (vacuum and PEC) | 1 | 8 | 1 | 25 |
+| up to 4 | 2 | 4 | 2 | 26 |
+| up to 32 | 5 | 2 | 4 | 28 |
+| up to 256 | 8 | 1 | 8 | 32 (as before) |
+
+E and H take 24 bytes per node in 32-bit floats ([IEEE 754-2019](standards.md#ieee-754)
+binary32); CPML ([Roden and Gedney 2000](standards.md#cpml)) auxiliary fields, monitors and
+tables come on top and do not depend on this. Every kernel that reads the indices
+(`shaders/fdtd.wgsl` through `mat_e_at` and `mat_h_at`, the field energy in
+`shaders/reduce.wgsl`, the slice view and the timeline recording) unpacks them into the same
+32-bit word as before, so the coefficients, and therefore the results, are bit for bit those of
+the unpacked layout. The setup keeps its own unpacked words for the CPU reference, and
+checkpoints, `.hem` projects and recordings hold the unpacked indices, so their formats are
+unchanged. `gpu.mat_pack` runs scenes with plane waves, conformal PEC, thin wires, ports,
+Drude media, particles, 20 materials and 256 entries in every layout that holds their entries,
+tiled and not, and compares fields, probes, port voltages, DFT monitors and the field energy
+with the unpacked layout bit for bit; `unit.mat_pack` checks the layouts themselves.
+
+The largest grid is set by the largest buffer binding, not by the material indices: E (three
+components) must fit one binding, so with the 4 GiB binding of an Apple M3 Pro (Metal) a grid
+holds at most 357.8 million nodes either way. At that size the solver's field and material
+buffers take 9.3 GB instead of 11.5 GB for a scene with up to 4 entries.

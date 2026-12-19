@@ -80,6 +80,14 @@ int hem_gpu_num_scan_u32(HemGpuNum *num, WGPUBuffer in, WGPUBuffer out, uint32_t
 /* Indices i < n with flags[i] != 0, in increasing order, to out[0 .. *count). */
 int hem_gpu_num_compact(HemGpuNum *num, WGPUBuffer flags, WGPUBuffer out, uint32_t n,
                         uint32_t *count);
+/* The integer scratch U (binding 5 of every kernel): a module whose kernels keep integer work
+ * there (keys, indices, counters) reads and writes it with upload / download, and scans part of
+ * it in place. Its size is the u32_capacity given at create. */
+WGPUBuffer hem_gpu_num_scratch(HemGpuNum *num);
+uint32_t hem_gpu_num_scratch_words(const HemGpuNum *num);
+/* Recorded, not submitted: the exclusive prefix sum of U[at .. at + n) in place, with
+ * U[tmp ..) as the block sums' scratch (about n / 255 + 8 words). 0 or -1. */
+int hem_gpu_num_scan_scratch(HemGpuNum *num, uint32_t at, uint32_t n, uint32_t tmp);
 /* n Philox words as hem_philox_fill(seed, c0, c1, n, ...) makes them. */
 int hem_gpu_num_rng_fill(HemGpuNum *num, WGPUBuffer out, uint32_t n, uint64_t seed, uint32_t c0,
                          uint32_t c1);

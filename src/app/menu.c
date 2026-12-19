@@ -188,6 +188,9 @@ enum {
     M_STRUCT_DEFORMED,
     M_STRUCT_MAG_AUTO,
     M_STRUCT_RANGE_AUTO,
+    M_ORTHO,     /* the 3D view: orthographic */
+    M_FRAME_SEL, /* ... frame the selection */
+    M_GRID3D,    /* ... the ground grid */
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -197,20 +200,21 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900,         /* particles: 900 show, 901 / 902 colour, 910 + k slab */
-    M_VOL0 = 1000,         /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
-                            * level, 50 + quality */
-    M_WINVIEW0 = 1100,     /* a new view window showing view mode + k */
-    M_WINFOCUS0 = 1200,    /* bring view window k to the front */
-    M_WINMAIN = 1300,      /* bring the main window to the front */
-    M_DOCK = 1301,         /* a panel window: put the panel back in the main window */
+    M_PART0 = 900,      /* particles: 900 show, 901 - 903 colour, 904 - 906 frame, 910 + k slab */
+    M_VOL0 = 1000,      /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                         * level, 50 + quality */
+    M_WINVIEW0 = 1100,  /* a new view window showing view mode + k */
+    M_WINFOCUS0 = 1200, /* bring view window k to the front */
+    M_WINMAIN = 1300,   /* bring the main window to the front */
+    M_DOCK = 1301,      /* a panel window: put the panel back in the main window */
     M_SOUND_PROBE0 = 1400, /* the Sound view shows probe k */
     M_FLOW_QTY0 = 1500,    /* the Flow view shows quantity k */
     M_FLOW_AXIS0 = 1600,   /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
     M_STRUCT_QTY0 = 1700,  /* the Structures view shows quantity k */
     M_STRUCT_AXIS0 = 1800, /* the Structures view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
     M_STRUCT_MODE0 = 1900, /* the Structures view shows mode k + 1 (the scene's mode_shown) */
-    M_TL_MARKER0 = 2000    /* the timeline shows marker k (Go to marker) */
+    M_TL_MARKER0 = 2000,   /* the timeline shows marker k (Go to marker) */
+    M_LOOK0 = 2100         /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
 };
 
 enum {
@@ -229,8 +233,9 @@ enum {
     SUB_LOG,
     SUB_NEWVIEW,
     SUB_WINDOWS,
-    SUB_TL_LOOP,   /* Simulation > Loop and markers */
-    SUB_TL_MARKERS /* ... > Go to marker */
+    SUB_TL_LOOP,    /* Simulation > Loop and markers */
+    SUB_TL_MARKERS, /* ... > Go to marker */
+    SUB_LOOK        /* View > Look from: the 3D view's six sides */
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
@@ -764,6 +769,12 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_RADIO, M_VIEW_FLOW, "Flow", "", 1, app->w->view_mode == 6);
         add(l, MI_RADIO, M_VIEW_STRUCT, "Structures", "", 1, app->w->view_mode == 7);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
+        add(l, MI_HEAD, 0, "3D view", "", 0, 0);
+        add(l, MI_SUB, SUB_LOOK, "Look from", "", 1, 0);
+        add(l, MI_CHECK, M_ORTHO, "Orthographic", "Alt+5", 1, app->w->v3d.ortho);
+        add(l, MI_ACTION, M_FRAME_SEL, "Frame selected", "Shift+F",
+            app->sim.has_scene && app->sel_kind >= 2 && app->sel_kind <= 4, 0);
+        add(l, MI_CHECK, M_GRID3D, "Ground grid", "Alt+G", 1, app->prefs.grid3d);
         add(l, MI_HEAD, 0, "Objects", "", 0, 0);
         add_visibility_rows(app, l);
         add(l, MI_HEAD, 0, "Panels", "", 0, 0);
@@ -948,6 +959,18 @@ static void sub_items(App *app, int sub, MList *l) {
         }
         break;
     }
+    case SUB_LOOK: {
+        /* in the order of the keypad keys: front, back, right, left, top, bottom */
+        static const int order[6] = {3, 2, 0, 1, 4, 5};
+        static const char *const keys[6] = {"Alt+3", MOD "Alt+3", MOD "Alt+1",
+                                            "Alt+1", "Alt+7",     MOD "Alt+7"};
+        const int at = app->w->view_mode == 3 ? hem_view3d_view(&app->w->v3d) : -1;
+        for (int k = 0; k < 6; ++k) {
+            const int v = order[k];
+            add(l, MI_RADIO, M_LOOK0 + v, hem_cam3d_view_name(v), keys[v], 1, at == v);
+        }
+        break;
+    }
     case SUB_FIELD:
         for (int c = 0; c < 8; ++c) {
             add(l, MI_RADIO, M_COMP0 + c, k_comp[c], "", 1, app->w->view.component == c);
@@ -1001,6 +1024,16 @@ static void sub_items(App *app, int sub, MList *l) {
             app->particle_color == HEM_PART_COLOR_ENERGY);
         add(l, MI_RADIO, M_PART0 + 2, "Colour by species", "", 1,
             app->particle_color == HEM_PART_COLOR_SPECIES);
+        add(l, MI_RADIO, M_PART0 + 3, "Colour by particle", "", 1,
+            app->particle_color == HEM_PART_COLOR_ID);
+        if (hem_particles_module_count(app) > 0) {
+            /* the particle modules' recorded frames (replay) */
+            sep(l);
+            add(l, MI_CHECK, M_PART0 + 4, "Follow the latest frame", "", 1,
+                app->particle_frame < 0);
+            add(l, MI_ACTION, M_PART0 + 5, "Earlier frame", "", 1, 0);
+            add(l, MI_ACTION, M_PART0 + 6, "Later frame", "", app->particle_frame >= 0, 0);
+        }
         sep(l);
         for (int k = 0; k < N_SLAB; ++k) {
             char label[48];
@@ -1023,7 +1056,7 @@ static void sub_items(App *app, int sub, MList *l) {
 
 static void fit_view(App *app) {
     if (app->w->view_mode == 3 && app->sim.has_scene) {
-        hem_view3d_reset_camera(&app->w->v3d, &app->sim.scene);
+        hem_view3d_frame_all(&app->w->v3d, &app->sim.scene); /* the same direction */
     } else {
         app->w->zoom = 1.0f;
         app->w->pan_x = app->w->pan_y = 0.0f;
@@ -1032,6 +1065,12 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_LOOK0 && id < M_LOOK0 + 6) {
+        const int v = id - M_LOOK0; /* exactly that side, no flip (the gizmo flips) */
+        app->w->view_mode = 3;
+        hem_view3d_look_along(&app->w->v3d, v / 2, (v & 1) ? -1 : 1);
+        return;
+    }
     if (id >= M_TL_MARKER0) {
         const int k = id - M_TL_MARKER0;
         if (k < app->tl.marks.n) {
@@ -1128,8 +1167,14 @@ static void menu_do(App *app, int menu, int id) {
         const int k = id - M_PART0;
         if (k == 0) {
             app->show_particles = !app->show_particles;
-        } else if (k == 1 || k == 2) {
-            app->particle_color = k == 1 ? HEM_PART_COLOR_ENERGY : HEM_PART_COLOR_SPECIES;
+        } else if (k == 1 || k == 2 || k == 3) {
+            app->particle_color = k == 1   ? HEM_PART_COLOR_ENERGY
+                                  : k == 2 ? HEM_PART_COLOR_SPECIES
+                                           : HEM_PART_COLOR_ID;
+        } else if (k == 4) {
+            hem_particles_step_frame(app, 0);
+        } else if (k == 5 || k == 6) {
+            hem_particles_step_frame(app, k == 5 ? -1 : 1);
         } else if (k >= 10 && k < 10 + N_SLAB) {
             app->particle_slab = k_slab[k - 10];
         }
@@ -1389,6 +1434,16 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_FIT:
         fit_view(app);
+        break;
+    case M_ORTHO:
+        hem_app_set_projection(app, !app->w->v3d.ortho);
+        break;
+    case M_FRAME_SEL:
+        hem_app_frame3d(app, 1);
+        break;
+    case M_GRID3D:
+        app->prefs.grid3d = !app->prefs.grid3d;
+        hem_prefs_save(&app->prefs);
         break;
     case M_SCROLL_ZOOM: /* trackpads: zoom like a wheel instead of pan / orbit */
         app->prefs.scroll_zoom = !app->prefs.scroll_zoom;

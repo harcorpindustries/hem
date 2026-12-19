@@ -657,6 +657,24 @@ int hem_gpu_num_scan_u32(HemGpuNum *num, WGPUBuffer in, WGPUBuffer out, uint32_t
     return hem_gpu_num_flush(num);
 }
 
+WGPUBuffer hem_gpu_num_scratch(HemGpuNum *num) {
+    return num->U;
+}
+
+uint32_t hem_gpu_num_scratch_words(const HemGpuNum *num) {
+    return num->u_cap;
+}
+
+int hem_gpu_num_scan_scratch(HemGpuNum *num, uint32_t at, uint32_t n, uint32_t tmp) {
+    if (num->failed) {
+        return -1;
+    }
+    if ((uint64_t)at + n > num->u_cap || (tmp < at + n && tmp + 1u > at)) {
+        return fail(num, "scan of U[%u, %u) with scratch at %u does not fit", at, at + n, tmp);
+    }
+    return scan_in_place(num, at, n, tmp) < 0 ? -1 : 0;
+}
+
 int hem_gpu_num_compact(HemGpuNum *num, WGPUBuffer flags, WGPUBuffer out, uint32_t n,
                         uint32_t *count) {
     if (num->failed) {

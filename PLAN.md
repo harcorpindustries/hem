@@ -4,7 +4,7 @@ HEM today is a GPU 3D FDTD electromagnetic simulator with charged particles (PIC
 detectors, far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and RCS ([IEEE Std 686-2024](docs/standards.md#rcs)), S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), a desktop app, a CLI, a C API and SDK, and an MCP ([MCP 2026-07-28](docs/standards.md#mcp))
 server. This plan takes it beyond electromagnetics: heat and thermodynamics, acoustics, air
 and water flow, structures, particle methods, chemistry and a real-world environment layer,
-all running on the GPU and coupled in one scene. Alongside the physics, HEM grows a full design suite—parametric CAD, schematic and PCB design, and 3D modelling, sculpting, texturing, rendering and animation—on the same document, so whatever is designed can be simulated without leaving the tool, and every feature is open to people in the app and to AI agents through MCP.
+all running on the GPU and coupled in one scene. Alongside the physics, HEM grows a full design suite—parametric CAD, schematic and PCB design, integrated-circuit design, and 3D modelling, sculpting, texturing, rendering and animation—on the same document, so whatever is designed can be simulated without leaving the tool, and every feature is open to people in the app and to AI agents through MCP.
 
 This is a living document: phases are delivered in order as pull requests, and each release
 is recorded in [CHANGELOG.md](CHANGELOG.md).
@@ -31,7 +31,8 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
 - **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), optimised by use (12e), Apple Silicon speed (12f), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C15 (CAD, electronics, harnesses (C5b), components and
-  supply chain (C5c), 3D content creation, rendering, animation, VFX, compositing, assets,
+  supply chain (C5c), integrated-circuit design and multiscale device simulation from atoms to
+  the packaged chip (C5d), 3D content creation, rendering, animation, VFX, compositing, assets,
   collaboration, release and requirements (C14b), sharing and access (C14c), algorithmic and
   computational design (C15)).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
@@ -58,7 +59,7 @@ than from a phase:
 - **Scale**: from quantum states, atoms and particles, through a single point, a tiny part or a circuit, to machines, buildings and superstructures (bridges, towers, space stations), planets, orbits, star systems and the large-scale universe.
 - **Input**: any 2D drawing, SVG or vector file, photo or scan, CAD file, mesh, circuit design, robot description, footage or audio can be brought in and used for design or simulation (Phase C13b and C13).
 - **Documenting**: associative engineering drawings and blueprints to international standards (Phase C3b), from a single part to a full plant.
-- **Making**: from a low-poly prop to high-poly characters and machines, from a sketch to a manufactured part, a 3D print, a solder-paste or spray stencil, a circuit board, or a working robot.
+- **Making**: from a low-poly prop to high-poly characters and machines, from a sketch to a manufactured part, a 3D print, a solder-paste or spray stencil, a circuit board, a chip's mask set, or a working robot.
 - **Telling**: from a single render to a physically accurate film, edited, graded, mixed and delivered in HEM.
 - **Extending**: any developer can add physics, tools, formats, effects or editors as plugins, and everything they add is open to people and to AI agents alike.
 
@@ -285,11 +286,11 @@ Standards followed: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) for code
 
 ### 4.5 Couplings
 
-Fluid ⇄ heat (conjugate), fluid → acoustics, fluid ⇄ structures (Phase 5, FSI), fluid ⇄ particles (drag on DEM/SPH/droplets), fluid → EM (plasma flows / ionised air refractive index, weather refractivity in Phase 7).
+Fluid ⇄ heat (conjugate), fluid → acoustics, fluid ⇄ structures (Phase 5, FSI), fluid ⇄ particles (drag on DEM ([Cundall and Strack 1979](docs/standards.md#dem))/SPH ([Monaghan 2005](docs/standards.md#sph))/droplets), fluid → EM (plasma flows / ionised air refractive index, weather refractivity in Phase 7).
 
 ### 4.6 Validation
 
-Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past a cylinder (Strouhal ≈ 0.16–0.21 for Re 100–200, drag coefficient), natural convection in a square cavity (de Vahl Davis 1983), Rayleigh–Bénard onset (Ra ≈ 1708), Sod shock tube (compressible, exact Riemann solution), turbulent channel vs DNS data (Moser, Kim & Mansour) for LES, dam break (free surface) vs experiments.
+Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past a cylinder (Strouhal ≈ 0.16–0.21 for Re 100–200, drag coefficient), natural convection in a square cavity (de Vahl Davis 1983), Rayleigh–Bénard onset (Ra ≈ 1708), Sod shock tube (compressible, exact Riemann solution), turbulent channel vs DNS data (Moser, Kim & Mansour) for LES, dam break ([Martin and Moyce 1952](docs/standards.md#dam-break)) (free surface) vs experiments.
 
 Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GCI of Celik et al. 2008 (see [ASME V&V 20](docs/standards.md#vv-20)); the classic benchmarks above plus Schäfer–Turek (1996) flow around a cylinder and the NASA Turbulence Modeling Resource cases ([fluid benchmarks](docs/standards.md#fluid-benchmarks)); fluid properties against NIST REFPROP and the Chemistry WebBook ([NIST SRD](docs/standards.md#nist-data)).
 
@@ -304,7 +305,7 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 - **Thermal stress**: temperature from Phase 2 → expansion → stress/deformation; deformation → geometry update for EM (antenna detuning when hot).
 - **Rigid-body dynamics**: bodies with mass/inertia, contacts, joints; driven by fluid forces/pressure or EM forces (Lorentz/Maxwell stress).
 - **Fluid–structure interaction** (later): immersed boundary with LBM.
-- Nonlinear materials (plasticity), fracture: later, via MPM (Phase 6).
+- Nonlinear materials (plasticity), fracture: later, via MPM ([Sulsky et al. 1994](docs/standards.md#mpm)) (Phase 6).
 - **Large structures and superstructures**: beams, shells and cables at building, bridge, tower, dam, ship, aircraft and space-station scale (structural elements on top of the voxel solver, sparse/AMR grids from Phase 9), wind and seismic loading from the fluid and elastic-wave modules, buckling, modal and fatigue analysis, construction sequencing.
 - **Simulation in the design**: a part or assembly from Part C is a structural scene with no
   export; mates and fasteners become connections automatically (bonded, contact with friction,
@@ -318,16 +319,42 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 
 ## Phase 6—Particle methods (beyond today's PIC)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002, REQ-PART-001, REQ-PART-002, REQ-PART-003, REQ-PART-004.
 
-- **PIC upgrades**: Monte Carlo collisions (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
+- **PIC upgrades**: Monte Carlo collisions ([Vahedi and Surendra 1995](docs/standards.md#mcc)) (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
 - **DEM** granular (sand, powders) with GPU neighbour search (sorted cells); fluid drag.
 - **SPH** for splashing liquids where grids struggle.
 - **MPM** (material point method): snow, soil, fracture, large deformation.
 - **Lagrangian tracers/droplets/aerosols** in fluids (sprays, pollution, rain).
 - Shared: GPU sort/bin from Phase 1.9, deterministic RNG, one particle renderer.
-- Validation: two-stream instability growth rate, Paschen breakdown curve, granular angle of repose, SPH dam break, MPM sand column collapse vs experiments, Stokes drag settling velocity.
+- Validation: two-stream instability growth rate, Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](docs/standards.md#paschen)) breakdown curve, granular angle of repose ([ISO 4324:1977](docs/standards.md#angle-of-repose)), SPH dam break, MPM sand column collapse ([Lube et al. 2005](docs/standards.md#column-collapse)) vs experiments, Stokes drag ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag)) settling velocity.
 - Standards followed: ASME V&V 20-2009 (R2021) for verification and validation uncertainty; particle-field results compared with FSV per [IEEE Std 1597.1-2022](docs/standards.md#cem-validation) where the output is a curve; gas properties and cross-sections from NIST data.
+
+### 6.0 Design (one store, one sort, one renderer)
+
+The design note is [docs/physics/particles.md](docs/physics/particles.md). In short:
+
+- **Two homes, one set of tools.** Charged particles stay inside the electromagnetic solver (`src/fdtd/pic*`, the `particles` world module), because their push is interleaved with the Yee update. Every other particle method lives in one new world module kind, `lagrangian` (`src/particles/`), whose **species** each pick a method: `tracer`, `droplet` (inertial, with drag), `dem`, `sph` or `mpm`. Species of one module share one store, one sort and one neighbour search, so grains, droplets and fluid particles in one module can touch each other.
+- **Storage**: structure of arrays in binary32 ([IEEE 754-2019](docs/standards.md#ieee-754)), positions relative to the region's origin (the floating origin of Phase 1.1b), 32-bit ids and indices (the f32 / 32-bit default). Per particle: position, velocity, species, a unique id (which keys the random numbers), and method fields in side arrays (radius and angular velocity for DEM, density and pressure for SPH, deformation gradient and affine matrix for MPM).
+- **Sort and bin**: particles sorted by cell key every step with a stable radix sort built on the Phase 1.9 scan (`hem_gpu_num_scan_u32`), cell ranges from the sorted keys, neighbours from the 27 surrounding cells. The CPU reference and the GPU give the same permutation bit for bit.
+- **Random numbers**: Philox4x32-10 ([Salmon et al. 2011](docs/standards.md#philox)) keyed by (seed, particle id, step, purpose), so a particle's random numbers do not depend on thread count, order or device.
+- **World integration**: modules publish cell fields (number density, mass density, volume fraction, mean velocity, force on the carrier fluid, heat) and read carrier fields (`fluid.u`, temperature, density) through couplings; checkpoint/restore carries every particle, so `.hem` projects save, resume bit for bit and replay.
+- **One renderer**: the 3D view draws every particle source (PIC sample and every `lagrangian` module) with one point renderer, coloured by species, speed, a method quantity or id; recorded frames replay on the timeline with the rest of the run.
+
+### 6.1–6.8 Breakdown into pull requests
+
+Each item is one pull request (stacked no deeper than three or four), with UI and MCP parity, docs, a CHANGELOG entry, validation tests on the CPU and (where it runs there) the GPU, and its requirement IDs added to docs/requirements.md with the tests.
+
+| Item | Content | Validation case (reference, tolerance set in the test, never loosened) | Done when | Base |
+| --- | --- | --- | --- | --- |
+| 6.1 Foundation | `src/particles/`: species and store, stable GPU radix sort and cell ranges, neighbour search, Philox per-particle streams, the `lagrangian` module with ballistic and tracer motion, sources (box fill, point and plane injectors), walls (reflect, absorb, periodic), cell deposits, checkpoint and `.hem` resume, recorded frames for replay; option schema, MCP report / particles / frames tools, app panel and the shared particle renderer | Projectile under gravity (exact to rounding); tracer in solid-body rotation (radius drift, second order); GPU sort permutation and cell ranges equal to the CPU's bit for bit; Philox words equal on CPU and GPU; restart equals continuous run bit for bit; deposits conserve the particle count and mass | All tests green on every CI platform; the app shows the particles live and in replay; MCP reads them | main |
+| 6.2 PIC Monte Carlo collisions | Null-collision MCC ([Vahedi and Surendra 1995](docs/standards.md#mcc)) on the CPU and GPU for electron–neutral (elastic, excitation, ionisation) and ion–neutral (isotropic elastic, charge exchange) collisions against a background gas (uniform, from the environment, or coupled from a fluid module's density and temperature); cross-section tables in the LXCat text format ([Pitchford et al. 2017](docs/standards.md#lxcat)) with a built-in argon set whose sources and licences are recorded | Constant collision frequency: the unscattered fraction decays as exp(−ν t) and elastic energy loss follows the analytic rate; electron swarm in argon (drift velocity and mean energy against E/N) against published swarm data; two-stream growth rate (existing `unit.pic`) reported with V&V 20 uncertainty; REQ-PIC-002 with collisions on | CPU threads and GPU give the same totals with collisions; results reproducible for a seed | 6.1 |
+| 6.3 Breakdown and secondary emission | Ionisation avalanches, ion-induced secondary electron emission (γ per material, constant or energy-dependent), electron emission yield on impact, ion bombardment heat to the heat module, neutral heating to a fluid | Paschen breakdown voltage of argon against pd ([Paschen 1889, Lieberman and Lichtenberg 2005](docs/standards.md#paschen)): simulated breakdown points against the Townsend–Paschen curve and published measurements, compared with FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation)) | Paschen points within the stated band; FSV grade reported | 6.2 |
+| 6.4 Tracers, droplets and aerosols | Inertial particles with drag (Stokes, Schiller–Naumann ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag))), gravity and buoyancy, carrier velocity from any fluid solver (LBM, projection, compressible), two-way momentum coupling (force density to the fluid), turbulent dispersion off by default, evaporation of droplets (d² law), deposition on walls | Stokes settling: terminal velocity and relaxation time against the exact solution; Schiller–Naumann terminal velocity at Re 10–100 against the correlation; two-way coupling conserves momentum | Exact cases within their tolerances on CPU and GPU | 6.1 |
+| 6.5 DEM | Spheres with Hertz–Mindlin contacts ([Cundall and Strack 1979](docs/standards.md#dem)), damping from restitution, Coulomb friction ([Stewart 2000](docs/standards.md#rigid-contact)), rolling resistance, walls, the ground and scene objects, GPU contact search on the sorted cells, fluid drag from 6.4 | Normal impact: restitution and Hertz contact time against the analytic values; granular angle of repose ([ISO 4324:1977](docs/standards.md#angle-of-repose)) of a funnel-poured pile against measured angles for glass beads | Pile angle within the stated band; energy budget closes | 6.4 |
+| 6.6 SPH | Weakly compressible SPH ([Monaghan 2005](docs/standards.md#sph)) with a Tait equation of state, Wendland C2 kernel, artificial viscosity and density diffusion, boundary particles, surface tension later | Hydrostatic pressure; dam break ([Martin and Moyce 1952](docs/standards.md#dam-break)) surge front against the measurements (FSV for the curve) | Front position within the stated band; mass conserved exactly | 6.1 |
+| 6.7 MPM | MLS-MPM / APIC transfers ([Sulsky et al. 1994](docs/standards.md#mpm)) on the module's grid, neo-Hookean elasticity, Drucker–Prager sand, snow plasticity, damage for fracture, coupling to the structures and rigid modules | Elastic vibration against the exact frequency; granular column collapse ([Lube et al. 2005](docs/standards.md#column-collapse)) run-out and final height against the measured scaling laws | Run-out within the stated band | 6.1 |
+| 6.8 Integration | A cross-domain integration test (droplets in a fluid flow heated by EM loss, or sand poured into water), the benchmark workload `particles` in `bench_workloads`, docs and tutorial | The integration scene's budgets close | Phase 6 complete | 6.1–6.7 |
 
 ---
 
@@ -396,7 +423,8 @@ Standards followed: the latest ITU-R recommendations in force ([ITU-R P.525-5](d
 ## Phase 8b—Further domains (packs, later; listed so nothing is forgotten)
 
 - Low-frequency EM: electrostatics, magnetostatics, eddy currents/induction heating (quasi-static solvers on multigrid)—also gives PIC proper initial fields.
-- Semiconductors: drift–diffusion (devices, solar cells), coupled to heat and EM.
+- Semiconductors: drift–diffusion (devices, solar cells), coupled to heat and EM; Phase C5d builds
+  the full device-simulation level of its multiscale chip flow on this module.
 - Bio-heat (Pennes equation) for medical RF/microwave.
 - Molecular dynamics (simple pair potentials) as a particle pack—only if needed.
 - Out of scope (stated honestly): production-scale quantum chemistry, reactor physics/neutronics, quark-level physics (lattice QCD), full general relativity, full global climate models. Plugins (Part F) can add any of these later on the same core.
@@ -436,7 +464,7 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - **Quantum states (wave mechanics)**: time-dependent and stationary Schrödinger equation on grids (split-operator FFT, Crank–Nicolson; eigenstates by Lanczos/LOBPCG on GPU) for wells, barriers, tunnelling, atoms in fields, quantum dots; spin; density matrices for open systems (Lindblad).
 - **Light–matter at the quantum level**: two-level and multi-level atoms coupled to FDTD (Maxwell–Bloch), lasers and gain media, saturable absorbers; this extends today's EM directly.
 - **Quantum information**: state-vector and density-matrix simulator for qubits on GPU (gates, noise channels, measurement), with pulses designed from EM simulations of the control hardware.
-- **Electronic structure**: tight-binding first; then real-space Kohn–Sham density functional theory for small systems (molecules, unit cells) to compute band structures, permittivity and conductivity that feed EM and heat. Large-scale production quantum chemistry stays out of scope (it is a field of its own).
+- **Electronic structure**: tight-binding first; then real-space Kohn–Sham density functional theory for small systems (molecules, unit cells) to compute band structures, permittivity and conductivity that feed EM and heat. Large-scale production quantum chemistry stays out of scope (it is a field of its own). Phase C5d uses this, the tight-binding and the atomistic items below as the lowest levels of its multiscale chip simulation.
 - **Atomistic**: classical molecular dynamics on GPU (Lennard-Jones, Coulomb with particle-mesh Ewald, embedded-atom metals, simple bonded force fields); thermostats/barostats; outputs thermal conductivity ([ISO 80000-5:2019](docs/standards.md#thermodynamic-quantities)), viscosity, diffusion, elastic constants for the continuum modules.
 - **Subatomic and high-energy particles**: relativistic charged-particle tracking (today's PIC pusher is relativistic) through fields over any distance; particle–matter interaction by Monte Carlo (stopping power from Bethe–Bloch, multiple scattering, ionisation, simple electromagnetic showers, radiation dose); radiation environments from Phase 7.0 (solar particles, cosmic rays, radiation belts) hitting spacecraft and surfaces.
 - **Nuclear decay and activation** (simple): decay chains and heat from radioactive sources (for example, radioisotope power sources), not reactor physics.
@@ -1344,7 +1372,7 @@ Drawings are generated from the 3D model and stay associative (change the part, 
 - **Rules**: design rules (clearances, widths, via sizes per net class), DRC (live and batch), manufacturing checks (DFM: acid traps, slivers, annular ring), assembly checks (DFA).
 - **Analysis with HEM's own solvers** (the reason this belongs here): impedance and crosstalk (2D field solver + 3D FDTD), signal integrity (eye diagrams, S-parameters of nets and connectors), power integrity (PDN impedance, IR drop via DC solver), EMI/EMC radiation (FDTD of the whole board in its enclosure), antenna design on board, **thermal** (Phase 2: component power → board temperature), **mechanical** (Phase 5: warpage, vibration), drop tests.
 - **Outputs**: Gerber X2/X3, Excellon drill, ODB++, IPC-2581, IPC-D-356 netlists, pick-and-place, BOM, assembly drawings, fabrication drawings, 3D board export (STEP) to the CAD side of the same document (enclosure fit checks live).
-- IC/chip-level layout (polygons, DRC/LVS on simple processes) and FPGA flows are listed as later packs.
+- Integrated-circuit design, from atoms to the packaged chip, is Phase C5d; FPGA flows stay a later pack.
 - **Stack-up, complete**: a dielectric library with frequency-dependent permittivity and loss
   (wideband Debye / Djordjevic–Sarkar) and copper roughness (Huray), impedance profiles
   (single-ended, differential, coplanar) that set the trace width per layer while routing, at
@@ -1426,6 +1454,220 @@ Drawings are generated from the 3D model and stay associative (change the part, 
   [IPC-1752](docs/standards.md#ipc-1752).
 - Database libraries linked to a company's own part databases, library health checks, and
   import of libraries and complete designs from other ECAD formats with a conversion report.
+
+### Phase C5d—Integrated circuits: chip design and multiscale device simulation
+
+Owner decision, 2026-12-20: HEM plans integrated-circuit (chip) design at the depth of a
+professional design flow, with simulation that reaches down to atoms through a **multiscale**
+approach. It is part of the one document, not a side tool: a chip is an object with electrical,
+layout, process, thermal and mechanical aspects, sitting in its package on the board of Phase C5
+inside the enclosure of Phase C3, and every level below reuses HEM's physics modules.
+
+**Why multiscale, not atom by atom.** A whole chip cannot be simulated atom by atom on any
+computer, now or in the foreseeable future. The transistor and interconnect layers of a 1 cm²
+die hold of order 10¹⁸ atoms (silicon has about 5 × 10²² atoms per cm³, and those layers are
+a few hundred nanometres thick), and an exact quantum treatment of the electrons costs
+exponentially more with every electron added ([Kohn 1999](docs/standards.md#dft)). Even
+approximate electronic-structure methods reach only thousands of atoms, atomistic transport
+about a single transistor, and classical molecular dynamics billions of atoms for nanoseconds.
+So each level is simulated with the method that is accurate for it, and hands its results up to
+the next as parameters, tables or models, with the hand-off checked against the level below:
+
+| Level | Methods | Hands up | Built on |
+| --- | --- | --- | --- |
+| 1. Electrons and bonding | Kohn–Sham density functional theory and similar ab-initio methods ([Hohenberg and Kohn 1964; Kohn and Sham 1965](docs/standards.md#dft)) on unit cells, interfaces and defects (hundreds to a few thousand atoms) | band structures, effective masses, band offsets, permittivity, defect levels, interatomic potentials, tight-binding parameters | Phase 8e electronic structure |
+| 2. Atomistic transport (single devices) | Tight-binding ([Slater and Koster 1954](docs/standards.md#tight-binding)) and non-equilibrium Green's functions ([Datta 2005](docs/standards.md#negf)) for nanowires, gate-all-around and 2D-material channels, tunnelling and contacts; ballistic and with scattering | current–voltage curves, ballistic limits, quantum corrections and mobility data for level 4 | Phase 8e quantum states |
+| 3. Fabrication process | Molecular dynamics ([Stillinger and Weber 1985](docs/standards.md#stillinger-weber) and other published potentials) and kinetic Monte Carlo ([Bortz, Kalos and Lebowitz 1975](docs/standards.md#kinetic-monte-carlo)) for growth, implant damage and etch chemistry; continuum process steps: ion implantation (moment and Monte Carlo profiles), dopant diffusion and activation, thermal oxidation ([Deal and Grove 1965](docs/standards.md#deal-grove)), deposition, epitaxy, wet and plasma etch with level-set topography, chemical-mechanical polishing, silicidation, lithography (level 7) | device geometry, doping and stress maps, film thicknesses, line-edge roughness | Phase 8e atomistic, Phase 8 chemistry, Phase 6 particles, Phase 2 heat, Phase 5 stress |
+| 4. Device (TCAD) | Drift–diffusion ([Scharfetter and Gummel 1969](docs/standards.md#scharfetter-gummel)), energy balance and hydrodynamic transport, density-gradient and Schrödinger–Poisson quantum corrections, band-to-band and trap-assisted tunnelling, impact ionisation, self-heating, mechanical stress effects on mobility, noise, statistical variability (random dopants, line-edge roughness, metal grain) | current–voltage and capacitance–voltage curves over bias, temperature and geometry | Phase 8b semiconductors, Phase 2, Phase 5, quasi-static EM of Phase 8b |
+| 5. Compact models | Extraction of the standard published compact-model families (bulk, FinFET, gate-all-around, silicon-on-insulator, bipolar, passive and interconnect models) and of the user's own Verilog-A models ([Verilog-AMS 2023](docs/standards.md#verilog-ams)) from level 4 results and measurements, with corners, mismatch statistics and aging models | model cards and statistical corners | Phase 13 fitting ([Levenberg–Marquardt](docs/standards.md#levenberg-marquardt)) |
+| 6. Circuit | The Phase C4 analogue, mixed-signal and digital simulators, grown to chip size (below) | timing, power and waveforms per block | Phase C4 |
+| 7. Physical chip | Layout and its manufacturability (lithography, density), and the chip as a physics object: EM and RF on chip and in the package, IR drop, electromigration, self-heating, thermal and mechanical stress and warpage, with the board and enclosure around it | signoff results, power and temperature maps back to levels 4–6 | Phases 0, 2, 5 and 8b, C3, C5 |
+
+Each arrow down is also available: a timing path can open its cells' compact models, a model its
+TCAD runs, a device its process steps and a material its ab-initio inputs, all in the same
+document with the dependency graph (Phase C0) marking what is out of date when a lower level
+changes.
+
+**Design flow, complete.**
+
+- **Specification and architecture**: requirements as live checks (Phase 12g.13) for
+  performance, power, area, cost and reliability; block diagrams; architecture exploration with
+  transaction-level and behavioural models; power, clock and reset domain planning; IP blocks
+  described for integration (registers, address maps, bus interfaces) in IP-XACT
+  ([IEEE 1685-2022](docs/standards.md#ip-xact)).
+- **Hardware description**: an editor with language services for SystemVerilog
+  ([IEEE 1800-2023](docs/standards.md#systemverilog)), VHDL
+  ([IEEE 1076-2019](docs/standards.md#vhdl)) and Verilog
+  ([IEEE 1364-2005](docs/standards.md#verilog), now part of IEEE 1800), and the analogue and
+  mixed-signal extensions ([IEEE 1076.1](docs/standards.md#vhdl-ams), Verilog-AMS); lint and
+  clock-domain-crossing and reset-domain-crossing checks; power intent
+  ([IEEE 1801-2024](docs/standards.md#upf)): power domains, isolation, retention and level
+  shifters, checked through the whole flow.
+- **Simulation and formal verification**: event-driven and cycle-based logic simulation on CPU
+  cores and the GPU, constrained-random stimulus, assertions and functional coverage, a
+  methodology library, waveform viewing on the Phase 12b charts and the one timeline; formal
+  property checking, equivalence checking between RTL, netlist and layout-extracted netlist, and
+  X-propagation checks; mixed-signal co-simulation with the Phase C4 analogue engine.
+- **Logic synthesis**: RTL to gates with technology mapping onto the imported cell libraries,
+  retiming, clock gating, multi-voltage and multi-threshold optimisation, and timing-, power- and
+  area-driven optimisation from the same constraints as timing analysis.
+- **Static timing analysis**: multi-corner, multi-mode analysis with on-chip variation and
+  statistical timing, crosstalk delay and noise, path-based analysis, clock skew and jitter,
+  timing constraints edited as document data, delay files per
+  [IEEE 1497](docs/standards.md#sdf) and parasitics per [IEEE 1481-2019](docs/standards.md#spef).
+  Cell timing, power and noise libraries are read from the common text library formats, which
+  have no published standard; HEM can also build them itself by characterising cells with the
+  level 6 simulator.
+- **Design for test**: scan insertion and compression, automatic test-pattern generation with
+  fault coverage for stuck-at, transition and path-delay faults, memory and logic built-in
+  self-test, boundary scan ([IEEE 1149.1-2013](docs/standards.md#jtag)), core test wrappers
+  ([IEEE 1500-2022](docs/standards.md#ieee-1500)), embedded instrument access
+  ([IEEE 1687-2014](docs/standards.md#ijtag)), validated on published benchmark circuits
+  ([Brglez and Fujiwara 1985](docs/standards.md#iscas-85)).
+- **Floorplanning and power planning**: die and core size, macro and IO placement, hierarchy and
+  partitions, voltage areas from the power intent, power rings, straps and bumps sized from the
+  IR-drop and electromigration analysis below.
+- **Placement, clock tree synthesis and routing**: global and detailed placement (timing-,
+  congestion- and power-driven, on the GPU), clock tree and clock mesh synthesis with useful
+  skew, global and detailed routing with double patterning and other multi-patterning colour
+  rules, shielding and non-default rules, engineering change orders (incremental, as in Phase C5),
+  and the result kept on the same document as the netlist (cross-probing with the schematic,
+  RTL and timing paths).
+- **Analogue and custom layout**: schematic-driven layout from Phase C4 schematics, parameterised
+  cells written in the Phase C15 feature language, device matching (common-centroid,
+  interdigitation, dummies, guard rings), symmetric and constraint-driven routing, layout-dependent
+  effects shown while editing, and the post-layout result simulated in one step.
+- **Physical verification**: design rule checks (live while editing and in batch), layout versus
+  schematic, antenna, density and fill, electrical rule checks, latch-up and electrostatic
+  discharge path checks; the rules are written in HEM's rule language (the Phase C15 design rules
+  grown to mask geometry), with an importer that converts common rule-deck formats and lists what
+  it could not convert.
+- **Parasitic extraction**: resistance, capacitance and inductance from the 2D and 3D field
+  solvers (the Phase C5 impedance solvers and HEM's EM solver for the 3D cases), with
+  process-dependent widths and thicknesses from level 3, written to the parasitic formats above
+  and fed back to timing and circuit simulation.
+- **Signoff**: timing, power (static and dynamic, vector-based and vectorless), EM and IR drop,
+  signal electromigration, reliability and aging (bias-temperature instability, hot-carrier
+  injection and time-dependent dielectric breakdown from level 4 and 5 models, with failure
+  mechanisms per [JEDEC JEP122H](docs/standards.md#jedec-jep122)), electrostatic discharge, and
+  the thermal map of the chip in its package from Phase 2.
+- **Mask data preparation**: layout written and read in the GDSII stream format (the de facto
+  layout stream format; it has no published standard) and in OASIS
+  ([SEMI P39-0416](docs/standards.md#oasis)), with layer maps, hierarchy kept, fracturing for mask
+  writers, mask rule checks and a job deck; layout geometry is stored in integer database units,
+  so a round trip is exact.
+- **Optical proximity correction and lithography simulation**: aerial and resist images from
+  partially coherent imaging ([Hopkins 1953](docs/standards.md#hopkins-imaging)) on the GPU FFT,
+  with the vector and thin-film effects of Phase 8d optics where they matter; rule-based and
+  model-based correction, sub-resolution assist features, process window (focus and dose) and
+  hotspot detection, and the printed contours handed to extraction and to level 3.
+- **Process design kits as user data**: the user imports a process design kit (device models,
+  rule decks, layer maps and stack data, cell and IO libraries, parameterised cells) from its
+  owner; its licence stays with its owner, and HEM bundles none. A project refers to a kit by
+  path and hash, so sharing a project never shares a kit by accident. A kit can also be built in
+  HEM from levels 1–5 for a process the user is developing; publicly released open kits import
+  like any other.
+- **Packaging, chiplets and 3D integration**: package substrates, interposers, bumps, wire bonds,
+  through-silicon vias and hybrid bonding; die-to-die interfaces per
+  [UCIe 4.0](docs/standards.md#ucie); chip–package–board co-design data per
+  [IEEE 2401-2019](docs/standards.md#ieee-2401); multi-die timing, power, thermal and
+  mechanical analysis as one Phase 2/5 scene.
+- **Co-design with the board and enclosure**: the package is a part on the Phase C5 board (pin
+  assignment synchronised both ways, as for FPGA and ASIC pins there), IBIS models
+  ([IBIS 8.0](docs/standards.md#ibis)) generated from the IO cells' level 6 simulation, the
+  board's power-delivery network and the chip's own analysed together, and the whole product's
+  thermal and mechanical results feeding back to the chip's junction temperatures, timing and
+  reliability ([JEDEC JESD51](docs/standards.md#jedec-jesd51) package models where a compact
+  model is enough).
+
+**On-chip physics with HEM's own solvers** (the reason this belongs in HEM): IR drop and
+electromigration ([Black 1969](docs/standards.md#black-electromigration)) on the power grid from
+the quasi-static solvers of Phase 8b; self-heating of devices and wires and the chip's
+temperature map from Phase 2; thermal stress, warpage and bump and through-silicon-via stress
+from Phase 5, fed back to mobility in level 4; on-chip inductors, transformers, transmission
+lines, antennas-in-package and substrate coupling from the FDTD solver as S-parameter blocks
+([Kurokawa 1965](docs/standards.md#s-parameters)) inside the circuit; package and board EMC
+from Part C's EMC tools.
+
+**Integration with the one document.** A chip adds aspects to objects (RTL, netlist, layout,
+process, device, package) and registers operators, nodes and health checks like every other area:
+a cell's layout is a CAD body with layers as extrusions, so it can be viewed in 3D, cut,
+measured, rendered and meshed for any physics module; a timing path, a net, a device and a
+transistor's mesh are selectable in every view at once (Phase 12g.8); results show as lenses
+(Phase 12g.9). Every option is in the option schema, editable in the app and through MCP, and
+every step of the flow is an operator an agent can run, so an agent can take a block from RTL to
+signoff through MCP with every step undoable.
+
+**A capability of its own.** Chip design is its own capability (Phase 12g.1), off unless the
+project needs it, under the "One tool, not a bundle" rules of DESIGN.md: with it off, nothing of
+it shows. Importing a process design kit, a hardware description file or a mask layout suggests
+turning it on, and never turns it on by itself (12g.4). The physics levels use the capabilities
+of the modules they run on (Phase 8e and 8b), so a materials project can use levels 1–4 without
+the chip design flow.
+
+**Precision and scale** (consistent with the precision strategy of Phase 1.9: 32-bit floats on
+the GPU by default; a step that needs more runs that step alone in 64-bit
+([IEEE 754-2019](docs/standards.md#ieee-754) binary64) on the CPU or in mixed precision, and the
+docs state which step and the test that shows the need):
+
+- 64-bit on the CPU, with GPU help only where a test shows the answer holds: the self-consistent
+  ab-initio loop and its eigensolver orthogonalisation (level 1), Green's function recursion with
+  small broadening (level 2), the device Newton solve, whose carrier densities span more than 20
+  orders of magnitude (level 4), compact-model extraction (level 5), circuit Newton and stiff
+  time integration (level 6), and kinetic Monte Carlo's sums of rates and clock.
+- 32-bit on the GPU, with deviation storage, compensated sums and double-float reductions where
+  Phase 1.9 lists them: molecular-dynamics forces (positions stored relative to their cell),
+  continuum process steps, lithography images, placement, extraction field solves, and the
+  chip-level EM, heat and stress modules.
+- Exact integers: layout coordinates (64-bit database units) and logic simulation and timing
+  time stamps (64-bit integer femtoseconds), so results are deterministic and order-independent.
+- Scale: placement, routing, logic simulation, design-rule checks and extraction run hierarchically
+  and stream large layouts out of core (Phase 9b item 2); large runs use several GPUs and machines
+  (Phase 9).
+
+**Validation** (each case in `tests/validation/ic/` with its tolerance, never loosened; V&V per
+[ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)):
+
+| Level | Case | Reference | Tolerance |
+| --- | --- | --- | --- |
+| 1 | Equation-of-state curves of elemental crystals for a given functional and pseudopotential | published all-electron reference ([Lejaeghere et al. 2016](docs/standards.md#dft)) | Δ gauge ≤ 1 meV per atom |
+| 1 | Silicon lattice constant | CODATA 2022 silicon lattice parameter ([CODATA 2022](docs/standards.md#stefan-boltzmann)) | within 1.5 % with semilocal functionals |
+| 1 | Silicon indirect band gap at 0 K | measured 1.170 eV ([Bludau et al. 1974](docs/standards.md#silicon-gap)) | within 0.1 eV with a hybrid functional; the known underestimate of semilocal functionals is reported, not passed |
+| 2 | Silicon bands from the published sp3s\* parameters | [Vogl et al. 1983](docs/standards.md#tight-binding) | band energies at Γ, X and L within 0.01 eV |
+| 2 | Ballistic conductance of a perfect wire | 2e²/h per mode (Landauer, [Datta 2005](docs/standards.md#negf)); measured steps of [van Wees et al. 1988](docs/standards.md#negf) | 10⁻⁶ relative |
+| 2, 4 | Ballistic limit of a MOSFET | [Natori 1994](docs/standards.md#ballistic-mosfet), [Lundstrom 1997](docs/standards.md#ballistic-mosfet) | drain current within 2 % for the same device parameters |
+| 3 | Molecular-dynamics silicon (Stillinger–Weber) | published lattice constant and cohesive energy of the potential | within 0.1 % |
+| 3 | Kinetic Monte Carlo surface diffusion | analytic random-walk diffusion coefficient | within 3 standard errors of the run |
+| 3 | Thermal oxide thickness over time | Deal–Grove analytic solution | within 0.5 % |
+| 3 | Constant-source and limited-source dopant diffusion | analytic erfc and Gaussian profiles | within 0.5 % |
+| 4 | Ideal diode current, MOS capacitor C–V, long-channel MOSFET I–V | analytic results of [Sze, Li and Ng 2021](docs/standards.md#semiconductor-devices) | 1 % (diode, C–V), 2 % (charge-sheet MOSFET) |
+| 4 | Short-channel devices | the device sets of the IRDS More Moore tables ([IRDS 2024](docs/standards.md#irds)), drift–diffusion compared with level 2 | within 10 % of each other in the regimes both are valid; outside them the difference is reported |
+| 5 | Compact-model extraction | the level 4 data it was fitted to; the published compact-model quality tests (symmetry and continuity) | RMS drain-current error ≤ 1 %; quality tests pass |
+| 6 and test | Logic simulation and test-pattern fault coverage | published benchmark circuits (Brglez and Fujiwara 1985) | outputs exact; fault coverage equal to published values for the same fault list |
+| 7 | Coherent and partially coherent image of lines and spaces | analytic Fourier-optics and Hopkins results | intensity within 0.5 % |
+| 7 | IR drop on a uniform power grid; electromigration lifetime scaling | analytic grid solution; Black's equation with known parameters | 0.5 %; exponent and activation energy recovered within 1 % |
+| 7 | GDSII and OASIS round trip | the written file read back | geometry identical |
+
+**Cross-domain integration test** (planned name `integration.chip_to_enclosure`): a small block
+taken through MCP from RTL to layout with a test process kit; its extracted power map heats the
+die in its package on the Phase C5 board inside a Phase C3 enclosure (Phase 2); the junction
+temperatures come back to timing, a requirement on maximum temperature fails, an agent changes the
+floorplan, and the requirement passes; the chip renders in 3D with the temperature lens; Chip
+design off leaves no trace (Phase 12g.2) and on again gives the chip back unchanged.
+
+**Quantum computers (optional, later).** For some level 1 calculations (strongly correlated
+electrons, accurate molecular energies) a quantum computer may one day beat classical methods, as
+proposed by [Feynman 1982](docs/standards.md#quantum-simulation). HEM plans it as an optional
+backend for those calculations only, never needed for anything else, with the Phase 8e state-vector
+simulator as the local stand-in for development and testing. A real quantum computer is reached
+through a network service, so this backend belongs to Phase 15, "Networked and account features
+(last)", not to this phase.
+
+Order of work: the flow from RTL through signoff and mask data on imported process kits first
+(levels 5–7, on the Phase C4 simulator and the existing EM, heat and stress modules); then device
+TCAD (level 4) with Phase 8b; then the process (level 3) and atomistic levels (1 and 2) with Phase
+8e. Requirement IDs go into [docs/requirements.md](docs/requirements.md) with their tests when each
+part is built.
 
 ### Phase C6—3D content: polygon modelling and procedural geometry
 
@@ -1656,9 +1898,10 @@ everything else.
 ### Later packs (listed so nothing is forgotten)
 
 Architecture/BIM (walls, floors, roofs, stairs, IFC exchange), enclosure and plastic-part design
-helpers, IC/chip layout (DRC/LVS), FPGA synthesis flows, firmware/embedded co-simulation with
+helpers, FPGA synthesis flows, firmware/embedded co-simulation with
 the circuit simulator, product rendering configurators, game-ready export (LODs, lightmaps,
-collision meshes), VR/AR review. (Cable and harness design moved to Phase C5b.)
+collision meshes), VR/AR review. (Cable and harness design moved to Phase C5b, and chip layout
+with the whole integrated-circuit flow to Phase C5d.)
 
 ### MCP for the whole suite (no rate limits)
 
@@ -1786,7 +2029,7 @@ Parallel tracks (the user's choice is to keep Part C a parallel track; track B s
 | --- | --- |
 | suite track A | C6–C9: polygon modelling, sculpting, UVs/texturing/materials, rendering |
 | suite track B | C1–C3: CAD kernel, sketcher, parametric parts, assemblies, drawings, CAM/3D printing; started 2026-12-19 with the rest of C0 and C1 ([docs/suite/cad.md](docs/suite/cad.md)) |
-| suite track C | C4–C5: schematics, circuit simulation, PCB layout and verification with HEM's EM/thermal solvers |
+| suite track C | C4–C5: schematics, circuit simulation, PCB layout and verification with HEM's EM/thermal solvers; then C5b and C5c; then C5d integrated circuits (RTL to signoff and mask data first, on the C4 simulator and the existing EM, heat and stress modules; device, process and atomistic levels as Phases 8b and 8e arrive). All of C5d is local except its optional quantum-computer backend, which is in "Networked and account features (last)" below |
 | suite track D | C10–C14: rigging/animation, VFX simulation, compositing/2D/tracking, assets, collaboration |
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
@@ -1813,7 +2056,9 @@ Built last, in this order of need:
 - PLM, ERP and issue-tracker connectors;
 - access from a browser, phones and tablets;
 - live supply-chain data (price, stock, lifecycle) for components;
-- online asset libraries (Phase C13).
+- online asset libraries (Phase C13);
+- the optional quantum-computer backend for selected quantum-chemistry and materials
+  calculations (Phase C5d), which reaches a quantum computer through a network service.
 
 These are the networked items of Phase C14 and of the sharing and access phase after it; they
 belong here, not to the release of their phase. The local data model is built so they can be

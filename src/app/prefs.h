@@ -70,6 +70,7 @@ typedef struct HemPrefs {
     int show_start;               /* open the start screen at launch */
     int screen_reader;        /* hand the interface to screen readers (on unless switched off) */
     unsigned folded;          /* panel sections folded closed: bit per HemFold (app.h) */
+    int grid3d;               /* the 3D view's ground grid (View > Ground grid) */
     int scroll_zoom;          /* trackpad scrolling zooms the view (as a wheel does) instead of
                                  panning the slice and orbiting the 3D view */
     int ui_size;              /* interface size, percent of the display's own scale
