@@ -6,6 +6,7 @@
 
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int prefs_file(char *out, size_t size) {
@@ -147,11 +148,25 @@ void hem_prefs_load(HemPrefs *p) {
             /* name,left_w,right_w,log_h,split_left,split_right,left,right,log,side_tab,view */
             const char *v = line + 12;
             const char *comma = strchr(v, ',');
-            float lv[5];
-            int k[5];
-            if (comma && comma > v && (size_t)(comma - v) < HEM_LAYOUT_NAME &&
-                sscanf(comma + 1, "%f,%f,%f,%f,%f,%d,%d,%d,%d,%d", &lv[0], &lv[1], &lv[2], &lv[3],
-                       &lv[4], &k[0], &k[1], &k[2], &k[3], &k[4]) == 10 &&
+            float lv[5] = {0};
+            int k[5] = {0};
+            int got = 0; /* the ten numbers, each checked (no sscanf: CERT ERR34-C) */
+            const char *q = comma ? comma + 1 : NULL;
+            for (int f = 0; q && f < 10; ++f) {
+                char *end = NULL;
+                const double d = strtod(q, &end);
+                if (end == q || (*end != ',' && f < 9) || !(d > -1e6 && d < 1e6)) {
+                    break;
+                }
+                if (f < 5) {
+                    lv[f] = (float)d;
+                } else {
+                    k[f - 5] = (int)d;
+                }
+                ++got;
+                q = *end == ',' ? end + 1 : end;
+            }
+            if (comma && comma > v && (size_t)(comma - v) < HEM_LAYOUT_NAME && got == 10 &&
                 k[0] >= 0 && k[0] <= 2 && k[1] >= 0 && k[1] <= 2 && k[2] >= 0 && k[2] <= 2 &&
                 k[3] >= 0 && k[3] <= 1 && k[4] >= 0 && k[4] < 8) {
                 int at = p->n_layouts++;
