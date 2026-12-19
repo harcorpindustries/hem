@@ -165,7 +165,7 @@ def present(t, cap):
     found = []
     for n in walk(t):
         nm = n.get("name", "")
-        if nm in s.get("tabs", []) and n.get("role") in ("radio", "tab", "button"):
+        if nm in s.get("tabs", []) and n.get("role") in ("radio button", "tab", "button"):
             found.append(nm)
         for w in s.get("rows", []):
             if w in nm or nm.startswith(w):
@@ -236,7 +236,8 @@ try:
             check(not left, "%s off: nothing of it in the UI tree (left: %s)" % (cap, left))
             if "search" in s:
                 rows = [r for r in search(s["search"]) if any(
-                    r.get("path", "").endswith(x) for x in s.get("tabs", []))]
+                    r.get("path", "").endswith(x) for x in s.get("tabs", [])) and
+                    not r.get("path", "").startswith("File")]  # not File > Capabilities
                 check(rows and all(r.get("capability_off") == cap for r in rows),
                       "%s off: its views are in no menu, only in the search, marked off" % cap)
             check(set_cap(cap, True), "%s: turned on again" % cap)
@@ -297,15 +298,15 @@ try:
             return call("app_ui_act", {"id": n["id"], "action": action})
 
         t = tree()
-        tab = node(t, lambda n: n.get("name") == "Tools" and n.get("role") in ("radio", "tab"))
+        tab = node(t, lambda n: n.get("name") == "Tools" and n.get("role") in ("radio button", "tab"))
         check(tab is not None, "the left panel has a Tools tab")
-        proj = node(t, lambda n: n.get("name") == "Project" and n.get("role") in ("radio", "tab"))
+        proj = node(t, lambda n: n.get("name") == "Project" and n.get("role") in ("radio button", "tab"))
         check(proj is not None, "and a Project tab")
         check(node(t, lambda n: n.get("name") in ("Library", "Tasks")) is None,
               "no Library or Tasks tab while they have nothing to show")
         sc = call("scene_get", {"scene": "app"})[1].get("json", {})
         obj = (sc.get("objects") or [{}])[0].get("name", "")
-        row = node(t, lambda n: n.get("role") == "treeitem" and n.get("name", "").startswith(obj))
+        row = node(t, lambda n: n.get("role") == "tree item" and n.get("name", "").startswith(obj))
         check(bool(obj) and row is not None, "the object %s is in the Project tab" % obj)
         if row:
             act(row)
