@@ -145,7 +145,7 @@ static const char k_hub[] =
     "6000}}],"
     "\"objects\":[{\"name\":\"blk\",\"type\":\"box\",\"material\":\"al\",\"min\":[0.012,0.012,"
     "0.012],\"max\":[0.028,0.028,0.028]}],"
-    "\"sources\":[{\"name\":\"s\",\"type\":\"dipole\",\"component\":\"ez\",\"position\":[0.006,"
+    "\"sources\":[{\"name\":\"s\",\"type\":\"current\",\"component\":\"Ez\",\"position\":[0.006,"
     "0.02,0.02],\"waveform\":{\"type\":\"sine\",\"f0\":1e9,\"amplitude\":1}}],"
     "\"environment\":{\"gravity\":{\"model\":\"uniform\",\"vector\":[0,0,-9.8]},\"ambient\":{"
     "\"pressure\":101325,\"temperature\":293.15}},"
@@ -258,13 +258,13 @@ static void test_other_kinds(void) {
 /* A quantity the module has no port for is refused with the usual message. */
 static void test_refusals(void) {
     char json[sizeof k_particles + 64];
-    snprintf(json, sizeof json, "%s", k_particles);
-    char *at = strstr(json, "p.heat_source_density");
+    const char *at = strstr(k_particles, "p.heat_source_density");
     CHECK(at != NULL);
     if (!at) {
         return;
     }
-    memcpy(at, "p.temperature        ", strlen("p.heat_source_density"));
+    snprintf(json, sizeof json, "%.*sp.temperature%s", (int)(at - k_particles), k_particles,
+             at + strlen("p.heat_source_density"));
     char err[1024] = "";
     HemScene s;
     CHECK(hem_scene_parse_json(json, &s, err, sizeof err) == 0);

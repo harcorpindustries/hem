@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the quantities and every module kind's ports.
 - The time-harmonic electromagnetic module also publishes the RMS electric field `e_rms` (V/m)
   and the RMS loss current density `j_rms` (A/m²), checked against the transfer-matrix
-  standing wave in front of a lossy slab within 3 %.
+  standing wave in front of a lossy slab within 3 % of the incident field.
 - 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
   the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
   +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each

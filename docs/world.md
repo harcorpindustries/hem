@@ -120,8 +120,11 @@ Notes:
   cell; `em.j_rms` is `σ_eff e_rms` with the effective conductivity `σ + ω ε0 ε''` of the
   material at the cell's centre, the current that dissipates the loss. The microwave-slab test
   (`unit.heat_em`) checks `e_rms` in front of a lossy slab against the standing wave of the
-  transfer-matrix solution within 3 %, and the sum of `j_rms² / σ` over the slab against the
-  absorbed power within 3 %.
+  transfer-matrix solution within 3 % of the incident RMS field (with the reflection plane fitted
+  within one cell of the slab's face, where the staircased face sits), and, in every cell inside the
+  slab away from its faces, `Σ j_rms² / σ` against the loss density within 1e-5 (the two are
+  the same sum there; at the faces the loss goes only to the lossy cells, as the loss density
+  has always done).
 - The magnetic field and the instantaneous fields of transient electromagnetics have names in
   the catalogue already; no world module publishes them yet (the time-harmonic module averages
   `E²` only).
