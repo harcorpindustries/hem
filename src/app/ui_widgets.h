@@ -69,6 +69,13 @@ void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned 
 
 int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *tooltip,
                    float scale);
+/** A slider over the whole cells lo..hi (the slice's position): a press anywhere on it takes
+ *  the knob there, and while dragged the knob follows the pointer exactly, the value the cell
+ *  nearest to it (rounded, not truncated), so it never trails the pointer by a cell; let go,
+ *  the knob settles on that cell. Drawn as Nuklear's slider is styled (ui_theme.c). `*active`
+ *  (may be NULL) says whether it is being dragged. Returns 1 when the value changed. */
+int hem_ui_slider_cells(struct nk_context *ctx, const char *id, int *v, int lo, int hi, int *active,
+                        float scale);
 /** An icon button at `r` for a toolbar on glass (the 3D view's navigation column): `name` is
  *  its accessible name, `tooltip` what the pointer shows (NULL: the name); `toggled` -1 for a
  *  plain button, else its on (1) or off (0) state, drawn as the primary fill and told to screen

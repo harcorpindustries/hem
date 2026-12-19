@@ -820,6 +820,61 @@ int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const
     return (hover && hem_ui_clicked(ctx, r)) || keyed || pressed;
 }
 
+int hem_ui_slider_cells(struct nk_context *ctx, const char *id, int *v, int lo, int hi, int *active,
+                        float scale) {
+    static unsigned drag_key; /* the slider being dragged (window and id), 0 none */
+    struct nk_rect b;
+    if (active) {
+        *active = 0;
+    }
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID || hi < lo) {
+        return 0;
+    }
+    unsigned key = hash_str(2166136261u, id);
+    if (ctx->current) {
+        key = hash_str(key, ctx->current->name_string);
+    }
+    key = key ? key : 1u;
+    const struct nk_style_slider *st = &ctx->style.slider;
+    const struct nk_input *in = &ctx->input;
+    const float cur = st->cursor_size.x;
+    const float travel = b.w - cur > 1.0f ? b.w - cur : 1.0f;
+    const int down = nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
+    if (drag_key == 0u && down && nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, b, 1)) {
+        drag_key = key; /* a press on the track or the knob */
+    }
+    if (drag_key == key && !down) {
+        drag_key = 0u;
+    }
+    const int dragging = drag_key == key;
+    const int old = *v;
+    float t;
+    if (dragging) {
+        t = (in->mouse.pos.x - b.x - 0.5f * cur) / travel;
+        t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+        const int n = (int)lroundf((float)lo + t * (float)(hi - lo));
+        *v = n < lo ? lo : (n > hi ? hi : n);
+    } else {
+        t = hi > lo ? (float)(*v - lo) / (float)(hi - lo) : 0.0f;
+    }
+    if (active) {
+        *active = dragging;
+    }
+    /* the track, filled to the knob, and the knob, as nk_draw_slider draws them */
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const int hover = dragging || nk_input_is_mouse_hovering_rect(in, b);
+    const float cx = b.x + 0.5f * cur + t * travel, cy = b.y + 0.5f * b.h;
+    const float bh = st->bar_height;
+    nk_fill_rect(cv, nk_rect(b.x, cy - 0.5f * bh, b.w, bh), st->rounding,
+                 hover ? st->bar_hover : st->bar_normal);
+    nk_fill_rect(cv, nk_rect(b.x, cy - 0.5f * bh, cx - b.x, bh), st->rounding, st->bar_filled);
+    const struct nk_style_item *ki =
+        dragging ? &st->cursor_active : (hover ? &st->cursor_hover : &st->cursor_normal);
+    hem_vec_fill_circle(cv, nk_rect(cx - 0.5f * cur, cy - 0.5f * cur, cur, cur), ki->data.color);
+    (void)scale;
+    return *v != old;
+}
+
 int hem_ui_nav_button(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *name,
                       const char *tooltip, int toggled, int on, float scale) {
     const struct nk_input *in = &ctx->input;

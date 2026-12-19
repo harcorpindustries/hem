@@ -355,7 +355,10 @@ instead of stretching them, with its `contentsScale` kept equal to the window's 
 scale so frames show at their real size on Retina displays, and presents in step with the
 window's edge during a live resize (DESIGN.md "Resizing a window").
 `hem_glfw_surface_scales` reads both scales back for `--layout-out`, so the HiDPI checks
-(docs/testing.md "HiDPI displays") can compare them. A menu held open, a window
+(docs/testing.md "HiDPI displays") can compare them. Full screen on macOS is the window's
+own (`hem_glfw_toggle_native_fullscreen`, `toggleFullScreen:`; `hem_glfw_native_fullscreen`
+reads the state back each frame), never a monitor video mode: a mode switch reconfigures
+the displays and stalled the app for seconds (DESIGN.md, "Layout"). A menu held open, a window
 moved or an open or save panel also runs the system's own loop: a timer that loop runs too
 (`src/platform/modal_tick.c`: a CFRunLoop timer in the common modes on macOS, a window timer
 on Windows) steps the solver and draws the frame while the frame loop is held, so a run never
