@@ -257,7 +257,7 @@ double pt_terminal_velocity(PtDrag drag, double rho_p, double d, double rho_f, d
     return a < 0.0 ? -v : v;
 }
 
-/* ------------------------------------------------------------------ push
+/* ------------------------------------------------------------------ push */
 
 /* The walls on axis a: 0 kept, 1 removed. */
 static int walls(const PtStep *st, int a, float *x, float *v) {
