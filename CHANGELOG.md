@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- The FDTD solver packs its per-node material indices on the GPU with only as many bits as
+  the scene's coefficient entries need (1, 2, 5 or 8 bits per index; 8 to 1 nodes per 32-bit
+  word), so a scene with up to four entries takes 26 bytes per node for E, H and the indices
+  instead of 32 (19 % less), and up to 32 entries 28 bytes. Results are bit-identical: every
+  kernel, the field energy, the slice view and the timeline recording unpack the same indices,
+  and checkpoints, `.hem` projects and recordings keep their formats (`gpu.mat_pack`,
+  `unit.mat_pack`; every `bench_workloads` and `bench_gpu` digest unchanged). On an Apple M3 Pro
+  `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
+  cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
+  (docs/numerics.md "Material indices on the GPU").
+
 ### Fixed
 
 - Focus on the working area: leaving it always shows the panels again. In 1.12.0, anything

@@ -10,7 +10,7 @@
 typedef struct RecordParams {
     uint32_t nx, ny, nz, n;
     uint32_t axis, index, w, h;
-    uint32_t h_off, with_mat, pad0, pad1;
+    uint32_t h_off, with_mat, mat_fmt, pad1; /* mat_fmt: bits | log2 << 8 */
 } RecordParams;
 
 #define ALIGN  256u
@@ -173,6 +173,7 @@ void hem_timeline_capture(HemTimeline *t, HemSim *sim, int axis, int index) {
     p.h = t->h;
     p.h_off = t->h_off;
     p.with_mat = t->count == 0 ? 1u : 0u;
+    p.mat_fmt = sim->solver.mat.bits | sim->solver.mat.log2 << 8;
     wgpuQueueWriteBuffer(t->gpu->queue, t->params, 0, &p, sizeof p);
 
     WGPUBindGroupLayout bl = wgpuComputePipelineGetBindGroupLayout(t->pipe, 0);
