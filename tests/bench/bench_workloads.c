@@ -323,6 +323,7 @@ static int run_photons_once(const Workload *wl, HemScene *scene, long n6, long n
     HemSolverInfo in;
     hem_solver_get_info(sv, &in);
     HemDetectorInfo di;
+    memset(&di, 0, sizeof di);
     const size_t plane = (size_t)in.nodes[0] * (size_t)in.nodes[1];
     const long steps = in.steps > 10 ? in.steps : 11;
     float *slice = (float *)malloc(plane * sizeof(float));
