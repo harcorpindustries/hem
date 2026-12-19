@@ -61,8 +61,14 @@ typedef struct HemWindow {
     int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
     double glass_last;  /* when its last frame was drawn (glfwGetTime), for the tint's easing */
     double scale_changed_at; /* when its scale last changed (glfwGetTime): fonts wait */
-    int more3d_open;         /* the 3D toolbar's overflow menu is open */
-    HemRect r_toolbar;       /* the view's toolbar as drawn (clipped to the view), or empty */
+    int vol_menu_open;       /* the 3D view's Volume popover is open */
+    HemRect r_toolbar;       /* the 3D view's navigation column as drawn, or empty */
+    HemRect r_gizmo;         /* the 3D view's navigation gizmo as drawn, or empty */
+    int gizmo_drag;          /* a press on the gizmo: dragging it orbits */
+    int gizmo_press;         /* the end (view 0..5) the press was on, or -1 */
+    double gizmo_travel;     /* how far the pointer moved since (framebuffer px) */
+    int gizmo_ring;          /* the end (view 0..5) the keyboard ring was on last frame, or -1 */
+    float gizmo_x[6], gizmo_y[6]; /* each end's centre as drawn, by view (tests) */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;
@@ -79,6 +85,8 @@ typedef struct HemWindow {
     int mouse_fake; /* a scripted pointer (tests): fake_x, fake_y in window coords */
     double fake_x, fake_y;
     HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
+    HemRect r_slice_slider;               /* the Display section's Slice slider, as drawn (tests) */
+    int slice_dragging;                   /* that slider is being dragged */
     HemRect r_focus_btn; /* the focus button beside the view tabs, as drawn (tests) */
     HemRect r_plot;      /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
@@ -696,6 +704,14 @@ void hem_results_view(App *app);
 void hem_app_default_view(App *app);
 /** Next volume display in the 3D view (off, cloud, isosurface, both); saved in the prefs. */
 void hem_app_cycle_volume(App *app);
+/** The 3D view's projection: 1 orthographic, 0 perspective (View menu, Alt+5, the column). */
+void hem_app_set_projection(App *app, int ortho);
+/** Frame the 3D view on everything (selected 0) or on the selection (1; a notice when nothing
+ *  is selected); shows the 3D view. */
+void hem_app_frame3d(App *app, int selected);
+/** Look from axis view 0..5 (+x, -x, +y, -y, +z, -z) in the 3D view, which it shows; from the
+ *  other side when already there. */
+void hem_app_look_from(App *app, int view);
 /** Load a scene file (same as Open). */
 void hem_app_load(App *app, const char *path);
 /** Start screen (src/app/start.c): open it, and build it for this frame. */

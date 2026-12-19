@@ -217,13 +217,16 @@ static size_t compare(const float *a, const float *b, size_t n, double *worst) {
 
 /* The solver's update_h / update_e swapped for the same WGSL compiled without bounds checks. */
 static int use_trusted(HemFdtdGpu *g) {
+    /* the material indices in the solver's layout (mat_pack.c) */
+    char *mat = g->mat.bits != 8u ? hem_fdtd_mat_variant(hem_embed_fdtd_wgsl, g->mat) : NULL;
     WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    wgsl.code = hem_sv(hem_embed_fdtd_wgsl);
+    wgsl.code = hem_sv(mat ? mat : hem_embed_fdtd_wgsl);
     WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     md.nextInChain = &wgsl.chain;
     md.label = hem_sv("fdtd-trusted");
     WGPUShaderModule mod =
         wgpuDeviceCreateShaderModuleTrusted(g->gpu->device, &md, WGPUShaderRuntimeChecks_None);
+    free(mat);
     if (!mod) {
         return -1;
     }

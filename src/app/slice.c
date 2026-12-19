@@ -19,6 +19,7 @@ typedef struct SliceParams {
     uint32_t pml_z;
     float log_db;
     uint32_t nsrc, excl;
+    uint32_t mat_fmt, pad[3]; /* the solver's material layout: bits | log2 << 8 */
     uint32_t src[8];
 } SliceParams;
 
@@ -333,6 +334,7 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     p.log_db = st->log_scale ? st->log_db : 0.0f;
     /* sources near the plane are excluded from auto range: their own cell dominates */
     p.excl = 6;
+    p.mat_fmt = sim->solver.mat.bits | sim->solver.mat.log2 << 8;
     {
         int ua = st->axis == 0 ? 1 : 0, va = st->axis == 2 ? 1 : 2;
         for (int i = 0; i < sim->scene.n_sources && p.nsrc < 4; ++i) {
@@ -367,6 +369,7 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
             p.pml_x = g->pml_lo[ua] | (g->pml_hi[ua] << 16);
             p.pml_y = g->pml_lo[va] | (g->pml_hi[va] << 16);
             p.pml_z = 0;
+            p.mat_fmt = 8u; /* the recording holds the plane's unpacked indices */
             bind = rec;
         }
     }
