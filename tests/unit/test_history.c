@@ -368,6 +368,7 @@ static void test_project_chunk(void) {
     hem_project_free(&q);
     hem_file_close(f);
     free(data);
+    data = NULL;
     /* a partial save keeps the newest steps that fit */
     cJSON *part = hem_history_save(&h, 600);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(part, "steps")) < hem_doc_history_count(h.steps));
@@ -391,6 +392,7 @@ static void test_project_chunk(void) {
     hem_project_free(&q);
     hem_file_close(f);
     free(data);
+    data = NULL;
     /* a history chunk that is not one is left out with a warning */
     p.history = cJSON_Parse("{\"version\":9}");
     w = hem_project_begin_memory(&p, err, sizeof err);
@@ -401,6 +403,7 @@ static void test_project_chunk(void) {
     hem_project_free(&q);
     hem_file_close(f);
     free(data);
+    data = NULL;
     hem_project_free(&p);
     hem_history_free(&h);
     hem_scene_free(&s);
