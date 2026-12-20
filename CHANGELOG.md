@@ -127,6 +127,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
   orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
   Orthographic, Frame selected and Ground grid have them too.
+- Implicit geometry, first part (PLAN.md Phase C1.8, docs/suite/cad.md): signed distance
+  fields in `src/cad/sdf.c`: spheres, boxes, cylinders, tori, closed sketch profiles (with
+  holes) extruded or revolved, and sharp or smooth union, intersection and subtraction, with
+  each simulation cell's volume fraction for filling grids. Tested against closed forms and
+  analytic volumes (`unit.cad_sdf`), timed by `bench.cad`.
 - [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
   `show_slice`, and the state has `view.camera`.
 - Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
@@ -355,6 +360,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `prefs.txt` keeps the panels' states from before the mode, and leaving the mode opens the
   panels when every one was hidden (which also mends a `prefs.txt` already written so).
   Opening a project while in the mode now takes the project's panels as they are saved.
+- `gui.live_resize` failed on a Mac whose test window was covered by other windows ("no frame
+  reached the screen"). It was not a resize bug: macOS refuses the drawables of a window it
+  cannot see, so a covered window presented nothing and the test had nothing to check (on CI
+  and on an uncovered 120 Hz Retina display it passes). The resize run's window now floats
+  above others, as the frame profile's does; with an opaque window over the screen it
+  presents 61 frames, where before it presented none. The layout file (`--layout-out`) says
+  whether the window floats, and the test checks it; a failure says how many drawables were
+  refused.
 - Cmd/Ctrl shortcuts (Cmd/Ctrl+Shift+F, Cmd/Ctrl+K, ...), the function keys (F1, Shift+F10,
   F11) and the Menu key did nothing while the pointer rested over a panel, the view or a
   button (on macOS too: the system menu bar hands its shortcuts to the same handler), so
@@ -392,6 +405,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - docs/scene-format.md and docs/hem-format.md have a "Security" section: no executable
   content, digests give integrity but not authenticity (projects are not signed or
   encrypted), the mesh-path rule, and what a shared project carries.
+- Developer verification after [NISTIR 8397 (2021)](docs/standards.md#nistir-8397):
+  docs/secure-development.md maps each of its eleven techniques to the workflows and tests
+  that do it. Its two real gaps are closed: a written threat model (docs/threat-model.md:
+  assets, trust boundaries for the file parsers, the MCP server, the agent link, document
+  paths and the build, threats and mitigations with their code and tests, and the plan for
+  plug-ins), and a committed-secrets scan in CI (`tools/check_secrets.py`, the `secrets` job:
+  private keys, fixed-shape tokens, passwords in URLs and random-looking values assigned to
+  secret-like names, over every tracked file on every change and over the history on pushes
+  to `main`). It found no secret in the tree or the history.
+- docs/ai-risk.md maps the MCP server and the app's agent link to the NIST AI Risk Management
+  Framework ([NIST AI 100-1 (AI RMF 1.0)](docs/standards.md#ai-rmf)) and its Generative AI
+  Profile ([NIST AI 600-1 (2024)](docs/standards.md#genai-profile)): what agents can change,
+  capability gates, limits, locking, undo, the log, confirmations, and the gaps (no read-only
+  mode, no persistent audit record, overwrites not confirmed by HEM itself). HEM trains no
+  model, so [NIST SP 800-218A (2024)](docs/standards.md#ssdf-ai) does not apply.
 
 ## [1.12.0] - 2026-12-19
 
