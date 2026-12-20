@@ -1485,14 +1485,15 @@ The **Tools** tab:
    described by its one line (WCAG 2.2 2.1.1, 4.1.2), at least 24 px high (2.5.8); Tab
    reaches the tabs, then the sections in reading order (2.4.3).
 
-   As built (`src/app/tools_tab.c`, `hem_tools_tab` in `src/app/panels.c`): the tab row
-   (Project · Tools, a segmented control named "Side panel") replaces the Scene panel's title,
-   with the collapse button at its end; the chosen tab is kept in `prefs.txt` (`side_tab`).
+   As built (`src/app/tools_tab.c`, `hem_tools_tab` in `src/app/panels.c`): the panel's title
+   names the tab shown, with the collapse button at its end, and the tab row (Project · Tools,
+   a segmented control named "Side panel") sits under it, so Tab reaches the title's button,
+   the tabs, then the tab's content; the chosen tab is kept in `prefs.txt` (`side_tab`).
    Each tool row is 24 px plus a small line (name in text colour, one line in dim small text,
    the shortcut right-aligned in dim mono); hover fills `HOVER`. The open tool shows its
    title, its one line, the option-set editors of the inspector on its parameters (filled from
-   the selection: the object, region, material or path), an "In Favourites" switch, and
-   Cancel and OK (primary) side by side; a refusal shows in the panel as "Error: ..." in the
+   the selection: the object, region, material or path), with Cancel and OK (primary) side by
+   side under the tool's line so they stay in view, then an "In Favourites" switch; a refusal shows in the panel as "Error: ..." in the
    alert tone. An interactive tool (`HEM_OPF_MODAL`, registered with a `HemAppTool` hook)
    shows "Working in the view; Esc stops." instead of the editors.
 
