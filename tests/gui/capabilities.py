@@ -306,6 +306,11 @@ try:
               "no Library or Tasks tab while they have nothing to show")
         sc = call("scene_get", {"scene": "app"})[1].get("json", {})
         obj = (sc.get("objects") or [{}])[0].get("name", "")
+        mats = node(t, lambda n: n.get("role") == "tree_item" and
+                    n.get("name", "").startswith("Materials"))
+        if mats:  # fold the materials so the objects are in view (a row out of view has no node)
+            act(mats)
+            t = tree()
         row = node(t, lambda n: n.get("role") == "tree_item" and n.get("name", "").startswith(obj))
         check(bool(obj) and row is not None, "the object %s is in the Project tab" % obj)
         if row:
@@ -316,16 +321,16 @@ try:
         check(st.get("panels", {}).get("side_tab") == "tools", "the Tools tab is shown")
         t = tree()
         check("1 object selected" in " ".join(names(t)), "its first section: 1 object selected")
-        heat = node(t, lambda n: n.get("name") == "Heat physics" and n.get("role") == "button")
-        check(heat is not None and heat.get("description", "").startswith("Give an object"),
-              "Heat physics is a button with its one line")
+        heat = node(t, lambda n: n.get("name") == "Rename object" and n.get("role") == "button")
+        check(heat is not None and heat.get("description", "").startswith("Rename an object"),
+              "Rename object is a button with its one line")
         before = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
                             sort_keys=True)
         if heat:
             act(heat)
         st = status()
         tool = st.get("tool", {})
-        check(tool.get("op") == "heat.setup", "picking it opens its settings (%s)" % tool)
+        check(tool.get("op") == "entity.rename", "picking it opens its settings (%s)" % tool)
         check(tool.get("params", {}).get("entity") == obj, "filled from the selection")
         check(st.get("sheet") == 0, "no sheet over the view")
         t = tree()
@@ -341,7 +346,7 @@ try:
         check(before == after, "Cancel leaves the document unchanged")
         undo0 = st.get("can_undo")
         if heat:
-            act(node(tree(), lambda n: n.get("name") == "Heat physics" and
+            act(node(tree(), lambda n: n.get("name") == "Rename object" and
                      n.get("role") == "button"))
             ok = node(tree(), lambda n: n.get("name") == "OK" and n.get("role") == "button")
             if ok:
