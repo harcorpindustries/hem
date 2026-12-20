@@ -260,7 +260,8 @@ try:
         res, _, _ = call("app_control", {"action": "layout", "capabilities_page": True})
         check(status().get("panels", {}).get("capabilities_page") is True, "the page is open")
         t = tree()
-        for title in ("Modelling", "Electromagnetics", "Heat", "Fluids", "World", "Generate"):
+        # (the Further group sits lower on the page: a row out of view has no node)
+        for title in ("Modelling", "Electronics", "Electromagnetics", "Heat", "Fluids"):
             sw = node(t, lambda n, x=title: n.get("name") == x and n.get("role") == "switch")
             check(sw is not None, "a switch for %s" % title)
         sw = node(t, lambda n: n.get("name") == "Acoustics" and n.get("role") == "switch")
