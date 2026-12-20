@@ -1319,12 +1319,30 @@ static int in_sketch_or_none(const HemSelection *sel, const cJSON *doc) {
            !strchr(sel->paths[0] + 9, '/');
 }
 
+/* Without the document, a selection is judged by its paths alone (doc/tools.h): all of them
+ * entities of a sketch. */
+static int all_entities(const HemSelection *sel) {
+    char sk[128], ent[128];
+    for (int i = 0; sel && i < sel->count; ++i) {
+        if (!entity_path(sel->paths[i], sk, sizeof sk, ent, sizeof ent)) {
+            return 0;
+        }
+    }
+    return sel && sel->count > 0;
+}
+
 static int entities_picked(const HemSelection *sel, const cJSON *doc) {
+    if (!doc) {
+        return all_entities(sel);
+    }
     HemSkPick k;
     return hem_sketch_pick(sel, doc, &k, NULL, 0) > 0;
 }
 
 static int constraint_accepts_any(const HemSelection *sel, const cJSON *doc) {
+    if (!doc) {
+        return all_entities(sel);
+    }
     HemSkPick k;
     if (hem_sketch_pick(sel, doc, &k, NULL, 0) <= 0) {
         return 0;
@@ -1341,7 +1359,9 @@ static int selected_under(const HemSelection *sel, const char *pre) {
     if (!sel || sel->count != 1) {
         return 0;
     }
-    return strncmp(sel->paths[0], pre, strlen(pre)) == 0;
+    const size_t n = strlen(pre);
+    /* the item itself ("sketches/S1"), not what is inside it */
+    return strncmp(sel->paths[0], pre, n) == 0 && !strchr(sel->paths[0] + n, '/');
 }
 
 static int constraint_selected(const HemSelection *sel, const cJSON *doc) {
@@ -1351,6 +1371,9 @@ static int constraint_selected(const HemSelection *sel, const cJSON *doc) {
 }
 
 static int point_selected(const HemSelection *sel, const cJSON *doc) {
+    if (!doc) {
+        return all_entities(sel) && sel->count == 1;
+    }
     HemSkPick k;
     return hem_sketch_pick(sel, doc, &k, NULL, 0) == 1 && k.points == 1;
 }
@@ -1362,7 +1385,8 @@ static int variable_selected(const HemSelection *sel, const cJSON *doc) {
 
 static int variable_or_none(const HemSelection *sel, const cJSON *doc) {
     (void)doc;
-    return !sel || sel->count == 0 || selected_under(sel, "variables");
+    return !sel || sel->count == 0 || selected_under(sel, "variables") ||
+           selected_under(sel, "variables/");
 }
 
 static int datum_selected(const HemSelection *sel, const cJSON *doc) {
@@ -1372,7 +1396,8 @@ static int datum_selected(const HemSelection *sel, const cJSON *doc) {
 
 static int datum_or_none(const HemSelection *sel, const cJSON *doc) {
     (void)doc;
-    return !sel || sel->count == 0 || selected_under(sel, "datums");
+    return !sel || sel->count == 0 || selected_under(sel, "datums") ||
+           selected_under(sel, "datums/");
 }
 
 static int sketch_selected(const HemSelection *sel, const cJSON *doc) {

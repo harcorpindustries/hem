@@ -163,6 +163,11 @@ static void test_context(void) {
             {"frame", "frames/f"},
             {"species", "species/e"},
             {"particle_source", "particle_sources/g"},
+            {"sketch.entity", "sketches/S1/entities/L1"},
+            {"sketch.constraint", "sketches/S1/constraints/K1"},
+            {"sketch", "sketches/S1"},
+            {"datum", "datums/D1"},
+            {"variable", "variables/w"},
         };
         /* a new kind needs a sample here, so every kind is checked */
         CHECK((int)(sizeof sample / sizeof sample[0]) == hem_selection_kind_count());
