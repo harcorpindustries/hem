@@ -262,6 +262,7 @@ static void add_breakdown(cJSON *data, const McpPartHist *ph) {
             t[n++] = row[MCP_PH_TIME];
         }
         HemBreakdown b;
+        memset(&b, 0, sizeof b);
         if (hem_breakdown_analyse(t, y, n, &b) != 0 || b.samples == 0) {
             continue;
         }

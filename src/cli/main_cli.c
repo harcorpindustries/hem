@@ -399,6 +399,7 @@ static void particle_breakdown(const ParticleOut *po) {
             t[n++] = row[0];
         }
         HemBreakdown b;
+        memset(&b, 0, sizeof b);
         if (hem_breakdown_analyse(t, y, (int)n, &b) == 0 && b.samples > 0) {
             printf("breakdown: %s %s, growth rate %.4g /s", names[k], verdicts[b.verdict & 3],
                    b.growth_rate);

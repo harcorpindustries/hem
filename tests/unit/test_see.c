@@ -162,12 +162,17 @@ static void test_rules(void) {
     snprintf(r->electrons, sizeof r->electrons, "e");
     char *json = hem_scene_to_json(&s);
     HemScene t;
-    CHECK(json && hem_scene_parse_json(json, &t, err, sizeof err) == 0);
-    if (json) {
-        CHECK(t.particles && t.particles->emission && t.particles->emission->n_rules == 4 &&
-              t.particles->emission->enabled);
-        CHECK(t.particles->emission->rules[2].model == HEM_YIELD_ELECTRON);
-        CHECK(fabs(t.particles->emission->rules[3].gamma - 0.3) < 1e-15);
+    memset(&t, 0, sizeof t);
+    const int parsed = json && hem_scene_parse_json(json, &t, err, sizeof err) == 0;
+    CHECK(parsed);
+    const HemEmission *te = parsed && t.particles ? t.particles->emission : NULL;
+    CHECK(te != NULL);
+    if (te) {
+        CHECK(te->n_rules == 4 && te->enabled);
+        CHECK(te->rules[2].model == HEM_YIELD_ELECTRON);
+        CHECK(fabs(te->rules[3].gamma - 0.3) < 1e-15);
+    }
+    if (parsed) {
         hem_scene_free(&t);
     }
     free(json);

@@ -141,6 +141,8 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
     const double qw[3] = {-HEM_QE * w, HEM_QE * w, -HEM_QE * w};
     const double mass[3] = {HEM_ME, HEM_AMU, HEM_ME};
     HemParticleStats a, b;
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
     const int imp_sp = kind == 2 ? 2 : 1; /* the fast electrons, else the ions */
     const int surface = kind == 0 ? s.n_shapes + 4 : 0;
     if (pos && mom && sp && rho0 && rho1 && E && hem_solver_particle_stats(sv, &a) == 0) {
