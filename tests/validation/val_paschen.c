@@ -402,6 +402,7 @@ int main(int argc, char **argv) {
         const double err = a.ok ? (a.alpha_n - ref) / ref : 0.0;
         printf("  %8.1f  %9.4g  %8.4f (%6.0f ionisations)  %8.4f  %+6.3f\n", ens[k], a.w,
                a.alpha_n / 1e-21, a.ionisations, ref / 1e-21, err);
+        fflush(stdout);
         CHECK(fabs(err) < 0.25);
     }
     if (alpha_only) {
