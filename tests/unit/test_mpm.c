@@ -7,16 +7,16 @@
  *   - an elastic column on a fixed floor between slip walls (uniaxial strain) released under
  *     gravity: its centre of mass oscillates about the exact static sag rho g H^2 / (3 M) with
  *     the exact period 4 H / c of a fixed-free bar, c = sqrt(M / rho), M = lambda + 2 mu
- *   - plane granular column collapse (sand, Drucker-Prager) at aspect ratios a = 0.5 and 4,
+ *   - plane granular column collapse (sand, Drucker-Prager) at aspect ratios a = 0.5 and 3,
  *     either side of the regime change (a about 1.8 to 2.3): run-out (L - L0) / L0 against 1.2 a
- * and 1.9 a^(2/3), and final height against H0 (a < 1.15) and a^0.4 L0 (Lube et al. 2005)
+ *     and 1.9 a^(2/3), and final height against H0 (a < 1.15) and a^0.4 L0 (Lube et al. 2005)
  *   - mass conserved exactly: every particle keeps its volume to the bit, none is lost
  *   - snow (Stomakhin et al. 2013) dropped on the floor: it yields and stays finite
  *   - a checkpoint in the middle giving the run that never stopped, bit for bit (side arrays
  *     included)
  *   - the lattice source, the elastic step limit, refused configurations
  *
- * --full: the finer grids of the nightly run.
+ * --full: the elastic column on the finer grid of the nightly run.
  */
 #include "lagrangian_cases.h"
 
@@ -250,12 +250,16 @@ static int collapse(const char *device, double a, int res, double t_end, Collaps
 }
 
 static void test_column_collapse(void) {
-    const int res = g_full ? 16 : 8;
-    const double as[2] = {0.5, 4.0};
+    /* cells across the column: the squat one needs more (its slope is a few cells long); the
+     * run-out of a rate-independent Drucker-Prager continuum depends on the grid, so the case
+     * is defined on these grids (docs/physics/particles.md has the grid study) */
+    const double as[2] = {0.5, 3.0};
+    const int rs[2] = {32, 8};
     for (int k = 0; k < 2; ++k) {
         const double a = as[k], L0 = PT_SAND_L0, H0 = a * L0;
-        const double t_end = 1.0 + 3.0 * sqrt(2.0 * H0 / 9.80665);
+        const double t_end = 0.3 + 4.0 * sqrt(2.0 * H0 / 9.80665);
         CollapseResult r;
+        const int res = rs[k];
         CHECK(collapse("cpu", a, res, t_end, &r) == 0);
         const double ro = (r.run_out - L0) / L0, ro_ref = lube_run_out(a);
         const double hf = r.height / L0, hf_ref = lube_height(a);

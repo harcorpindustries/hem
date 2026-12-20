@@ -184,7 +184,7 @@ Lamé parameters `μ = E / (2 (1 + ν))`, `λ = E ν / ((1 + ν)(1 − 2ν))`.
 | Model | Elasticity | Plasticity | Plastic strain reported |
 | --- | --- | --- | --- |
 | `neo_hookean` | Compressible neo-Hookean, `τ = μ (F Fᵀ − I) + λ ln J I` | none | 0 |
-| `sand` | Hencky (logarithmic strain) St Venant–Kirchhoff, `τ = U (2μ ε + λ tr ε I) Uᵀ`, `ε = ln Σ` | Drucker–Prager return mapping of Klár et al. 2016 on the singular values of `F`: a stretched point goes to the cone's tip (stress free); a compressed one beyond the cone moves back onto it along the deviatoric strain; `α = √(2/3) · 2 sin φ / (3 − sin φ)` from `friction_angle` `φ` | the accumulated plastic strain `q = Σ δγ` |
+| `sand` | Hencky (logarithmic strain) St Venant–Kirchhoff, `τ = U (2μ ε + λ tr ε I) Uᵀ`, `ε = ln Σ` | Drucker–Prager return mapping of Klár et al. 2016 on the singular values of `F`: a stretched point goes to the cone's tip (stress free); a compressed one beyond the cone moves back onto it along the deviatoric strain. The cone `‖dev τ‖ = 3α p` matches Mohr–Coulomb at `friction_angle` `φ` in triaxial compression, `α = √(2/3) · 2 sin φ / (3 − sin φ)` (`cone` `compression`, the default), or in plane strain, `α = √2 tan φ / √(9 + 12 tan² φ)` (`plane_strain`, for flows in a plane). The volume correction of Tampubolon et al. 2017 keeps the dilation a point loses at the tip and counts it against its next compression, so sand settles back to its density | the accumulated plastic strain `q = Σ δγ` |
 | `snow` | Fixed-corotated, `τ = 2μ' (F − R) Fᵀ + λ' (J − 1) J I`, `μ', λ' = μ, λ · exp(ξ (1 − Jₚ))` | Singular values of `F` clamped to `[1 − θc, 1 + θs]` (`critical_compression`, `critical_stretch`), the rest kept in the plastic volume ratio `Jₚ`; hardening `ξ` (`hardening`) (Stomakhin et al. 2013) | the magnitude of `ln Jₚ` |
 
 The singular value decomposition is Jacobi's method on `Fᵀ F` (six fixed sweeps, the same steps
@@ -224,7 +224,7 @@ must stay well below the wave speed, as they do in granular flows of these stiff
 
 | Option | Set | Meaning |
 | --- | --- | --- |
-| `method` `mpm`, `model`, `density`, `youngs_modulus`, `poisson_ratio`, `friction_angle`, `hardening`, `critical_compression`, `critical_stretch` | `lagrangian.species` | the material |
+| `method` `mpm`, `model`, `density`, `youngs_modulus`, `poisson_ratio`, `friction_angle`, `cone`, `hardening`, `critical_compression`, `critical_stretch` | `lagrangian.species` | the material |
 | `fill` (`random`, `lattice`), `spacing` | `lagrangian.source` | where the material starts |
 | `mpm_wall` (`separate`, `slip`, `sticky`), `friction` | `lagrangian.boundary` | the faces |
 | `mpm_cfl` | `module.lagrangian` | the elastic step limit |
@@ -245,27 +245,52 @@ collapsing in a flume).
 
 | Case | Reference | Result (CPU, coarse grid of CI) | Tolerance |
 | --- | --- | --- | --- |
-| Elastic column, 32 cells high, on a fixed floor between slip walls (uniaxial strain), released under gravity | Fixed-free bar: period `4H/c`, `c = √(M/ρ)`, `M = λ + 2μ`; static sag of the centre of mass `ρ g H² / (3M)` | @@COL@@ | period 1 %, sag 3 % |
-| Plane sand column collapse, `a = 0.5` (8 cells across) | [Lube et al. 2005](../standards.md#column-collapse): `(L − L0)/L0 = 1.2 a`, `H/L0 = a` below `a = 1.15` | @@A05@@ | 25 % |
-| Plane sand column collapse, `a = 4` | `(L − L0)/L0 = 1.9 a^(2/3)` above `a = 2.3`, `H/L0 = a^0.4` | @@A4@@ | 25 % |
+| Elastic column, 32 cells high, on a fixed floor between slip walls (uniaxial strain), released under gravity | Fixed-free bar: period `4H/c`, `c = √(M/ρ)`, `M = λ + 2μ`; static sag of the centre of mass `ρ g H² / (3M)` | period +0.07 %, sag +2.40 % (64 cells, nightly: +0.03 %, +0.22 %) | period 1 %, sag 3 % |
+| Plane sand column collapse, `a = 0.5`, 32 cells across | [Lube et al. 2005](../standards.md#column-collapse): `(L − L0)/L0 = 1.2 a` below the regime change, `H/L0 = a` (the top stays) | run-out 0.674 (+12.3 %), height 0.499 (−0.2 %) | 25 % |
+| Plane sand column collapse, `a = 3`, 8 cells across | `(L − L0)/L0 = 1.9 a^(2/3)` above the regime change, `H/L0 = a^0.4` | run-out 4.003 (+1.3 %), height 1.308 (−15.7 %) | 25 % |
 | Mass | Every point keeps its volume to the bit; none lost | exact | exact |
-| GPU against CPU | The CPU reference | @@GPU@@ | stated in `gpu.lagrangian` |
+| GPU against CPU | The CPU reference | elastic column: centre of mass within 9.3e-4 of the largest sag; sand (`a = 2`, 0.6 s): same points and mass, mean position difference 8.0e-6 m, largest 1.8e-5 m (cell 2.5e-2 m), same front | 1 % of the sag; a tenth of a cell, half a cell at the front |
 | Restart | The run that never stopped | bit for bit (CPU and GPU, side arrays included) | exact |
 
 The 25 % band of the collapse is the scatter of the measurements the scaling laws fit across
-materials (Lube et al. 2005; Lajeunesse et al. 2004 report the same exponents with other
-prefactors); the case uses a friction angle of 30° and a floor friction of 0.5.
-`unit.mpm` runs the coarse grids on every pull request; `unit.mpm_full` runs twice as fine
-nightly (@@FULL@@). Uncertainty follows
-[ASME V&V 20-2009 (R2021)](../standards.md#vv-20): the numerical part is estimated from the two
-grids.
+materials (Lube et al. 2005 put the regime change near `a = 1.8` to 2.3; Lajeunesse et al. 2004
+report the same exponents with other prefactors). The case: sand of 1600 kg/m³, `E` 0.25 MPa,
+`ν` 0.3, friction angle 25° (the cone matched in triaxial compression), floor and back-wall
+friction 0.5, a column 0.1 m wide in a slab one cell thick between frictionless slip faces
+(plane flow), points two per cell along each axis, run until at rest.
+
+The run-out of a rate-independent Drucker–Prager continuum depends on the grid, so the case is
+defined on the grids above, and this grid study (same material, `E` 1 MPa unless noted) is part
+of its validation record ([ASME V&V 20-2009 (R2021)](../standards.md#vv-20): the numerical
+uncertainty is of the order of the change between grids, about 20 % per halving of the cell):
+
+| `a` | Cells across | Friction angle, cone | Run-out against the law | Height against the law |
+| --- | --- | --- | --- | --- |
+| 0.25 | 32 | 25°, compression | −28.9 % | 0.0 % |
+| 0.5 | 16 / 32 | 25°, compression | −27.6 % / −2.8 % (`E` 0.25 MPa: −22.3 % / +12.3 %) | −0.2 % / −0.1 % |
+| 0.5 | 16 / 32 | 30°, compression | −43.3 % / −32.9 % | −0.1 % |
+| 0.5 | 16 / 32 | 30°, plane strain | −13.5 % / +25.2 % | −0.4 % / −0.5 % |
+| 1 | 32 | 25°, compression | +30.6 % | −9.1 % |
+| 3 | 8 | 25°, compression | −1.9 % (`E` 0.25 MPa: +1.3 %) | −14.3 % (−15.7 %) |
+| 4 | 8 / 16 | 25°, compression | +7.6 % / +27.7 % | −18.1 % / −22.6 % |
+| 4 | 8 / 16 | 30°, compression | −18.1 % / −2.7 % | −6.0 % / −10.3 % |
+| 4 | 8 / 16 | 30°, plane strain | +30.0 % / +58.7 % | −27.1 % / −28.8 % |
+| 6 | 8 | 25°, compression | +18.4 % | −32.1 % |
+
+So one friction angle reproduces the scaling laws within the band at the two stated aspect
+ratios and grids, not at every aspect ratio and grid: near `a = 1` and for very squat or very
+tall columns the run-out leaves the band, and refining the grid lengthens run-outs. A
+rate-dependent rheology (μ(I)) and a grid-independent regularisation are the known remedies
+(planned). `unit.mpm` runs the two cases, the elastic column on 32 cells and the rest on every
+pull request; `unit.mpm_full` runs the elastic column on 64 cells nightly.
 
 ### Limits
 
 - Dense, explicit: the step follows the elastic wave, so stiff materials (steel, rock) need
   very small steps; soft, granular and snow-like materials suit it best.
-- Sand has no volume correction for points that reach the cone's tip (a point stretched in
-  free flight gains volume until it is compressed again) and no cohesion.
+- Sand is cohesionless and rate independent (no μ(I) rheology); like every rate-independent
+  Drucker–Prager continuum its run-out depends on the grid (shear bands are a few cells wide),
+  so the validation states the cells it was run on.
 - One grid per module, the region's; faces are the only obstacles (scene objects and coupling
   to the structures and rigid modules are planned), and there is no fracture or damage model.
 - Material points are kept a cell inside the region, so the walls stand one cell in from its

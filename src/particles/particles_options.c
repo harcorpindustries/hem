@@ -95,6 +95,10 @@ static const HemOption k_species[] = {
     O("friction_angle", HEM_OPT_NUMBER, "deg", 0.0, 89.0, 0, 0, 30.0, NULL, NULL,
       "mpm sand: internal friction angle of the Drucker-Prager cone (about the angle of "
       "repose).", 0, NULL),
+    O("cone", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "compression", "compression|plane_strain",
+      "mpm sand: how the Drucker-Prager cone matches Mohr-Coulomb at friction_angle: in "
+      "triaxial compression (three-dimensional flows) or in plane strain (flows in a plane, "
+      "about a third weaker).", ADV, NULL),
     O("hardening", HEM_OPT_NUMBER, "1", 0.0, 50.0, 0, 0, 10.0, NULL, NULL,
       "mpm snow: hardening coefficient xi: the stiffness scales by exp(xi (1 - Jp)).", ADV,
       NULL),
@@ -278,6 +282,8 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
         s->poisson = hem_option_number(ss, it, "poisson_ratio");
         s->friction_angle = hem_option_number(ss, it, "friction_angle");
         s->hardening = hem_option_number(ss, it, "hardening");
+        const char *cone = hem_option_string(ss, it, "cone");
+        s->cone_plane = cone && strcmp(cone, "plane_strain") == 0;
         s->theta_c = hem_option_number(ss, it, "critical_compression");
         s->theta_s = hem_option_number(ss, it, "critical_stretch");
         s->density = hem_option_number(ss, it, "density");

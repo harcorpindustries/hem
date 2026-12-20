@@ -33,12 +33,16 @@ void pt_lame(double E, double nu, double *mu, double *lambda) {
 void pt_material(const PtSpecies *sp, float mat[PT_MAT]) {
     double mu, la;
     pt_lame(sp->youngs, sp->poisson, &mu, &la);
-    const double s = sin(sp->friction_angle * PI_D / 180.0);
+    const double phi = sp->friction_angle * PI_D / 180.0, s = sin(phi), t = tan(phi);
     mat[0] = (float)sp->model;
     mat[1] = (float)mu;
     mat[2] = (float)la;
     mat[3] = (float)sp->density;
-    mat[4] = (float)(sqrt(2.0 / 3.0) * 2.0 * s / (3.0 - s));
+    /* the cone |dev tau| = 3 alpha p matched to Mohr-Coulomb: in triaxial compression (Klar
+     * et al. 2016, sqrt(J2) = 6 sin phi / (sqrt 3 (3 - sin phi)) p) or in plane strain
+     * (sqrt(J2) = 3 tan phi / sqrt(9 + 12 tan^2 phi) p) */
+    mat[4] = (float)(sp->cone_plane ? sqrt(2.0) * t / sqrt(9.0 + 12.0 * t * t)
+                                    : sqrt(2.0 / 3.0) * 2.0 * s / (3.0 - s));
     mat[5] = (float)sp->theta_c;
     mat[6] = (float)sp->theta_s;
     mat[7] = (float)sp->hardening;
@@ -281,7 +285,7 @@ void pt_mpm_tau(const float mat[PT_MAT], const float F[9], float plastic, float 
     tau[8] = tau[8] + l;
 }
 
-void pt_mpm_plastic(const float mat[PT_MAT], float F[9], float *plastic) {
+void pt_mpm_plastic(const float mat[PT_MAT], float F[9], float *plastic, float *vc) {
     const int model = (int)mat[0];
     if (model == PT_MODEL_NEO_HOOKEAN) {
         return;
@@ -299,26 +303,35 @@ void pt_mpm_plastic(const float mat[PT_MAT], float F[9], float *plastic) {
         usv(U, c, V, F);
         return;
     }
-    /* sand: Drucker-Prager return mapping in Hencky strain (Klar et al. 2016, d = 3) */
+    /* sand: Drucker-Prager return mapping in Hencky strain (Klar et al. 2016, d = 3), with the
+     * volume correction of Tampubolon et al. 2017: the dilation a point loses at the cone's
+     * tip (vc, a log volume) counts against its next compression, so sand regains its
+     * density instead of resting at the dilated one */
     const float mu = mat[1], la = mat[2], alpha = mat[4];
+    const float v3 = *vc / 3.0f;
     float e[3];
     for (int k = 0; k < 3; ++k) {
-        e[k] = logf(s[k] > 1e-6f ? s[k] : 1e-6f);
+        e[k] = logf(s[k] > 1e-6f ? s[k] : 1e-6f) + v3;
     }
     const float tr = e[0] + e[1] + e[2];
     float out[3] = {1.0f, 1.0f, 1.0f};
     if (tr >= 0.0f) {
-        /* stretched: the tip of the cone, stress free */
+        /* stretched: the tip of the cone, stress free; the dilation is kept */
         out[0] = out[1] = out[2] = 1.0f;
-        *plastic = *plastic + sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+        /* the strain removed this step: ln s (the kept dilation was counted already) */
+        const float n0 = e[0] - v3, n1 = e[1] - v3, n2 = e[2] - v3;
+        *plastic = *plastic + sqrtf(n0 * n0 + n1 * n1 + n2 * n2);
+        *vc = tr;
     } else {
+        const int had = *vc > 0.0f;
+        *vc = 0.0f;
         const float m = tr / 3.0f;
         const float d[3] = {e[0] - m, e[1] - m, e[2] - m};
         const float nd = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         const float dg = nd + (3.0f * la + 2.0f * mu) / (2.0f * mu) * tr * alpha;
         if (!(dg > 0.0f) || !(nd > 0.0f)) {
-            if (s[2] < 1e-6f) {
-                /* inverted or crushed: rebuild F from the clamped values */
+            if (s[2] < 1e-6f || had) {
+                /* inverted or crushed, or the dilation taken back: F from the strain */
                 for (int k = 0; k < 3; ++k) {
                     out[k] = expf(e[k]);
                 }
@@ -568,12 +581,14 @@ void pt_cpu_mpm_particle(PtStore *s, const PtStep *st, long i, float x[3], float
     }
     mul3(M, F, Fn);
     float pl = s->aux[(size_t)PT_AUX_PL * cap + (size_t)i];
-    pt_mpm_plastic(st->mat[s->sp[i]], Fn, &pl);
+    float vc = s->aux[(size_t)PT_AUX_VC * cap + (size_t)i];
+    pt_mpm_plastic(st->mat[s->sp[i]], Fn, &pl, &vc);
     for (int k = 0; k < 9; ++k) {
         s->aux[(size_t)(PT_AUX_F + k) * cap + (size_t)i] = Fn[k];
         s->aux[(size_t)(PT_AUX_C + k) * cap + (size_t)i] = C[k];
     }
     s->aux[(size_t)PT_AUX_PL * cap + (size_t)i] = pl;
+    s->aux[(size_t)PT_AUX_VC * cap + (size_t)i] = vc;
     for (int a = 0; a < 3; ++a) {
         v[a] = nv[a];
         float xn = x[a] + dt * nv[a];

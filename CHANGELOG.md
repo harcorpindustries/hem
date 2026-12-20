@@ -79,7 +79,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   1994](docs/standards.md#mpm)). Each node gathers its points from the 27 cells around it in
   the sorted order of the store (no floating-point atomics: the same sums on the CPU and the
   GPU). Materials (`model`): `neo_hookean`, `sand` (Drucker–Prager return mapping with
-  `friction_angle`) and `snow` (critical compression and stretch with hardening), from
+  `friction_angle`, the cone matched in triaxial compression or plane strain (`cone`), and
+  the volume correction of Tampubolon et al. 2017) and `snow` (critical compression and stretch with hardening), from
   `youngs_modulus` and `poisson_ratio`. Each point carries its deformation gradient, affine
   matrix, volume and plastic state through the sort, the frames and the checkpoint (blob
   version 2). Faces take `mpm_wall` (`separate`, `slip`, `sticky`) with Coulomb `friction`;
@@ -93,9 +94,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   stress (Display > Particles; `app_control` `particle_color` `plastic_strain`, `stress`);
   `hem-cli world` prints the mpm report.
 - Validation of the material point method: an elastic column against the exact period and
-  static sag of a fixed-free bar; plane sand column collapse at aspect ratios 0.5 and 4
+  static sag of a fixed-free bar; plane sand column collapse at aspect ratios 0.5 and 3
   against the run-out and height scaling laws of [Lube et al.
-  2005](docs/standards.md#column-collapse); exact mass; GPU against CPU; restarts bit for bit.
+  2005](docs/standards.md#column-collapse) on stated grids, with the grid and aspect-ratio
+  study in docs/physics/particles.md; exact mass; GPU against CPU; restarts bit for bit.
   Example `examples/world/particles_sand_column.json`; requirements REQ-PART-030 to
   REQ-PART-039; tests `unit.mpm`, `unit.mpm_full` (nightly), `gpu.lagrangian`,
   `unit.mcp_lagrangian`, `unit.cli_sand_column`.

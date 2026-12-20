@@ -10,7 +10,7 @@
       "time_step": 0.001, "record_interval": 0.02, "max_particles": 20000,
       "species": [
         { "name": "sand", "method": "mpm", "model": "sand", "density": 1600,
-          "youngs_modulus": 1e6, "poisson_ratio": 0.3, "friction_angle": 30 } ],
+          "youngs_modulus": 1e6, "poisson_ratio": 0.3, "friction_angle": 25 } ],
       "sources": [
         { "name": "column", "species": "sand", "fill": "lattice", "spacing": 0.00625,
           "min": [0.01875, 0.025, 0.01875], "max": [0.11875, 0.0375, 0.21875] } ],

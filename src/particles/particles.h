@@ -49,12 +49,14 @@
 /* Side arrays of mpm particles (aux, PT_MPM_AUX floats per particle, each an array of cap):
  * the deformation gradient F (row-major, 9), the affine velocity matrix C (row-major, 9), the
  * initial volume V0 (m^3) and the plastic state (sand: accumulated plastic strain q; snow:
- * ln Jp; elastic: 0). */
-#define PT_MPM_AUX 20
+ * ln Jp; elastic: 0) and sand's volume correction (the log of the volume it gained at the
+ * cone's tip, Tampubolon et al. 2017). */
+#define PT_MPM_AUX 21
 #define PT_AUX_F   0
 #define PT_AUX_C   9
 #define PT_AUX_V0  18
 #define PT_AUX_PL  19
+#define PT_AUX_VC  20
 #define PT_MAT                                                                                     \
     8 /* floats of a material: model, mu, lambda, density, alpha, theta_c,                         \
        * theta_s, xi */
@@ -106,9 +108,10 @@ typedef struct PtSpecies {
     double volume;   /* m^3 per computational particle */
     /* mpm */
     PtModel model;
-    double youngs, poisson;  /* Pa, 1 */
-    double friction_angle;   /* degrees (sand) */
-    double hardening;        /* xi (snow) */
+    double youngs, poisson; /* Pa, 1 */
+    double friction_angle;  /* degrees (sand) */
+    int cone_plane;   /* sand: 1 the cone matched in plane strain, 0 in triaxial compression */
+    double hardening; /* xi (snow) */
     double theta_c, theta_s; /* critical compression and stretch (snow) */
 } PtSpecies;
 
@@ -269,7 +272,7 @@ void pt_cpu_mpm_particle(PtStore *s, const PtStep *st, long i, float x[3], float
 /** Kirchhoff stress tau (row-major) of a material from F and its plastic state. */
 void pt_mpm_tau(const float mat[PT_MAT], const float F[9], float plastic, float tau[9]);
 /** The plastic return of a material: F (row-major) and the plastic state updated. */
-void pt_mpm_plastic(const float mat[PT_MAT], float F[9], float *plastic);
+void pt_mpm_plastic(const float mat[PT_MAT], float F[9], float *plastic, float *vc);
 /** Singular values of F (row-major) with U and V rotations (row-major), F = U diag(s) V^T:
  *  Jacobi on F^T F, the same steps as the GPU. */
 void pt_svd3(const float F[9], float U[9], float s[3], float V[9]);

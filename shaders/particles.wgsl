@@ -5,6 +5,7 @@
 // A: the particle state, structure of arrays over `cap` slots:
 //    x [3 cap] | v [3 cap] | species [cap] (u32 bits) | id [cap] (u32 bits)
 //    and, with mpm species, their side arrays: F [9 cap] | C [9 cap] | V0 [cap] | plastic [cap]
+//    | sand's volume correction [cap]
 // B: the same layout, the target of the gather (the host swaps A and B after it); before the
 //    push the mpm stress pass keeps each particle's affine matrix Q [9 cap] there
 // C: the model: a header (below), then the carrier velocity [3 ncell], the gravity [3 ncell],
@@ -169,7 +170,7 @@ fn pt_inject(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     A[7u * c + slot] = bitcast<f32>(id);
     if (hdr(H_WIDTH) > 8u) {
         // mpm side arrays: F = I, C = 0, V0 = omega, no plastic strain
-        for (var k = 0u; k < 20u; k++) {
+        for (var k = 0u; k < 21u; k++) {
             A[(8u + k) * c + slot] = 0.0;
         }
         A[8u * c + slot] = 1.0;
@@ -754,13 +755,15 @@ fn mpm_tau(sp: u32, F_in: array<f32, 9>, plastic: f32) -> array<f32, 9> {
 struct Plastic {
     F: array<f32, 9>,
     p: f32,
+    vc: f32,
 };
 
 // the plastic return of species sp's material
-fn mpm_plastic(sp: u32, F_in: array<f32, 9>, plastic: f32) -> Plastic {
+fn mpm_plastic(sp: u32, F_in: array<f32, 9>, plastic: f32, vc: f32) -> Plastic {
     var out: Plastic;
     out.F = F_in;
     out.p = plastic;
+    out.vc = vc;
     let model = u32(mat_of(sp, 0u));
     if (model == 0u) {
         return out;
@@ -781,20 +784,25 @@ fn mpm_plastic(sp: u32, F_in: array<f32, 9>, plastic: f32) -> Plastic {
     let mu = mat_of(sp, 1u);
     let la = mat_of(sp, 2u);
     let alpha = mat_of(sp, 4u);
-    let e = vec3<f32>(log(select(1e-6, s.x, s.x > 1e-6)), log(select(1e-6, s.y, s.y > 1e-6)),
-                      log(select(1e-6, s.z, s.z > 1e-6)));
+    let v3 = vc / 3.0;
+    let e = vec3<f32>(log(select(1e-6, s.x, s.x > 1e-6)) + v3, log(select(1e-6, s.y, s.y > 1e-6)) + v3,
+                      log(select(1e-6, s.z, s.z > 1e-6)) + v3);
     let tr = e.x + e.y + e.z;
     var o: vec3<f32>;
     if (tr >= 0.0) {
         o = vec3<f32>(1.0, 1.0, 1.0);
-        out.p = plastic + sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
+        let n = vec3<f32>(e.x - v3, e.y - v3, e.z - v3);
+        out.p = plastic + sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+        out.vc = tr;
     } else {
+        let had = vc > 0.0;
+        out.vc = 0.0;
         let m = tr / 3.0;
         let d = vec3<f32>(e.x - m, e.y - m, e.z - m);
         let nd = sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
         let dg = nd + (3.0 * la + 2.0 * mu) / (2.0 * mu) * tr * alpha;
         if (!(dg > 0.0) || !(nd > 0.0)) {
-            if (s.z < 1e-6) {
+            if (s.z < 1e-6 || had) {
                 out.F = usv(sv.U, vec3<f32>(exp(e.x), exp(e.y), exp(e.z)), sv.V);
             }
             return out;
@@ -1032,13 +1040,14 @@ fn mpm_particle(i: u32, x: vec3<f32>) -> Moved {
     }
     let sp = species_of(i);
     let Fn = mul3(M, aux_f(i));
-    let pr = mpm_plastic(sp, Fn, A[27u * c + i]);
+    let pr = mpm_plastic(sp, Fn, A[27u * c + i], A[28u * c + i]);
     var Fo = pr.F;
     for (var k = 0u; k < 9u; k++) {
         A[(8u + k) * c + i] = Fo[k];
         A[(17u + k) * c + i] = Cm[k];
     }
     A[27u * c + i] = pr.p;
+    A[28u * c + i] = pr.vc;
     var out: Moved;
     out.v = nv;
     var xn = vec3<f32>(x.x + dt * nv.x, x.y + dt * nv.y, x.z + dt * nv.z);

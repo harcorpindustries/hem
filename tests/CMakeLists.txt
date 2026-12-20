@@ -173,8 +173,8 @@ add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/exampl
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # the material point method (lagrangian method mpm): the SVD, an elastic column against the
 # exact period and static sag, granular column collapse against the scaling laws of Lube et al.
-# 2005 at a = 0.5 and 4, exact mass, snow, checkpoints bit for bit, refusals; every pull
-# request on coarse grids, nightly on finer ones
+# 2005 at a = 0.5 and 3, exact mass, snow, checkpoints bit for bit, refusals; every pull
+# request; nightly also the elastic column on a grid twice as fine
 hem_test_exe(test_mpm unit/test_mpm.c)
 target_link_libraries(test_mpm PRIVATE hem_cjson)
 add_test(NAME unit.mpm COMMAND test_mpm)

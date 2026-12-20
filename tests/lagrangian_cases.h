@@ -145,10 +145,10 @@ static inline void pt_elastic_column_scene(char *out, size_t n, const char *devi
     pt_mpm_scene(out, n, h, 5, 5, cells + 5, phys);
 }
 
-/* A plane granular column (sand: Drucker-Prager, friction angle 30 degrees, 1600 kg/m^3,
- * E 1 MPa) of width L0 = 0.1 m and height a L0 against the back face xmin, released on a floor
- * with friction 0.5; cells of L0 / res, two particles per cell along each axis, one cell thick
- * between frictionless slip faces (plane strain). */
+/* A plane granular column (sand: Drucker-Prager, friction angle 25 degrees with the cone matched
+ * in triaxial compression, 1600 kg/m^3, E 0.25 MPa) of width L0 = 0.1 m and height a L0 against the
+ * back face xmin, released on a floor with friction 0.5; cells of L0 / res, two particles per cell
+ * along each axis, one cell thick between frictionless slip faces (plane strain). */
 #define PT_SAND_L0 0.1
 static inline void pt_collapse_scene(char *out, size_t n, const char *device, double a, int res,
                                      double run_out) {
@@ -161,8 +161,8 @@ static inline void pt_collapse_scene(char *out, size_t n, const char *device, do
              "\"device\":\"%s\",\"gravity\":\"standard\",\"time_step\":1,\"max_particles\":%ld,"
              "\"record_interval\":0.05,"
              "\"species\":[{\"name\":\"sand\",\"method\":\"mpm\",\"model\":\"sand\","
-             "\"density\":1600,\"youngs_modulus\":1e6,\"poisson_ratio\":0.3,"
-             "\"friction_angle\":30}],"
+             "\"density\":1600,\"youngs_modulus\":2.5e5,\"poisson_ratio\":0.3,"
+             "\"friction_angle\":25}],"
              "\"sources\":[{\"species\":\"sand\",\"fill\":\"lattice\",\"spacing\":%.17g,"
              "\"min\":[%.17g,%.17g,%.17g],\"max\":[%.17g,%.17g,%.17g]}],"
              "\"boundaries\":[{\"where\":\"all\",\"mpm_wall\":\"separate\",\"friction\":0.5},"
