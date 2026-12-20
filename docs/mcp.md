@@ -738,8 +738,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   [ASME VVUQ 1-2022](standards.md#vv-terminology)), the reference, quantity, tolerance and its source, and
   the standards table. `validation_run` runs a case, a group (`em.`) or all of them at the
   `quick` or `full` level, optionally on the GPU, and returns the checks, FSV (ADM, FDM, GDM,
-  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val as
-  JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
+  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val and
+  the expanded U_val = k u_val (k = 2; docs/validation.md, "Measurement uncertainty") as JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
   `hem-cli validate` and the app's Help > Validation report.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on
