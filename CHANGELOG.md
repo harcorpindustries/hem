@@ -327,6 +327,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `prefs.txt` keeps the panels' states from before the mode, and leaving the mode opens the
   panels when every one was hidden (which also mends a `prefs.txt` already written so).
   Opening a project while in the mode now takes the project's panels as they are saved.
+- `gui.live_resize` failed on a Mac whose test window was covered by other windows ("no frame
+  reached the screen"). It was not a resize bug: macOS refuses the drawables of a window it
+  cannot see, so a covered window presented nothing and the test had nothing to check (on CI
+  and on an uncovered 120 Hz Retina display it passes). The resize run's window now floats
+  above others, as the frame profile's does; with an opaque window over the screen it
+  presents 61 frames, where before it presented none. The layout file (`--layout-out`) says
+  whether the window floats, and the test checks it; a failure says how many drawables were
+  refused.
 - Cmd/Ctrl shortcuts (Cmd/Ctrl+Shift+F, Cmd/Ctrl+K, ...), the function keys (F1, Shift+F10,
   F11) and the Menu key did nothing while the pointer rested over a panel, the view or a
   button (on macOS too: the system menu bar hands its shortcuts to the same handler), so
