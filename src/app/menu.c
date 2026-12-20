@@ -190,9 +190,9 @@ enum {
     M_STRUCT_DEFORMED,
     M_STRUCT_MAG_AUTO,
     M_STRUCT_RANGE_AUTO,
-    M_ORTHO,     /* the 3D view: orthographic */
-    M_FRAME_SEL, /* ... frame the selection */
-    M_GRID3D,    /* ... the ground grid */
+    M_ORTHO,       /* the 3D view: orthographic */
+    M_FRAME_SEL,   /* ... frame the selection */
+    M_GRID3D,      /* ... the ground grid */
     M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
     M_RECENT0 = 180,
