@@ -564,8 +564,17 @@ static int pick_row(App *app, const char *text, int selected, unsigned color) {
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, app->w->scale);
-        return 0;
+        /* scrolled out of view: it keeps its place in the Tab order, and screen readers and
+         * agents still find it (marked off screen) and can choose it */
+        int keyed = hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
+                                        app->w->scale);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, text, b);
+        if (ak) {
+            ak->selected = (unsigned char)selected;
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            keyed |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        return keyed;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, b);
