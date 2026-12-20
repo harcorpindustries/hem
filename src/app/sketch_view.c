@@ -716,7 +716,7 @@ static void draw_snap(App *app, const Frame *f, struct nk_command_buffer *cv, co
     case HEM_SNAP_ALIGNED: {
         double ru = sn->r.at[0], rv = sn->r.at[1];
         if (sn->ref[0] == '#') {
-            const int k = atoi(sn->ref + 1);
+            const int k = (int)strtol(sn->ref + 1, NULL, 10);
             if (k >= 0 && k < app->design.n_clicks) {
                 ru = app->design.clicks[k][0];
                 rv = app->design.clicks[k][1];
@@ -805,7 +805,7 @@ static void implied(App *app, const char *sketch, int i, const char *pid, const 
         const char *kind = d->click_axis[i] == 0 ? "horizontal" : "vertical";
         if (ref[0] == '#') {
             /* level with the tool's previous click: the line between them */
-            if (line && line_other && atoi(ref + 1) == i - 1) {
+            if (line && line_other && (int)strtol(ref + 1, NULL, 10) == i - 1) {
                 constrain(app, sketch, kind, line, NULL);
             }
         } else {
