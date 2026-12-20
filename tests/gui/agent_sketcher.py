@@ -112,6 +112,8 @@ def named(start):
 def act(node, action="click", value=None):
     if node is None:
         return False
+    if action == "click" and "scroll_into_view" in node.get("actions", []):
+        call("app_ui_act", {"id": node["id"], "action": "scroll_into_view"})
     args = {"id": node["id"], "action": action}
     if value is not None:
         args["value"] = value
@@ -150,6 +152,12 @@ try:
     check(status() == "under", "the rectangle is under-defined")
     time.sleep(0.5)
 
+    # fold the scene tree's other groups, so the Design group is in view
+    for group in ("Materials", "Objects", "Sources", "Measurement", "World"):
+        n = find(lambda n: n.get("role") == "tree_item" and
+                 (n.get("name") or "").startswith(group + "  ") and n.get("expanded"))
+        if n is not None:
+            act(n, "collapse")
     # Edit sketch, as a screen reader would
     check(act(named("Plate ")), "the sketch's row in the Design group")
     check(act(find(lambda n: n.get("role") == "button" and n.get("name") == "Edit sketch")),
