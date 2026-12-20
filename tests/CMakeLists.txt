@@ -220,6 +220,8 @@ add_test(NAME unit.doc COMMAND test_doc)
 hem_test_exe(test_graph unit/test_graph.c)
 target_link_libraries(test_graph PRIVATE hem_cjson)
 add_test(NAME unit.graph COMMAND test_graph)
+hem_test_exe(test_cad_expr unit/test_cad_expr.c)
+add_test(NAME unit.cad_expr COMMAND test_cad_expr)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
@@ -521,7 +523,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.a11y unit.a11y_tree
                      unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
-                     unit.parse_num
+                     unit.parse_num unit.cad_expr
                      PROPERTIES LABELS "unit")
 
 # hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint
