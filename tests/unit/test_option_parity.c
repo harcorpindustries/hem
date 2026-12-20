@@ -156,7 +156,10 @@ static const char *k_base =
     "\"sources\":[{\"kind\":\"force\"}],\"loads\":[{\"kind\":\"force\"}],"
     "\"probes\":[{\"name\":\"rx\"}]},"
     "{\"name\":\"rb\",\"kind\":\"rigid\",\"region\":\"r\","
-    "\"bodies\":[{\"entity\":\"ob\"}],\"joints\":[{\"kind\":\"ball\",\"body\":\"ob\"}]}],"
+    "\"bodies\":[{\"entity\":\"ob\"}],\"joints\":[{\"kind\":\"ball\",\"body\":\"ob\"}]},"
+    "{\"name\":\"lg\",\"kind\":\"lagrangian\",\"region\":\"r\","
+    "\"species\":[{\"name\":\"sp\"}],\"sources\":[{\"species\":\"sp\",\"min\":0,"
+    "\"max\":0}],\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
 
@@ -205,6 +208,10 @@ static const struct {
     {"module.rigid", "physics/rb"},
     {"rigid.body", "physics/rb/bodies/0"},
     {"rigid.joint", "physics/rb/joints/0"},
+    {"module.lagrangian", "physics/lg"},
+    {"lagrangian.species", "physics/lg/species/0"},
+    {"lagrangian.source", "physics/lg/sources/0"},
+    {"lagrangian.boundary", "physics/lg/boundaries/0"},
     {"units", "physics/a/units"},
     {"coupling", "couplings/0"},
     {"output", "outputs/0"},
