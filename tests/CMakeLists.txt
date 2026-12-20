@@ -176,6 +176,9 @@ set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT
 hem_test_exe(test_mcc unit/test_mcc.c)
 add_test(NAME unit.mcc COMMAND test_mcc)
 set_tests_properties(unit.mcc PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+hem_test_exe(test_see unit/test_see.c)
+add_test(NAME unit.see COMMAND test_see)
+set_tests_properties(unit.see PROPERTIES LABELS "unit;validation" TIMEOUT 600)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -632,6 +635,10 @@ target_link_libraries(val_argon_swarm PRIVATE hem_validation hem_cjson)
 add_test(NAME validation.argon_swarm.cpu COMMAND val_argon_swarm)
 set_tests_properties(validation.argon_swarm.cpu PROPERTIES LABELS "nightly;validation"
                      TIMEOUT 14400)
+hem_test_exe(val_paschen validation/val_paschen.c)
+target_link_libraries(val_paschen PRIVATE hem_validation hem_cjson)
+add_test(NAME validation.paschen.cpu COMMAND val_paschen)
+set_tests_properties(validation.paschen.cpu PROPERTIES LABELS "nightly;validation" TIMEOUT 7200)
 
 hem_test_exe(val_cavity validation/val_cavity.c)
 add_test(NAME validation.cavity.cpu COMMAND val_cavity --cpu)

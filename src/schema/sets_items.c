@@ -15,21 +15,31 @@
 #define FREQ_MAX 1e17
 
 #define NUM(k, l, h, u, lo, hi, owner, field)                                                      \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_NUMBER, .unit = (u), .min = (lo),   \
-        .max = (hi), .offset = offsetof(owner, field)                                              \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = (h),                                                                                  \
+     .type = HEM_OPT_NUMBER,                                                                       \
+     .unit = (u),                                                                                  \
+     .min = (lo),                                                                                  \
+     .max = (hi),                                                                                  \
+     .offset = offsetof(owner, field)}
 #define VEC(k, l, h, u, lo, hi, owner, field)                                                      \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_VEC3, .unit = (u), .min = (lo),     \
-        .max = (hi), .offset = offsetof(owner, field)                                              \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = (h),                                                                                  \
+     .type = HEM_OPT_VEC3,                                                                         \
+     .unit = (u),                                                                                  \
+     .min = (lo),                                                                                  \
+     .max = (hi),                                                                                  \
+     .offset = offsetof(owner, field)}
 #define NAME(owner)                                                                                \
-    {                                                                                              \
-        .key = "name", .label = "Name", .help = "Unique name, used in results and by agents",      \
-        .type = HEM_OPT_STRING, .unit = "", .max_count = HEM_NAME_MAX,                             \
-        .offset = offsetof(owner, name)                                                            \
-    }
+    {.key = "name",                                                                                \
+     .label = "Name",                                                                              \
+     .help = "Unique name, used in results and by agents",                                         \
+     .type = HEM_OPT_STRING,                                                                       \
+     .unit = "",                                                                                   \
+     .max_count = HEM_NAME_MAX,                                                                    \
+     .offset = offsetof(owner, name)}
 
 /* ------------------------------------------------------------------ shared choices */
 
@@ -124,11 +134,13 @@ static const HemOptionSet k_set_waveform = {
     .bound = 1};
 
 #define WAVE(owner, field)                                                                         \
-    {                                                                                              \
-        .key = "waveform", .label = "Signal", .help = "What drives it over time",                  \
-        .type = HEM_OPT_OBJECT, .unit = "", .offset = offsetof(owner, field),                      \
-        .sub = &k_set_waveform                                                                     \
-    }
+    {.key = "waveform",                                                                            \
+     .label = "Signal",                                                                            \
+     .help = "What drives it over time",                                                           \
+     .type = HEM_OPT_OBJECT,                                                                       \
+     .unit = "",                                                                                   \
+     .offset = offsetof(owner, field),                                                             \
+     .sub = &k_set_waveform}
 
 /* ------------------------------------------------------------------ point source, probe */
 
@@ -373,11 +385,16 @@ static const char *const k_bc_json[3] = {"cpml", "pec", "periodic"};
 static const int k_bc_v[3] = {HEM_BC_CPML, HEM_BC_PEC, HEM_BC_PERIODIC};
 
 #define FACE(k, l, i)                                                                              \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = "What the domain does at this face",                     \
-        .type = HEM_OPT_ENUM, .unit = "", .n_items = 3, .items = k_bc, .json_items = k_bc_json,    \
-        .values = k_bc_v, .offset = offsetof(HemScene, boundary) + (i) * sizeof(HemBoundary)       \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = "What the domain does at this face",                                                  \
+     .type = HEM_OPT_ENUM,                                                                         \
+     .unit = "",                                                                                   \
+     .n_items = 3,                                                                                 \
+     .items = k_bc,                                                                                \
+     .json_items = k_bc_json,                                                                      \
+     .values = k_bc_v,                                                                             \
+     .offset = offsetof(HemScene, boundary) + (i) * sizeof(HemBoundary)}
 
 static const HemOption k_boundaries[] = {
     FACE("x-", "Low X", 0),  FACE("x+", "High X", 1), FACE("y-", "Low Y", 2),
@@ -585,15 +602,21 @@ static const HemOption k_pole_opts[] = {
 /* ------------------------------------------------------------------ particle collisions */
 
 #define OPT_STR(k, l, h, owner, field)                                                             \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_STRING, .unit = "",                 \
-        .max_count = (int)sizeof(((owner *)0)->field), .offset = offsetof(owner, field)            \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = (h),                                                                                  \
+     .type = HEM_OPT_STRING,                                                                       \
+     .unit = "",                                                                                   \
+     .max_count = (int)sizeof(((owner *)0)->field),                                                \
+     .offset = offsetof(owner, field)}
 #define OPT_BOOL(k, l, h, owner, field, vis)                                                       \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_BOOL, .unit = "",                   \
-        .offset = offsetof(owner, field), .visible = (vis)                                         \
-    }
+    {.key = (k),                                                                                   \
+     .label = (l),                                                                                 \
+     .help = (h),                                                                                  \
+     .type = HEM_OPT_BOOL,                                                                         \
+     .unit = "",                                                                                   \
+     .offset = offsetof(owner, field),                                                             \
+     .visible = (vis)}
 
 static int gas_by_density(const void *o) {
     return !(((const HemCollisions *)o)->pressure > 0.0);
@@ -716,13 +739,106 @@ static const HemOption k_collision_set[] = {
              HemCollisionSet, charge_exchange, cs_ion),
 };
 
+/* ------------------------------------------------------------------ secondary emission */
+
+static const HemOption k_emission[] = {
+    {.key = "enabled",
+     .label = "Secondary emission",
+     .help = "Charged particles that hit metal release electrons (ion-induced emission, the "
+             "gamma of Townsend breakdown, and electron-induced emission)",
+     .type = HEM_OPT_BOOL,
+     .unit = "",
+     .offset = offsetof(HemEmission, enabled)},
+};
+
+static int er_constant(const void *o) {
+    return ((const HemEmissionRule *)o)->model != HEM_YIELD_ELECTRON;
+}
+static int er_electron(const void *o) {
+    return ((const HemEmissionRule *)o)->model == HEM_YIELD_ELECTRON;
+}
+
+static const char *const k_yield[4] = {"Constant", "Ar+ on a practical cathode (fit)",
+                                       "Ar+ on a clean metal (fit)", "Electron impact (Vaughan)"};
+static const char *const k_yield_json[4] = {"constant", "argon_ion", "argon_ion_clean", "electron"};
+static const int k_yield_v[4] = {HEM_YIELD_CONSTANT, HEM_YIELD_ARGON_ION, HEM_YIELD_ARGON_ION_CLEAN,
+                                 HEM_YIELD_ELECTRON};
+static const char *const k_emit_e[2] = {"Maxwellian flux", "Chung-Everhart"};
+static const char *const k_emit_e_json[2] = {"maxwellian", "chung_everhart"};
+static const int k_emit_e_v[2] = {HEM_EMIT_MAXWELLIAN, HEM_EMIT_CHUNG_EVERHART};
+
+static const HemOption k_emission_rule[] = {
+    OPT_STR("surface", "Surface",
+            "Where: an object's or a material's name, walls, one wall (x_min .. z_max), or empty "
+            "for every metal surface",
+            HemEmissionRule, surface),
+    OPT_STR("species", "Impacting species", "The species whose impacts release electrons",
+            HemEmissionRule, species),
+    OPT_STR("electrons", "Electrons released", "The species of the released electrons",
+            HemEmissionRule, electrons),
+    {.key = "yield",
+     .label = "Yield",
+     .help = "Electrons per impact: constant, the published argon-ion fits (energy-dependent), "
+             "or the electron-impact curve",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 4,
+     .items = k_yield,
+     .json_items = k_yield_json,
+     .values = k_yield_v,
+     .offset = offsetof(HemEmissionRule, model)},
+    {.key = "gamma",
+     .label = "Gamma",
+     .help = "Electrons per impact (constant), or a factor on the argon fit (1: as published)",
+     .type = HEM_OPT_NUMBER,
+     .unit = "",
+     .min = 0.0,
+     .max = 100.0,
+     .offset = offsetof(HemEmissionRule, gamma),
+     .visible = er_constant},
+    {.key = "yield_max",
+     .label = "Largest yield",
+     .help = "Electron impact: the most secondary electrons per impact",
+     .type = HEM_OPT_NUMBER,
+     .unit = "",
+     .min = 0.0,
+     .max = 100.0,
+     .offset = offsetof(HemEmissionRule, yield_max),
+     .visible = er_electron},
+    {.key = "energy_max_ev",
+     .label = "Energy of the largest yield",
+     .help = "Electron impact: the impact energy where the yield peaks",
+     .type = HEM_OPT_NUMBER,
+     .unit = "eV",
+     .min = 20.0,
+     .max = 1e5,
+     .offset = offsetof(HemEmissionRule, energy_max_ev),
+     .visible = er_electron},
+    {.key = "energy",
+     .label = "Emitted energy",
+     .help = "Energy distribution of the released electrons (cosine-law directions)",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 2,
+     .items = k_emit_e,
+     .json_items = k_emit_e_json,
+     .values = k_emit_e_v,
+     .offset = offsetof(HemEmissionRule, energy)},
+    NUM("emit_ev", "Emission energy",
+        "Maxwellian: the temperature; Chung-Everhart: the surface's work function", "eV", 1e-3,
+        100.0, HemEmissionRule, emit_ev),
+};
+
 /* ------------------------------------------------------------------ the sets */
 
 #define SET(i, t, loc, opts)                                                                       \
-    {                                                                                              \
-        .id = (i), .title = (t), .location = (loc), .description = (t), .options = (opts),         \
-        .count = (int)(sizeof(opts) / sizeof((opts)[0])), .bound = 1                               \
-    }
+    {.id = (i),                                                                                    \
+     .title = (t),                                                                                 \
+     .location = (loc),                                                                            \
+     .description = (t),                                                                           \
+     .options = (opts),                                                                            \
+     .count = (int)(sizeof(opts) / sizeof((opts)[0])),                                             \
+     .bound = 1}
 
 static const HemOptionSet k_sets[] = {
     SET("waveform", "Waveform", "waveform", k_waveform),
@@ -741,6 +857,8 @@ static const HemOptionSet k_sets[] = {
     SET("pole", "Dispersion term", "materials[].poles[]", k_pole_opts),
     SET("collisions", "Gas collisions", "particles.collisions", k_collisions),
     SET("collision_set", "Collision set", "particles.collisions.sets[]", k_collision_set),
+    SET("emission", "Secondary emission", "particles.secondary_emission", k_emission),
+    SET("emission_rule", "Emission rule", "particles.secondary_emission.rules[]", k_emission_rule),
 };
 
 const HemOptionSet *hem_schema_item_sets(int *count) {

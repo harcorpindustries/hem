@@ -6,6 +6,7 @@
 #include "fdtd/fdtd.h"
 #include "io/run_state.h"
 #include "pic/mcc_setup.h"
+#include "pic/see.h"
 #include "platform/pool.h"
 
 #include <limits.h>
@@ -92,6 +93,7 @@ void hem_pic_setup_free(HemPicSetup *ps) {
     free(ps->src);
     free(ps->emit);
     mcc_setup_free(ps->mcc);
+    see_setup_free(ps->see);
     free(ps);
 }
 
@@ -278,7 +280,8 @@ int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_
         }
     }
     if (build_emitters(ps, err, err_size) != 0 ||
-        mcc_setup_build(scene, ps->dt, &ps->mcc, err, err_size) != 0) {
+        mcc_setup_build(scene, ps->dt, &ps->mcc, err, err_size) != 0 ||
+        see_setup_build(scene, ps->npec, ps->pec_index, &ps->see, err, err_size) != 0) {
         hem_pic_setup_free(ps);
         return -1;
     }
@@ -650,7 +653,8 @@ int hem_pic_init(HemPic *p, const HemPicSetup *ps) {
     p->ecarry = (double *)calloc((size_t)(ps->emit_cells > 0 ? ps->emit_cells : 1), sizeof(double));
     p->collected = (double *)calloc((size_t)(ps->nshapes > 0 ? ps->nshapes : 1), sizeof(double));
     p->wall_heat = (double *)calloc((size_t)(ps->nn > 0 ? ps->nn : 1), sizeof(double));
-    if (!p->carry || !p->ecarry || !p->collected || !p->wall_heat || grow(p) != 0) {
+    if (!p->carry || !p->ecarry || !p->collected || !p->wall_heat || grow(p) != 0 ||
+        (ps->see && hem_pic_see_tally_init(&p->see, ps) != 0)) {
         hem_pic_free(p);
         return -1;
     }
@@ -686,6 +690,8 @@ void hem_pic_free(HemPic *p) {
         free(p->cpart[t].pairs);
     }
     free(p->cpart);
+    hem_pic_see_tally_free(&p->see);
+    free(p->see_pend);
     memset(p, 0, sizeof *p);
 }
 
@@ -713,6 +719,12 @@ int hem_pic_state_get(const HemPic *p, HemState *st, const char *prefix) {
     if (ps->mcc) {
         hem_state_put_f64(st, prefix, "collisions", (const double *)&p->coll,
                           sizeof p->coll / sizeof(double));
+    }
+    if (ps->see) {
+        const size_t k = (size_t)ps->see->nsurf * (size_t)ps->see->nspecies;
+        hem_state_put_f64(st, prefix, "see_imp", p->see.imp, k);
+        hem_state_put_f64(st, prefix, "see_emi", p->see.emi, k);
+        hem_state_put_f64(st, prefix, "see_extra", &p->see.extra, 1);
     }
     return st->oom ? -1 : 0;
 }
@@ -745,6 +757,14 @@ int hem_pic_state_set(HemPic *p, const HemState *st, const char *prefix, char *e
     /* collision totals: absent in a run saved without collisions (they start at zero) */
     const int has_coll = hem_state_find(st, prefix, "collisions") != NULL;
     if (has_coll && hem_state_check(st, prefix, "collisions", 0, sizeof p->coll, err, en) != 0) {
+        return -1;
+    }
+    /* emission tallies: absent in a run saved without emission (they start at zero) */
+    const size_t nsee = ps->see ? (size_t)ps->see->nsurf * (size_t)ps->see->nspecies : 0;
+    const int has_see = nsee && hem_state_find(st, prefix, "see_imp") != NULL;
+    if (has_see && (hem_state_check(st, prefix, "see_imp", 0, 8 * nsee, err, en) != 0 ||
+                    hem_state_check(st, prefix, "see_emi", 0, 8 * nsee, err, en) != 0 ||
+                    hem_state_check(st, prefix, "see_extra", 0, 8, err, en) != 0)) {
         return -1;
     }
     double *x = (double *)malloc(24 * (n ? n : 1)), *u = (double *)malloc(24 * (n ? n : 1));
@@ -798,6 +818,16 @@ int hem_pic_state_set(HemPic *p, const HemState *st, const char *prefix, char *e
     if (has_coll) {
         (void)hem_state_get_f64(st, prefix, "collisions", (double *)&p->coll,
                                 sizeof p->coll / sizeof(double), err, en);
+    }
+    if (nsee) {
+        memset(p->see.imp, 0, nsee * sizeof(double));
+        memset(p->see.emi, 0, nsee * sizeof(double));
+        p->see.extra = 0.0;
+    }
+    if (has_see) {
+        (void)hem_state_get_f64(st, prefix, "see_imp", p->see.imp, nsee, err, en);
+        (void)hem_state_get_f64(st, prefix, "see_emi", p->see.emi, nsee, err, en);
+        (void)hem_state_get_f64(st, prefix, "see_extra", &p->see.extra, 1, err, en);
     }
     p->n = (long)n;
     p->injected = (long)counts[1];
@@ -1141,7 +1171,7 @@ static int ensure_scratch(HemPic *p) {
 
 /* Phase A in parallel, phase B (deposit if not done, removal, compaction) in order. Returns
  * -1 when the scratch arrays cannot be had (the caller then steps the serial way). */
-static int advance_threaded(HemPic *p, const float *E, const float *H, float *J) {
+static int advance_threaded(HemPic *p, const float *E, const float *H, float *J, uint32_t step) {
     const HemPicSetup *ps = p->ps;
     struct HemPool *pool = pool_for(p);
     if (ensure_scratch(p) != 0) {
@@ -1176,6 +1206,9 @@ static int advance_threaded(HemPic *p, const float *E, const float *H, float *J)
             }
             if (hit >= 0 || hem_pic_into_wall(ps, xn)) {
                 heat_hit(p, s, &p->u[3 * i], xn);
+            }
+            if (ps->see) {
+                hem_pic_see_impact(p, s, &p->x[3 * i], xn, &p->u[3 * i], hit, step);
             }
             if (hit >= 0) {
                 p->collected[ps->pec_index[hit]] += qw;
@@ -1323,7 +1356,8 @@ void hem_pic_collide(HemPic *p, uint32_t step) {
 void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32_t step) {
     const HemPicSetup *ps = p->ps;
     memset(J, 0, (size_t)(3u * ps->nn) * sizeof(float));
-    if (advance_threaded(p, E, H, J) == 0) {
+    if (advance_threaded(p, E, H, J, step) == 0) {
+        hem_pic_see_flush(p, J);
         hem_pic_collide(p, step);
         inject_beams(p, step);
         emit(p, E, J);
@@ -1357,6 +1391,9 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
             if (hit >= 0 || hem_pic_into_wall(ps, xn)) {
                 heat_hit(p, s, u, xn);
             }
+            if (ps->see) {
+                hem_pic_see_impact(p, s, x, xn, u, hit, step);
+            }
             if (hit >= 0) {
                 p->collected[ps->pec_index[hit]] += qw;
             } else {
@@ -1375,6 +1412,7 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
         }
         ++i;
     }
+    hem_pic_see_flush(p, J);
     hem_pic_collide(p, step);
     inject_beams(p, step);
     emit(p, E, J);
@@ -1423,4 +1461,159 @@ double hem_pic_kinetic_energy(const HemPic *p) {
         sum += ps->w[s] * ps->m[s] * HEM_C0 * HEM_C0 * gm1;
     }
     return sum;
+}
+
+/* ------------------------------------------------------------------ secondary emission */
+
+/* An electron waiting to be added: where it starts, its momentum, and where its charge comes
+ * from (the impact's charge on the surface) */
+typedef struct HemPicSeePend {
+    double x[3], u[3], from[3];
+    int species, surface;
+} HemPicSeePend;
+
+int hem_pic_see_tally_init(HemPicSeeTally *t, const HemPicSetup *ps) {
+    const size_t k = (size_t)ps->see->nsurf * (size_t)ps->see->nspecies;
+    t->imp = (double *)calloc(k ? k : 1, sizeof(double));
+    t->emi = (double *)calloc(k ? k : 1, sizeof(double));
+    t->extra = 0.0;
+    return t->imp && t->emi ? 0 : -1;
+}
+
+void hem_pic_see_tally_free(HemPicSeeTally *t) {
+    free(t->imp);
+    free(t->emi);
+    t->imp = t->emi = NULL;
+}
+
+int hem_pic_see_surface(const HemPicSetup *ps, const double xn[3], int hit) {
+    if (hit >= 0) {
+        return hit;
+    }
+    for (int a = 0; a < 3; ++a) {
+        if (ps->wall_lo[a] && xn[a] < ps->lo[a]) {
+            return ps->npec + 2 * a;
+        }
+        if (ps->wall_hi[a] && xn[a] > ps->hi[a]) {
+            return ps->npec + 2 * a + 1;
+        }
+    }
+    return -1;
+}
+
+void hem_pic_see_normal(const HemPicSetup *ps, const double x_old[3], const double xn[3], int hit,
+                        double n[3]) {
+    int best = -1;
+    double big = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        n[a] = 0.0;
+        const double d = xn[a] - x_old[a];
+        if (!(fabs(d) > big)) {
+            continue;
+        }
+        double q[3] = {x_old[0], x_old[1], x_old[2]};
+        q[a] = xn[a];
+        const int h = absorbed(ps, q);
+        if (h != -1 && (hit < 0 ? h < 0 : h == hit)) {
+            best = a;
+            big = fabs(d);
+        }
+    }
+    if (best >= 0) {
+        n[best] = xn[best] > x_old[best] ? -1.0 : 1.0;
+        return;
+    }
+    double l = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        n[a] = x_old[a] - xn[a];
+        l += n[a] * n[a];
+    }
+    l = sqrt(l);
+    for (int a = 0; a < 3; ++a) {
+        n[a] = l > 0.0 ? n[a] / l : (a == 2 ? 1.0 : 0.0);
+    }
+}
+
+void hem_pic_see_impact(HemPic *p, int s, const double x_old[3], const double xn[3],
+                        const double u[3], int hit, uint32_t step) {
+    const HemPicSetup *ps = p->ps;
+    const SeeSetup *m = ps->see;
+    const int f = hem_pic_see_surface(ps, xn, hit);
+    if (f < 0) {
+        return; /* out through an open boundary */
+    }
+    p->see.imp[(size_t)f * (size_t)m->nspecies + (size_t)s] += 1.0;
+    const int ri = m->rule_of[s * m->nsurf + f];
+    if (ri < 0) {
+        return;
+    }
+    const SeeRule *r = &m->rule[ri];
+    const double b2 = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / (HEM_C0 * HEM_C0);
+    const double e_ev = ps->m[s] * HEM_C0 * HEM_C0 * (b2 / (sqrt(1.0 + b2) + 1.0)) / HEM_QE;
+    const uint32_t impact = (uint32_t)p->removed; /* the order of removal: any thread count */
+    float rr[4];
+    see_randoms(m->seed, impact, step, 0u, rr);
+    const int count = see_count(m, s, r, e_ev, rr[0]);
+    if (count == 0) {
+        return;
+    }
+    double nrm[3], from[3];
+    hem_pic_see_normal(ps, x_old, xn, hit, nrm);
+    /* the impact's charge sits at xn in an object, or was carried onto the PEC wall */
+    for (int a = 0; a < 3; ++a) {
+        from[a] = xn[a];
+        if (hit < 0 && ps->wall_lo[a] && xn[a] < ps->lo[a]) {
+            from[a] = 0.0;
+        } else if (hit < 0 && ps->wall_hi[a] && xn[a] > ps->hi[a]) {
+            from[a] = (double)(ps->n[a] - 1u);
+        }
+    }
+    const int es = r->electrons;
+    for (int k = 0; k < count; ++k) {
+        float rk[4];
+        see_randoms(m->seed, impact, step, 1u + (uint32_t)k, rk);
+        const double e = see_energy(r, rk[0], rk[1]);
+        double dir[3], v[3];
+        see_direction(nrm, rk[2], rk[3], dir);
+        const double speed = sqrt(2.0 * e * HEM_QE / ps->m[es]);
+        if (p->see_n == p->see_cap) {
+            const long cap = p->see_cap ? 2 * p->see_cap : 256;
+            HemPicSeePend *np = (HemPicSeePend *)realloc(p->see_pend, (size_t)cap * sizeof *np);
+            if (!np) {
+                p->see.extra += 1.0;
+                continue;
+            }
+            p->see_pend = np;
+            p->see_cap = cap;
+        }
+        HemPicSeePend *q = &p->see_pend[p->see_n++];
+        for (int a = 0; a < 3; ++a) {
+            v[a] = speed * dir[a];
+            q->x[a] = x_old[a];
+            q->from[a] = from[a];
+        }
+        velocity_to_u(v, q->u);
+        q->species = es;
+        q->surface = f;
+    }
+}
+
+void hem_pic_see_flush(HemPic *p, float *J) {
+    const HemPicSetup *ps = p->ps;
+    if (!ps->see) {
+        return;
+    }
+    for (long k = 0; k < p->see_n; ++k) {
+        const HemPicSeePend *q = &p->see_pend[k];
+        const int es = q->species;
+        if (push_back(p, es, q->x, q->u) != 0) {
+            p->see.extra += 1.0;
+            continue;
+        }
+        /* the electron leaves the surface: its current from the impact's charge to where it
+         * starts keeps the discrete Gauss law */
+        deposit(ps, J, q->from, q->x, ps->q[es] * ps->w[es]);
+        p->see.emi[(size_t)q->surface * (size_t)ps->see->nspecies + (size_t)es] += 1.0;
+    }
+    p->see_n = 0;
 }

@@ -53,6 +53,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/struct.wgsl
   shaders/particles.wgsl
   shaders/pic_mcc.wgsl
+  shaders/pic_see.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
   data/materials/library.json
@@ -96,6 +97,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/fdtd_cpu.c
   src/fdtd/pic.c
   src/fdtd/pic_gpu.c
+  src/fdtd/pic_see_gpu.c
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/fdtd_tune.c
@@ -175,6 +177,8 @@ set(HEM_CORE_SOURCES
   src/pic/mcc.c
   src/pic/mcc_setup.c
   src/pic/mcc_argon.c
+  src/pic/see.c
+  src/pic/breakdown.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c

@@ -25,6 +25,7 @@
 
 struct HemFdtdSetup;
 struct MccSetup;
+struct SeeSetup;
 
 /* A space-charge-limited emitter: the node plane `plane` normal to `axis`, cells
  * [lo, lo + n) along the two other axes b = (axis + 1) % 3 and c = (axis + 2) % 3, one cell in
@@ -78,7 +79,17 @@ typedef struct HemPicSetup {
     uint64_t emit_cells; /* cells over all emitters */
     /* Monte Carlo collisions with a background gas (particles.collisions), NULL without */
     struct MccSetup *mcc;
+    /* secondary electron emission at surfaces (particles.secondary_emission), NULL without */
+    struct SeeSetup *see;
 } HemPicSetup;
+
+/* Secondary emission so far (both solvers): per surface (pic/see.h numbering) and species,
+ * macro-particles. */
+typedef struct HemPicSeeTally {
+    double *imp;  /* [nsurf * nspecies] impacts of each species on each surface */
+    double *emi;  /* [nsurf * nspecies] electrons released, by the released species */
+    double extra; /* electrons that did not fit in the store or the GPU's list */
+} HemPicSeeTally;
 
 /* Totals of the collisions with the gas (both solvers). */
 typedef struct HemPicCollisions {
@@ -122,6 +133,10 @@ typedef struct HemPic {
     /* collisions: per part of the threaded test, the pairs ionisation makes and the totals */
     struct HemPicCollPart *cpart;
     int ncpart;
+    /* secondary emission: the tallies and the electrons waiting to be added this step */
+    HemPicSeeTally see;
+    struct HemPicSeePend *see_pend;
+    long see_n, see_cap;
 } HemPic;
 
 /** Allocate the particle store and load the plasmas. 0 on success. */
@@ -152,6 +167,25 @@ int hem_pic_into_wall(const HemPicSetup *ps, const double x[3]);
 /** Step 2b (after hem_pic_advance's push and removal, called from it): the collisions of every
  *  particle with the gas in step `step`, and the pairs ionisation makes. */
 void hem_pic_collide(HemPic *p, uint32_t step);
+/** Secondary emission (pic/see.h): the impact of a particle of species s that moved from x_old
+ *  to xn (grid units) with momentum u and ended in `hit` (absorbed()), in step `step`. The
+ *  electrons it releases wait in the list until hem_pic_see_flush. */
+void hem_pic_see_impact(HemPic *p, int s, const double x_old[3], const double xn[3],
+                        const double u[3], int hit, uint32_t step);
+/** Add the waiting electrons at their emission points, with the current of their move from the
+ *  charge's place on the surface (so the discrete Gauss law holds), into J. */
+void hem_pic_see_flush(HemPic *p, float *J);
+/** Allocate the tallies of a setup with emission (zeroed). 0 or -1. */
+int hem_pic_see_tally_init(HemPicSeeTally *t, const HemPicSetup *ps);
+void hem_pic_see_tally_free(HemPicSeeTally *t);
+/** The outward unit normal of the surface a particle crossed from x_old to xn (grid units),
+ *  hit as absorbed() returned: the axis whose move alone ends in metal, the largest such; else
+ *  the reverse of the move. */
+void hem_pic_see_normal(const HemPicSetup *ps, const double x_old[3], const double xn[3], int hit,
+                        double n[3]);
+/** The surface (pic/see.h numbering) of a particle absorbed at xn with absorbed() = hit, or -1
+ *  when it left through an open boundary. */
+int hem_pic_see_surface(const HemPicSetup *ps, const double xn[3], int hit);
 /** Kinetic energy of all real particles, J. */
 double hem_pic_kinetic_energy(const HemPic *p);
 

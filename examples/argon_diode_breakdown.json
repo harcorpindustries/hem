@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "name": "Argon diode breakdown",
+  "domain": { "min": [0, 0, 0], "max": [0.1, 0.1, 0.01125], "cell": [0.05, 0.05, 0.00125] },
+  "time": { "steps": 400000 },
+  "boundaries": { "x-": "periodic", "x+": "periodic", "y-": "periodic", "y+": "periodic",
+                  "z-": "pec", "z+": "pec" },
+  "species": [
+    { "name": "e", "preset": "electron", "weight": 0.01 },
+    { "name": "Ar+", "preset": "ion", "mass_amu": 39.948, "charge_state": 1, "weight": 0.01 }
+  ],
+  "particle_sources": [
+    { "name": "seed", "type": "plasma", "species": "e",
+      "box": { "min": [0, 0, 0.000625], "max": [0.1, 0.1, 0.000825] },
+      "density": 1.5e6, "temperature_ev": 0.5 }
+  ],
+  "particles": {
+    "max": 1000000, "seed": 1, "static_e": [0, 0, -30000], "hold_voltage": true,
+    "collisions": { "enabled": true, "gas": "Ar", "pressure": 133.322, "temperature": 300,
+      "mass_amu": 39.948, "seed": 1, "sets": [
+        { "species": "e", "kind": "electron", "cross_sections": "argon", "ion_species": "Ar+" },
+        { "species": "Ar+", "kind": "ion", "cross_sections": "argon" } ] },
+    "secondary_emission": { "enabled": true, "rules": [
+      { "surface": "z_min", "species": "Ar+", "electrons": "e", "yield": "argon_ion",
+        "gamma": 1, "energy": "chung_everhart", "emit_ev": 4.5 } ] }
+  }
+}

@@ -261,7 +261,9 @@ typedef struct HemParticleStats {
     double ionisations;      /* of them, ionisations (each made an electron and an ion) */
     double gas_heat;         /* J the gas gained as heat (elastic recoil, ion exchange) */
     double inelastic_energy; /* J spent on excitation and ionisation thresholds */
-    double reserved[4];      /* zero; room for new fields within 1.x */
+    /* secondary emission at surfaces (particles.secondary_emission; since 1.13) */
+    double secondary_electrons; /* macro-particles of electrons released so far */
+    double reserved[3];         /* zero; room for new fields within 1.x */
 } HemParticleStats;
 
 /** Particle totals. -1 when the scene has no particles. */
@@ -272,6 +274,40 @@ HEM_API int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out);
  *  collide), or -1 when the scene has no particles or no such species. */
 HEM_API int hem_solver_collision_counts(HemSolver *sv, int species, double *counts, int *kinds,
                                         int max);
+/** Secondary emission so far at one surface: `surface` is a scene object's index, or
+ *  n_shapes + w for the domain's face w (0 x_min, 1 x_max, 2 y_min, 3 y_max, 4 z_min, 5 z_max).
+ *  impacts: real particles of `species` that hit it; emitted: real electrons of `species` it
+ *  released (either may be NULL). 0, or -1 when the scene has no emission, no such surface or
+ *  species, or the object is not metal. */
+HEM_API int hem_solver_emission(HemSolver *sv, int surface, int species, double *impacts,
+                                double *emitted);
+
+/** Breakdown verdicts of hem_breakdown_analyse. */
+typedef enum HemBreakdownVerdict {
+    HEM_BREAKDOWN_UNKNOWN = 0, /* too few samples (fewer than 8 positive ones in the window) */
+    HEM_BREAKDOWN_DECAYING,    /* the count falls: at least halves over the window */
+    HEM_BREAKDOWN_STEADY,      /* neither doubles nor halves over the window */
+    HEM_BREAKDOWN_GROWING      /* sustained exponential growth: breakdown */
+} HemBreakdownVerdict;
+
+/** Growth of a count (particles, ionisations per interval, a current) over time. */
+typedef struct HemBreakdown {
+    int verdict;          /* HemBreakdownVerdict */
+    int samples;          /* samples in the window */
+    double t0, t1;        /* the window: the later half of the series, s */
+    double growth_rate;   /* least-squares slope of ln(y) over the window, 1/s */
+    double doubling_time; /* ln 2 / growth_rate when it grows, else 0 */
+    double r2;            /* coefficient of determination of that fit */
+    double late_rate;     /* the slope over the window's later half, 1/s */
+    double reserved[4];
+} HemBreakdown;
+
+/** Judge breakdown from n samples (t ascending, y >= 0) over the later half of the series
+ *  (samples with y > 0): sustained exponential growth is a fitted growth that at least doubles
+ *  y over the window, with a fit r2 of 0.8 or more and a positive rate over the window's later
+ *  half too; decay at least halves it. 0, or -1 on bad arguments. */
+HEM_API int hem_breakdown_analyse(const double *t, const double *y, int n, HemBreakdown *out);
+
 /** Charge absorbed so far by scene object `object` (its index), C. -1 when the scene has no
  *  particles or no such object. */
 HEM_API int hem_solver_collected_charge(const HemSolver *sv, int object, double *charge);

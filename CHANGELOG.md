@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Secondary electron emission and gas breakdown for charged particles (PLAN.md 6.3):
+  `particles.secondary_emission` rules release electrons where a species hits a metal object,
+  a material or a PEC wall, with a constant yield (the gamma of Townsend breakdown,
+  [Paschen 1889, Lieberman and Lichtenberg 2005](docs/standards.md#paschen)), the
+  energy-dependent Ar⁺ fits for practical and clean cathodes
+  ([Phelps and Petrović 1999](docs/standards.md#argon-see)) or the electron-impact yield
+  ([Vaughan 1989](docs/standards.md#vaughan)), and a Maxwellian-flux or
+  [Chung–Everhart](docs/standards.md#chung-everhart) energy with cosine-law directions, on the
+  CPU and the GPU (a new pass, `shaders/pic_see.wgsl`), with the current of each electron's
+  start so the discrete Gauss law holds. Impacts and released electrons per surface and
+  species (`hem_solver_emission`, the `particles` MCP tool, `emission.csv` of `hem-cli run`);
+  a breakdown judgement from the growth of the particle count and of the ionisation and
+  emission rates (`hem_breakdown_analyse`, the MCP `particles` tool's `breakdown`, printed by
+  `hem-cli run`). Editable in the app's particle settings and through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)). Validated by the
+  Paschen curve of argon against the Townsend–Paschen curve from the code's own Townsend
+  coefficient and against the measured curve
+  ([Lisovskiy et al. 2000](docs/standards.md#argon-paschen-data)) with FSV
+  ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))
+  (`validation.paschen.cpu`, `unit.see`, `unit.pic_backends`, `gpu.pic`).
 - `hem_solver_rcs_many` in the C API: the radar cross-section ([IEEE Std 686-2024](docs/standards.md#rcs)) in many directions at once,
   equal to `hem_solver_rcs` per direction to about 1e-13 relative and much faster
   (`unit.api`).

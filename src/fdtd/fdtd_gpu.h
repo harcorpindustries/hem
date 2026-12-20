@@ -77,6 +77,7 @@ typedef struct HemPicGpu {
     double escaped;           /* C */
     double *collected;        /* [scene objects] C */
     struct HemPicMccGpu *mcc; /* collisions with a gas (shaders/pic_mcc.wgsl), NULL without */
+    struct HemPicSeeGpu *see; /* secondary emission (shaders/pic_see.wgsl), NULL without */
 } HemPicGpu;
 
 typedef struct HemFdtdGpu {
@@ -236,6 +237,19 @@ int hem_fdtd_gpu_check_size(HemFdtdGpu *g, const char *what, uint64_t bytes);
 WGPUBindGroup hem_fdtd_gpu_bind(HemFdtdGpu *g, WGPUComputePipeline pipe, uint32_t group,
                                 const HemGpuBindSpec *spec, size_t count);
 int hem_fdtd_gpu_read(HemFdtdGpu *g, WGPUBuffer src, uint64_t offset, uint64_t bytes, void *dst);
+/* secondary emission hooks called by pic_gpu.c (pic_see_gpu.c); jscale_bits: the f32 bits of
+ * the J fixed-point scale */
+struct HemPicSeeTally;
+int hem_pic_see_gpu_init(HemFdtdGpu *g, uint32_t jscale_bits);
+void hem_pic_see_gpu_destroy(HemFdtdGpu *g);
+void hem_pic_see_gpu_encode_pre(HemFdtdGpu *g, WGPUComputePassEncoder pass);
+void hem_pic_see_gpu_encode_post(HemFdtdGpu *g, WGPUComputePassEncoder pass);
+int hem_pic_see_gpu_after(HemFdtdGpu *g);
+int hem_pic_see_gpu_state_get(HemFdtdGpu *g, struct HemState *st, const char *prefix);
+int hem_pic_see_gpu_state_set(HemFdtdGpu *g, const struct HemState *st, const char *prefix,
+                              char *err, size_t err_size);
+/** The emission tallies as of the last batch (no GPU work), or NULL without emission. */
+const struct HemPicSeeTally *hem_fdtd_gpu_pic_see(const HemFdtdGpu *g);
 /* particle hooks called by fdtd_gpu.c */
 int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod);
 int hem_pic_gpu_state_get(HemFdtdGpu *g, struct HemState *st, const char *prefix);
