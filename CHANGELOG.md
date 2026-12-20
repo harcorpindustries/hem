@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
+  the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
+  +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
+  with a dark halo so it keeps 3:1 over a bright field. Click a circle to look along that axis
+  from that side; click the side already looked from to see it from the opposite side; drag
+  the gizmo to orbit. The camera eases there, at once under reduce motion. Right-handed axes,
+  Z up ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)): front is −Y.
+- Under the gizmo, one glass column of icon buttons: Perspective / Orthographic, Frame all,
+  Frame selected, then X-ray, Slice and Volume (a popover with the volume's four modes). Every
+  one is named for screen readers, at least 24 px, in Tab order after the gizmo's circles,
+  with a tooltip giving its key.
+- An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
+  the shading and the boxes all work in it; saved in projects (`camera.projection`).
+- Frame selected: the object, source or probe selected fills the 3D view.
+- A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
+  green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
+  the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
+- A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
+  Orthographic", "User view · Perspective") and the grid's spacing.
+- Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
+  top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
+  orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
+  Orthographic, Frame selected and Ground grid have them too.
+- [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
+  `show_slice`, and the state has `view.camera`.
+- Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
+  narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
+  `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
+- A `photons` reference workload in `bench_workloads`: the double slit (`examples/double_slit.json`)
+  runs on the GPU with its photon detector, then the detector's CPU stages are timed one by one
+  (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV ([RFC 4180](docs/standards.md#csv)) export), each with the
+  median, minimum and maximum of the repeated runs and a digest of its output
+  (docs/testing.md, "Reference workloads").
 - Particles on the world engine (PLAN.md Phase 6.1, the shared foundation of the particle
   methods; docs/physics/particles.md): a new module kind, `lagrangian`, holds particles of
   several species in one store (binary32 ([IEEE 754-2019](docs/standards.md#ieee-754)), positions relative to the region's origin, 32-bit
@@ -65,39 +98,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and REQ-PIC-005.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
-- 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
-  the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
-  +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
-  with a dark halo so it keeps 3:1 over a bright field. Click a circle to look along that axis
-  from that side; click the side already looked from to see it from the opposite side; drag
-  the gizmo to orbit. The camera eases there, at once under reduce motion. Right-handed axes,
-  Z up ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)): front is −Y.
-- Under the gizmo, one glass column of icon buttons: Perspective / Orthographic, Frame all,
-  Frame selected, then X-ray, Slice and Volume (a popover with the volume's four modes). Every
-  one is named for screen readers, at least 24 px, in Tab order after the gizmo's circles,
-  with a tooltip giving its key.
-- An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
-  the shading and the boxes all work in it; saved in projects (`camera.projection`).
-- Frame selected: the object, source or probe selected fills the 3D view.
-- A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
-  green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
-  the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
-- A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
-  Orthographic", "User view · Perspective") and the grid's spacing.
-- Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
-  top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
-  orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
-  Orthographic, Frame selected and Ground grid have them too.
-- [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
-  `show_slice`, and the state has `view.camera`.
-- Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
-  narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
-  `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
-- A `photons` reference workload in `bench_workloads`: the double slit (`examples/double_slit.json`)
-  runs on the GPU with its photon detector, then the detector's CPU stages are timed one by one
-  (DFT readback, flux map, sampling 10⁶ and 10⁷ events, histogram, CSV ([RFC 4180](docs/standards.md#csv)) export), each with the
-  median, minimum and maximum of the repeated runs and a digest of its output
-  (docs/testing.md, "Reference workloads").
 
 ### Changed
 
@@ -124,6 +124,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
   cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
   (docs/numerics.md "Material indices on the GPU").
+- Photon detectors are faster on the CPU, with the same results: for the same seed the
+  events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
+  1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
+  blocks (each event's random draws depend only on its index), the histogram counts on several
+  threads, and the CSV export formats its lines on several threads with a fast exact `%.9g`.
+  On an Apple M3 Pro (`bench_workloads photons`, medians of five alternating rounds): 10⁷
+  events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
+  and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
+  sampling and export").
 
 ### Fixed
 

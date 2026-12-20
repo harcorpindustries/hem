@@ -907,18 +907,15 @@ int hem_solver_detector_hits(HemSolver *sv, int detector, long n, unsigned int s
     if (!flux) {
         return -1;
     }
-    const int rc = hem_photon_sample(flux, (int)m->w - 1, (int)m->h - 1, n, seed, out);
+    /* events in metres: origin and cell size along u and v */
+    const double d[3] = {s->dx, s->dy, s->dz};
+    const uint32_t ua = m->axis == 0 ? 1u : 0u, va = m->axis == 2 ? 1u : 2u;
+    const double place[4] = {s->origin[ua] + (double)m->u0 * d[ua], d[ua],
+                             s->origin[va] + (double)m->v0 * d[va], d[va]};
+    const int rc = hem_photon_sample_at(flux, (int)m->w - 1, (int)m->h - 1, n, seed, place, out);
     free(flux);
     if (rc != 0) {
         return FAIL(sv, "detector '%s': no light has reached it yet", m->name);
-    }
-    const double d[3] = {s->dx, s->dy, s->dz};
-    const uint32_t ua = m->axis == 0 ? 1u : 0u, va = m->axis == 2 ? 1u : 2u;
-    const double ou = s->origin[ua] + (double)m->u0 * d[ua];
-    const double ov = s->origin[va] + (double)m->v0 * d[va];
-    for (long k = 0; k < n; ++k) {
-        out[2 * k] = ou + out[2 * k] * d[ua];
-        out[2 * k + 1] = ov + out[2 * k + 1] * d[va];
     }
     return 0;
 }
