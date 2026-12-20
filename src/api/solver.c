@@ -1006,21 +1006,21 @@ double hem_solver_far_field_freq(const HemSolver *sv, int freq_index) {
 /* The checks hem_solver_rcs and hem_solver_rcs_many share; the DFT data, or NULL (failed). */
 static const float *rcs_begin(HemSolver *sv, int freq_index, const void *out) {
     if (!out) {
-        FAIL(sv, "no output buffer");
+        (void)FAIL(sv, "no output buffer");
         return NULL;
     }
     const HemFdtdSetup *s = &sv->setup;
     if (!s->nf2ff) {
-        FAIL(sv, "the scene has no far-field box");
+        (void)FAIL(sv, "the scene has no far-field box");
         return NULL;
     }
     if (freq_index < 0 || (uint32_t)freq_index >= s->mon[s->ff_mon[0]].nfreq) {
-        FAIL(sv, "no far-field frequency %d", freq_index);
+        (void)FAIL(sv, "no far-field frequency %d", freq_index);
         return NULL;
     }
     const float *dft = dft_data(sv);
     if (!dft) {
-        FAIL(sv, "DFT readback failed");
+        (void)FAIL(sv, "DFT readback failed");
     }
     return dft;
 }
