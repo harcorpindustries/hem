@@ -237,8 +237,10 @@ order on the CPU (`pt_droplet_step`) and the GPU (`shaders/particles.wgsl`).
 The carrier's velocity comes from `carrier_velocity` (couple a flow's `u`; without it the
 carrier is at rest), its density from `carrier_density` (couple a flow's `rho`; without it the
 `carrier_density` option) and its viscosity from the `carrier_viscosity` option. The defaults
-are dry air at 20 °C and 101.325 kPa: 1.2041 kg/m³ and 1.8205 × 10⁻⁵ Pa s
-([NIST SRD](../standards.md#nist-data)).
+are dry air at 20 °C and 101.325 kPa: 1.2041 kg/m³ (the ideal-gas density with
+M = 0.0289647 kg/mol and R from [CODATA 2022](../standards.md#codata)) and 1.8205 × 10⁻⁵ Pa s.
+The viscosity's source database and release were not recorded when it was added; it is listed
+as a gap in docs/conformance.md until it is traced to a named reference.
 
 Each droplet's drag impulse over a step, `J = m (Δv − (1 − ρ_f / ρ_p) g Δt)`, acts on the
 carrier with the opposite sign. Every step each cell sums `−J` of the droplets that end the
@@ -312,9 +314,10 @@ tolerance stated in the test and never loosened. Uncertainty is reported after
 [ASME V&V 20-2009 (R2021)](../standards.md#vv-20), in the terms of
 [ASME VVUQ 1-2022](../standards.md#vv-terminology); where the result is a curve it is compared
 with the reference by FSV ([IEEE Std 1597.1-2022](../standards.md#cem-validation)). Gas
-properties and cross-sections come from NIST data ([NIST SRD](../standards.md#nist-data)) and
-LXCat ([Pitchford et al. 2017](../standards.md#lxcat)) databases, with each source and its terms
-recorded.
+properties and cross-sections come from NIST Standard Reference Data
+([NIST SRD](../standards.md#nist-data)) and LXCat ([Pitchford et al. 2017](../standards.md#lxcat))
+databases, each cited by database name, number, release and the date it was read, with its
+terms of use recorded.
 
 | Case | Reference | Item |
 | --- | --- | --- |

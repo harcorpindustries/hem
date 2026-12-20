@@ -55,6 +55,7 @@ jobs:
               .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/pull_request_template.md) return 0 ;;
               .github/workflows/docs.yml | .github/workflows/standards-review.yml) return 0 ;;
               tools/check_citations.py | tools/check_docs_updated.py | tools/docs_map.json) return 0 ;;
+              tools/check_constants.py) return 0 ;;
               tools/standards_review.py) return 0 ;;
               *) return 1 ;;
             esac

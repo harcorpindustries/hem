@@ -29,7 +29,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define HEAT_SIGMA   5.670374419e-8 /* Stefan-Boltzmann constant, W/(m^2 K^4) (CODATA 2018) */
+/* HEAT_SIGMA is exact in the 2019 SI (2 pi^5 k^4 / (15 h^3 c^2) with h, k and c fixed), so it
+ * did not change from the previous adjustment; ten significant digits. */
+#define HEAT_SIGMA   5.670374419e-8 /* Stefan-Boltzmann constant, W/(m^2 K^4) (CODATA 2022) */
 #define HEAT_MAGIC   "HEAT"         /* first bytes of a HeatSetup (a JSON string starts with {) */
 #define HEAT_FACES   7              /* xmin xmax ymin ymax zmin zmax, and body surfaces */
 #define HEAT_SURFACE 6
