@@ -271,7 +271,9 @@ void hem_design_format(double v, HemDesignQty q, char *buf, size_t size) {
  * A new string (caller frees), or NULL when nothing changed. */
 static char *rename_in(const char *text, const char *from, const char *to) {
     const size_t len = strlen(text), fl = strlen(from), tl = strlen(to);
-    size_t cap = len + 1, used = 0;
+    /* room for every name replaced: the text can grow by at most tl per byte */
+    const size_t cap = (len + 1) * (tl + 1);
+    size_t used = 0;
     int changed = 0;
     char *out = (char *)malloc(cap);
     if (!out) {
@@ -292,15 +294,6 @@ static char *rename_in(const char *text, const char *from, const char *to) {
             const int hit = !after_number && e - i == fl && memcmp(text + i, from, fl) == 0;
             const char *src = hit ? to : text + i;
             const size_t sl = hit ? tl : e - i;
-            if (used + sl + 1 > cap) {
-                cap = 2 * (used + sl + 1);
-                char *nb = (char *)realloc(out, cap);
-                if (!nb) {
-                    free(out);
-                    return NULL;
-                }
-                out = nb;
-            }
             memcpy(out + used, src, sl);
             used += sl;
             changed |= hit;
@@ -1586,6 +1579,10 @@ int hem_design_entity_curve(const HemSketch *s, int i, HemCurve2 *c) {
     const HemSkEntity *e = &s->ent[i];
     const double *p0 = e->p[0] >= 0 ? s->ent[e->p[0]].at : NULL;
     const double *p1 = e->p[1] >= 0 ? s->ent[e->p[1]].at : NULL;
+    if (e->kind != HEM_SK_SPLINE && e->kind != HEM_SK_POINT &&
+        (!p0 || (!p1 && e->kind != HEM_SK_CIRCLE) || (e->kind == HEM_SK_ARC && e->p[2] < 0))) {
+        return -1;
+    }
     switch (e->kind) {
     case HEM_SK_LINE:
         *c = hem_curve2_line(p0, p1);

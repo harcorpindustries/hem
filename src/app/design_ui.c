@@ -1064,7 +1064,9 @@ static void tool_form(App *app, const HemOperator *op) {
                 ci = strcmp(items[i], d->form[k]) == 0 ? i : ci;
             }
             const int ni = combo(app, lb, o->help, items, nc < 32 ? nc : 32, ci);
-            snprintf(d->form[k], sizeof d->form[k], "%s", items[ni]);
+            if (nc > 0 && ni >= 0 && ni < nc && ni < 32) {
+                snprintf(d->form[k], sizeof d->form[k], "%s", items[ni]);
+            }
         } else if (o->type == HEM_OPT_BOOL) {
             static const char *const tri[3] = {"(default)", "Yes", "No"};
             const int ni = combo(app, lb, o->help, tri, 3, d->form_on[k]);
