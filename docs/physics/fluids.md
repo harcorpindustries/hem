@@ -181,7 +181,7 @@ solver adds it, as `f Δt² / (ρ0 Δx)` in lattice units, to the force of Guo's
 cell, and the projection solver to the momentum equation on each face (the mean of its two
 cells' values). Its work joins the energy in, the fluid's report gives its integral (the
 coupled force, N) and the fluid's momentum (kg m/s, every solver), and droplets and fluid
-together keep their momentum (tested to 10⁻⁵ of the momentum on the CPU, 10⁻⁴ on the GPU in binary32). The
+together keep their momentum (tested to 10⁻⁵ of the momentum on the CPU, 10⁻⁴ on the GPU in binary32 ([IEEE 754-2019](../standards.md#ieee-754))). The
 compressible solver refuses the coupling for now.
 
 **Flow noise**: every module publishes `name.lighthill`, Lighthill's source
