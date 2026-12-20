@@ -109,6 +109,7 @@ static void report_module(cJSON *o, void *st, const char *name) {
     if (rep.two_way) {
         /* the droplets' drag on the carrier: the last window's force and the impulse so far */
         cJSON *cr = cJSON_AddObjectToObject(o, "carrier");
+        cJSON_AddStringToObject(cr, "exchange", rep.implicit ? "two_way_implicit" : "one_way");
         cJSON_AddNumberToObject(cr, "density", rep.carrier_density);
         cJSON_AddNumberToObject(cr, "viscosity", rep.carrier_viscosity);
         cJSON_AddItemToObject(cr, "drag_force", cJSON_CreateDoubleArray(rep.carrier_force, 3));
@@ -364,12 +365,13 @@ const McpTool mcp_tools_lagrangian[] = {
      "kinetic and potential energy, and per species its method, particle mass and counts; "
      "droplet species add their drag law, Stokes relaxation time (s) and settling velocity in "
      "still carrier under standard gravity (m/s, from the drag law), and modules with "
-     "droplets a carrier block: density, viscosity, the last window's drag force on the "
-     "carrier (N) and the drag impulse given to it so far (N s). With mpm species (the "
-     "material point method): the step used and its elastic limit (time_step_limit, "
-     "wave_speed), the largest CFL number, plastic strain (max, mean), von Mises stress (max, "
-     "mean, Pa), mean pressure and the range of J = det F; per mpm species its model, Lame "
-     "parameters and wave speed.",
+     "droplets a carrier block: the exchange (two_way_implicit when a fluid takes the drag: "
+     "droplets and fluid relax together in each cell; else one_way), density, viscosity, the "
+     "last window's drag force on the carrier (N) and the drag impulse given to it so far "
+     "(N s). With mpm species (the material point method): the step used and its elastic "
+     "limit (time_step_limit, wave_speed), the largest CFL number, plastic strain (max, mean), "
+     "von Mises stress (max, mean, Pa), mean pressure and the range of J = det F; per mpm "
+     "species its model, Lame parameters and wave speed.",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_lagrangian_report},
     {"lagrangian_particles", "Particles",

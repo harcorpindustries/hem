@@ -603,6 +603,16 @@ add_test(NAME unit.cli_droplets COMMAND hem-cli world
          --lagrangian carrier_viscosity=1.0016e-3 --lg-device cpu)
 set_tests_properties(unit.cli_droplets PROPERTIES LABELS "unit" TIMEOUT 300
                      PASS_REGULAR_EXPRESSION "drag on the carrier")
+# the air spray (a dense mist, two-way coupled) on the lattice Boltzmann and projection solvers
+add_test(NAME unit.cli_spray_air_lbm COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray_air.json --until 0.05 --lg-device cpu
+         --fluid device=cpu)
+add_test(NAME unit.cli_spray_air_projection COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray_air.json --until 0.05 --lg-device cpu
+         --fluid device=cpu --fluid solver=projection)
+set_tests_properties(unit.cli_spray_air_lbm unit.cli_spray_air_projection PROPERTIES LABELS
+                     "unit" TIMEOUT 300 PASS_REGULAR_EXPRESSION "drag on the carrier"
+                     FAIL_REGULAR_EXPRESSION "FAIL|unstable")
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world

@@ -258,6 +258,8 @@ static void test_droplets(McpServer *srv, Cap *c) {
     CHECK(drag && strcmp(drag, "schiller_naumann") == 0);
     CHECK(fabs(tau - 10000.0 * 0.004 * 0.004 / (18.0 * 250.0)) < 1e-12);
     CHECK(cr != NULL && num(cr, "viscosity") == 250.0 && ix > 0.0);
+    const char *ex = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cr, "exchange"));
+    CHECK(ex && strcmp(ex, "two_way_implicit") == 0);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(cr, "drag_force")) == 3);
     cJSON_Delete(resp);
     d = call(srv, c, "fluid_report", cJSON_Parse(args), 1, &resp);

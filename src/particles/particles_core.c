@@ -58,12 +58,14 @@ int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux) {
     w->cell_start = (uint32_t *)calloc(ncell + 3, sizeof(uint32_t));
     w->imp = (float *)calloc(3 * c, sizeof(float));
     w->facc = (float *)calloc(3 * (ncell ? ncell : 1u), sizeof(float));
+    w->jpub = (float *)calloc(3 * (ncell ? ncell : 1u), sizeof(float));
     if (naux > 0) {
         w->q = (float *)calloc(9 * c, sizeof(float));
         w->grid = (float *)calloc(4 * (ncell ? ncell : 1u), sizeof(float));
     }
     if (!w->keys || !w->vals || !w->keys2 || !w->vals2 || !w->cell_start || !w->imp || !w->facc ||
-        (naux > 0 && (!w->q || !w->grid)) || pt_store_init_aux(&w->tmp, cap, naux) != 0) {
+        !w->jpub || (naux > 0 && (!w->q || !w->grid)) ||
+        pt_store_init_aux(&w->tmp, cap, naux) != 0) {
         pt_work_free(w);
         return -1;
     }
@@ -82,6 +84,7 @@ void pt_work_free(PtWork *w) {
     free(w->grid);
     free(w->imp);
     free(w->facc);
+    free(w->jpub);
     pt_store_free(&w->tmp);
     memset(w, 0, sizeof *w);
 }
@@ -217,48 +220,87 @@ float pt_drag_factor(uint32_t drag, float re) {
     return 1.0f + 0.15f * powf(re, 0.687f);
 }
 
-/* Over a step the carrier velocity u, its density, gravity and the relaxation time tau (from
- * the Reynolds number at the start) are held, and
- *
- *   dv/dt = (u - v) / tau + (1 - rho_f / rho_p) g
- *
- * is integrated exactly: with w = u + tau (1 - rho_f / rho_p) g (the terminal velocity) and
- * h = dt / tau,
- *
- *   v <- w + (v - w) e^-h,   x <- x + dt w + (v - w) tau (1 - e^-h),
- *
- * unconditionally stable and exact for Stokes drag in a uniform carrier whatever tau / dt.
- * 1 - e^-h comes from its series below h = 0.1 (no cancellation). */
-void pt_droplet_step(const PtStep *st, uint32_t sp, const float u[3], float rho_f, const float g[3],
-                     float x[3], float v[3], float imp[3]) {
+/* The relaxation time tau of a droplet (from its Reynolds number against the carrier velocity
+ * u at the start of the step) and its gravity less buoyancy gb. */
+static float drop_prep(const PtStep *st, uint32_t sp, const float u[3], const float v[3], float rf,
+                       const float g[3], float gb[3]) {
     float r2 = 0.0f;
     for (int a = 0; a < 3; ++a) {
         const float r = u[a] - v[a];
         r2 = r2 + r * r;
     }
-    const float re = rho_f * sqrtf(r2) * st->diam[sp] / st->mu_f;
-    const float tau = st->tau_s[sp] / pt_drag_factor(st->drag[sp], re);
-    const float b = 1.0f - rho_f / st->rho_p[sp];
-    const float h = st->dt / tau;
-    const float e = expf(-h);
-    float om = 1.0f - e;
-    if (h < 0.1f) {
-        om = h *
-             (1.0f -
-              h * 0.5f *
-                  (1.0f - h * (1.0f / 3.0f) *
-                              (1.0f - h * 0.25f * (1.0f - h * 0.2f * (1.0f - h * (1.0f / 6.0f))))));
-    }
-    const float tom = tau * om;
+    const float re = rf * sqrtf(r2) * st->diam[sp] / st->mu_f;
+    const float b = 1.0f - rf / st->rho_p[sp];
     for (int a = 0; a < 3; ++a) {
-        const float gb = b * g[a];
-        const float wv = u[a] + tau * gb;
-        const float d0 = v[a] - wv;
-        const float vn = wv + d0 * e;
-        x[a] = x[a] + st->dt * wv + d0 * tom;
-        imp[a] = st->mass[sp] * ((vn - v[a]) - gb * st->dt);
+        gb[a] = b * g[a];
+    }
+    return st->tau_s[sp] / pt_drag_factor(st->drag[sp], re);
+}
+
+/* 1 - e^-h, from its series below h = 0.1 (no cancellation) */
+static float one_minus_exp(float h, float e) {
+    if (h < 0.1f) {
+        return h * (1.0f -
+                    h * 0.5f *
+                        (1.0f -
+                         h * (1.0f / 3.0f) *
+                             (1.0f - h * 0.25f * (1.0f - h * 0.2f * (1.0f - h * (1.0f / 6.0f))))));
+    }
+    return 1.0f - e;
+}
+
+/* (1 - e^-x) / x for x >= 0 */
+static float phi1(float x) {
+    if (x < 0.1f) {
+        return 1.0f -
+               x * 0.5f * (1.0f - x * (1.0f / 3.0f) * (1.0f - x * 0.25f * (1.0f - x * 0.2f)));
+    }
+    return (1.0f - expf(-x)) / x;
+}
+
+/* Over a step the carrier velocity u, its density, gravity and the relaxation time tau (from
+ * the Reynolds number at the start) are held, and
+ *
+ *   dv/dt = (u + d(t) - v) / tau + (1 - rho_f / rho_p) g,   d(t) = a t + c (1 - e^-lambda t)
+ *
+ * is integrated exactly; d is the drift of the cell's fluid under the droplets' drag (two-way
+ * coupling, pt_cpu_exchange; 0 for one-way). With K = u + c + tau (1 - rho_f / rho_p) g and
+ * h = dt / tau,
+ *
+ *   v <- K + (v - K) e^-h + a (dt - tau (1 - e^-h)) - c Q,
+ *   Q = (e^-(lambda dt) - e^-h) / (1 - lambda tau) = h e^-min(h, lambda dt) phi(|h - lambda dt|),
+ *   x <- x + dt K + (v - K) tau (1 - e^-h) + dt/2 (the a and c terms of v at the end),
+ *
+ * with phi(D) = (1 - e^-D) / D. Unconditionally stable; without coupling it is exact for Stokes
+ * drag in a uniform carrier whatever tau / dt. 1 - e^-h comes from its series below h = 0.1. */
+void pt_droplet_coupled(const PtStep *st, uint32_t sp, const float u[3], float rf, const float g[3],
+                        const float ad[3], const float cd[3], float lambda, float x[3], float v[3],
+                        float imp[3]) {
+    float gb[3];
+    const float tau = drop_prep(st, sp, u, v, rf, g, gb);
+    const float dt = st->dt;
+    const float h = dt / tau;
+    const float e = expf(-h);
+    const float om = one_minus_exp(h, e);
+    const float tom = tau * om;
+    const float h1 = lambda * dt;
+    const float mn = h < h1 ? h : h1;
+    const float q = h * expf(-mn) * phi1(fabsf(h - h1));
+    for (int a = 0; a < 3; ++a) {
+        const float kv = u[a] + cd[a] + tau * gb[a];
+        const float d0 = v[a] - kv;
+        const float vx = ad[a] * (dt - tom) - cd[a] * q;
+        const float vn = kv + d0 * e + vx;
+        x[a] = x[a] + dt * kv + d0 * tom + 0.5f * dt * vx;
+        imp[a] = st->mass[sp] * ((vn - v[a]) - gb[a] * dt);
         v[a] = vn;
     }
+}
+
+void pt_droplet_step(const PtStep *st, uint32_t sp, const float u[3], float rho_f, const float g[3],
+                     float x[3], float v[3], float imp[3]) {
+    const float z[3] = {0.0f, 0.0f, 0.0f};
+    pt_droplet_coupled(st, sp, u, rho_f, g, z, z, 0.0f, x, v, imp);
 }
 
 double pt_relaxation_time(const PtSpecies *s, double mu) {
@@ -338,6 +380,7 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
     const size_t cap = (size_t)s->cap;
     const uint32_t dead = st->n[0] * st->n[1] * st->n[2];
     const float dt = st->dt, half = 0.5f * st->dt;
+    const long binned = (long)w->cell_start[w->ncell]; /* the particles the last sort binned */
     for (long i = 0; i < s->n; ++i) {
         float x[3], v[3];
         for (int a = 0; a < 3; ++a) {
@@ -365,7 +408,9 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
             w->vals[i] = (uint32_t)i;
             continue;
         }
-        if (st->method[sp] == PT_DROPLET) {
+        if (st->method[sp] == PT_DROPLET && st->two_way && i < binned) {
+            /* moved by pt_cpu_exchange: only the faces */
+        } else if (st->method[sp] == PT_DROPLET) {
             float u[3] = {0.0f, 0.0f, 0.0f}, g[3];
             if (st->carrier) {
                 pt_sample(st->carrier, st->n, st->h, x, u);
@@ -555,6 +600,96 @@ void pt_cpu_force(PtWork *w) {
             const size_t j = w->vals[i];
             for (int a = 0; a < 3; ++a) {
                 sum[a] = sum[a] + w->imp[(size_t)a * cap + j];
+            }
+        }
+        for (int a = 0; a < 3; ++a) {
+            w->facc[(size_t)a * nc + c] = w->facc[(size_t)a * nc + c] - sum[a];
+        }
+    }
+}
+
+/* The inputs of droplet i of cell c: its position, velocity, the carrier velocity (with the
+ * cell fluid's offset du), the carrier density and gravity at it. */
+static void drop_inputs(const PtStore *s, const PtStep *st, size_t i, const float du[3], float x[3],
+                        float v[3], float u[3], float *rf, float g[3]) {
+    const size_t cap = (size_t)s->cap;
+    for (int a = 0; a < 3; ++a) {
+        x[a] = s->x[(size_t)a * cap + i];
+        v[a] = s->v[(size_t)a * cap + i];
+        u[a] = 0.0f;
+    }
+    if (st->carrier) {
+        pt_sample(st->carrier, st->n, st->h, x, u);
+    }
+    for (int a = 0; a < 3; ++a) {
+        u[a] = u[a] + du[a];
+    }
+    *rf = st->carrier_rho ? pt_sample1(st->carrier_rho, st->n, st->h, x) : st->rho_f;
+    gravity_at(st, x, g);
+}
+
+/* Each cell's droplets as one cloud (mass Mp, drag coefficient B = sum m / tau, mean slip r0,
+ * mean gravity less buoyancy gm) and the cell's fluid (mass Mf): the slip r = cloud - fluid
+ * relaxes as dr/dt = -lambda r + gm, lambda = B (1/Mp + 1/Mf), so the fluid drifts by
+ * d(t) = a t + c (1 - e^-lambda t) with kappa = Mp / (Mp + Mf), a = kappa gm and
+ * c = kappa (r0 - gm / lambda); exact for droplets of one relaxation time. Each droplet then
+ * follows u + d(t) exactly with its own tau (pt_droplet_coupled), and the fluid takes minus
+ * their drag impulses, summed in the sorted order: momentum is kept exactly. */
+void pt_cpu_exchange(PtStore *s, const PtStep *st, PtWork *w) {
+    const size_t nc = w->ncell;
+    for (size_t c = 0; c < nc; ++c) {
+        const uint32_t i0 = w->cell_start[c], i1 = w->cell_start[c + 1];
+        if (i0 == i1) {
+            continue;
+        }
+        const float rc = st->carrier_rho ? st->carrier_rho[c] : st->rho_f;
+        const float mf = rc * st->vol;
+        float du[3];
+        for (int a = 0; a < 3; ++a) {
+            du[a] = (w->jpub[(size_t)a * nc + c] + w->facc[(size_t)a * nc + c]) / mf;
+        }
+        float mp = 0.0f, bsum = 0.0f, p[3] = {0.0f, 0.0f, 0.0f}, gs[3] = {0.0f, 0.0f, 0.0f};
+        for (uint32_t i = i0; i < i1; ++i) {
+            const uint32_t sp = s->sp[i];
+            if (st->method[sp] != PT_DROPLET) {
+                continue;
+            }
+            float x[3], v[3], u[3], g[3], gb[3], rf;
+            drop_inputs(s, st, i, du, x, v, u, &rf, g);
+            const float tau = drop_prep(st, sp, u, v, rf, g, gb);
+            const float m = st->mass[sp];
+            mp = mp + m;
+            bsum = bsum + m / tau;
+            for (int a = 0; a < 3; ++a) {
+                p[a] = p[a] + m * (v[a] - u[a]);
+                gs[a] = gs[a] + m * gb[a];
+            }
+        }
+        if (!(mp > 0.0f)) {
+            continue;
+        }
+        const float lambda = bsum * (1.0f / mp + 1.0f / mf);
+        const float kappa = mp / (mp + mf);
+        float ad[3], cd[3];
+        for (int a = 0; a < 3; ++a) {
+            const float gm = gs[a] / mp;
+            ad[a] = kappa * gm;
+            cd[a] = kappa * (p[a] / mp - gm / lambda);
+        }
+        float sum[3] = {0.0f, 0.0f, 0.0f};
+        const size_t cap = (size_t)s->cap;
+        for (uint32_t i = i0; i < i1; ++i) {
+            const uint32_t sp = s->sp[i];
+            if (st->method[sp] != PT_DROPLET) {
+                continue;
+            }
+            float x[3], v[3], u[3], g[3], rf, imp[3];
+            drop_inputs(s, st, i, du, x, v, u, &rf, g);
+            pt_droplet_coupled(st, sp, u, rf, g, ad, cd, lambda, x, v, imp);
+            for (int a = 0; a < 3; ++a) {
+                s->x[(size_t)a * cap + i] = x[a];
+                s->v[(size_t)a * cap + i] = v[a];
+                sum[a] = sum[a] + imp[a];
             }
         }
         for (int a = 0; a < 3; ++a) {

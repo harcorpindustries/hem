@@ -168,6 +168,7 @@ typedef struct PtSetup {
     char *json;          /* the physics entry: options of module.lagrangian */
     int coupled_carrier; /* a coupling feeds <name>.carrier_velocity */
     int coupled_density; /* a coupling feeds <name>.carrier_density */
+    int coupled_force;   /* a coupling takes <name>.force_density (two-way) */
 } PtSetup;
 
 /** Parse and check a configuration. 0, or -1 with a message. */
@@ -223,6 +224,10 @@ typedef struct PtStep {
     uint32_t mpm_wall[6];
     float friction[6];
     float *grid; /* [4 ncell]: node velocity (3 arrays), node mass; the CPU's */
+    /* two-way coupling: the droplets' drag goes to a fluid, so each cell's droplets and its
+     * fluid (mass rho_f x vol) relax together, exactly (pt_cpu_exchange) */
+    uint32_t two_way;
+    float vol; /* m^3 of a cell */
 } PtStep;
 
 /* An injection of `count` particles by source `src` with ids from `first_id` on. */
@@ -246,6 +251,7 @@ typedef struct PtWork {
     PtStore tmp;          /* gather target */
     float *imp;           /* [3 cap] N s: drag impulse on each particle this step */
     float *facc;          /* [3 ncell] N s: impulse on the carrier, summed (component-major) */
+    float *jpub;          /* [3 ncell] N s: the impulse published last, not in the carrier yet */
     long cap;
     size_t ncell;
     float *q;    /* [9 cap]: affine momentum and stress of each mpm particle */
@@ -279,6 +285,19 @@ void pt_cpu_sort(PtStore *s, PtWork *w);
 void pt_cpu_rebin(PtStore *s, const PtStep *st, PtWork *w);
 /** Deposits per cell (PT_DEPOSIT floats each, cell-major) of the sorted store. */
 void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *dep);
+/** Two-way coupling, before pt_cpu_push: each cell's droplets binned by the last sort and the
+ *  cell's fluid relax together over the step, exactly, as one particle cloud and one fluid mass
+ *  (the fluid's velocity offset since the carrier field was taken is (jpub + facc) / (rho vol));
+ *  every droplet then follows the fluid's resulting velocity with its own relaxation time, and
+ *  minus the droplets' drag impulse goes to facc of the cell, so momentum is kept exactly.
+ *  pt_cpu_push then only applies the faces to those droplets. */
+void pt_cpu_exchange(PtStore *s, const PtStep *st, PtWork *w);
+/** The cell-implicit update of one droplet: carrier velocity u, carrier density rf, gravity g
+ *  at the particle, and the cell's fluid drift d(t) = a t + c (1 - e^-lambda t). Writes its
+ *  drag impulse to imp. (a = c = 0: pt_droplet_step.) */
+void pt_droplet_coupled(const PtStep *st, uint32_t sp, const float u[3], float rf, const float g[3],
+                        const float a[3], const float c[3], float lambda, float x[3], float v[3],
+                        float imp[3]);
 /** After pt_cpu_sort: add to w->facc minus the drag impulse of the particles that ended the
  *  step in each cell, summed in the sorted order (the reaction on the carrier). */
 void pt_cpu_force(PtWork *w);
@@ -353,6 +372,8 @@ int pt_gpu_rebin(PtGpu *g, const PtStep *st);
 /** Read the drag impulses on the carrier summed since the last call (3 ncell floats,
  *  component-major) and zero them. */
 int pt_gpu_take_force(PtGpu *g, float *facc);
+/** Upload the impulse published last (3 ncell floats), for the two-way exchange. */
+int pt_gpu_set_published(PtGpu *g, const float *jpub);
 /** Read the store back (count, every array) and the removal counters. */
 int pt_gpu_get_store(PtGpu *g, PtStore *s, long *removed, long *dropped);
 /** Deposits of the sorted store (ncell PT_DEPOSIT floats). */
@@ -401,7 +422,8 @@ typedef struct PtReport {
     /* droplets: the force on the carrier fluid of the last window (N, the published
      * force_density integrated over the region), the impulse given to the carrier so far
      * (N s, windows closed) and the carrier properties used */
-    int two_way; /* the module publishes force_density */
+    int two_way;  /* the module publishes force_density */
+    int implicit; /* a coupling takes it: droplets and fluid step together */
     double carrier_force[3];
     double carrier_impulse[3];
     double carrier_density, carrier_viscosity;
