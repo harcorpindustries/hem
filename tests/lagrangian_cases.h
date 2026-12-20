@@ -106,6 +106,50 @@ static inline void pt_busy_scene(char *out, size_t n, const char *device, long c
     pt_scene(out, n, phys, "");
 }
 
+/* A two-dimensional SPH tank (the x-z plane, one cell deep in y) under standard gravity: water
+ * filling x in [0, a], z in [0, hc] (a lattice of spacing dx), fixed boundary particles three
+ * layers thick under the floor and outside the walls at x = 0 and x = lt up to ht, reflecting
+ * faces behind them, and a region of cells `cell` (at least 2 h = 3 dx) from (-cell, -cell) to
+ * (lt + cell, ht). `extra`: more module options (after a comma) or "". */
+static inline void pt_sph_tank_scene(char *out, size_t n, const char *device, double a, double hc,
+                                     double lt, double ht, double dx, double cell,
+                                     const char *extra) {
+    char phys[4096];
+    const double y = 0.5 * cell, t = 3.0 * dx;
+    snprintf(phys, sizeof phys,
+             "\"device\":\"%s\",\"gravity\":\"standard\",\"time_step\":0.001,"
+             "\"sph_dimensions\":2,\"sph_spacing\":%.17g,\"max_particles\":200000%s%s,"
+             "\"species\":[{\"name\":\"water\",\"method\":\"sph\",\"density\":1000},"
+             "{\"name\":\"wall\",\"method\":\"sph_boundary\",\"density\":1000}],"
+             "\"sources\":["
+             "{\"name\":\"column\",\"species\":\"water\",\"fill\":\"lattice\","
+             "\"min\":[0,%.17g,0],\"max\":[%.17g,%.17g,%.17g]},"
+             "{\"name\":\"floor\",\"species\":\"wall\",\"fill\":\"lattice\","
+             "\"min\":[%.17g,%.17g,%.17g],\"max\":[%.17g,%.17g,0]},"
+             "{\"name\":\"left\",\"species\":\"wall\",\"fill\":\"lattice\","
+             "\"min\":[%.17g,%.17g,0],\"max\":[0,%.17g,%.17g]},"
+             "{\"name\":\"right\",\"species\":\"wall\",\"fill\":\"lattice\","
+             "\"min\":[%.17g,%.17g,0],\"max\":[%.17g,%.17g,%.17g]}],"
+             "\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]",
+             device, dx, extra[0] ? "," : "", extra, y, a, y, hc, -t, y, -t, lt + t, y, -t, y, y,
+             ht, lt, y, lt + t, y, ht);
+    snprintf(out, n,
+             "{\"schema_version\":2,\"name\":\"sph\",\"domain\":{\"min\":0,\"max\":1,"
+             "\"cell\":0.5},\"time\":{\"steps\":1},\"world\":{\"window\":0.01,\"end_time\":1},"
+             "\"regions\":[{\"name\":\"tank\",\"min\":[%.17g,0,%.17g],\"max\":[%.17g,%.17g,"
+             "%.17g],\"cell\":%.17g}],"
+             "\"physics\":[{\"name\":\"p\",\"kind\":\"lagrangian\",\"region\":\"tank\",%s}]}",
+             -cell, -cell, lt + cell, cell, ht, cell, phys);
+}
+
+/* The dam break of Martin and Moyce (1952), n^2 = 2: a column a = 0.06 m wide and 2 a high at
+ * the left wall of a tank 5 a long, dx = a / 20. */
+#define PT_DAM_A 0.06
+static inline void pt_dam_scene(char *out, size_t n, const char *device, const char *extra) {
+    pt_sph_tank_scene(out, n, device, PT_DAM_A, 2.0 * PT_DAM_A, 5.0 * PT_DAM_A, 2.5 * PT_DAM_A,
+                      PT_DAM_A / 20.0, 0.01, extra);
+}
+
 /* The store sorted by id into x, v (3 per particle): for comparing two runs whose stores may
  * hold the particles in another order. Returns the count. */
 static inline long pt_by_id(void *st, double **x, double **v, uint32_t **ids) {

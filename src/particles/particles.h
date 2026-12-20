@@ -9,8 +9,10 @@
  *   1. sources inject new particles at the end of the store (their random numbers come from
  *      Philox keyed by the particle's id, so they do not depend on order, threads or device)
  *   2. every particle moves by its species' method (tracer: midpoint rule through the carrier
- *      velocity; ballistic: kick-drift-kick under gravity), then meets the region's faces
- *      (reflect, absorb or periodic)
+ *      velocity; ballistic: kick-drift-kick under gravity; sph: weakly compressible smoothed
+ *      particle hydrodynamics, whose rates are sums over the neighbours found in the cell
+ *      ranges of the last sort, particles_sph.c), then meets the region's faces (reflect,
+ *      absorb or periodic)
  *   3. a key per particle (its cell of the region's grid; removed particles: the dead key) is
  *      sorted by a stable radix sort, each cell's range is found from the sorted keys, and the
  *      store is gathered into the sorted order, so neighbours sit together and the order is
@@ -41,9 +43,17 @@
 enum { PT_RNG_POSITION = 0, PT_RNG_VELOCITY = 1 };
 
 typedef enum PtMethod {
-    PT_TRACER = 0, /* follows the carrier velocity (no carrier: keeps its own) */
-    PT_BALLISTIC   /* a point mass under gravity */
+    PT_TRACER = 0,  /* follows the carrier velocity (no carrier: keeps its own) */
+    PT_BALLISTIC,   /* a point mass under gravity */
+    PT_SPH,         /* a liquid particle of weakly compressible SPH */
+    PT_SPH_BOUNDARY /* a fixed SPH wall particle (dynamic boundary: density and pressure) */
 } PtMethod;
+
+#define PT_METHODS 4
+
+typedef enum PtFill { PT_FILL_RANDOM = 0, PT_FILL_LATTICE } PtFill;
+
+typedef enum PtSphDensity { PT_SPH_CONTINUITY = 0, PT_SPH_SUMMATION } PtSphDensity;
 
 typedef enum PtWall { PT_WALL_ABSORB = 0, PT_WALL_REFLECT, PT_WALL_PERIODIC } PtWall;
 
@@ -54,8 +64,6 @@ typedef enum PtGravity {
 } PtGravity;
 
 typedef enum PtDevice { PT_DEVICE_AUTO = 0, PT_DEVICE_CPU, PT_DEVICE_GPU } PtDevice;
-
-typedef enum PtColor { PT_COLOR_SPECIES = 0, PT_COLOR_SPEED, PT_COLOR_ID } PtColor;
 
 typedef struct PtSpecies {
     char name[HEM_NAME_MAX];
@@ -76,7 +84,21 @@ typedef struct PtSource {
     double start, stop;  /* s: when the rate runs (stop <= start: forever) */
     double velocity[3];  /* m/s */
     double spread[3];    /* m/s: uniform in +-spread per component */
+    PtFill fill;         /* random: count particles uniformly; lattice: a regular lattice */
+    double spacing;      /* m: the lattice's spacing (0: the module's sph_spacing) */
 } PtSource;
+
+/* Weakly compressible SPH of the module (its sph species share it). */
+typedef struct PtSph {
+    double spacing;     /* m: particle spacing dx (the mass of a particle: rho0 dx^d) */
+    double smoothing;   /* h / dx */
+    double sound_speed; /* m/s (0: ten times the speed the sources can reach) */
+    double viscosity;   /* Monaghan's alpha */
+    double diffusion;   /* delta of the density diffusion */
+    PtSphDensity density;
+    int dimensions; /* 3, or 2: flow in the x-z plane */
+    double courant; /* of the acoustic step limit */
+} PtSph;
 
 typedef struct PtConfig {
     PtDevice device;
@@ -89,6 +111,7 @@ typedef struct PtConfig {
     PtSpecies species[PT_MAX_SPECIES];
     int nsource;
     PtSource source[PT_MAX_SOURCES];
+    PtSph sph;
     double record_interval; /* s: frames this often (0: every window) */
     long record_max;        /* particles per frame */
     int max_frames;
@@ -112,6 +135,8 @@ typedef struct PtStore {
     float *v;     /* [3 cap] */
     uint32_t *sp; /* [cap] species */
     uint32_t *id; /* [cap] */
+    float *rho;   /* [cap] density, kg/m^3 (sph species; else 0) */
+    float *p;     /* [cap] pressure, Pa (sph species; else 0) */
 } PtStore;
 
 int pt_store_init(PtStore *s, long cap);
@@ -139,6 +164,12 @@ typedef struct PtStep {
     int nspecies;
     uint32_t method[PT_MAX_SPECIES];
     float mass[PT_MAX_SPECIES], volume[PT_MAX_SPECIES];
+    /* SPH (sph != 0 when a species is sph or sph_boundary) */
+    int sph;
+    float sh, c0, alpha, delta; /* smoothing length m, sound speed m/s */
+    uint32_t summation, dims;   /* PtSphDensity; 2 or 3 */
+    float norm;                 /* the kernel's factor: 21 / (16 pi h^3), 7 / (4 pi h^2) */
+    float rho0[PT_MAX_SPECIES], kmass[PT_MAX_SPECIES], bcoef[PT_MAX_SPECIES];
 } PtStep;
 
 /* An injection of `count` particles by source `src` with ids from `first_id` on. */
@@ -146,6 +177,7 @@ typedef struct PtInject {
     uint32_t count, first_id, species;
     float lo[3], ext[3]; /* box relative to the region's origin */
     float vel[3], spread[3];
+    float rho; /* density the particles start with (sph species: rho0; else 0) */
 } PtInject;
 
 /* Scratch of the CPU step: keys and values (and their sort copies), each cell's first
@@ -153,6 +185,7 @@ typedef struct PtInject {
 typedef struct PtWork {
     uint32_t *keys, *vals, *keys2, *vals2;
     uint32_t *cell_start; /* [ncell + 3] */
+    float *acc, *drho;    /* SPH rates: [3 cap] m/s^2, [cap] kg/m^3/s */
     PtStore tmp;          /* gather target */
     long cap;
     size_t ncell;
@@ -164,6 +197,12 @@ void pt_work_free(PtWork *w);
 /** Place injection `inj` at the end of the store (as the GPU does). Returns how many were
  *  added; the rest are dropped. */
 long pt_cpu_inject(PtStore *s, const PtInject *inj, uint64_t seed);
+/** Particles of a lattice fill of the box (ext) at spacing dx: cell centres from the low
+ *  corner, one particle in the middle of an axis shorter than dx. */
+uint64_t pt_lattice_count(const float ext[3], float dx);
+/** Place the lattice of `inj` (inj->count of pt_lattice_count, ids in x, then y, then z order;
+ *  velocities as pt_cpu_inject) at the end of the store. Returns how many were added. */
+long pt_cpu_lattice(PtStore *s, const PtInject *inj, float dx, uint64_t seed);
 /** Move every particle by its method, apply the walls, and write the keys (removed particles:
  *  the dead key ncell, counted per species into removed). */
 void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed);
@@ -182,6 +221,19 @@ void pt_cell_ranges(const uint32_t *keys, uint32_t n, size_t nkeys, uint32_t *st
 void pt_cpu_sort(PtStore *s, PtWork *w);
 /** Bin the store where it is (no motion): keys from the positions, sort, ranges. */
 void pt_cpu_rebin(PtStore *s, const PtStep *st, PtWork *w);
+/** SPH: with summation density, each sph particle's density and pressure from the sum over
+ *  its neighbours; then the rates (acceleration without gravity, density rate) of every sph
+ *  particle into w->acc and w->drho. Neighbours are the particles of the 27 bins around a
+ *  particle's bin in the cell ranges of the last sort, visited in a fixed order, so the sums
+ *  are reproducible (particles_sph.c). */
+void pt_cpu_sph(PtStore *s, const PtStep *st, PtWork *w);
+/** The Tait equation of state p = B ((rho / rho0)^7 - 1), with the power as products (the
+ *  GPU forms it the same way). */
+float pt_sph_pressure(float rho, float rho0, float b);
+/** Wendland C2 kernel W(r) and the factor F with grad W = F (x_i - x_j), for the step's h,
+ *  norm (r2 = |x_i - x_j|^2 below (2 h)^2). */
+float pt_sph_kernel(const PtStep *st, float r2, float *F);
+
 /** Deposits per cell (PT_DEPOSIT floats each, cell-major) of the sorted store. */
 void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *dep);
 
@@ -227,7 +279,7 @@ void *hem_lagrangian_prepare_config(const HemScene *s, const HemPhysicsSpec *p,
                                     const HemGridSpec *g, char *err, size_t err_size);
 void hem_lagrangian_release_config(void *config);
 
-#define PT_FRAME_CHANNELS 5 /* x, y, z (m, scene), speed (m/s), species */
+#define PT_FRAME_CHANNELS 7 /* x, y, z (m, scene), speed (m/s), species, density, pressure */
 
 /* A recorded frame: a sample of the particles (every k-th of the sorted store). */
 typedef struct PtFrame {
@@ -249,6 +301,14 @@ typedef struct PtReport {
     long held_species[PT_MAX_SPECIES], injected_species[PT_MAX_SPECIES],
         removed_species[PT_MAX_SPECIES];
     int frames;
+    /* SPH (has_sph: the module has sph species) */
+    int has_sph;
+    double sph_h, sph_c0, sph_dt;              /* smoothing length m, sound speed m/s, sub-step s */
+    long sph_substeps;                         /* sub-steps per time_step */
+    double sph_max_speed;                      /* m/s, sph liquid particles */
+    double sph_mach;                           /* max speed / sound speed */
+    double sph_density_error;                  /* max |rho / rho0 - 1| of the liquid particles */
+    double sph_pressure_min, sph_pressure_max; /* Pa */
 } PtReport;
 
 /** The module state of world module `module` when it is a lagrangian module (its name in

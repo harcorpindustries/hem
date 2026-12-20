@@ -22,7 +22,7 @@
     "'integer','minimum':1,'description':'Particles per page (default and most: the server page "  \
     "size)'}"
 
-static const char *const k_method[] = {"tracer", "ballistic"};
+static const char *const k_method[] = {"tracer", "ballistic", "sph", "sph_boundary"};
 
 static int t_lagrangian_setup(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON *params = cJSON_Duplicate(args, 1);
@@ -90,6 +90,18 @@ static void report_module(cJSON *o, void *st, const char *name) {
         cJSON_AddNumberToObject(so, "injected", (double)rep.injected_species[k]);
         cJSON_AddNumberToObject(so, "removed", (double)rep.removed_species[k]);
         cJSON_AddItemToArray(arr, so);
+    }
+    if (rep.has_sph) {
+        cJSON *h = cJSON_AddObjectToObject(o, "sph");
+        cJSON_AddNumberToObject(h, "smoothing_length", rep.sph_h);
+        cJSON_AddNumberToObject(h, "sound_speed", rep.sph_c0);
+        cJSON_AddNumberToObject(h, "sub_step", rep.sph_dt);
+        cJSON_AddNumberToObject(h, "sub_steps", (double)rep.sph_substeps);
+        cJSON_AddNumberToObject(h, "max_speed", rep.sph_max_speed);
+        cJSON_AddNumberToObject(h, "mach", rep.sph_mach);
+        cJSON_AddNumberToObject(h, "density_error", rep.sph_density_error);
+        cJSON_AddNumberToObject(h, "pressure_min", rep.sph_pressure_min);
+        cJSON_AddNumberToObject(h, "pressure_max", rep.sph_pressure_max);
     }
 }
 
@@ -181,18 +193,21 @@ static int t_lagrangian_particles(McpCall *c, const cJSON *args, McpResult *r) {
         const size_t cap = (size_t)s->cap;
         cJSON_AddStringToObject(r->data, "module", name);
         cJSON_AddStringToObject(r->data, "columns",
-                                "id, species, position m (3, scene), velocity m/s (3)");
+                                "id, species, position m (3, scene), velocity m/s (3), density "
+                                "kg/m^3, pressure Pa (SPH; else 0)");
         cJSON *vals = cJSON_AddArrayToObject(r->data, "particles");
         for (long long k = from; k < to; ++k) {
             const long i = pick[k];
-            double row[8];
+            double row[10];
             row[0] = (double)s->id[i];
             row[1] = (double)s->sp[i];
             for (int a = 0; a < 3; ++a) {
                 row[2 + a] = o[a] + (double)s->x[(size_t)a * cap + (size_t)i];
                 row[5 + a] = (double)s->v[(size_t)a * cap + (size_t)i];
             }
-            cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, 8));
+            row[8] = (double)s->rho[i];
+            row[9] = (double)s->p[i];
+            cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, 10));
         }
         cJSON_AddNumberToObject(r->data, "offset", (double)from);
         cJSON_AddNumberToObject(r->data, "total", (double)total);
@@ -245,12 +260,13 @@ static int t_lagrangian_frames(McpCall *c, const cJSON *args, McpResult *r) {
             cJSON_AddNumberToObject(r->data, "time", f->time);
             cJSON_AddNumberToObject(r->data, "held", (double)f->held);
             cJSON_AddStringToObject(r->data, "columns",
-                                    "id, position m (3, scene), speed m/s, species");
+                                    "id, position m (3, scene), speed m/s, species, density "
+                                    "kg/m^3, pressure Pa (SPH; else 0)");
             cJSON *vals = cJSON_AddArrayToObject(r->data, "particles");
             for (long long i = from; i < to; ++i) {
                 const float *d = f->data + (size_t)i * PT_FRAME_CHANNELS;
-                const double row[6] = {(double)f->id[i], d[0], d[1], d[2], d[3], d[4]};
-                cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, 6));
+                const double row[8] = {(double)f->id[i], d[0], d[1], d[2], d[3], d[4], d[5], d[6]};
+                cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, 8));
             }
             cJSON_AddNumberToObject(r->data, "offset", (double)from);
             cJSON_AddNumberToObject(r->data, "total", (double)f->n);
@@ -266,9 +282,12 @@ const McpTool mcp_tools_lagrangian[] = {
      "Give an object (its region follows its bounds; 'cell' when new) or an existing region a "
      "particle module in one undoable step: options (module.lagrangian: time_step, gravity "
      "none|environment|standard, device auto|cpu|gpu, seed, max_particles, record_interval, "
-     "species [{name, method tracer|ballistic, density, diameter, weight}], sources [{species, "
-     "min, max, count, rate, start, stop, velocity, velocity_spread}], boundaries [{where "
-     "all|xmin..zmax, type absorb|reflect|periodic}]; null removes one), and with carrier_from "
+     "sph_spacing, sph_smoothing, sph_sound_speed, sph_viscosity, sph_density_diffusion, "
+     "sph_density continuity|summation, sph_dimensions 2|3, sph_courant, species [{name, method "
+     "tracer|ballistic|sph|sph_boundary, density, diameter, weight}], sources [{species, min, "
+     "max, fill random|lattice, spacing, count, rate, start, stop, velocity, velocity_spread}], "
+     "boundaries [{where all|xmin..zmax, type absorb|reflect|periodic}]; null removes one), and "
+     "with carrier_from "
      "a flow's velocity (fluid.u) coupled in for tracers to follow. world_schema id "
      "module.lagrangian has every key with units and ranges; world_open then runs it.",
      "{'type':'object','properties':{" SCENE_P ",'entity':{'type':'string','description':"
@@ -283,12 +302,15 @@ const McpTool mcp_tools_lagrangian[] = {
      "For each particle module of an open world (or the one named): device, time, time step, "
      "steps, particles held, capacity, injected, removed (through absorbing faces) and dropped "
      "(store full) with injected = held + removed + dropped, frames recorded, mass, momentum, "
-     "kinetic and potential energy, and per species its method, particle mass and counts.",
+     "kinetic and potential energy, per species its method, particle mass and counts, and for "
+     "SPH (sph): smoothing length, sound speed, sub-step and sub-steps per time_step, max speed, "
+     "Mach number, max density error |rho/rho0 - 1| and the pressure range.",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_lagrangian_report},
     {"lagrangian_particles", "Particles",
      "The particles a module holds now, a page at a time (follow next_cursor), in the store's "
-     "order (sorted by cell): id, species index, position (m, scene) and velocity (m/s). "
+     "order (sorted by cell): id, species index, position (m, scene), velocity (m/s), density "
+     "(kg/m^3) and pressure (Pa) (SPH; else 0). "
      "species: only that species.",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P ",'species':{'type':'string'}," PAGE_P
      "}}",
@@ -296,7 +318,8 @@ const McpTool mcp_tools_lagrangian[] = {
     {"lagrangian_frames", "Particle frames",
      "The frames a module recorded for replay (every record_interval; saved in .hem projects): "
      "without frame, the list (frame, time, particles held, particles sampled); with frame, "
-     "that frame's sample a page at a time: id, position (m, scene), speed (m/s) and species.",
+     "that frame's sample a page at a time: id, position (m, scene), speed (m/s), species, "
+     "density (kg/m^3) and pressure (Pa).",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P ",'frame':{'type':'integer',"
      "'minimum':0}," PAGE_P "}}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_lagrangian_frames},

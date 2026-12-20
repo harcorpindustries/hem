@@ -27,6 +27,9 @@ enum {
     K_GATHER,
     K_DEPOSIT,
     K_RAND,
+    K_SPH_DENSITY,
+    K_SPH_APPLY,
+    K_SPH_RATES,
     K_N
 };
 
@@ -48,8 +51,20 @@ enum {
     H_GRAVITY,
     H_DEPOSIT,
     H_NSPECIES,
-    H_WORDS = 64
+    H_RHO0 = 64,
+    H_KMASS = 80,
+    H_BCOEF = 96,
+    H_SH = 112,
+    H_C0,
+    H_ALPHA,
+    H_DELTA,
+    H_SUMMATION,
+    H_DIMS,
+    H_NORM,
+    H_WORDS = 128
 };
+
+#define ARRAYS 10 /* x (3), v (3), species, id, density, pressure */
 
 #define COUNTERS (2 + PT_MAX_SPECIES) /* held, dropped, removed per species */
 
@@ -129,7 +144,7 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     const uint64_t ncell = (uint64_t)st->n[0] * st->n[1] * st->n[2];
     const uint64_t c = cap > 0 ? (uint64_t)cap : 1u;
     const uint64_t words = 5u * c + ncell + 3u + COUNTERS + 8u + c / 128u + 64u;
-    const uint64_t state = 8u * c;
+    const uint64_t state = (uint64_t)ARRAYS * c;
     g->c_len = H_WORDS + 16u * ncell;
     uint64_t big = state > g->c_len ? state : g->c_len;
     big = big > words ? big : words;
@@ -149,8 +164,9 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
         return NULL;
     }
     static const char *const entries[K_N] = {
-        "pt_inject", "pt_inject_count", "pt_push",   "pt_flag",    "pt_scatter",
-        "pt_ranges", "pt_count",        "pt_gather", "pt_deposit", "pt_rand"};
+        "pt_inject",      "pt_inject_count", "pt_push",     "pt_flag",    "pt_scatter",
+        "pt_ranges",      "pt_count",        "pt_gather",   "pt_deposit", "pt_rand",
+        "pt_sph_density", "pt_sph_apply",    "pt_sph_rates"};
     g->kernel =
         hem_gpu_num_add_kernels(g->num, "particles", hem_embed_particles_wgsl, entries, K_N);
     g->a = hem_gpu_num_buffer(g->num, "pt-state", state * 4u);
@@ -194,11 +210,21 @@ int pt_gpu_set_fields(PtGpu *g, const PtStep *st) {
         head[H_METHOD + s] = u2f(st->method[s]);
         head[H_MASS + s] = st->mass[s];
         head[H_VOLUME + s] = st->volume[s];
+        head[H_RHO0 + s] = st->rho0[s];
+        head[H_KMASS + s] = st->kmass[s];
+        head[H_BCOEF + s] = st->bcoef[s];
     }
-    for (int w = H_CAP; w < H_WORDS; ++w) {
+    for (int w = H_CAP; w <= H_NSPECIES; ++w) {
         head[w] = u2f(g->hdr[w]);
     }
     head[H_NSPECIES] = u2f((uint32_t)st->nspecies);
+    head[H_SH] = st->sh;
+    head[H_C0] = st->c0;
+    head[H_ALPHA] = st->alpha;
+    head[H_DELTA] = st->delta;
+    head[H_SUMMATION] = u2f(st->summation);
+    head[H_DIMS] = u2f(st->dims);
+    head[H_NORM] = st->norm;
     if (hem_gpu_num_upload(g->num, g->c, 0, head, sizeof head) != 0) {
         return -1;
     }
@@ -226,7 +252,9 @@ int pt_gpu_set_store(PtGpu *g, const PtStore *s) {
         }
     }
     if (n > 0 && (hem_gpu_num_upload(g->num, g->a, 6u * c * 4u, s->sp, n * 4u) != 0 ||
-                  hem_gpu_num_upload(g->num, g->a, 7u * c * 4u, s->id, n * 4u) != 0)) {
+                  hem_gpu_num_upload(g->num, g->a, 7u * c * 4u, s->id, n * 4u) != 0 ||
+                  hem_gpu_num_upload(g->num, g->a, 8u * c * 4u, s->rho, n * 4u) != 0 ||
+                  hem_gpu_num_upload(g->num, g->a, 9u * c * 4u, s->p, n * 4u) != 0)) {
         return -1;
     }
     uint32_t cnt[COUNTERS] = {0};
@@ -280,6 +308,7 @@ int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint6
         memcpy(&p.cx, &q->spread[0], 4);
         memcpy(&p.cy, &q->spread[1], 4);
         memcpy(&p.cz, &q->spread[2], 4);
+        p.omega = q->rho;
         if (run(g, K_INJECT, &p, q->count) != 0) {
             return -1;
         }
@@ -310,6 +339,12 @@ int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint6
     p.ihx2 = st->g[0];
     p.ihy2 = st->g[1];
     p.ihz2 = st->g[2];
+    /* SPH: the neighbour sums over the ranges of the last sort: the densities (into B), the
+     * new densities and pressures, then the accelerations (into B) the push reads */
+    if (st->sph && (run(g, K_SPH_DENSITY, &p, n) != 0 || run(g, K_SPH_APPLY, &p, n) != 0 ||
+                    run(g, K_SPH_RATES, &p, n) != 0)) {
+        return -1;
+    }
     if (run(g, K_PUSH, &p, n) != 0 || sort_and_bin(g, n, g->ncell + 2u) != 0) {
         return -1;
     }
@@ -371,7 +406,9 @@ int pt_gpu_get_store(PtGpu *g, PtStore *s, long *removed, long *dropped) {
         }
     }
     if (n > 0 && (hem_gpu_num_download(g->num, g->a, 6u * c * 4u, s->sp, n * 4u) != 0 ||
-                  hem_gpu_num_download(g->num, g->a, 7u * c * 4u, s->id, n * 4u) != 0)) {
+                  hem_gpu_num_download(g->num, g->a, 7u * c * 4u, s->id, n * 4u) != 0 ||
+                  hem_gpu_num_download(g->num, g->a, 8u * c * 4u, s->rho, n * 4u) != 0 ||
+                  hem_gpu_num_download(g->num, g->a, 9u * c * 4u, s->p, n * 4u) != 0)) {
         return -1;
     }
     s->n = (long)n;

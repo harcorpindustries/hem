@@ -171,6 +171,12 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# SPH (method sph): the Wendland C2 kernel, the lattice fill, the hydrostatic pressure of a still
+# tank, the dam break of Martin and Moyce (1952) by FSV, summation density, checkpoints
+hem_test_exe(test_lagrangian_sph unit/test_lagrangian_sph.c)
+target_link_libraries(test_lagrangian_sph PRIVATE hem_cjson hem_validation)
+add_test(NAME unit.lagrangian_sph COMMAND test_lagrangian_sph)
+set_tests_properties(unit.lagrangian_sph PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -542,6 +548,13 @@ add_test(NAME unit.cli_lagrangian_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --lagrangian colour=7)
 set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# the SPH dam-break example on the CPU, with a module option from the command line
+add_test(NAME unit.cli_lagrangian_sph COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_dam_break.json --until 0.05
+         --lagrangian sph_viscosity=0.03 --lg-device cpu
+         --lg-csv ${CMAKE_BINARY_DIR}/cli_lagrangian_sph.csv)
+set_tests_properties(unit.cli_lagrangian_sph PROPERTIES LABELS "unit" TIMEOUT 300
+                     PASS_REGULAR_EXPRESSION "SPH: h 0.0045 m")
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world

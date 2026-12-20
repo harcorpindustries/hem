@@ -4556,9 +4556,10 @@ static char *agent_state(App *app) {
     }
     cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
     cJSON_AddStringToObject(v, "particle_color",
-                            app->particle_color == HEM_PART_COLOR_SPECIES ? "species"
-                            : app->particle_color == HEM_PART_COLOR_ID    ? "id"
-                                                                          : "energy");
+                            app->particle_color == HEM_PART_COLOR_SPECIES    ? "species"
+                            : app->particle_color == HEM_PART_COLOR_ID       ? "id"
+                            : app->particle_color == HEM_PART_COLOR_PRESSURE ? "pressure"
+                                                                             : "energy");
     cJSON_AddNumberToObject(v, "particle_frame", app->particle_frame);
     {
         /* the particle modules and the frame each shows (docs/physics/particles.md) */
@@ -5502,9 +5503,10 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const char *pc =
             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "particle_color"));
         if (pc) {
-            app->particle_color = strcmp(pc, "species") == 0 ? HEM_PART_COLOR_SPECIES
-                                  : strcmp(pc, "id") == 0    ? HEM_PART_COLOR_ID
-                                                             : HEM_PART_COLOR_ENERGY;
+            app->particle_color = strcmp(pc, "species") == 0    ? HEM_PART_COLOR_SPECIES
+                                  : strcmp(pc, "id") == 0       ? HEM_PART_COLOR_ID
+                                  : strcmp(pc, "pressure") == 0 ? HEM_PART_COLOR_PRESSURE
+                                                                : HEM_PART_COLOR_ENERGY;
         }
         const cJSON *pfr = cJSON_GetObjectItemCaseSensitive(req, "particle_frame");
         if (cJSON_IsNumber(pfr)) {

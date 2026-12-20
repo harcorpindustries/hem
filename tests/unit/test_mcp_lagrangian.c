@@ -2,7 +2,8 @@
  * MCP particle tools (src/mcp/tools_lagrangian.c), end to end in memory: lagrangian_setup on a
  * scene's region, options edited by their paths (and refused out of range), a world opened and
  * run, lagrangian_report (counts, species, budgets), lagrangian_particles (paged, by species),
- * lagrangian_frames (the list and one frame), refusals.
+ * lagrangian_frames (the list and one frame), refusals; an SPH tank set up by lagrangian_setup
+ * (lattice sources, sph options) and its report's sph object.
  *
  * usage: test_mcp_lagrangian OUT_DIR
  */
@@ -160,7 +161,7 @@ static void test_tools(McpServer *srv, Cap *c) {
     const cJSON *ps = cJSON_GetObjectItemCaseSensitive(d, "particles");
     CHECK(cJSON_GetArraySize(ps) == 50 && num(d, "total") == 400.0);
     const cJSON *p0 = cJSON_GetArrayItem(ps, 0);
-    CHECK(cJSON_GetArraySize(p0) == 8 && cJSON_GetArrayItem(p0, 1)->valuedouble == 0.0);
+    CHECK(cJSON_GetArraySize(p0) == 10 && cJSON_GetArrayItem(p0, 1)->valuedouble == 0.0);
     /* the grains fell freely for 0.5 s: their vertical speed is g t (none reached the floor) */
     CHECK(fabs(cJSON_GetArrayItem(p0, 7)->valuedouble + 9.80665 * 0.5) < 1e-3);
     const cJSON *next = cJSON_GetObjectItemCaseSensitive(d, "next_cursor");
@@ -191,6 +192,61 @@ static void test_tools(McpServer *srv, Cap *c) {
     call0(srv, c, "lagrangian_report", args, 0); /* closed */
 }
 
+static const char k_tank[] =
+    "{\"schema_version\":2,\"name\":\"tank\",\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},"
+    "\"time\":{\"steps\":1},"
+    "\"regions\":[{\"name\":\"tank\",\"min\":[-0.02,0,-0.02],\"max\":[0.12,0.02,0.14],"
+    "\"cell\":0.02}],\"world\":{\"window\":0.01,\"end_time\":0.05}}";
+
+static void test_sph_tools(McpServer *srv, Cap *c) {
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "id", "tank");
+    cJSON_AddItemToObject(a, "json", cJSON_Parse(k_tank));
+    cJSON *resp = NULL;
+    call(srv, c, "scene_open", a, 1, &resp);
+    cJSON_Delete(resp);
+    call0(srv, c, "lagrangian_setup",
+          "{\"scene\":\"tank\",\"region\":\"tank\",\"name\":\"water\",\"options\":{"
+          "\"gravity\":\"standard\",\"device\":\"cpu\",\"sph_dimensions\":2,"
+          "\"sph_spacing\":0.005,\"species\":[{\"name\":\"w\",\"method\":\"sph\"},"
+          "{\"name\":\"b\",\"method\":\"sph_boundary\"}],"
+          "\"sources\":[{\"species\":\"w\",\"fill\":\"lattice\",\"min\":[0,0.01,0],"
+          "\"max\":[0.1,0.01,0.1]},{\"species\":\"b\",\"fill\":\"lattice\","
+          "\"min\":[-0.015,0.01,-0.015],\"max\":[0.115,0.01,0]}],"
+          "\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]}}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"tank\",\"path\":\"physics/water/sph_dimensions\",\"value\":4}", 0);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"tank\",\"path\":\"physics/water/sph_viscosity\",\"value\":0.05}", 1);
+    const cJSON *d = call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"tank\"}"), 1, &resp);
+    const int world = (int)num(d, "world");
+    cJSON_Delete(resp);
+    char args[256];
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_run", args, 1);
+    d = call(srv, c, "lagrangian_report", cJSON_Parse(args), 1, &resp);
+    const cJSON *m0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "modules"), 0);
+    const cJSON *h = cJSON_GetObjectItemCaseSensitive(m0, "sph");
+    printf("  SPH tank by MCP: held %g, mass %g kg, sound speed %g m/s, %g sub-steps of %g s, "
+           "Mach %g, density error %g\n",
+           num(m0, "held"), num(m0, "mass"), num(h, "sound_speed"), num(h, "sub_steps"),
+           num(h, "sub_step"), num(h, "mach"), num(h, "density_error"));
+    /* 20 x 20 liquid, 26 x 3 floor; 1000 kg/m^3 x 5 mm x 5 mm x 2 cm each */
+    CHECK(num(m0, "held") == 400.0 + 78.0);
+    CHECK(fabs(num(m0, "mass") - 478.0 * 1000.0 * 0.005 * 0.005 * 0.02) < 1e-9);
+    CHECK(cJSON_IsObject(h) && num(h, "sub_steps") >= 2.0 && num(h, "sound_speed") > 19.0 &&
+          num(h, "sound_speed") < 20.5 && num(h, "mach") < 0.1);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d,\"species\":\"w\",\"limit\":3}", world);
+    d = call(srv, c, "lagrangian_particles", cJSON_Parse(args), 1, &resp);
+    const cJSON *p0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
+    CHECK(cJSON_GetArraySize(p0) == 10 && cJSON_GetArrayItem(p0, 8)->valuedouble > 990.0);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_close", args, 1);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: test_mcp_lagrangian OUT_DIR\n");
@@ -213,6 +269,9 @@ int main(int argc, char **argv) {
         const int before = hem_test_failures;
         test_tools(srv, &c);
         printf("[%s] test_tools\n", hem_test_failures == before ? " OK " : "FAIL");
+        const int before_sph = hem_test_failures;
+        test_sph_tools(srv, &c);
+        printf("[%s] test_sph_tools\n", hem_test_failures == before_sph ? " OK " : "FAIL");
         mcp_server_destroy(srv);
     }
     cJSON_Delete(c.msgs);

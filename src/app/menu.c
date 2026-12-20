@@ -1026,6 +1026,8 @@ static void sub_items(App *app, int sub, MList *l) {
             app->particle_color == HEM_PART_COLOR_SPECIES);
         add(l, MI_RADIO, M_PART0 + 3, "Colour by particle", "", 1,
             app->particle_color == HEM_PART_COLOR_ID);
+        add(l, MI_RADIO, M_PART0 + 7, "Colour by pressure", "", 1,
+            app->particle_color == HEM_PART_COLOR_PRESSURE);
         if (hem_particles_module_count(app) > 0) {
             /* the particle modules' recorded frames (replay) */
             sep(l);
@@ -1171,6 +1173,8 @@ static void menu_do(App *app, int menu, int id) {
             app->particle_color = k == 1   ? HEM_PART_COLOR_ENERGY
                                   : k == 2 ? HEM_PART_COLOR_SPECIES
                                            : HEM_PART_COLOR_ID;
+        } else if (k == 7) {
+            app->particle_color = HEM_PART_COLOR_PRESSURE;
         } else if (k == 4) {
             hem_particles_step_frame(app, 0);
         } else if (k == 5 || k == 6) {

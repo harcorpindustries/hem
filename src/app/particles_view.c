@@ -392,6 +392,20 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
         if (fr) {
             snprintf(buf, sizeof buf, "%s: %ld at %s (frame %d of %d%s)", name, fr->held, t, k + 1,
                      pt_module_frame_count(st), app->particle_frame < 0 ? ", latest" : "");
+            if (app->particle_color == HEM_PART_COLOR_PRESSURE && fr->n > 0) {
+                /* the ramp's ends: the frame's pressure range */
+                float plo = fr->data[6], phi = fr->data[6];
+                for (long q = 1; q < fr->n; ++q) {
+                    const float pq = fr->data[(size_t)q * PT_FRAME_CHANNELS + 6];
+                    plo = pq < plo ? pq : plo;
+                    phi = pq > phi ? pq : phi;
+                }
+                char lo[32], hi[32];
+                const size_t used = strlen(buf);
+                hem_format_si(plo, "Pa", 3, 1, lo, sizeof lo);
+                hem_format_si(phi, "Pa", 3, 1, hi, sizeof hi);
+                snprintf(buf + used, sizeof buf - used, ", pressure %s to %s", lo, hi);
+            }
         } else {
             snprintf(buf, sizeof buf, "%s: no frames yet", name);
         }
@@ -502,10 +516,12 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
         if (!f || f->n == 0) {
             continue;
         }
-        float top = 0.0f;
+        float top = 0.0f, plo = 0.0f, phi = 0.0f;
         for (long k = 0; k < f->n; ++k) {
-            const float sp = f->data[(size_t)k * PT_FRAME_CHANNELS + 3];
-            top = sp > top ? sp : top;
+            const float *d = f->data + (size_t)k * PT_FRAME_CHANNELS;
+            top = d[3] > top ? d[3] : top;
+            plo = k == 0 || d[6] < plo ? d[6] : plo;
+            phi = k == 0 || d[6] > phi ? d[6] : phi;
         }
         const long stride = f->n > max - m ? (f->n + (max - m) - 1) / (max - m) : 1;
         for (long k = 0; k < f->n && m < max; k += stride) {
@@ -515,6 +531,8 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
                 rgb[m] = k_species_colors[(unsigned)d[4] % 6u];
             } else if (app->particle_color == HEM_PART_COLOR_ID) {
                 rgb[m] = k_species_colors[f->id[k] % 6u];
+            } else if (app->particle_color == HEM_PART_COLOR_PRESSURE && phi > plo) {
+                rgb[m] = hem_particles_ramp((double)((d[6] - plo) / (phi - plo)));
             } else {
                 rgb[m] = hem_particles_ramp(top > 0.0f ? (double)(d[3] / top) : 0.0);
             }

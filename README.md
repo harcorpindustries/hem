@@ -71,8 +71,10 @@ speed ([architecture](docs/architecture.md)).
 `hem-cli world` runs a scene's multiphysics world and takes each module's options on the
 command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian KEY=VALUE`,
 checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
-structures and `--lg-device` and `--lg-csv FILE.csv` for particles (a report of each module is
-printed after the run; `hem-cli --help` lists every flag).
+structures and `--lg-device` and `--lg-csv FILE.csv` for particles (the CSV ([RFC 4180](docs/standards.md#csv)) has each
+particle's position, velocity, and for SPH ([Monaghan 2005](docs/standards.md#sph)) liquids its density and pressure; a report of each
+module, with the SPH step and density error, is printed after the run; `hem-cli --help` lists
+every flag).
 
 ## C API
 
