@@ -171,6 +171,11 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
+# frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
+hem_test_exe(test_mcc unit/test_mcc.c)
+add_test(NAME unit.mcc COMMAND test_mcc)
+set_tests_properties(unit.mcc PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -206,9 +211,15 @@ add_test(NAME unit.frames COMMAND test_frames)
 hem_test_exe(test_world_options unit/test_world_options.c)
 target_link_libraries(test_world_options PRIVATE hem_cjson)
 add_test(NAME unit.world_options COMMAND test_world_options)
+hem_test_exe(test_doc_ids unit/test_doc_ids.c)
+target_link_libraries(test_doc_ids PRIVATE hem_cjson)
+add_test(NAME unit.doc_ids COMMAND test_doc_ids ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_doc unit/test_doc.c)
 target_link_libraries(test_doc PRIVATE hem_cjson)
 add_test(NAME unit.doc COMMAND test_doc)
+hem_test_exe(test_graph unit/test_graph.c)
+target_link_libraries(test_graph PRIVATE hem_cjson)
+add_test(NAME unit.graph COMMAND test_graph)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
@@ -406,6 +417,12 @@ hem_test_exe(test_cad_doc unit/test_cad_doc.c)
 target_link_libraries(test_cad_doc PRIVATE hem_mcp hem_cjson)
 add_test(NAME unit.cad_doc COMMAND test_cad_doc ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.cad_doc PROPERTIES LABELS "unit" TIMEOUT 600)
+# the tools registry: the Tools tab's lists for every selection kind, and the one keymap
+hem_test_exe(test_tools unit/test_tools.c)
+target_link_libraries(test_tools PRIVATE hem_cjson)
+add_test(NAME unit.tools_context COMMAND test_tools context)
+add_test(NAME unit.keymap_clash COMMAND test_tools keymap)
+set_tests_properties(unit.tools_context unit.keymap_clash PROPERTIES LABELS "unit" TIMEOUT 120)
 hem_test_exe(test_operator_parity unit/test_operator_parity.c)
 target_link_libraries(test_operator_parity PRIVATE hem_mcp hem_cjson)
 add_test(NAME unit.operator_parity COMMAND test_operator_parity ${CMAKE_BINARY_DIR}/op-parity-out)
@@ -516,9 +533,9 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_snap unit.doc_ids unit.graph unit.cad_expr
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
-                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
+                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree
-                     unit.a11y_json
+                     unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")

@@ -165,6 +165,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-009 | The layout shall follow the window's width (compact, regular, wide) with hysteresis, keeping the view's room in compact windows, and nothing shall clip or overlap at 200 % text. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.a11y_size_*`, `gui.a11y_small_200` |
 | REQ-UI-007 | Glass shall be drawn solid when the system's or the user's Reduce Transparency or Increase Contrast setting is on, and shall not bend under Reduce Motion; each setting shall be readable and settable in the app and over MCP. | Phase 12, DESIGN.md, docs/mcp.md | T, I | `gui.smoke_menu_solid`, `gui.smoke_about_solid` |
 | REQ-UI-010 | While a window is resized, every frame shall be drawn at the window's framebuffer size and laid out for it, without stretching the last frame, without nesting frames and without stepping the solver. | Phase 12 | T | `unit.live_resize`, `gui.live_resize` |
+| REQ-UI-011 | For every selection kind, the tools listed for the selection shall be exactly the listed operators of the capabilities that are on that apply to it; the tool search shall also find the tools of capabilities that are off and name the capability to turn on; no two shortcuts shall clash within a context. | Phase 12g (12g.6), DESIGN.md | T | `unit.tools_context`, `unit.keymap_clash` |
 
 ## Platform, quality and security
 
