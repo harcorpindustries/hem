@@ -22,7 +22,8 @@
  *     dashpot; Wensrich and Katterfeld 2012)
  *
  * The region's reflecting faces and the ground are walls (a flat partner of infinite radius
- * and mass, at rest) with their own material.
+ * and mass, at rest) with their own modulus and the restitution and friction coefficients of a
+ * grain against them.
  *
  * Each grain keeps PT_DEM_SLOTS slots of history: the partner's id, the tangential spring, the
  * rolling torque and the energy the two held. A grain finds its contacts in the 27 bins around
@@ -169,9 +170,10 @@ void pt_dem_step_setup(PtStep *st, const PtConfig *cfg, const double origin[3]) 
         }
         st->w_estar[a] = (float)e_star(p->youngs, p->poisson, d->wall_youngs, d->wall_poisson);
         st->w_gstar[a] = (float)g_star(p->youngs, p->poisson, d->wall_youngs, d->wall_poisson);
-        st->w_zeta[a] = (float)pt_dem_damping_ratio(sqrt(p->restitution * d->wall_restitution));
-        st->w_mu[a] = (float)sqrt(p->friction * d->wall_friction);
-        st->w_mur[a] = (float)sqrt(p->rolling_friction * d->wall_rolling_friction);
+        /* against a wall, the wall's coefficients are the contact's (measured grain on wall) */
+        st->w_zeta[a] = (float)pt_dem_damping_ratio(d->wall_restitution);
+        st->w_mu[a] = (float)d->wall_friction;
+        st->w_mur[a] = (float)d->wall_rolling_friction;
     }
     st->ground = (uint32_t)d->ground;
     st->ground_z = (float)(d->ground_height - origin[2]);

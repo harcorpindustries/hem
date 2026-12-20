@@ -340,19 +340,65 @@ static void dem_compare(HemWorld *c, HemWorld *g, double *dx, double *dv, long *
     free(ig);
 }
 
+/* Single impacts (an oblique impact of two grains with friction and rolling resistance, and a
+ * grain thrown at the ground at an angle), 0.03 s with sub-steps of 1/3 of 0.1 ms. */
+static const char *const k_dem_impacts[2] = {
+    "\"min\":[0.044,0.05,0.05],\"max\":[0.044,0.05,0.05],\"count\":1,\"velocity\":[0.5,0,0]},"
+    "{\"species\":\"g\",\"min\":[0.056,0.054,0.05],\"max\":[0.056,0.054,0.05],\"count\":1,"
+    "\"velocity\":[-0.5,0,0]",
+    "\"min\":[0.05,0.05,0.05],\"max\":[0.05,0.05,0.05],\"count\":1,\"velocity\":[0.3,0,-1]"};
+
+static HemWorld *dem_impact_world(const char *device, int k) {
+    char phys[4096], json[8192];
+    snprintf(phys, sizeof phys,
+             "\"device\":\"%s\",\"gravity\":\"none\",\"time_step\":0.0001,"
+             "\"record_interval\":1,\"ground\":\"plane\",\"ground_height\":0.03,"
+             "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","
+             "\"density\":2500,\"diameter\":0.01,\"restitution\":0.5,\"friction\":0.5,"
+             "\"rolling_friction\":0.05}],\"sources\":[{\"species\":\"g\",%s}]",
+             device, k_dem_impacts[k]);
+    dem_scene(json, sizeof json, 0.0, 0.1, 0.02, phys, "");
+    return pt_must_build(json);
+}
+
 static void test_dem_cpu_gpu(void) {
+    /* the impacts, grain by grain (positions, velocities, angular velocities) */
+    for (int k = 0; k < 2; ++k) {
+        HemWorld *c = dem_impact_world("cpu", k), *g = dem_impact_world("gpu", k);
+        if (c && g && pt_run(c, 0.03, 0.001) == 0 && pt_run(g, 0.03, 0.001) == 0) {
+            const PtStore *s = pt_module_store(pt_state(c)), *t = pt_module_store(pt_state(g));
+            double dx = INFINITY, dv = INFINITY, dw = INFINITY;
+            if (s && t && s->n == t->n && s->dem && t->dem) {
+                dx = dv = dw = 0.0;
+                const size_t cs = (size_t)s->cap, ct = (size_t)t->cap;
+                for (long i = 0; i < s->n; ++i) {
+                    for (int a = 0; a < 3; ++a) {
+                        dx = fmax(dx, fabs(s->x[a * cs + i] - t->x[a * ct + i]));
+                        dv = fmax(dv, fabs(s->v[a * cs + i] - t->v[a * ct + i]));
+                        dw = fmax(dw, fabs(s->dem[(1 + a) * cs + i] - t->dem[(1 + a) * ct + i]));
+                    }
+                }
+            }
+            printf("  %s, CPU / GPU after 0.03 s: largest difference position %.2e m, velocity "
+                   "%.2e m/s, angular velocity %.2e rad/s\n",
+                   k ? "grain at the ground" : "oblique pair", dx, dv, dw);
+            CHECK(dx < 1e-6 && dv < 1e-5 && dw < 1e-3);
+        }
+        hem_world_destroy(c);
+        hem_world_destroy(g);
+    }
+    /* a poured cluster, grain by grain, as the first grains meet the floor */
     static char json[16384];
-    dem_cluster_scene(json, sizeof json, "cpu", 160);
+    dem_cluster_scene(json, sizeof json, "cpu", 64, 5e5, 0.012);
     HemWorld *c = pt_must_build(json);
-    dem_cluster_scene(json, sizeof json, "gpu", 160);
+    dem_cluster_scene(json, sizeof json, "gpu", 64, 5e5, 0.012);
     HemWorld *g = pt_must_build(json);
     if (!c || !g) {
         hem_world_destroy(c);
         hem_world_destroy(g);
         return;
     }
-    /* grain by grain: the first grains have reached the floor and each other */
-    CHECK(pt_run(c, 0.06, 0.02) == 0 && pt_run(g, 0.06, 0.02) == 0);
+    CHECK(pt_run(c, 0.018, 0.002) == 0 && pt_run(g, 0.018, 0.002) == 0);
     PtReport rc, rg;
     memset(&rc, 0, sizeof rc);
     memset(&rg, 0, sizeof rg);
@@ -360,12 +406,11 @@ static void test_dem_cpu_gpu(void) {
     double dx, dv;
     long n;
     dem_compare(c, g, &dx, &dv, &n);
-    printf("  grains at 0.06 s, CPU / GPU: %ld / %ld held, contacts %.0f / %.0f, wall contacts "
-           "%.0f / %.0f; largest difference position %.2e m, velocity %.2e m/s\n",
-           rc.held, rg.held, rc.dem_contacts, rg.dem_contacts, rc.dem_wall_contacts,
-           rg.dem_wall_contacts, dx, dv);
+    printf("  grains at 0.018 s, CPU / GPU: %ld / %ld held, wall contacts %.0f / %.0f; largest "
+           "difference position %.2e m, velocity %.2e m/s\n",
+           rc.held, rg.held, rc.dem_wall_contacts, rg.dem_wall_contacts, dx, dv);
     CHECK(rg.on_gpu && rc.held == rg.held && n == rc.held && rc.dem_wall_contacts > 0.0);
-    CHECK(dx < 1e-6 && dv < 1e-3);
+    CHECK(dx < 1e-6 && dv < 1e-4);
     hem_world_destroy(c);
     hem_world_destroy(g);
 }
@@ -373,22 +418,8 @@ static void test_dem_cpu_gpu(void) {
 /* The energy budget of single impacts on the GPU (an oblique impact of two grains with friction
  * and rolling resistance, and a grain thrown at the ground) closes as on the CPU. */
 static void test_dem_budget_gpu(void) {
-    static const char *const cases[2] = {
-        "\"min\":[0.044,0.05,0.05],\"max\":[0.044,0.05,0.05],\"count\":1,\"velocity\":[0.5,0,0]},"
-        "{\"species\":\"g\",\"min\":[0.056,0.054,0.05],\"max\":[0.056,0.054,0.05],\"count\":1,"
-        "\"velocity\":[-0.5,0,0]",
-        "\"min\":[0.05,0.05,0.05],\"max\":[0.05,0.05,0.05],\"count\":1,\"velocity\":[0.3,0,-1]"};
     for (int k = 0; k < 2; ++k) {
-        char phys[4096], json[8192];
-        snprintf(phys, sizeof phys,
-                 "\"device\":\"gpu\",\"gravity\":\"none\",\"time_step\":0.0001,"
-                 "\"record_interval\":1,\"ground\":\"plane\",\"ground_height\":0.03,"
-                 "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","
-                 "\"density\":2500,\"diameter\":0.01,\"restitution\":0.5,\"friction\":0.5,"
-                 "\"rolling_friction\":0.05}],\"sources\":[{\"species\":\"g\",%s}]",
-                 cases[k]);
-        dem_scene(json, sizeof json, 0.0, 0.1, 0.02, phys, "");
-        HemWorld *w = pt_must_build(json);
+        HemWorld *w = dem_impact_world("gpu", k);
         if (!w) {
             continue;
         }
@@ -411,16 +442,16 @@ static void test_dem_budget_gpu(void) {
 
 static void test_dem_checkpoint_gpu(void) {
     static char json[16384];
-    dem_cluster_scene(json, sizeof json, "gpu", 160);
+    dem_cluster_scene(json, sizeof json, "gpu", 64, 5e5, 0.012);
     HemWorld *a = pt_must_build(json), *b = pt_must_build(json), *d = pt_must_build(json);
     if (a && b && d) {
-        CHECK(pt_run(a, 0.07, 0.01) == 0 && pt_run(b, 0.06, 0.01) == 0);
+        CHECK(pt_run(a, 0.03, 0.002) == 0 && pt_run(b, 0.02, 0.002) == 0);
         void *data = NULL;
         size_t size = 0;
         CHECK(hem_world_save_memory(b, &data, &size) == 0);
         CHECK(data && hem_world_load_memory(d, data, size) == 0);
         hem_world_free(data);
-        CHECK(pt_run(d, 0.07, 0.01) == 0);
+        CHECK(pt_run(d, 0.03, 0.002) == 0);
         const PtStore *s = pt_module_store(pt_state(a)), *t = pt_module_store(pt_state(d));
         int same = s && t && s->n == t->n && s->dem && t->dem;
         const size_t n = same ? (size_t)s->n : 0, cs = same ? (size_t)s->cap : 0;
@@ -434,7 +465,7 @@ static void test_dem_checkpoint_gpu(void) {
         for (int k = 0; same && k < PT_DEM_SLOTS; ++k) {
             same = memcmp(s->cid + k * cs, t->cid + k * cs, n * 4) == 0;
         }
-        printf("  GPU grains: a restart at 0.06 s gives the same grains bit for bit: %s\n",
+        printf("  GPU grains: a restart at 0.02 s gives the same grains bit for bit: %s\n",
                same ? "yes" : "no");
         CHECK(same);
     }

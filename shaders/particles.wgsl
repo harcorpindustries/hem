@@ -843,6 +843,8 @@ struct Contact {
     mur: f32,
     vrel: vec3<f32>,
     wrel: vec3<f32>,
+    vk: vec3<f32>, // the same at the full step (the losses' velocities)
+    wk: vec3<f32>,
     ri: f32,
 };
 
@@ -872,7 +874,8 @@ fn dem_contact(c: Contact, h: f32, hx: vec3<f32>, hm: vec3<f32>, he: f32) -> Con
     let gn = c.zeta * sqrt(c.mstar * kn) * qd;
     var fn_ = fe + gn * dd;
     fn_ = select(0.0, fn_, fn_ > 0.0);
-    let loss_n = (fn_ - fe) * dd * h;
+    let dk = c.vk.x * n.x + c.vk.y * n.y + c.vk.z * n.z;
+    let loss_n = (fn_ - fe) * dk * h;
     let e_n = 0.4 * fe * c.delta;
     let vt = vec3<f32>(c.vrel.x - dd * n.x, c.vrel.y - dd * n.y, c.vrel.z - dd * n.z);
     let kt = 8.0 * c.gstar * sr * sd;
@@ -915,7 +918,10 @@ fn dem_contact(c: Contact, h: f32, hx: vec3<f32>, hm: vec3<f32>, he: f32) -> Con
         mr = vec3<f32>(mr.x * s, mr.y * s, mr.z * s);
     }
     let e_r = select(0.0, 0.5 * dot3(mr, mr) / kr, kr > 0.0);
-    let pw = dot3(ft, vt) + dot3(mr, wr);
+    let wnk = dot3(c.wk, n);
+    let vtk = vec3<f32>(c.vk.x - dk * n.x, c.vk.y - dk * n.y, c.vk.z - dk * n.z);
+    let wrk = vec3<f32>(c.wk.x - wnk * n.x, c.wk.y - wnk * n.y, c.wk.z - wnk * n.z);
+    let pw = dot3(ft, vtk) + dot3(mr, wrk);
     let e_s = e_t + e_r;
     let loss_f = -pw * h - (e_s - he);
     var o: ContactOut;
@@ -932,6 +938,30 @@ fn dem_contact(c: Contact, h: f32, hx: vec3<f32>, hm: vec3<f32>, he: f32) -> Con
 
 fn cross_n(rw: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(rw.y * n.z - rw.z * n.y, rw.z * n.x - rw.x * n.z, rw.x * n.y - rw.y * n.x);
+}
+
+// a grain's velocity (xyz) at the full step and its angular velocity there, estimated with its
+// force and torque of the last sub-step (full_step in particles_dem.c)
+struct FullStep {
+    v: vec3<f32>,
+    w: vec3<f32>,
+};
+
+fn full_step(j: u32, h: f32) -> FullStep {
+    let c = cap();
+    let r = A[R_RAD * c + j];
+    let m = dem_mass(species_of(j), r);
+    let half = 0.5 * h;
+    let hi = half / (0.4 * m * (r * r));
+    let v = get_v(j);
+    var o: FullStep;
+    o.v = vec3<f32>(v.x + half * (A[R_FORCE * c + j] / m),
+                    v.y + half * (A[(R_FORCE + 1u) * c + j] / m),
+                    v.z + half * (A[(R_FORCE + 2u) * c + j] / m));
+    o.w = vec3<f32>(A[R_OMEGA * c + j] + hi * A[R_TORQUE * c + j],
+                    A[(R_OMEGA + 1u) * c + j] + hi * A[(R_TORQUE + 1u) * c + j],
+                    A[(R_OMEGA + 2u) * c + j] + hi * A[(R_TORQUE + 2u) * c + j]);
+    return o;
 }
 
 fn cell_axis(x: f32, h: f32, n: u32) -> u32 {
@@ -962,6 +992,8 @@ fn pt_dem_forces(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
     let wi = vec3<f32>(A[R_OMEGA * c + i], A[(R_OMEGA + 1u) * c + i], A[(R_OMEGA + 2u) * c + i]);
     let ri = A[R_RAD * c + i];
     let mi = dem_mass(sp, ri);
+    let fsi = full_step(i, h);
+    let gi = dem_gravity(sp, xi);
     var oid: array<u32, 12>;
     var oh: array<f32, 84>;
     for (var k = 0u; k < SLOTS; k++) {
@@ -1049,6 +1081,13 @@ fn pt_dem_forces(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
                     ct.vrel = vec3<f32>((vi.x - vj.x) + cr.x, (vi.y - vj.y) + cr.y,
                                         (vi.z - vj.z) + cr.z);
                     ct.wrel = vec3<f32>(wi.x - wj.x, wi.y - wj.y, wi.z - wj.z);
+                    let fsj = full_step(j, h);
+                    let rwk = vec3<f32>(ri * fsi.w.x + rj * fsj.w.x, ri * fsi.w.y + rj * fsj.w.y,
+                                        ri * fsi.w.z + rj * fsj.w.z);
+                    let crk = cross_n(rwk, ct.n);
+                    ct.vk = vec3<f32>((fsi.v.x - fsj.v.x) + crk.x, (fsi.v.y - fsj.v.y) + crk.y,
+                                      (fsi.v.z - fsj.v.z) + crk.z);
+                    ct.wk = vec3<f32>(fsi.w.x - fsj.w.x, fsi.w.y - fsj.w.y, fsi.w.z - fsj.w.z);
                     ct.ri = ri;
                     let pid = bitcast<u32>(A[7u * c + j]);
                     var hx = vec3<f32>(0.0, 0.0, 0.0);
@@ -1138,6 +1177,12 @@ fn pt_dem_forces(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
         let cr = cross_n(rw, nv);
         ct.vrel = vec3<f32>(vi.x + cr.x, vi.y + cr.y, vi.z + cr.z);
         ct.wrel = wi;
+        let rwk = vec3<f32>(ri * fsi.w.x, ri * fsi.w.y, ri * fsi.w.z);
+        let crk = cross_n(rwk, nv);
+        // against a wall at rest, gravity counts
+        ct.vk = vec3<f32>((fsi.v.x + 0.5 * h * gi.x) + crk.x, (fsi.v.y + 0.5 * h * gi.y) + crk.y,
+                          (fsi.v.z + 0.5 * h * gi.z) + crk.z);
+        ct.wk = fsi.w;
         ct.ri = ri;
         let pid = WALL0 + wf;
         var hx = vec3<f32>(0.0, 0.0, 0.0);
@@ -1178,9 +1223,11 @@ fn pt_dem_forces(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
     for (var k = nk; k < SLOTS; k++) {
         A[(R_CID + k) * c + i] = bitcast<f32>(FREE);
     }
+    // the new force and torque wait in B (the gather target, free until the next sort): the
+    // neighbours still read the last ones; pt_dem_kick takes them over
     for (var a = 0u; a < 3u; a++) {
-        A[(R_FORCE + a) * c + i] = F[a];
-        A[(R_TORQUE + a) * c + i] = T[a];
+        B[(R_FORCE + a) * c + i] = F[a];
+        B[(R_TORQUE + a) * c + i] = T[a];
     }
     let ps = hdr(H_DPS);
     C[ps + i] = el;
@@ -1213,6 +1260,10 @@ fn pt_dem_kick(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     let r = A[R_RAD * c + i];
     let m = dem_mass(sp, r);
     let hi = half / (0.4 * m * (r * r));
+    for (var a = 0u; a < 3u; a++) {
+        A[(R_FORCE + a) * c + i] = B[(R_FORCE + a) * c + i];
+        A[(R_TORQUE + a) * c + i] = B[(R_TORQUE + a) * c + i];
+    }
     let f = vec3<f32>(A[R_FORCE * c + i], A[(R_FORCE + 1u) * c + i], A[(R_FORCE + 2u) * c + i]);
     v = v + half * (f / m + g);
     for (var a = 0u; a < 3u; a++) {

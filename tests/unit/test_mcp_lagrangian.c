@@ -289,7 +289,7 @@ static void test_grains(McpServer *srv, Cap *c) {
           "{\"scene\":\"bench\",\"region\":\"box\",\"name\":\"sand\",\"options\":{"
           "\"device\":\"cpu\",\"gravity\":\"standard\",\"time_step\":0.004,"
           "\"ground\":\"disc\",\"ground_height\":0.002,\"ground_center\":[0.01,0.01,0],"
-          "\"ground_radius\":0.008,"
+          "\"ground_radius\":0.008,\"wall_friction\":0.8,\"wall_rolling_friction\":0.3,"
           "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","
           "\"density\":2650,\"diameter\":0.002,\"youngs_modulus\":1e6}],"
           "\"sources\":[{\"species\":\"g\",\"min\":[0.01,0.01,0.016],"

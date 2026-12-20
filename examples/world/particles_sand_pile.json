@@ -10,8 +10,8 @@
       "time_step": 0.004, "seed": 5, "impact_speed": 1, "record_interval": 0.02, "max_particles": 2500,
       "ground": "disc", "ground_height": 0.004, "ground_center": [0.03, 0.03, 0],
       "ground_radius": 0.024,
-      "wall_youngs_modulus": 1e6, "wall_restitution": 0.3, "wall_friction": 0.5,
-      "wall_rolling_friction": 0.1,
+      "wall_youngs_modulus": 1e6, "wall_restitution": 0.3, "wall_friction": 0.8,
+      "wall_rolling_friction": 0.3,
       "species": [
         { "name": "sand", "method": "dem", "drag": "none", "density": 2650, "diameter": 0.0018,
           "youngs_modulus": 1e6, "poisson_ratio": 0.25, "restitution": 0.3, "friction": 0.5,

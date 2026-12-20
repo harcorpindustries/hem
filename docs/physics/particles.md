@@ -400,9 +400,10 @@ points is `v_i − v_j + (r_i ω_i + r_j ω_j) × n`.
 ### Walls and the ground
 
 Faces of the region of type `reflect` are walls to grains: a flat partner at rest with its own
-material (`wall_youngs_modulus`, `wall_poisson_ratio`, `wall_restitution`, `wall_friction`,
-`wall_rolling_friction`; a grain against a wall uses `R* = r`, `m* = m` and the geometric mean of
-the coefficients). Faces of type `absorb` remove a grain whose centre crosses them and `periodic`
+material (`wall_youngs_modulus` and `wall_poisson_ratio` in `E*` and `G*`; `wall_restitution`,
+`wall_friction` and `wall_rolling_friction` are the coefficients of a grain against a wall, as
+measured; a grain against a wall uses `R* = r`, `m* = m`). A rough base (beads glued to it, as
+angle-of-repose rigs often have) is a wall with high friction and rolling friction. Faces of type `absorb` remove a grain whose centre crosses them and `periodic`
 faces wrap grains and contacts across the region (at least 3 cells across such an axis). The
 `ground` is either the plane `z = ground_height` or a disc of it (`ground_radius` about
 `ground_center`): a base of fixed diameter, from whose rim grains fall off. Scene objects as

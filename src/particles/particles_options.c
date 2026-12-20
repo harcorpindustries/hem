@@ -79,12 +79,11 @@ static const HemOption k_module[] = {
     O("wall_poisson_ratio", HEM_OPT_NUMBER, "1", 0.0, 0.5, 0, 0, 0.25, NULL, NULL,
       "Poisson's ratio of the walls.", ADV, NULL),
     O("wall_restitution", HEM_OPT_NUMBER, "1", 0.0, 1.0, 1, 0, 0.5, NULL, NULL,
-      "Coefficient of restitution of the walls (a grain's against a wall is the geometric "
-      "mean of the two).", 0, NULL),
+      "Coefficient of restitution of a grain's normal impact on a wall.", 0, NULL),
     O("wall_friction", HEM_OPT_NUMBER, "1", 0.0, BIG, 0, 0, 0.5, NULL, NULL,
-      "Sliding friction coefficient of the walls (geometric mean with the grain's).", 0, NULL),
+      "Sliding friction coefficient of a grain on a wall (a rough base: higher).", 0, NULL),
     O("wall_rolling_friction", HEM_OPT_NUMBER, "1", 0.0, BIG, 0, 0, 0.05, NULL, NULL,
-      "Rolling friction coefficient of the walls (geometric mean with the grain's).", 0, NULL),
+      "Rolling friction coefficient of a grain on a wall (a rough base: higher).", 0, NULL),
     O("contact_steps", HEM_OPT_NUMBER, "1", 1.0, 1e6, 0, 0, 30.0, NULL, NULL,
       "Grains: sub-steps per Hertz contact duration at the impact speed (the module takes "
       "sub-steps of its time_step short enough for this and rayleigh_fraction).", ADV, NULL),
@@ -369,7 +368,7 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
                           "lagrangian: grain species '%s': a grain is one particle (weight 1)",
                           s->name);
             } else if (pt_dem_damping_ratio(s->restitution) < 0.0 ||
-                       pt_dem_damping_ratio(sqrt(s->restitution * dm->wall_restitution)) < 0.0) {
+                       pt_dem_damping_ratio(dm->wall_restitution) < 0.0) {
                 rc = perr(err, n,
                           "lagrangian: grain species '%s': a restitution of %g (or against the "
                           "walls) is below what a contact can reach",

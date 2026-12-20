@@ -129,12 +129,13 @@ static inline int dem_impact(const char *device, double e, int wall, double *e_o
     return rc;
 }
 
-/* Grains (2 mm, glass-like, a 2 MPa modulus, restitution 0.5, friction 0.5, rolling friction
- * 0.05, in still air) poured from a 4 x 4 grid of points 2.5 mm apart at 0.035 m, one grain per
+/* Grains (2 mm, glass-like, modulus `e` Pa, restitution 0.5, friction 0.5, rolling friction
+ * 0.05, in still air) poured from a 4 x 4 grid of points 2.5 mm apart at height z0, one grain per
  * point per time_step of 4 ms at 0.6 m/s down (each has moved 1.2 diameters before the next
  * starts there: no overlaps), until `count` (a multiple of 16) are in, onto the floor of a
  * 0.04 m box with reflecting walls under standard gravity; seed 3. */
-static inline void dem_cluster_scene(char *out, size_t n, const char *device, int count) {
+static inline void dem_cluster_scene(char *out, size_t n, const char *device, int count, double e,
+                                     double z0) {
     char src[4096] = "", phys[6144];
     size_t at = 0;
     const double stop = (double)count / (16.0 * 250.0) - 0.002;
@@ -142,22 +143,22 @@ static inline void dem_cluster_scene(char *out, size_t n, const char *device, in
         for (int b = 0; b < 4; ++b) {
             const double x = 0.01625 + 0.0025 * a, y = 0.01625 + 0.0025 * b;
             at += (size_t)snprintf(src + at, sizeof src - at,
-                                   "%s{\"species\":\"bead\",\"min\":[%.17g,%.17g,0.035],"
-                                   "\"max\":[%.17g,%.17g,0.035],\"rate\":250,\"stop\":%.17g,"
+                                   "%s{\"species\":\"bead\",\"min\":[%.17g,%.17g,%.17g],"
+                                   "\"max\":[%.17g,%.17g,%.17g],\"rate\":250,\"stop\":%.17g,"
                                    "\"velocity\":[0,0,-0.6],\"velocity_spread\":[0.02,0.02,0],"
                                    "\"size_spread\":0.1}",
-                                   at ? "," : "", x, y, x, y, stop);
+                                   at ? "," : "", x, y, z0, x, y, z0, stop);
         }
     }
     snprintf(phys, sizeof phys,
              "\"device\":\"%s\",\"gravity\":\"standard\",\"time_step\":0.004,\"seed\":3,"
              "\"max_particles\":%d,\"record_interval\":0.02,\"impact_speed\":1.2,"
-             "\"wall_youngs_modulus\":2e6,"
+             "\"wall_youngs_modulus\":%.17g,"
              "\"species\":[{\"name\":\"bead\",\"method\":\"dem\",\"density\":2500,"
-             "\"diameter\":0.002,\"youngs_modulus\":2e6,\"restitution\":0.5,\"friction\":0.5,"
+             "\"diameter\":0.002,\"youngs_modulus\":%.17g,\"restitution\":0.5,\"friction\":0.5,"
              "\"rolling_friction\":0.05}],\"sources\":[%s],"
              "\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]",
-             device, count, src);
+             device, count, e, e, src);
     dem_scene(out, n, 0.0, 0.04, 0.0025, phys, "");
 }
 

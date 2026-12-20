@@ -178,7 +178,7 @@ static void test_settling(void) {
 
 static void test_budget(void) {
     static char json[16384];
-    dem_cluster_scene(json, sizeof json, "cpu", 320);
+    dem_cluster_scene(json, sizeof json, "cpu", 320, 2e6, 0.035);
     HemWorld *w = pt_must_build(json);
     void *st = pt_state(w);
     PtReport r0, r1;
@@ -282,7 +282,7 @@ static int same_grains(void *a, void *b) {
 
 static void test_checkpoint(void) {
     static char json[16384];
-    dem_cluster_scene(json, sizeof json, "cpu", 160);
+    dem_cluster_scene(json, sizeof json, "cpu", 160, 2e6, 0.035);
     HemWorld *a = pt_must_build(json), *b = pt_must_build(json), *c = pt_must_build(json);
     CHECK(a && b && c);
     CHECK(pt_run(a, 0.08, 0.02) == 0 && pt_run(b, 0.06, 0.02) == 0);
@@ -356,7 +356,8 @@ static void test_refusals(void) {
  * fixed height, each giving one bead per time_step of 4 ms at 0.7 m/s down (so a bead has moved
  * 1.4 d before the next one starts there: no overlaps). The beads (2 mm, 2500 kg/m^3, Poisson
  * 0.24, sliding friction 0.5, rolling friction 0.05, restitution 0.2: the parameters of Elekes
- * and Parteli 2021) have a modulus softened to E / (rho g d) = 10^4. Gives the angle (deg), the
+ * and Parteli 2021) have a modulus softened to E / (rho g d) = 10^4. The base is rough (friction
+ * 0.8, rolling friction 0.3 against it), so the first layer holds. Gives the angle (deg), the
  * grains on the disc and the height H (m). */
 static double pile(double rd, int k, double pour, double settle_t, long *held, double *height,
                    double *dt_sub) {
@@ -383,7 +384,7 @@ static double pile(double rd, int k, double pour, double settle_t, long *held, d
              "\"max_particles\":%ld,\"record_interval\":0.1,\"impact_speed\":1,"
              "\"ground\":\"disc\",\"ground_height\":%.17g,\"ground_center\":[%.17g,%.17g,0],"
              "\"ground_radius\":%.17g,\"wall_youngs_modulus\":%.17g,\"wall_poisson_ratio\":0.24,"
-             "\"wall_restitution\":0.2,\"wall_friction\":0.5,\"wall_rolling_friction\":0.05,"
+             "\"wall_restitution\":0.2,\"wall_friction\":0.8,\"wall_rolling_friction\":0.3,"
              "\"species\":[{\"name\":\"bead\",\"method\":\"dem\",\"drag\":\"none\","
              "\"density\":2500,\"diameter\":%.17g,\"youngs_modulus\":%.17g,"
              "\"poisson_ratio\":0.24,\"restitution\":0.2,\"friction\":0.5,"
