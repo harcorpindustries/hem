@@ -172,7 +172,9 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
   the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).
 - **Far field.** ([IEEE Std 145-2025](standards.md#far-field)) `hem_solver_rcs` transforms one direction at a time;
-  `hem_solver_write_far_field_csv` transforms each frequency's 362 directions in one batch
+  `hem_solver_rcs_many` takes many directions (`theta[i]`, `phi[i]`, results in `out[3 i]` to
+  `out[3 i + 2]`) in one batch, as `hem_solver_write_far_field_csv` does for each frequency's
+  362 directions
   (complex matrix products, Apple's Accelerate on macOS), much faster. The two agree to about
   1e-13 relative ([numerics.md](numerics.md#far-field-transform)).
 

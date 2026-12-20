@@ -160,6 +160,7 @@ typedef struct FlSetup {
     double env_fraction[16];
     double env_gravity[3];
     int coupled_wall_t; /* a coupling feeds <name>.wall_temperature */
+    int coupled_force;  /* a coupling feeds <name>.force_density (particles' drag) */
     /* objects of the scene: names, centres and bounds (entities the options reference) */
     int nobj;
     char (*obj_name)[HEM_NAME_MAX];
@@ -379,6 +380,7 @@ typedef struct FlModel {
     double beta[FL_MAX_MATS];                   /* 1/K of each material */
     double rhocp[FL_MAX_MATS];                  /* J/(m^3 K) of each material */
     double *grav;                               /* per cell: gravity (lattice), 3 n; or NULL */
+    double *fext; /* per cell: coupled force density f dt^2 / (rho0 dx) (lattice), 3 n; or NULL */
     struct {
         FlTBc type[FL_MAX_FIELDS];
         double value[FL_MAX_FIELDS]; /* theta (K) or a value; per link per step for a flux */
@@ -542,8 +544,11 @@ typedef struct FlReport {
      * the fluid, the gas's heat capacity ratio and reference sound speed (m/s) */
     int compressible;
     double rho_min, rho_max;
-    double energy_total, momentum[3];
+    double energy_total, momentum[3]; /* momentum: every solver */
     double gamma, sound_speed;
+    /* a coupled force density (the drag of particles): its integral now (N) */
+    int external;
+    double external_force[3];
     int on_gpu;
     int active;
     int nforce, nplane, nprobe;
