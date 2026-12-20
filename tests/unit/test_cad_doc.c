@@ -552,7 +552,7 @@ static void test_versions(const char *examples) {
     int count = 0;
     for (int k = 0; k < nn; ++k) {
         char path[1024];
-        snprintf(path, sizeof path, "%s/%s", examples, names[k]);
+        snprintf(path, sizeof path, "%.760s/%.255s", examples, names[k]);
         char *text = NULL;
         if (file_text(path, &text) != 0) {
             continue;
