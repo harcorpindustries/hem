@@ -1816,6 +1816,10 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 (· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
+Each item has a number in `src/app/menu.c`: the actions count up from 1, and the lists made
+at run time (Open recent, Examples, Insert, ...) start at fixed ranges above them; a check at
+build time stops the actions from reaching the first range, where a picked item would run as
+something else.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
