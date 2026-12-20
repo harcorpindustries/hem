@@ -272,6 +272,14 @@ field-valued socket type evaluated on the GPU; lattices, TPMS and topology optim
 node types over fields. The graph evaluator lands in C0.4; node graphs as an editor later
 (Phase 12c "one node system").
 
+Built (C0.4, first part): `HemGraph` with topological order, named cycles, the dirty set and
+dependants, built from a scene document through the schema's reference and field options;
+`HemNodeGraph` with typed sockets, type-checked and cycle-checked links, and incremental
+evaluation (`number` and `add` as the first node kinds). `src/doc/entity.c` keeps its rules for
+now; `unit.graph` shows the graph finds exactly the same dependants, so the switch to the
+generic rule can be made without a change in behaviour. Expressions (C1.3) are the first
+client.
+
 ### Selection, snapping and precise input (C0.5)
 
 - **Selection** becomes a shared service of the open document: a list of references (path or
