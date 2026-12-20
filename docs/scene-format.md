@@ -453,7 +453,9 @@ How it works:
   of bandwidth around the frequency (with the DFT convention `E(f) = sum E(t) e^(-j 2 pi f t)
   dt`).
 - Photons are drawn with probability proportional to `|S_n| dA`, each at a uniform position
-  inside its cell, from a seeded generator that gives the same events on every platform.
+  inside its cell, from a seeded generator that gives the same events on every platform and
+  for any number of CPU threads (photon `i` always takes draws `3i + 1` to `3i + 3` of one
+  sequence; see [numerics](numerics.md#photon-detectors-sampling-and-export)).
 - The energy through the detector divided by the photon energy `h f` gives the number of
   photons per hertz that the simulated wave carries.
 
@@ -778,7 +780,9 @@ acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `
 `forces`, `probes`, `planes`, ...; docs/physics/fluids.md) and `struct` (structural mechanics:
 `analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
 docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
-`bodies`, `joints`, ...; docs/physics/rigid.md). `world_schema` (MCP) lists
+`bodies`, `joints`, ...; docs/physics/rigid.md) and `lagrangian` (particles: `time_step`,
+`gravity`, `device`, `seed`, `max_particles`, `species`, `sources`, `boundaries`,
+`record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
 ### couplings
