@@ -9,6 +9,9 @@
  *     store: the backends give the same totals)
  *   - the projectile on the GPU against the exact parabola
  *   - repeated GPU runs, and a GPU checkpoint in the middle, bit for bit
+ *   - droplets: Stokes settling on the GPU against the exact solution; Schiller-Naumann
+ *     settling on the GPU against the CPU; two-way coupling with the fluid on the GPU
+ *     conserving momentum, against the same run on the CPU
  */
 #include "lagrangian_cases.h"
 
@@ -193,10 +196,87 @@ static void test_checkpoint_gpu(void) {
     hem_world_destroy(c);
 }
 
+static void test_droplets_gpu(void) {
+    static char json[4096];
+    /* Stokes: exact whatever the step */
+    const double rp = 1000.0, d = 5e-5, rf = 1.2041, mu = 1.8205e-5, g = 9.80665;
+    pt_settle_scene(json, sizeof json, "gpu", "stokes", rp, d, 2e-3);
+    HemWorld *w = pt_must_build(json);
+    if (!w) {
+        return;
+    }
+    const double tau = rp * d * d / (18.0 * mu), vt = tau * g * (1.0 - rf / rp);
+    double ev = 0.0;
+    for (int k = 1; k <= 5; ++k) {
+        CHECK(pt_run(w, 0.02 * k, 0.02) == 0);
+        const PtStore *s = pt_module_store(pt_state(w));
+        CHECK(s && s->n == 1);
+        if (s && s->n == 1) {
+            ev = fmax(ev, fabs(s->v[2 * (size_t)s->cap] + vt * (1.0 - exp(-0.02 * k / tau))));
+        }
+    }
+    printf("  Stokes settling on the GPU (dt / tau %.2f): largest velocity error %.2e m/s (%.1e "
+           "of v_t)\n",
+           2e-3 / tau, ev, ev / vt);
+    CHECK(ev < 1e-5 * vt);
+    hem_world_destroy(w);
+    /* Schiller-Naumann at Re about 40: GPU against CPU over the transient */
+    double v[2] = {0.0, 0.0};
+    static const char *const dev[2] = {"cpu", "gpu"};
+    for (int k = 0; k < 2; ++k) {
+        pt_settle_scene(json, sizeof json, dev[k], "schiller_naumann", rp, 4e-4, 1e-3);
+        HemWorld *x = pt_must_build(json);
+        if (!x) {
+            return;
+        }
+        CHECK(pt_run(x, 0.2, 0.05) == 0);
+        const PtStore *s = pt_module_store(pt_state(x));
+        v[k] = s && s->n == 1 ? s->v[2 * (size_t)s->cap] : 0.0;
+        hem_world_destroy(x);
+    }
+    printf("  Schiller-Naumann settling at 0.2 s: CPU %.7f, GPU %.7f m/s (relative %.1e)\n", v[0],
+           v[1], fabs(v[1] - v[0]) / fabs(v[0]));
+    CHECK(v[0] != 0.0 && fabs(v[1] - v[0]) < 1e-5 * fabs(v[0]));
+}
+
+static void test_two_way_gpu(void) {
+    static char json[8192];
+    double p[2][4];
+    static const char *const dev[2] = {"cpu", "gpu"};
+    for (int k = 0; k < 2; ++k) {
+        pt_two_way_scene(json, sizeof json, dev[k], "lbm");
+        HemWorld *w = pt_must_build(json);
+        if (!w) {
+            return;
+        }
+        PtReport r0, r1;
+        FlReport f1;
+        CHECK(pt_module_report(pt_state(w), &r0) == 0);
+        CHECK(pt_run(w, 0.1, 0.01) == 0);
+        CHECK(pt_module_report(pt_state(w), &r1) == 0);
+        CHECK(fl_module_report(pt_fluid_state(w), &f1) == 0);
+        CHECK(r1.on_gpu == (k == 1) && f1.on_gpu == (k == 1));
+        p[k][0] = r0.momentum[0];
+        p[k][1] = r1.momentum[0];
+        p[k][2] = f1.momentum[0];
+        p[k][3] = r1.carrier_force[0] * 0.01;
+        hem_world_destroy(w);
+    }
+    const double res = fabs(p[1][1] + p[1][2] + p[1][3] - p[1][0]) / p[1][0];
+    printf("  two-way on the GPU after 0.1 s: droplets %.6f -> %.6f (CPU %.6f), fluid %.6f "
+           "(CPU %.6f) kg m/s; relative imbalance %.2e\n",
+           p[1][0], p[1][1], p[0][1], p[1][2], p[0][2], res);
+    /* the fluid's distributions are binary32 on the GPU (double on the CPU): 10^-4 */
+    CHECK(res < 1e-4);
+    CHECK(fabs(p[1][1] - p[0][1]) < 1e-4 * p[0][0] && fabs(p[1][2] - p[0][2]) < 1e-4 * p[0][0]);
+}
+
 int main(void) {
     RUN_TEST(test_sort_gpu);
     RUN_TEST(test_busy_cpu_gpu);
     RUN_TEST(test_projectile_gpu);
     RUN_TEST(test_checkpoint_gpu);
+    RUN_TEST(test_droplets_gpu);
+    RUN_TEST(test_two_way_gpu);
     return TEST_EXIT();
 }

@@ -67,6 +67,8 @@ enum {
     H_NFL,       /* force links in all */
     H_SPONGE,    /* n: what the absorbing layers add to tau */
     H_HASSPONGE,
+    H_FEXT,    /* 3 n: coupled force density (lattice), when a coupling feeds it */
+    H_HASFEXT, /* 1 then */
     H_WORDS = 64
 };
 
@@ -201,7 +203,8 @@ FlGpu *fl_gpu_create(const FlModel *m, char *err, size_t err_size) {
     h[H_WALL] = (uint32_t)(off += m->wall_theta ? n : 0u);
     h[H_WHEAT] = (uint32_t)(off += (uint64_t)m->nwall);
     h[H_SPONGE] = (uint32_t)(off += (uint64_t)m->nwall);
-    off += m->sponge ? n : 0u;
+    h[H_FEXT] = (uint32_t)(off += m->sponge ? n : 0u);
+    off += m->fext ? 3u * n : 0u;
     g->c_words = off;
     h[H_ND] = (uint32_t)m->nd;
     h[H_FIELD0] = (uint32_t)m->field0;
@@ -212,6 +215,7 @@ FlGpu *fl_gpu_create(const FlModel *m, char *err, size_t err_size) {
     h[H_HASGSRC] = m->gsrc ? 1u : 0u;
     h[H_HASWALLT] = m->wall_theta ? 1u : 0u;
     h[H_HASSPONGE] = m->sponge ? 1u : 0u;
+    h[H_HASFEXT] = m->fext ? 1u : 0u;
     h[H_NFORCE] = (uint32_t)m->nforce;
     h[H_NPROBE] = (uint32_t)m->nprobe;
     h[H_STRIDE] = g->stride;
@@ -477,6 +481,13 @@ int fl_gpu_upload_fields(FlGpu *g, const FlModel *m) {
             s[i] = f2u((float)m->sponge[i]);
         }
         rc |= s ? upload(g, g->c, g->hdr[H_SPONGE], s, (uint64_t)n) : -1;
+    }
+    if (m->fext) {
+        uint32_t *s = staging(g, 3 * n);
+        for (size_t i = 0; s && i < 3 * n; ++i) {
+            s[i] = f2u((float)m->fext[i]);
+        }
+        rc |= s ? upload(g, g->c, g->hdr[H_FEXT], s, 3u * (uint64_t)n) : -1;
     }
     return rc;
 }

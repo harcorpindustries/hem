@@ -84,6 +84,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene_json_write.c
   src/scene/scene_world.c
   src/scene/scene_frames.c
+  src/scene/scene_design.c
   src/scene/mesh.c
   src/scene/mesh_gate.c
   src/scene/checks.c
@@ -187,6 +188,7 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/graph.c
   src/doc/entity.c
+  src/doc/tools.c
   src/doc/ops.c
   src/cad/predicates.c
   src/project/project.c

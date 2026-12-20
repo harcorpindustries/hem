@@ -155,7 +155,7 @@ typedef struct App {
     /* waiting for input while nothing changes (see wait_or_poll in main_app.c) */
     int idle_ok;         /* 0: always draw frames (smoke tests, tour, recording) */
     double t_active;     /* glfwGetTime of the last input or wake-up */
-    double t_loop_frame; /* glfwGetTime the frame loop last started a frame */
+    double t_wait;       /* glfwGetTime the frame loop last began its wait for events */
     long modal_frames;   /* frames drawn by the modal tick while the loop was held */
     double t_live_drawn; /* glfwGetTime a resize callback last drew a frame */
     /* view pacing while a run goes on (DESIGN.md "Frame pacing during a run"): frames whose
