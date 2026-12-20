@@ -774,9 +774,9 @@ static void test_loaded(void) {
 }
 
 /* The air spray example (a dense mist sprayed into a small chamber of air, two-way coupled, the
- * mist's mass up to 17 times the air's in a cell of the plume) runs stably on the lattice Boltzmann and on
- * the projection solver: 0.1 s, the droplets reach the floor, the air takes their drag, and the
- * flow stays below half its Mach and Courant limits. */
+ * mist's mass up to 17 times the air's in a cell of the plume) runs stably on the lattice
+ * Boltzmann and on the projection solver: 0.1 s, the droplets reach the floor, the air takes
+ * their drag, and the flow stays below half its Mach and Courant limits. */
 static void test_spray_air(void) {
     static const char *const solvers[2] = {"lbm", "projection"};
     for (int k = 0; k < 2; ++k) {
