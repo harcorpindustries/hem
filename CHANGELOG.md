@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and cospherical points give exactly zero and a point one ulp off gives the right side.
   Checked against an independent big-integer evaluation (`unit.cad_predicates`); timed by
   `bench.cad`.
+- CAD kernel, curves (PLAN.md Phase C1.2, docs/suite/cad.md): line segments, arcs and
+  circles, ellipses and elliptic arcs, and NURBS curves of any degree up to 15 with weights
+  ([Piegl and Tiller 1997](docs/standards.md#nurbs)), in `src/cad/curve2d.c` and
+  `src/cad/nurbs.c`: evaluation with derivatives, curvature, length, exact boxes, closest
+  point, split and trim, intersections (segments decided exactly, tangencies counted once,
+  overlaps reported as a stretch), offsets (exact for lines and arcs, within a tolerance
+  otherwise), tessellation within chord and angle tolerances, knot insertion and removal,
+  degree elevation, and conics as exact rational curves. Tested by `unit.cad_curves`, timed
+  by `bench.cad`.
 - An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
   the shading and the boxes all work in it; saved in projects (`camera.projection`).
 - Frame selected: the object, source or probe selected fills the 3D view.
@@ -63,6 +72,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   design sections in `design` (in place of a reserved slot; the struct's size is unchanged),
   so they round-trip through the app's history and `.hem` files. Documents without design
   items are written exactly as before (`unit.doc_ids`).
+- Projects can keep their undo history (`history.json`, docs/hem-format.md): Settings >
+  Projects > Keep the undo history when saving, or `project_save` with `history` true; off by
+  default, so a shared project holds none of your past edits. The project reopens with its
+  undo steps when they lead exactly to the saved scene; otherwise it opens without them, with
+  a warning. Projects without it open as before.
 - Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
   top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
   orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
@@ -164,6 +178,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and the gizmo, and its X-ray, Slice and Volume are the column's last three buttons. Fit (F)
   in 3D now frames the domain from the same direction instead of going back to the first
   view.
+- One undo history for the app and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) (PLAN.md C0.2, docs/suite/cad.md
+  "History"): each step now keeps the change (a pair of JSON ([RFC 8259](docs/standards.md#json)) merge patches), its label, the
+  operator calls that made it, where it came from, when, and the step it follows, instead of
+  a copy of the whole scene. Edit > Undo and Redo name the step ("Undo Set world end time",
+  "Redo Add object plate"). The app's limit of 100 steps is replaced by a memory budget,
+  Settings > Projects > Undo memory (256 MiB by default; MCP `app_control` action `history`
+  `budget_bytes`; hem-mcp `--max-history`): past it the oldest steps are folded away. A
+  one-value edit costs 238 bytes instead of a whole copy of the scene (986 to 1586 bytes on
+  the examples measured). An agent's edit of the app's
+  scene is a step of the app's own history under its operator's label, and MCP `undo` on the
+  app's scene undoes it there. MCP `history` returns each step's label, id, parent, time,
+  site, operators and size, and the bytes held against the budget.
 - The Focus on the working area button moved from beside the view tabs to the right end of
   the timeline bar, after Live and a divider. Views without the bar reach it from View > Focus
   on the working area and Cmd/Ctrl+Shift+F.
@@ -216,6 +242,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   dropped out when the frame was shown at another scale. Each column now reaches where the
   trace left the column before (still every sample's least and greatest kept), so the trace
   is one unbroken stroke of column bars at every width and scale (`unit.plot_cols`).
+- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
+  and the other menu items numbered past 100, did nothing when picked from the menus or the
+  command search: their numbers ran into the Open recent range. The ranges now start above
+  them, and a build-time check keeps them apart (`gui.menu_actions`).
 - The Focus on the working area button could vanish from the end of the playback bar, leaving
   the divider before empty space: with Recorded plane shown (another plane of a paused run)
   and everything else fitting, the row had one control more than the 12 it was laid out for,

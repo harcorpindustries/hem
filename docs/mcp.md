@@ -81,6 +81,7 @@ an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the clien
 | `--http-max-conns N` | 256 | HTTP connections at once |
 | `--http-max-body BYTES` | 256 MiB | bytes of one HTTP request |
 | `--http-read-timeout-s S` | 60 | seconds before a stalled HTTP client is dropped |
+| `--max-history BYTES` | 256 MiB | bytes one scene's undo history may hold; past it the oldest steps are folded away |
 
 **Nothing is cut off.** Long answers come in pages with a cursor: `tools/list` (`nextCursor`),
 `world_field_read` (`next_cursor`: every value of a field, a page at a time; `max_values` asks
@@ -447,6 +448,18 @@ as it was.
   added to `features` and evaluated, one undo step under the type's title. Define or change a
   type with `item_add`, `item_update` or `prop_set` on `feature_types`; every edit evaluates
   the calls again, so they follow their inputs.
+- Undo history: every edit tool makes one step, `batch` one step for all its calls (labelled
+  `label`, else the first call's label and how many more: "Add line and 2 more"), and the
+  list tools a step named by what changed ("Add material copper"). `history` lists the steps
+  oldest first, each with its `label`, `id` and `parent` (the step it follows: the steps form
+  a tree, ready for branches later), `time` (seconds since 1970 UTC), `site` (`app` or
+  `mcp`), `ops` (the operators its calls ran) and `bytes`, and the history's `position`,
+  `undo_label`, `redo_label`, `bytes`, `budget_bytes` and `folded` (old steps folded away to
+  stay within the budget, `--max-history`). `undo` and `redo` answer the labels they took.
+  On the app's scene they are the app's own steps, the ones Edit > Undo names: an MCP edit of
+  the app's scene is a step of the app's history under its operator's label, and `undo`
+  undoes it there. `project_save` with `history` true keeps a scene's undo steps in the project
+  (off by default), and `project_open` takes them back when they lead to the saved scene.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -507,6 +520,10 @@ their input schemas come from `options_schema` too.
   that did not close left, and recovers or discards the copy the app offered at start (or
   the one at `path`). `app_control` takes the same as the actions `autosave` and
   `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- The app's undo history (app link only): `app_control` action `history` answers the steps
+  as `history` does, and sets Settings > Projects' `budget_bytes` (16 MiB to 4 GiB, 256 MiB by
+  default) and `save_with_project` (Save keeps the undo history; off by default); with `undo`
+  or `redo` it takes that many steps. The state reports `undo_label` and `redo_label`.
 - `project_recent` (app link) lists the app's recent projects and scenes as its welcome
   screen shows them: for a project its title, state, progress, whether its run and recording
   are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`

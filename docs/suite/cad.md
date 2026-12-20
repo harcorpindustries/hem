@@ -294,6 +294,16 @@ That gives three things at once:
 The `.hem` project keeps the history in a chunk of its own (optional, off by default for
 sharing), so a project reopens with its undo steps and named versions.
 
+Built (C0.2): `HemDocHistory` in `src/doc/history.c` with the step record above (id, parent,
+label, time, site, calls, patches) kept as compact JSON text so the bytes counted are the bytes
+held; the byte budget with folding into the base snapshot (`unit.history`: never over budget,
+undo after folding restores exactly); the app's history on it, with labels from the operator
+or from what changed and Edit > Undo naming the step; MCP edits of the app's scene recorded in
+the app's history; the budget as a preference (Settings > Projects, `app_control` `history`,
+hem-mcp `--max-history`); the `.hem` chunk `history.json` (Save's `history`, off by default),
+taken on opening only when its steps lead exactly to the saved scene. Branches, named versions
+and merging come with Phase C14; nothing here sends anything over a network.
+
 ### The dependency graph (C0.4)
 
 `src/doc/graph.c` is one directed graph over document items, built from the document:
@@ -383,6 +393,37 @@ stated tolerance), and tessellation within a chord and angle tolerance for drawi
 voxelising. NURBS also get knot insertion, degree elevation, and conversion of every conic to
 an exact rational form, so later surfaces and STEP ([ISO 10303](../standards.md#step)) export
 need one representation.
+
+Built (C1.2): `src/cad/nurbs.c` (2D and 3D NURBS: span and basis functions, derivatives of
+rational curves, knot insertion and removal, degree elevation through Bezier pieces, split,
+reversal, exact circular arcs) and `src/cad/curve2d.c` (the four curve kinds and every
+operation above). How each operation works:
+
+- **Intersections.** Two segments are decided with the exact predicates, so touching ends and
+  one-ulp misses come out right; collinear overlaps are reported as a stretch. A line or an arc
+  against an arc is solved in closed form, with a tangency counted once. Anything else is
+  found by subdividing Bezier pieces of the curves' rational forms (a piece lies inside its
+  control hull) and refining each candidate with damped Newton steps on the curves themselves;
+  near a tangency, where the curves stay within the tolerance over a stretch, the candidates
+  merge into one contact.
+- **Offsets.** Exact for lines and arcs (an arc's radius changes); for ellipses and NURBS, the
+  offset points are interpolated by a cubic B-spline (global interpolation with chord-length
+  parameters and averaged knots) with more points until the fit is within the tolerance at four
+  points between every pair of samples. Cusps where the offset distance exceeds the radius of
+  curvature are left for the trim operators (C1.6).
+- **Tessellation.** Arcs get the exact segment count for the chord tolerance; ellipses and
+  NURBS are subdivided until three interior points of each piece lie within the chord
+  tolerance and the tangent turns by at most the angle tolerance.
+
+`unit.cad_curves` checks The NURBS Book's Example 2.3, rational arcs on their circle within
+1e-15 relative, derivatives against central differences, unchanged curves after insertion,
+removal, elevation, split and reversal (within 1e-13), the ellipse perimeter with semi-axes 2
+and 1 (9.688448220547675) within 1e-12, closest points against dense sampling, intersections
+(crossing, touching, one ulp apart, parallel, overlapping, tangent, circle pairs, ellipse with
+line and circle, a spline with a line), offsets within tolerance and tessellation within its
+chord tolerance. `bench.cad`, same laptop: line with circle 2.7 million intersections per
+second, ellipse with circle 3 800 per second, an ellipse tessellated to 1 µm (4 097 points) 318
+times per second.
 
 Tolerances: the model's linear resolution is 1 nm (lengths are metres in binary64; HEM
 designs range from micrometres to kilometres, and 1 nm keeps 1 km parts within binary64's
