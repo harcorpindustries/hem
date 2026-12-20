@@ -12,7 +12,7 @@ marked *planned* describe work not merged yet.
 | Method | What it models | Where it lives | Status |
 | --- | --- | --- | --- |
 | Particle-in-cell | Charged macro-particles pushed by the FDTD fields, current deposited back (beams, plasmas, emitters) | `src/fdtd/pic*`, world module `particles` | Shipped (v1.0 and later) |
-| Monte Carlo collisions | Electron–neutral and ion–neutral collisions of PIC particles with a background gas: elastic, excitation, ionisation, charge exchange ([Vahedi and Surendra 1995](../standards.md#mcc)) | `src/pic/` with hooks in the PIC solver | Planned (6.2) |
+| Monte Carlo collisions | Electron–neutral and ion–neutral collisions of PIC particles with a background gas: elastic, excitation, ionisation, charge exchange ([Vahedi and Surendra 1995](../standards.md#mcc)) | `src/pic/`, called by the PIC solver (`src/fdtd/pic.c`, `shaders/pic_mcc.wgsl`) | Shipped (6.2) |
 | Breakdown and secondary emission | Ionisation avalanches and ion-induced electron emission at cathodes: gas breakdown ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) | `src/pic/` | Planned (6.3) |
 | Tracers and ballistic points | Massless points that follow a flow (streaklines, mixing, residence time); point masses under gravity | `src/particles/`, world module `lagrangian`, methods `tracer` and `ballistic` | Shipped (6.1) |
 | Droplets and aerosols | Inertial particles with drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity, buoyancy and evaporation, one- or two-way coupled to a fluid | `lagrangian`, method `droplet` | Planned (6.4) |
@@ -227,6 +227,45 @@ Verification (`unit.mcc`, statistical checks within four standard deviations, fi
 | Charge exchange at 500 K | mean ion energy `3/2 k T`: 1.0418e-20 J measured, 1.0355e-20 J exact (sd 3.8e-23 J) |
 | LXCat reader | a sample file read; other targets, ATTACHMENT, decreasing energies and unclosed tables refused |
 
+Through the particle-in-cell solver (`unit.pic_backends` on the CPU, `gpu.pic` on the GPU, both
+against the same tolerances; `tests/pic_mcc_cases.h`; Apple M3 Pro, December 2026):
+
+| Case | Reference and tolerance | CPU | GPU |
+| --- | --- | --- | --- |
+| Elastic cooling, 20000 electrons at 10 eV, `M = 100 m`, constant `ν` from an LXCat file, `ν Δt` = 0.01, `ν t` = 25 | `E/E0 = exp(−2 (m/M) ν t)` = 0.60653 within 1 % | 0.60836 (0.30 %) | 0.60837 (0.30 %) |
+| the same: collisions | `N steps (1 − exp(−ν Δt))` = 497508, within 1 % + 5σ | 497403 | 497403 |
+| the same: kinetic energy lost − gas heat | 0 within 10⁻³ of E0 | 4.6e-5 | 4.5e-5 |
+| Ionisation: 4000 electrons at 30 eV and 4000 ions at 1 eV in argon at 1 Torr, 400 steps | held = start + 2 ionisations − dropped, exactly; kinetic + field + gas heat + thresholds constant within 10⁻³ | 8000 → 15550, 3775 ionisations; budget 1.8e-4 | 8000 → 15594, 3797 ionisations; budget 1.8e-4 |
+| the same with `max` 9000 | count budget exact with drops | 5180 dropped | 5220 dropped |
+| GPU against CPU, counts per process (elastic, excitation, ionisation; ion isotropic, charge exchange) | within 5 standard deviations of the difference | 28796, 2478, 3775; 89, 106 | 28804, 2448, 3797; 92, 103 |
+
+The elastic-cooling energy ratio is high by 0.3 %, the expected discretisation error of a
+collision probability of `1 − exp(−ν Δt)` per step (about `ν Δt / 2` of the exponent).
+
+Electron swarm in argon (`val_argon_swarm --gpu --full`, 50000 electrons, N = 8.8 × 10²² m⁻³,
+about 0.1 null-collision tests per step; 200000 steps averaged after the swarm relaxed; standard
+errors from 20 batch means), against the drift velocity measured by
+[Nakamura and Kurachi 1988](../standards.md#argon-swarm) (linear between their points) and the
+mean energy of Phelps's two-term Boltzmann tabulation of the same cross-sections:
+
+| E/N (Td) | W (m/s) | measured | error | mean energy (eV) | two-term |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 10094 ± 125 | 9560 | +5.6 % | 5.33 | 5.37 |
+| 15 | 15144 ± 130 | 14180 | +6.8 % | 5.46 | |
+| 20 | 19291 ± 103 | 18800 | +2.6 % | 5.60 | |
+| 25 | 23528 ± 97 | 22950 | +2.5 % | 5.71 | |
+| 30 | 27428 ± 113 | 27100 | +1.2 % | 5.81 | 5.88 |
+| 35 | 30846 ± 102 | 30625 | +0.7 % | 5.92 | |
+| 40 | 34435 ± 139 | 34150 | +0.8 % | 6.02 | |
+| 50 | 41599 ± 83 | 41200 | +1.0 % | 6.21 | |
+
+Tolerances: 12 % on W and 15 % on the mean energy (stated in the test). FSV
+([IEEE Std 1597.1-2022](../standards.md#cem-validation)) of the drift-velocity curve, both curves
+resampled to 41 fields from 10 to 50 Td: ADM 0.013, FDM 0.007, GDM 0.015, all "Excellent" (the
+test requires GDM "Good" or better). The nightly CPU run checks 30 and 50 Td with 1000
+electrons. Below 10 Td the swarm needs millions of steps of the field solver to relax, so those
+fields are not run; the W of Phelps's fits there is untested.
+
 ## Validation plan
 
 Each case runs in CI on the CPU and, where the method runs there, on the GPU, with its
@@ -243,8 +282,8 @@ recorded.
 | Two-stream instability growth rate | Cold-fluid dispersion relation (`unit.pic`, shipped, within 3 %) | PIC (shipped) |
 | Projectile under gravity; tracer in solid-body rotation | Exact solutions | 6.1 |
 | GPU sort and Philox words | The CPU reference, bit for bit | 6.1 |
-| Unscattered fraction and energy relaxation at a constant collision frequency | Exact solutions | 6.2 |
-| Electron swarm in argon: drift velocity and mean energy against E/N | Published swarm measurements | 6.2 |
+| Unscattered fraction and energy relaxation at a constant collision frequency | Exact solutions (shipped) | 6.2 |
+| Electron swarm in argon: drift velocity and mean energy against E/N | [Nakamura and Kurachi 1988](../standards.md#argon-swarm), FSV (shipped, 10 to 50 Td) | 6.2 |
 | Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) breakdown curve of argon | Townsend–Paschen curve and published measurements, FSV | 6.3 |
 | Stokes settling ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) velocity and relaxation time | Exact solution; Schiller–Naumann correlation above Re 1 | 6.4 |
 | Normal impact of two spheres; granular angle of repose | Hertz contact time and restitution; measured angles ([ISO 4324:1977](../standards.md#angle-of-repose) procedure) | 6.5 |
@@ -259,3 +298,9 @@ recorded.
   region's size, which is ample for the grids HEM runs.
 - The store holds at most 2^31 − 1 particles per module (32-bit indices); the practical limit
   is memory.
+- Monte Carlo collisions: the gas is uniform and at rest, with the density and temperature
+  of `particles.collisions` (a gas from the environment or coupled from a fluid module is
+  planned); electron scattering is isotropic; ionisation splits the excess energy uniformly;
+  there is no attachment, no Coulomb collisions between charged particles and no
+  excited-state chemistry. The step is the field solver's: keep `ν_max Δt` below about 0.1.
+  LXCat files are read for electrons only and are not embedded in `.hem` projects.
