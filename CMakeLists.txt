@@ -360,6 +360,7 @@ if(HEM_BUILD_APP)
     src/app/brand.c
     src/app/brand_fit.c
     src/app/capabilities.c
+    src/app/capabilities_page.c
     src/app/commands.c
     src/app/edit.c
     src/app/frame_prof.c

@@ -82,6 +82,40 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
+- The Capabilities page (PLAN.md Phase 12g item 12g.4; mock-up **Capabilities**): File >
+  Project capabilities… opens a page over the working area with every capability as a switch
+  and its one line (and "Used by this project."), Apply a template (antenna, electronics
+  cooling, flow, structure, room acoustics, particle beam, product design), and suggestions
+  from what the design holds (materials with thermal, mechanical, fluid or acoustic properties;
+  a part under a load) with **Turn on X** and **Not now**. Nothing turns on by itself; a
+  dismissal is kept in the project (`capabilities.dismissed`) until its reason changes. MCP:
+  `capabilities_get` lists `suggestions` and `templates`; operators
+  `project.capability.dismiss` and `project.template.apply`; `app_control` `layout`
+  `capabilities_page`. `unit.capability_suggest`, `gui.capabilities_page`.
+- Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
+  bundle"): a project shows only what it uses. Each project has a set of capabilities
+  (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
+  Content), kept in the scene (`capabilities`, docs/scene-format.md) and in `.hem` projects.
+  File > Capabilities turns one on or off in one undo step; nothing is deleted. While one is
+  off, its view tabs (Far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and
+  S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) with Electromagnetics, Photons with Particles,
+  Sound, Flow, Structures), scene-tree groups, menu items, Insert rows and shortcut hints are
+  gone; the command search (Cmd/Ctrl+K) still lists its commands, dimmed, with "Turn on Fluids
+  to use this", and choosing one turns it on and runs it. Existing scenes and projects open
+  with the capabilities their contents use, so nothing disappears. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `capabilities_get`,
+  `op_call project.capability.set`, operators of a capability that is off refused with its
+  name, and `app_control` `search` (the command search, with `run`); the app's state lists the
+  capabilities and `view.available`. `hem --capabilities all|none|ID,...` sets them at the
+  start, and `--view` turns its view's capability on. `unit.capabilities`,
+  `gui.capabilities_mcp`, `gui.capability_off`, `gui.search_disabled_tool`.
+- The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
+  of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
+  ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
+  selection, all tools by category, a tool search that also lists the tools of a capability that
+  is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
+  context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
+  and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
 - Stable ids for design items (PLAN.md Phase C0.3, docs/suite/cad.md): 16 hex digits minted
   from the document's `ids` section (a random seed and a counter), never changed or reused, so
   references survive renames and copies edited apart do not collide. Paths in MCP
@@ -106,13 +140,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   analytic volumes (`unit.cad_sdf`), timed by `bench.cad`.
 - [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
   `show_slice`, and the state has `view.camera`.
-- The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
-  of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
-  ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
-  selection, all tools by category, a tool search that also lists the tools of a capability that
-  is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
-  context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
-  and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
 - Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
   narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
   `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
@@ -145,23 +172,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   energy (speed), species or particle; Display > Particles follows the latest frame or steps
   through the recorded ones, the legend lists each module's frame, and the agent link takes
   `particle_color` `id` and `particle_frame`.
-- Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
-  bundle"): a project shows only what it uses. Each project has a set of capabilities
-  (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
-  Content), kept in the scene (`capabilities`, docs/scene-format.md) and in `.hem` projects.
-  File > Capabilities turns one on or off in one undo step; nothing is deleted. While one is
-  off, its view tabs (Far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and
-  S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) with Electromagnetics, Photons with Particles,
-  Sound, Flow, Structures), scene-tree groups, menu items, Insert rows and shortcut hints are
-  gone; the command search (Cmd/Ctrl+K) still lists its commands, dimmed, with "Turn on Fluids
-  to use this", and choosing one turns it on and runs it. Existing scenes and projects open
-  with the capabilities their contents use, so nothing disappears. MCP
-  ([MCP 2026-07-28](docs/standards.md#mcp)): `capabilities_get`,
-  `op_call project.capability.set`, operators of a capability that is off refused with its
-  name, and `app_control` `search` (the command search, with `run`); the app's state lists the
-  capabilities and `view.available`. `hem --capabilities all|none|ID,...` sets them at the
-  start, and `--view` turns its view's capability on. `unit.capabilities`,
-  `gui.capabilities_mcp`, `gui.capability_off`, `gui.search_disabled_tool`.
 - The shared GPU numerics scan part of their integer scratch in place
   (`hem_gpu_num_scan_scratch`), which the particles' radix sort is built on.
 - Examples `examples/world/particles_hopper.json` and

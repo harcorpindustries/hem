@@ -2524,6 +2524,10 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         app->request_quit = 1;
         return;
     }
+    if (app->caps_page_open && key == GLFW_KEY_ESCAPE) {
+        app->caps_page_open = 0; /* the Capabilities page: Esc is Back to design */
+        return;
+    }
     if (app->start_open) { /* otherwise only Esc (and the focus keys above) act on it */
         if (key == GLFW_KEY_ESCAPE) {
             app->start_open = 0;
@@ -4701,6 +4705,7 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(lay, "scene", states[L->left % 3]);
         cJSON_AddStringToObject(lay, "simulation", states[L->right % 3]);
         cJSON_AddStringToObject(lay, "log", states[L->log % 3]);
+        cJSON_AddBoolToObject(lay, "capabilities_page", app->caps_page_open);
     }
     cJSON *tl = cJSON_AddObjectToObject(o, "timeline");
     cJSON_AddNumberToObject(tl, "frames", app->tl.count);
@@ -5266,6 +5271,10 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         }
     } else if (strcmp(a, "layout") == 0) {
         /* View > Focus on the working area, Full screen, Reset layout */
+        const cJSON *cp = cJSON_GetObjectItemCaseSensitive(req, "capabilities_page");
+        if (cJSON_IsBool(cp)) {
+            app->caps_page_open = cJSON_IsTrue(cp); /* File > Project capabilities... */
+        }
         const cJSON *fo = cJSON_GetObjectItemCaseSensitive(req, "focus");
         const cJSON *fs = cJSON_GetObjectItemCaseSensitive(req, "fullscreen");
         if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "reset"))) {

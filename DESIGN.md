@@ -1352,6 +1352,13 @@ document; a capability that is off leaves no view tab, scene-tree group, menu it
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
 this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
 too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
+with one operator), and rule A.4's
+**Capabilities page** (File > Project capabilities…: a page over the working area like the
+welcome page, titled with the project's name and "· Capabilities", with Back to design (Esc); a line on what
+off means; Apply a template; the suggestions, each one sentence with **Turn on X** (primary)
+and **Not now**; then Design, Simulation and Further, each capability a switch named by it
+with its one line and "Used by this project." where the contents use it). Ask the agent and
+File > New project's "What are you making?" come next. These rules set
 with one operator). Also built: rule B's corner label for the slice (its header and hint line no longer sit at the
 view's top; `gui.view_clear`). These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md

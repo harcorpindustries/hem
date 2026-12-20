@@ -246,6 +246,8 @@ static const struct {
     {"struct.setup", "{\"entity\":\"plate\"}"},
     {"project.capability.set", "{\"capability\":\"generate\",\"on\":true}"},
     {"project.capability.set", "{\"capability\":\"core\",\"on\":false}"},
+    {"project.capability.dismiss", "{\"key\":\"physics.heat:thermal:al\"}"},
+    {"project.template.apply", "{\"template\":\"cooling\"}"},
 };
 
 static void parity_one(McpServer *srv, Cap *c, const HemOperator *op, const char *params,

@@ -64,8 +64,17 @@ static int check_capabilities(const cJSON *caps, char *err, size_t n) {
         return derr(err, n, "capabilities: must be an object {on: [ids]}");
     }
     for (const cJSON *it = caps->child; it; it = it->next) {
-        if (strcmp(it->string, "on") != 0) {
+        if (strcmp(it->string, "on") != 0 && strcmp(it->string, "dismissed") != 0) {
             return derr(err, n, "capabilities: unknown key '%s'", it->string);
+        }
+    }
+    const cJSON *dis = cJSON_GetObjectItemCaseSensitive(caps, "dismissed");
+    if (dis && !cJSON_IsArray(dis)) {
+        return derr(err, n, "capabilities.dismissed: must be a list of suggestion keys");
+    }
+    for (const cJSON *it = dis ? dis->child : NULL; it; it = it->next) {
+        if (!cJSON_IsString(it) || !it->valuestring[0] || strlen(it->valuestring) >= 96) {
+            return derr(err, n, "capabilities.dismissed: each key is text of 1 to 95 characters");
         }
     }
     const cJSON *on = cJSON_GetObjectItemCaseSensitive(caps, "on");
