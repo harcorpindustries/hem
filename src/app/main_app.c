@@ -1474,19 +1474,19 @@ static void compute_layout(App *app) {
     const HemRect v = app->w->r_view;
     const float fh =
         app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
-    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap) with the two header lines
-     * beside them, or, narrow, the tabs then the header under them; bottom band: the colour
-     * bar with the timeline beside it, or, narrow, the timeline above it. The slice fits
-     * between, so nothing covers it at zoom 1. */
+    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap); bottom band: the colour
+     * bar with the timeline beside it, or, narrow, the timeline above it, and over them the
+     * corner label's two lines (plane, field; DESIGN.md "One tool, not a bundle", rule B). The
+     * slice fits between, so nothing covers it at zoom 1. */
     const float tabs_band = HEM_UI_INSET_Y * s + hem_results_tabs_rect(app).h; /* 1 or 2 rows */
-    const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
-                                                  HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
-                                            : tabs_band + fh + HEM_UI_S3 * s;
+    const float above = tabs_band + HEM_UI_S3 * s;
     const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float corner = 2 * fh + (2 * HEM_UI_NUDGE + HEM_UI_GAP) * s;
     const float below =
-        app->w->narrow_bottom
-            ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
-            : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s;
+        corner +
+        (app->w->narrow_bottom
+             ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
+             : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s);
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -8139,6 +8139,28 @@ static int write_layout(const App *app, const char *path) {
                     (double)seg[k].w, (double)seg[k].h);
         }
         fprintf(f, "\n  ]},\n");
+    }
+    {
+        /* the texts drawn over the view: the content's, the corner label's, the colour bar's
+         * (tests/gui/view_clear.py) */
+        const char *vt[64];
+        struct nk_rect vr[64];
+        const int nv = hem_view_texts(vt, vr, 64);
+        fprintf(f, "  \"view_texts\": [");
+        for (int k = 0; k < nv; ++k) {
+            fprintf(f, "%s\n    {\"text\": \"", k ? "," : "");
+            for (const char *c = vt[k]; *c; ++c) {
+                if (*c == '"' || *c == '\\') {
+                    fputc('\\', f);
+                }
+                if ((unsigned char)*c >= 0x20) {
+                    fputc(*c, f);
+                }
+            }
+            fprintf(f, "\", \"bounds\": [%.2f, %.2f, %.2f, %.2f]}", (double)vr[k].x,
+                    (double)vr[k].y, (double)vr[k].w, (double)vr[k].h);
+        }
+        fprintf(f, "\n  ],\n");
     }
     fprintf(f, "  \"windows\": [");
     int n = 0;
