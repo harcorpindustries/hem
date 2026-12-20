@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- `hem_solver_rcs_many` in the C API: the radar cross-section ([IEEE Std 686-2024](docs/standards.md#rcs)) in many directions at once,
+  equal to `hem_solver_rcs` per direction to about 1e-13 relative and much faster
+  (`unit.api`).
 - 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
   the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
   +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
@@ -43,11 +46,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
 - A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
   Orthographic", "User view · Perspective") and the grid's spacing.
-- Projects can keep their undo history (`history.json`, docs/hem-format.md): Settings >
-  Projects > Keep the undo history when saving, or `project_save` with `history` true; off by
-  default, so a shared project holds none of your past edits. The project reopens with its
-  undo steps when they lead exactly to the saved scene; otherwise it opens without them, with
-  a warning. Projects without it open as before.
 - Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
   now has a project capability (Core, Modelling, Electronics, Drawings, Project management,
   each physics, World, Generate, Content), a category, an undo label, a default shortcut,
@@ -65,6 +63,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   design sections in `design` (in place of a reserved slot; the struct's size is unchanged),
   so they round-trip through the app's history and `.hem` files. Documents without design
   items are written exactly as before (`unit.doc_ids`).
+- Projects can keep their undo history (`history.json`, docs/hem-format.md): Settings >
+  Projects > Keep the undo history when saving, or `project_save` with `history` true; off by
+  default, so a shared project holds none of your past edits. The project reopens with its
+  undo steps when they lead exactly to the saved scene; otherwise it opens without them, with
+  a warning. Projects without it open as before.
 - Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
   top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
   orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
@@ -121,11 +124,41 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
   reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
   `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
+- Droplets and aerosols (PLAN.md Phase 6.4; docs/physics/particles.md): the `lagrangian`
+  module's method `droplet`, an inertial sphere dragged towards the carrier velocity with
+  Stokes or Schiller–Naumann drag ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag); species `drag`), gravity and
+  buoyancy; the carrier's density and viscosity from `carrier_density` and
+  `carrier_viscosity` (dry air by default, [NIST SRD](docs/standards.md#nist-data)) or a coupled `carrier_density` field (a
+  flow's `rho`). An exact exponential integrator, stable for any relaxation time against the
+  step, on the CPU and the GPU. Two-way coupling: the module publishes `force_density`
+  (N/m³), each window's drag summed per cell in the sorted order, and the fluid's lattice
+  Boltzmann and projection solvers take it through a coupling into the new
+  `fluid.force_density` input, so droplets and fluid together keep their momentum.
+- `lagrangian.setup` and MCP `lagrangian_setup` take `density_from` and `force_to`;
+  `lagrangian_report` gives droplet species their drag law, relaxation time and settling
+  velocity, and the carrier's drag force and impulse; `fluid_report` gives the fluid's
+  momentum and the coupled force; `hem-cli world` prints the drag force and impulse.
+- Example `examples/world/particles_spray.json`; requirements REQ-PART-010 to REQ-PART-013;
+  tests in `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian` and
+  `unit.cli_droplets`.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 
 ### Changed
 
+- The far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) transform runs in batches in the app and over [MCP 2026-07-28](docs/standards.md#mcp) (`hem_nf2ff_rcs_many`,
+  complex matrix products, Accelerate on macOS): the app's far-field view batches each cut
+  within its 10 ms a frame, and the MCP `far_field` tool's points and backscatter are one
+  batch. Apple M3 Pro, the view's 1456 directions on an 85³ box: 1.36 s to 0.12 s with
+  Accelerate, 0.85 s with the portable loop (1.6x). The values are the same (the view's dBsm
+  floats identical, `unit.nf2ff`).
+- The view tabs moved to the top left of the view, in every view; the top-right corner stays
+  free (in 3D for the gizmo). The field header sits right of them, the results views' titles
+  too.
+- The 3D view's toolbar row is gone: its Fit and X, Y, Z buttons are the column's Frame all
+  and the gizmo, and its X-ray, Slice and Volume are the column's last three buttons. Fit (F)
+  in 3D now frames the domain from the same direction instead of going back to the first
+  view.
 - One undo history for the app and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) (PLAN.md C0.2, docs/suite/cad.md
   "History"): each step now keeps the change (a pair of JSON ([RFC 8259](docs/standards.md#json)) merge patches), its label, the
   operator calls that made it, where it came from, when, and the step it follows, instead of
@@ -138,13 +171,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   scene is a step of the app's own history under its operator's label, and MCP `undo` on the
   app's scene undoes it there. MCP `history` returns each step's label, id, parent, time,
   site, operators and size, and the bytes held against the budget.
-- The view tabs moved to the top left of the view, in every view; the top-right corner stays
-  free (in 3D for the gizmo). The field header sits right of them, the results views' titles
-  too.
-- The 3D view's toolbar row is gone: its Fit and X, Y, Z buttons are the column's Frame all
-  and the gizmo, and its X-ray, Slice and Volume are the column's last three buttons. Fit (F)
-  in 3D now frames the domain from the same direction instead of going back to the first
-  view.
 - The Focus on the working area button moved from beside the view tabs to the right end of
   the timeline bar, after Live and a divider. Views without the bar reach it from View > Focus
   on the working area and Cmd/Ctrl+Shift+F.
@@ -173,6 +199,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- A run with frames over 50 ms got a second frame drawn after each of them on macOS, so slow
+  frames got slower under load: the tick that keeps a run going while a menu of the menu bar
+  is open (DESIGN.md, "Frames during system loops") counted the time since the loop last
+  started a frame, which a slow frame alone passes, and on macOS it fires in every wait for
+  events. It now acts only once the loop has been inside one wait for 50 ms. Test:
+  `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
+  frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
+  profile lists the tick's frames.
 - On macOS the app's accessibility tree had no menu bar, since the menus are in the system
   menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
   unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,

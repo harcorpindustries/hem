@@ -83,6 +83,8 @@ const H_FSCR: u32 = 45u; // 3 per force link: the link's force this step
 const H_NFL: u32 = 46u;  // force links in all
 const H_SPONGE: u32 = 47u; // n: what the absorbing layers add to tau
 const H_HASSPONGE: u32 = 48u;
+const H_FEXT: u32 = 49u;    // 3 n: coupled force density (lattice): the drag of particles
+const H_HASFEXT: u32 = 50u;
 
 const PI: f32 = 3.14159265358979;
 const CS2: f32 = 0.3333333333;
@@ -702,6 +704,11 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             let gv = vec3<f32>(bitcast<f32>(C[gb + q]), bitcast<f32>(C[gb + P.n + q]),
                                bitcast<f32>(C[gb + 2u * P.n + q]));
             fb = -hf(hdr(H_BETA) + mat) * theta * gv;
+        }
+        if (hdr(H_HASFEXT) == 1u) {
+            let fe = hdr(H_FEXT);
+            fb = fb + vec3<f32>(bitcast<f32>(C[fe + q]), bitcast<f32>(C[fe + P.n + q]),
+                                bitcast<f32>(C[fe + 2u * P.n + q]));
         }
         let F = rho * (vec3<f32>(hf(H_FORCE), hf(H_FORCE + 1u), hf(H_FORCE + 2u)) + wacc) + fb;
         let u = (j + 0.5 * F) / rho;

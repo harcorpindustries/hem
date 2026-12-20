@@ -586,7 +586,7 @@ Tolerances are fixed here and never loosened. h is the voxel size, R a radius of
 | Strut lattice volume fraction | Cubic cell of size a, strut radius r: 3π(r/a)² − 8√2(r/a)³ (exact for r ≤ a/2) | Within 1e-3 at r/a = 0.1, a/h = 64; observed order at least 1.8 |
 | Triply periodic lattice volume fraction | Gyroid and Schwarz P networks at level 0: 0.5 by symmetry | Within 1e-3 at 32 voxels per cell |
 | Robustness | 10⁴ random overlapping primitives through every boolean | Every value finite; re-distancing criterion above holds |
-| Determinism | Two runs of every case | Bit-identical on the same backend; the CPU reference bit-identical on every CI platform |
+| Determinism | Two runs of every case | Every stored value bit-identical on the same backend (the order of bricks in memory may differ between runs, since slots are taken with an atomic counter); the CPU reference bit-identical on every CI platform |
 
 Each case is a test in `unit.field_kernel` (CPU) and `gpu.field_kernel` (software adapters),
 and its numbers are reported in the validation report (Phase 14) with the observed order where
