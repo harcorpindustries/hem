@@ -88,8 +88,9 @@ typedef struct HemWindow {
     HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
     HemRect r_slice_slider;               /* the Display section's Slice slider, as drawn (tests) */
     int slice_dragging;                   /* that slider is being dragged */
-    HemRect r_focus_btn; /* the focus button beside the view tabs, as drawn (tests) */
-    HemRect r_plot;      /* the Probes panel's plot, as drawn (tests) */
+    HemRect r_focus_btn;   /* the focus button beside the view tabs, as drawn (tests) */
+    HemRect r_colour_chip; /* the colour bar's chip above the playback bar, as drawn (tests) */
+    HemRect r_plot;        /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
@@ -97,7 +98,7 @@ typedef struct HemWindow {
                          side columns and the log floating over it as glass; r_view is its
                          safe area, the part they leave clear (fit, framing, overlays) */
     HemRect r_scene, r_props, r_sim, r_probes, r_agent;
-    int narrow_head, narrow_bottom;
+    int narrow_head;
     int slice_glyphs, slice_dots, slice_names; /* the slice's last markers: glyphs, faint dots
                                                   and names drawn (DESIGN.md "View markers") */
     int menu_open, menu_hot, menu_sub_hot, menu_sub, menu_keyboard, menu_alt_armed;

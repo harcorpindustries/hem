@@ -309,6 +309,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
   and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
   sampling and export").
+- The playback bar, as the layout canvas has it: the scrubber's thumb is 18 px (was 12), the
+  bar spans the field view's whole width, and the colour bar sits on its own solid chip above
+  the bar at the right (in 3D with the volume's title on it), the same at every width. The
+  slice is fitted above the chip. `gui.timeline_button_*` check every frame that the bar spans
+  the view and the chip is above it; `gui.smoke_timeline_row*` close-ups take the chip in.
 - Physical constants: the Stefan–Boltzmann constant (`HEAT_SIGMA`) and the molar gas constant
   (`HEM_R_UNIVERSAL`) now cite [CODATA 2022](docs/standards.md#codata); their values are exact
   in the 2019 SI and did not change. The heat validation case and a wall-heating test used the

@@ -1465,12 +1465,9 @@ static void compute_layout(App *app) {
         }
     }
 
-    /* narrow viewports: the field header goes under the view tabs, the timeline above the
-     * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
+    /* narrow viewports: the field header goes under the view tabs */
     const float vw = app->w->r_view.w;
     app->w->narrow_head = vw < HEM_UI_VIEW_NARROW_W * s;
-    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP) * s <
-                            HEM_UI_TIMELINE_MIN_W * s;
 
     app->w->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -1487,19 +1484,17 @@ static void compute_layout(App *app) {
     const HemRect v = app->w->r_view;
     const float fh =
         app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
-    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap); bottom band: the colour
-     * bar with the timeline beside it, or, narrow, the timeline above it, and over them the
-     * corner label's two lines (plane, field; DESIGN.md "One tool, not a bundle", rule B). The
-     * slice fits between, so nothing covers it at zoom 1. */
+    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap); bottom band: the playback
+     * bar's row, with the corner label's two lines (plane, field; DESIGN.md "One tool, not a
+     * bundle", rule B) at the left and the colour bar's chip at the right above it. The slice
+     * fits between, so nothing covers it at zoom 1. */
     const float tabs_band = HEM_UI_INSET_Y * s + hem_results_tabs_rect(app).h; /* 1 or 2 rows */
     const float above = tabs_band + HEM_UI_S3 * s;
-    const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float colour_chip =
+        (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP + 2 * HEM_UI_COLOUR_CHIP_PAD) * s + fh;
     const float corner = 2 * fh + (2 * HEM_UI_NUDGE + HEM_UI_GAP) * s;
-    const float below =
-        corner +
-        (app->w->narrow_bottom
-             ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
-             : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s);
+    const float below = (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_GAP + HEM_UI_S3) * s +
+                        fmaxf(colour_chip, corner);
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -3657,11 +3652,30 @@ static int timeline_button_check(App *app, int frames) {
     } else if (f == 100 || f == 120) {
         hem_app_toggle_focus(app);
     }
-    const HemRect t = app->w->r_timeline, b = app->w->r_focus_btn;
+    const HemRect t = app->w->r_timeline, b = app->w->r_focus_btn, c = app->w->r_colour_chip;
+    const HemRect v = app->w->r_view;
     if (t.w > 0.0f) {
         ++checked;
         const int inside = b.w > 0.0f && b.x >= t.x - 0.5f && b.y >= t.y - 0.5f &&
                            b.x + b.w <= t.x + t.w + 0.5f && b.y + b.h <= t.y + t.h + 0.5f;
+        /* the bar takes the view's whole width (inside its insets); the colour bar is on its
+         * own chip above it, inside the view (DESIGN.md, "Timeline") */
+        const float inset = HEM_UI_INSET * app->w->scale;
+        const int full =
+            fabsf(t.x - (v.x + inset)) <= 0.5f && fabsf(t.x + t.w - (v.x + v.w - inset)) <= 0.5f;
+        const int chip_ok = c.w <= 0.0f || (c.y + c.h <= t.y + 0.5f && c.x >= v.x - 0.5f &&
+                                            c.x + c.w <= v.x + v.w + 0.5f && c.y >= v.y - 0.5f);
+        if (!full || !chip_ok) {
+            ++fails;
+            if (++logged <= 5) {
+                HEM_FAIL("timeline button check: frame %ld: the bar [%.0f %.0f %.0f %.0f] %s; the "
+                         "colour chip [%.0f %.0f %.0f %.0f] %s",
+                         f, (double)t.x, (double)t.y, (double)t.w, (double)t.h,
+                         full ? "spans the view" : "does not span the view", (double)c.x,
+                         (double)c.y, (double)c.w, (double)c.h,
+                         chip_ok ? "is above it" : "is not above it inside the view");
+            }
+        }
         if (!inside) {
             ++fails;
             if (++logged <= 5) {
@@ -4100,9 +4114,10 @@ static uint8_t *capture_frame(App *app, uint32_t *row_out) {
     return px;
 }
 
-/* The timeline's row across the view's width, 8 px around it, as PNG (a close-up for review). */
+/* The timeline's row across the view's width with the colour bar's chip above it, 8 px
+ * around them, as PNG (a close-up for review). */
 static int timeline_shot(App *app, const char *path) {
-    const HemRect t = app->w->r_timeline, v = app->w->r_view;
+    const HemRect t = app->w->r_timeline, v = app->w->r_view, c = app->w->r_colour_chip;
     if (t.w <= 0.0f || t.h <= 0.0f) {
         HEM_FAIL("timeline shot: no timeline on screen");
         return -1;
@@ -4113,7 +4128,8 @@ static int timeline_shot(App *app, const char *path) {
         return -1;
     }
     const float m = HEM_UI_S2 * app->w->scale;
-    int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
+    const float top = c.w > 0.0f && c.y < t.y ? c.y : t.y;
+    int x0 = (int)(v.x), y0 = (int)(top - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
     x1 = x1 > app->w->fb_w ? app->w->fb_w : x1;
