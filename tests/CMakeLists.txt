@@ -171,6 +171,11 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
+# frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
+hem_test_exe(test_mcc unit/test_mcc.c)
+add_test(NAME unit.mcc COMMAND test_mcc)
+set_tests_properties(unit.mcc PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -212,9 +217,14 @@ add_test(NAME unit.doc_ids COMMAND test_doc_ids ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_doc unit/test_doc.c)
 target_link_libraries(test_doc PRIVATE hem_cjson)
 add_test(NAME unit.doc COMMAND test_doc)
+hem_test_exe(test_graph unit/test_graph.c)
+target_link_libraries(test_graph PRIVATE hem_cjson)
+add_test(NAME unit.graph COMMAND test_graph)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
+add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -309,6 +319,10 @@ add_test(NAME bench.numerics COMMAND bench_numerics)
 add_test(NAME bench.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
          $<TARGET_FILE:bench_numerics>)
 set_tests_properties(bench.numerics bench.numerics_workgroup PROPERTIES LABELS "bench" TIMEOUT 1800)
+# timings of the CAD kernel's exact predicates
+hem_test_exe(bench_cad bench/bench_cad.c)
+add_test(NAME bench.cad COMMAND bench_cad)
+set_tests_properties(bench.cad PROPERTIES LABELS "bench" TIMEOUT 600)
 # timings of the GPU solver (label "bench"; .github/workflows/bench.yml compares two refs)
 hem_test_exe(bench_gpu bench/bench_gpu.c)
 add_test(NAME bench.gpu COMMAND bench_gpu)
@@ -505,9 +519,9 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
-                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
+                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree
                      unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
@@ -1572,6 +1586,13 @@ if(HEM_BUILD_APP)
       set_tests_properties(${name} PROPERTIES LABELS "gui" TIMEOUT 600
                            ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/capabilities-config-${mode};HEM_SHOT_DIR=${CMAKE_BINARY_DIR}")
     endforeach()
+    # menu items picked through the menus do what they say (View > Structures, 3D,
+    # Orthographic, Ground grid: their numbers once ran into the Open recent range)
+    add_test(NAME gui.menu_actions
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/menu_actions.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json)
+    set_tests_properties(gui.menu_actions PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/menu-actions-config")
     # the Slice slider dragged by the pointer on YZ, XZ and XY, in the slice and the 3D
     # view: it follows the pointer to the cell, the playback bar stays, and no plane drags
     # slower than XY (tests/gui/slice_drag_planes.py)

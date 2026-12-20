@@ -1838,6 +1838,10 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 (· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
+Each item has a number in `src/app/menu.c`: the actions count up from 1, and the lists made
+at run time (Open recent, Examples, Insert, ...) start at fixed ranges above them; a check at
+build time stops the actions from reaching the first range, where a picked item would run as
+something else.
 
 **Capabilities in the menus** ("One tool, not a bundle", rule A.1): each item that belongs to a
 capability (the views and exports of a physics, the Insert rows of sources, measurements and
@@ -1943,6 +1947,13 @@ is the system's; the theme above applies to everything in the window.
   the system's key, moves to the menu bar).
 - `HEM_INWINDOW_MENU=1` keeps the menus in the window on macOS (debugging, and screenshots
   that match the other systems); so does `--menu`.
+- The accessibility tree (screen readers through it, and agents through `app_ui_tree`) has
+  the same **Menus** menu bar as on the other systems: a menu item per title, File to Help,
+  at no width at the top bar's place, since nothing is drawn there. Used from the tree, a
+  title opens its menu in the window, below the top bar, as Alt or F10 would elsewhere, with
+  the same rows (Settings and Quit in File, About in Help, as the model has them); its rows
+  run as from the system menu bar. So the tree, and every agent and test that reads it, sees
+  the same menus on every platform.
 
 ### Sheets (`src/app/sheets.c`)
 
