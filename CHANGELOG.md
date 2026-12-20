@@ -179,6 +179,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
   and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
   sampling and export").
+- Physical constants: the Stefan–Boltzmann constant (`HEAT_SIGMA`) and the molar gas constant
+  (`HEM_R_UNIVERSAL`) now cite [CODATA 2022](docs/standards.md#codata); their values are exact
+  in the 2019 SI and did not change. The heat validation case and a wall-heating test used the
+  previous adjustment's μ₀ and electron mass and now take the CODATA 2022 values from
+  `include/hem/scene.h`. A new check, `tools/check_constants.py` (run by the Docs workflow),
+  fails on any citation of an older CODATA adjustment and on any value of one that changed.
+- The standards registry gains CODATA 2022 and NIST SP 330 ([NIST SP 330 (2019)](docs/standards.md#nist-sp-330)), the NIST edition of the SI
+  Brochure, next to [NIST SP 811 (2008)](docs/standards.md#nist-sp-811). Citations of NIST reference data name the database
+  (NIST Chemistry WebBook, SRD 69), its update date and when it was read; docs/conformance.md
+  lists each use, with the gaps found (water values that differ slightly from today's
+  WebBook, critical constants not re-checked, a droplet carrier viscosity without a recorded
+  source).
 
 ### Fixed
 
