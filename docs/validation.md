@@ -257,7 +257,7 @@ Full-level results on the CPU (Apple M3 Pro, December 2026):
 
 The electron swarm in argon (`validation.argon_swarm.cpu`, nightly; `val_argon_swarm --gpu` on a
 GPU) runs electrons in a uniform field in a periodic box of argon with the built-in
-cross-sections ([Phelps, unpublished](standards.md#phelps-argon)) and Monte Carlo collisions
+cross-sections ([Phelps, unpublished (JILA compilation)](standards.md#phelps-argon)) and Monte Carlo collisions
 ([Vahedi and Surendra 1995](standards.md#mcc)); see
 [physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
 

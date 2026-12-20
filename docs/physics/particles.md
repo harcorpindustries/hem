@@ -203,7 +203,7 @@ scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic
 
 - **Built-in argon** (`cross_sections: "argon"`): tables of 500 points on a logarithmic grid,
   computed when the run starts from the analytic fits of A. V. Phelps
-  ([Phelps, unpublished](../standards.md#phelps-argon)), copied term by term (`src/pic/mcc_argon.c`):
+  ([Phelps, unpublished (JILA compilation)](../standards.md#phelps-argon)), copied term by term (`src/pic/mcc_argon.c`):
   the electron elastic momentum-transfer cross-section Qmel (10⁻⁴ eV to 10 keV, with the
   Ramsauer minimum near 0.21 eV), the total excitation Qex (threshold 11.5 eV) and the
   ionisation Qion (threshold 15.8 eV), the set Phelps used in two-term Boltzmann calculations
@@ -213,6 +213,9 @@ scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic
   centre-of-mass energy, half the ion's energy against an atom at rest), Phelps's revision of
   the model of J. Appl. Phys. 76, 747 (1994). Elastic electron scattering is treated as
   isotropic with the momentum-transfer cross-section, the usual choice for swarm conditions.
+  These fits are not peer reviewed: a later step cross-checks them against, or replaces them
+  with, the analytic set of the peer-reviewed Phelps and Petrović (1999); until then, load
+  your own LXCat ([Pitchford et al. 2017](../standards.md#lxcat)) file for other data.
 - **LXCat files** (`cross_sections: "lxcat"`, electrons): tables in the LXCat text format
   ([Pitchford et al. 2017](../standards.md#lxcat)) are read by `mcc_parse_lxcat` (ELASTIC,
   EFFECTIVE, EXCITATION and IONIZATION blocks of the chosen target; ATTACHMENT is refused for

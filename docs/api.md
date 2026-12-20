@@ -129,13 +129,14 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `hem_scene_add_species` and `hem_scene_add_particle_source`) runs on either backend; on
   the GPU the particles stay on the device and these calls read them back. During a run,
   `hem_solver_particle_stats` gives the particle count, kinetic and field energy and the
-  charge that left the domain, `hem_solver_collected_charge` the charge each object
-  absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
-  `hem_solver_add_particles` places particles by hand. With collisions with a gas the stats
-  carry their totals and `hem_solver_collision_counts` the counts per process; with
-  secondary emission (`hem_scene_add_emission_rule`) the stats carry the electrons released
-  and `hem_solver_emission` the impacts and released electrons of one surface (an object, or
-  a face of the domain after the objects) and species. `hem_breakdown_analyse` judges a
+  charge that left the domain (and, with `particles.collisions`, the collisions,
+  ionisations, heat given to the gas and energy spent on thresholds; with
+  `particles.secondary_emission`, the electrons released),
+  `hem_solver_collision_counts` the collisions of one species per process,
+  `hem_solver_emission` the impacts and released electrons of one surface (an object, or a
+  face of the domain after the objects) and species,
+  `hem_solver_collected_charge` the charge each object absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
+  `hem_solver_add_particles` places particles by hand. `hem_breakdown_analyse` judges a
   series (a particle count, an ionisation or emission rate) as growing, steady or decaying
   from a fit of its logarithm over the later half: sustained exponential growth is
   breakdown.

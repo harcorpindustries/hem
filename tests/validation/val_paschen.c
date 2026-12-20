@@ -142,7 +142,7 @@ static Alpha run_alpha(HemBackend backend, double en_td, int electrons) {
      * have grown fourfold or a step budget is spent */
     const double nu = 3e-13 * n;
     const long relax = (long)(300.0 / (nu * info.dt));
-    const long every = 500;
+    const long every = 1000;
     const long cap = 8L * electrons + 1000000L;
     float *mom = (float *)malloc((size_t)cap * 3 * sizeof(float));
     int *spc = (int *)malloc((size_t)cap * sizeof(int));
@@ -153,7 +153,7 @@ static Alpha run_alpha(HemBackend backend, double en_td, int electrons) {
     double integral = 0.0, wsum = 0.0, prev = e0;
     long samples = 0, steps = 0;
     b = a;
-    while (ok && steps < 400000) {
+    while (ok && steps < 300000) {
         ok = hem_solver_step(sv, every) >= 0 && hem_solver_particle_stats(sv, &b) == 0;
         steps += every;
         const double ne = (double)electrons + b.ionisations;
