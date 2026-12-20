@@ -172,6 +172,19 @@ static void test_parity(void) {
         set_all(pole, &s.materials[mi].poles[0]);
     }
 
+    /* collisions with a gas (inside the particles block): an electron set */
+    HemSpecies sp;
+    hem_species_preset("electron", 1, 0.0, &sp);
+    snprintf(sp.name, sizeof sp.name, "e");
+    hem_scene_add_species(&s, &sp);
+    HemCollisionSet cset;
+    hem_collision_set_defaults(&cset, HEM_COLL_ELECTRON);
+    hem_scene_add_collision_set(&s, &cset);
+    HemCollisions *col = hem_scene_collisions(&s);
+    set_all(hem_option_set_find("collisions"), col);
+    set_all(hem_option_set_find("collision_set"), &col->sets[0]);
+    col->sets[0].kind = HEM_COLL_ELECTRON; /* the electron processes are the ones shown */
+
     char *text = hem_scene_to_json(&s);
     CHECK(text != NULL);
     cJSON *root = text ? cJSON_Parse(text) : NULL;
@@ -197,6 +210,17 @@ static void test_parity(void) {
         if (poles) {
             CHECK(keys_present(hem_option_set_find("pole"), &s.materials[mi].poles[0],
                                cJSON_GetArrayItem(poles, 0), "pole"));
+        }
+    }
+    if (root) {
+        const cJSON *co = cJSON_GetObjectItemCaseSensitive(
+            cJSON_GetObjectItemCaseSensitive(root, "particles"), "collisions");
+        CHECK(co != NULL);
+        if (co) {
+            CHECK(keys_present(hem_option_set_find("collisions"), col, co, "collisions"));
+            CHECK(keys_present(hem_option_set_find("collision_set"), &col->sets[0],
+                               cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(co, "sets"), 0),
+                               "collision_set"));
         }
     }
     cJSON_Delete(root);

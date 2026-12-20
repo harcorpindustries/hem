@@ -152,6 +152,7 @@ targets live in `tests/fuzz/`; each is a libFuzzer entry point (`LLVMFuzzerTestO
 | `fuzz_hemfile` | `.hem` project files ([docs/hem-format.md](hem-format.md)): header, trailer, manifest, Zstandard ([RFC 8878](standards.md#zstd)) frames, the byte shuffle, digests and binary32 ([IEEE 754-2019](standards.md#ieee-754)) data (`hem_file_open_memory`, `hem_file_read`). Odd inputs are a chunk area and a manifest text that the target wraps in a real header and trailer, so they get past the manifest's digest | `corpus/hemfile/` | Every chunk of a file that opens is read under a 4 MiB limit |
 | `fuzz_mcp` | MCP JSON-RPC ([JSON-RPC 2.0](standards.md#json-rpc)) messages, one per line, on a fresh server (`mcp_server_handle`): the handshake revisions and revision 2026-07-28, batches, malformed messages, resources, prompts and the session tools | `corpus/mcp/` | |
 | `fuzz_parse_num` | Strict number parsing (`hem_parse_*`) | `corpus/parse_num/` | A value accepted is in range; a refused call leaves its output alone |
+| `fuzz_expr` | Expressions with units and variables (`hem_expr_eval`, `hem_expr_names`, `hem_variables_eval`, `src/cad/expr.c`) typed into length and angle fields | `corpus/expr/`, `expr.dict` | A result is finite with a bounded dimension; an error names a position; listing names agrees with evaluation; a set of variables built from the input evaluates or is refused |
 
 The MCP target calls only tools that answer from the session: scene editing, operators,
 checks, schemas and lists. It leaves out the tools that start a simulation, use the GPU or

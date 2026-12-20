@@ -532,7 +532,7 @@ Alignment rules:
 - **Text never overflows.** A label that doesn't fit ends in an ellipsis and shows the
   whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
   key–value values all do this.
-- **Overlays share edges.** The view tabs, the field header and the top of the 3D view's
+- **Overlays share edges.** The view tabs and the top of the 3D view's
   navigation gizmo share the top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
@@ -624,8 +624,9 @@ navigation, the selection pill and the corner label over the view ("One tool, no
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
 - **Viewport overlays** keep clear of the view tabs at the top left, in every view: the
-  field header sits right of them while it fits, else under them (with a shorter hint line);
-  the top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
+  slice's plane, field, range and zoom are its corner label at the bottom left, above the
+  timeline, as the 3D view's view and projection are ("One tool, not a bundle", rule B); the
+  top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
   "3D view navigation"); the agent card opens under the tabs' row at the right. The
   accessibility walk fails if a control's rectangle runs out of its own area (header,
   columns, log, the 3D view's column, timeline, view) or into another
@@ -1345,7 +1346,9 @@ principles 1 and 6 and the component sections.
 
 ## One tool, not a bundle
 
-**Status: approved direction (owner decision, 2026-12-19); not built yet.** These rules set
+**Status: approved direction (owner decision, 2026-12-19); being built (PLAN.md Phase 12g).**
+Built here: rule B's corner label for the slice (its header and hint line no longer sit at the
+view's top; `gui.view_clear`). These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1819,6 +1822,10 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 (· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
+Each item has a number in `src/app/menu.c`: the actions count up from 1, and the lists made
+at run time (Open recent, Examples, Insert, ...) start at fixed ranges above them; a check at
+build time stops the actions from reaching the first range, where a picked item would run as
+something else.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
@@ -2382,9 +2389,24 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
 
 ### Undo, redo and unsaved changes
 
-`src/app/history.c` keeps up to 100 scene states as JSON text. An edit becomes a step once
-the pointer and the text fields are let go in every window, so dragging a value is one step
-wherever it is dragged.
+`src/app/history.c` keeps the undo steps in the document history that hem-mcp keeps too
+(`src/doc/history.c`, docs/suite/cad.md "History"): each step is the change as a pair of
+merge patches with a label, not a copy of the scene. An edit becomes a step once the pointer
+and the text fields are let go in every window, so dragging a value is one step wherever it
+is dragged.
+
+- **Named steps.** Edit > Undo and Redo name the step they take: "Undo Set world end time",
+  "Redo Add object plate". An edit made in the panels is named from what changed (one value:
+  "Set plate material"; one item added, removed or renamed: "Add object plate", "Rename plate
+  to lid"; more: "Edit world"); an agent's edit by the operator that made it ("Add line",
+  "Add line and 2 more" for a batch).
+- **Memory, not a count.** The history holds as many steps as fit in Settings > Projects >
+  Undo memory (16 MiB to 4 GiB, 256 MiB by default); past it the oldest steps are folded
+  into the history's starting point and can no longer be undone. A one-value step costs a
+  few hundred bytes, so the budget holds far more than the 100 states the app kept before.
+- **Kept in the project, when asked.** Settings > Projects > Keep the undo history when saving
+  (off by default, so a shared project holds no past edits) saves the steps in the project; it
+  then reopens with them.
 
 Undo covers every change to the scene, whatever made it: the panels and inspectors of any
 window, the menus, context menus and command palette, the world settings (each a document
@@ -2763,7 +2785,10 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   takes `particle_color` (`energy`, `species`, `id`) and `particle_frame` (-1 follows the
   latest) and lists `particle_modules` (name, frames, the frame shown, its time and
   particles) in its state; projects keep the colouring and the frame shown.
-- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage),
+- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage, and
+  "Collisions with a gas": the gas from the `collisions` option set, then one "Collisions of
+  [species]" group per set from `collision_set`, each with Remove set, and Add electron set /
+  Add ion set buttons that pick the first species of the right sign without a set),
   species (kind: electron, positron, proton or custom; charge in e; mass in kg; weight) and
   particle sources (type; species; a beam's disc, direction, energy, current and optional
   current waveform; a plasma's box, density, temperature and drift; a cathode's direction,
@@ -2779,9 +2804,7 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   row (about 520 px at 1x) while the view has room for them. In a narrower view the switch
   wraps into two rows of four (Slice to S-parameters, then Photons to Structures), 56 px
   high, as the S-parameter legend wraps; the indicator slides between the rows, and the
-  overlays beside the switch (the field header) keep to its
-  first row while the ones under it (the agent card, the header in a narrow view, the slice)
-  move down with it. The other views replace the field slice and keep the same rounded card
+  overlays under it (the agent card, the slice) move down with it. The other views replace the field slice and keep the same rounded card
   behind them.
 - **Flow view** (`src/app/flow_view.c`): its quantity list holds only what the module publishes,
   so a compressible run adds **Mach number** (viridis, like every magnitude) and its side bar
@@ -3215,8 +3238,9 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   whole recording across the bar, at least 6 px per frame.
 - **View > Trackpad scroll zooms:** for those who prefer it, trackpad scrolling zooms like a
   wheel again (kept in the settings file as `scroll_zoom`).
-- The hint line in the slice header names the current gestures; the 3D view has none. Help >
-  Keyboard shortcuts lists them all, and the command palette finds them under Navigate.
+- Neither the slice nor the 3D view draws a hint line over the view ("One tool, not a bundle",
+  rule B): Help > Keyboard shortcuts lists the gestures, and the command palette finds them
+  under Navigate.
 
 ## Accessibility
 

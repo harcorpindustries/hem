@@ -129,8 +129,10 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `hem_scene_add_species` and `hem_scene_add_particle_source`) runs on either backend; on
   the GPU the particles stay on the device and these calls read them back. During a run,
   `hem_solver_particle_stats` gives the particle count, kinetic and field energy and the
-  charge that left the domain, `hem_solver_collected_charge` the charge each object
-  absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
+  charge that left the domain (and, with `particles.collisions`, the collisions,
+  ionisations, heat given to the gas and energy spent on thresholds),
+  `hem_solver_collision_counts` the collisions of one species per process,
+  `hem_solver_collected_charge` the charge each object absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
   `hem_solver_add_particles` places particles by hand.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).

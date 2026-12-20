@@ -37,6 +37,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and cospherical points give exactly zero and a point one ulp off gives the right side.
   Checked against an independent big-integer evaluation (`unit.cad_predicates`); timed by
   `bench.cad`.
+- CAD kernel, curves (PLAN.md Phase C1.2, docs/suite/cad.md): line segments, arcs and
+  circles, ellipses and elliptic arcs, and NURBS curves of any degree up to 15 with weights
+  ([Piegl and Tiller 1997](docs/standards.md#nurbs)), in `src/cad/curve2d.c` and
+  `src/cad/nurbs.c`: evaluation with derivatives, curvature, length, exact boxes, closest
+  point, split and trim, intersections (segments decided exactly, tangencies counted once,
+  overlaps reported as a stretch), offsets (exact for lines and arcs, within a tolerance
+  otherwise), tessellation within chord and angle tolerances, knot insertion and removal,
+  degree elevation, and conics as exact rational curves. Tested by `unit.cad_curves`, timed
+  by `bench.cad`.
 - An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
   the shading and the boxes all work in it; saved in projects (`camera.projection`).
 - Frame selected: the object, source or probe selected fills the 3D view.
@@ -47,6 +56,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   items downstream of a change, each once, in order. It also evaluates node graphs with typed
   sockets (number, vector, curve, sketch, body, mesh, field, list), re-running only the nodes
   that changed and what depends on them. Tested by `unit.graph`.
+- Expressions with units for the CAD track (PLAN.md Phase C1.3, docs/suite/cad.md):
+  `src/cad/expr.c` evaluates text such as `width / 2 + 3 mm` or `atan2(h, w)` to SI units with
+  its dimension checked ([SI Brochure 9th ed.](docs/standards.md#si-units)) ("at 5: cannot add an angle to a length"), with functions, limits on
+  length and nesting, and refusal of every non-finite result; and evaluates a list of
+  variables in dependency order, naming any cycle. Tested by `unit.cad_expr`, fuzzed by
+  `fuzz_expr`. The document's `variables` section follows with sketches (C1.5).
 - A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
   green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
   the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
@@ -69,6 +84,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   design sections in `design` (in place of a reserved slot; the struct's size is unchanged),
   so they round-trip through the app's history and `.hem` files. Documents without design
   items are written exactly as before (`unit.doc_ids`).
+- Projects can keep their undo history (`history.json`, docs/hem-format.md): Settings >
+  Projects > Keep the undo history when saving, or `project_save` with `history` true; off by
+  default, so a shared project holds none of your past edits. The project reopens with its
+  undo steps when they lead exactly to the saved scene; otherwise it opens without them, with
+  a warning. Projects without it open as before.
 - Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
   top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
   orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
@@ -125,6 +145,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
   reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
   `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
+- Charged particles collide with a background gas (PLAN.md 6.2; docs/physics/particles.md):
+  `particles.collisions` sets a uniform gas (name, pressure or density, temperature, atom
+  mass, seed) and one set of processes per charged species, electrons (elastic, excitation,
+  ionisation) or ions (isotropic elastic, charge exchange), with the built-in argon
+  cross-sections or an LXCat file you supply. The null-collision Monte Carlo method
+  ([Vahedi and Surendra 1995](docs/standards.md#mcc)) runs after every push on the CPU (threaded,
+  the same result for any thread count) and on the GPU (`shaders/pic_mcc.wgsl`), with
+  [Philox](docs/standards.md#philox) numbers keyed by particle and step. Ionisation makes an
+  electron and an ion at the electron's place (counted as dropped when the store is full);
+  the heat given to the gas and the energy spent on excitation and ionisation are tallied and
+  kept in checkpoints. The built-in argon set is tabulated from Phelps's analytic fits
+  ([Phelps, unpublished (JILA compilation)](docs/standards.md#phelps-argon)); HEM bundles no LXCat data. Editors
+  in the particle settings, MCP (`particles` reports collisions per species and process) and
+  `particles.csv` columns in `hem-cli run`. Validated by `unit.pic_backends` and `gpu.pic`
+  (elastic cooling, budgets, GPU against CPU) and the nightly
+  `validation.argon_swarm.cpu` (drift velocity against
+  [Nakamura and Kurachi 1988](docs/standards.md#argon-swarm), compared as a curve by FSV,
+  [IEEE Std 1597.1-2022](docs/standards.md#cem-validation)); requirements REQ-PIC-004
+  and REQ-PIC-005.
 - Droplets and aerosols (PLAN.md Phase 6.4; docs/physics/particles.md): the `lagrangian`
   module's method `droplet`, an inertial sphere dragged towards the carrier velocity with
   Stokes or Schiller–Naumann drag ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag); species `drag`), gravity and
@@ -144,6 +183,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `unit.cli_droplets`.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
+- Measurement uncertainty after the GUM ([JCGM 100:2008 (GUM)](docs/standards.md#gum)) and
+  [NIST TN 1297 (1994)](docs/standards.md#nist-tn-1297), inside the
+  [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) framework: docs/validation.md
+  ("Measurement uncertainty") defines standard uncertainty, Type A and Type B evaluation, the
+  combined standard uncertainty and the expanded uncertainty with coverage factor k = 2, how
+  u_num, u_input and u_D are evaluated, and the format every validation result uses. The report
+  (Markdown, HTML, JSON ([RFC 8259](docs/standards.md#json))) and the MCP `validation_run` result now give the expanded
+  U_val = 2 u_val and `k` beside u_val, and whether |E| ≤ U_val. The doc lists the cases whose
+  uncertainty statement is incomplete (for example `fluid.cavity`'s reference uncertainty,
+  single-resolution cases, the two-stream growth rate, and the swarm and SPH ([Monaghan 2005](docs/standards.md#sph)) cases in open pull
+  requests). Both guides are in the report's standards table.
 
 ### Changed
 
@@ -170,6 +220,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and the gizmo, and its X-ray, Slice and Volume are the column's last three buttons. Fit (F)
   in 3D now frames the domain from the same direction instead of going back to the first
   view.
+- One undo history for the app and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) (PLAN.md C0.2, docs/suite/cad.md
+  "History"): each step now keeps the change (a pair of JSON ([RFC 8259](docs/standards.md#json)) merge patches), its label, the
+  operator calls that made it, where it came from, when, and the step it follows, instead of
+  a copy of the whole scene. Edit > Undo and Redo name the step ("Undo Set world end time",
+  "Redo Add object plate"). The app's limit of 100 steps is replaced by a memory budget,
+  Settings > Projects > Undo memory (256 MiB by default; MCP `app_control` action `history`
+  `budget_bytes`; hem-mcp `--max-history`): past it the oldest steps are folded away. A
+  one-value edit costs 238 bytes instead of a whole copy of the scene (986 to 1586 bytes on
+  the examples measured). An agent's edit of the app's
+  scene is a step of the app's own history under its operator's label, and MCP `undo` on the
+  app's scene undoes it there. MCP `history` returns each step's label, id, parent, time,
+  site, operators and size, and the bytes held against the budget.
 - The Focus on the working area button moved from beside the view tabs to the right end of
   the timeline bar, after Live and a divider. Views without the bar reach it from View > Focus
   on the working area and Cmd/Ctrl+Shift+F.
@@ -186,6 +248,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
   cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
   (docs/numerics.md "Material indices on the GPU").
+- Nothing over the view but the content (PLAN.md Phase 12g item 12g.7; DESIGN.md "One tool,
+  not a bundle", rule B): the slice's header (plane, position, field, range) and its hint line
+  no longer sit at the view's top; the plane, field, range and zoom are the corner label at the
+  bottom left, as in the 3D view, and the gestures are in Help > Keyboard shortcuts and the
+  command search (Navigate). The layout checks (`--layout-out`) list the texts drawn over the
+  view; `gui.view_clear` checks them in the slice and the 3D view at 75, 100 and 200 %.
 - Photon detectors are faster on the CPU, with the same results: for the same seed the
   events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
   1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
@@ -195,6 +263,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
   and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
   sampling and export").
+- Physical constants: the Stefan–Boltzmann constant (`HEAT_SIGMA`) and the molar gas constant
+  (`HEM_R_UNIVERSAL`) now cite [CODATA 2022](docs/standards.md#codata); their values are exact
+  in the 2019 SI and did not change. The heat validation case and a wall-heating test used the
+  previous adjustment's μ₀ and electron mass and now take the CODATA 2022 values from
+  `include/hem/scene.h`. A new check, `tools/check_constants.py` (run by the Docs workflow),
+  fails on any citation of an older CODATA adjustment and on any value of one that changed.
+- The standards registry gains CODATA 2022 and NIST SP 330 ([NIST SP 330 (2019)](docs/standards.md#nist-sp-330)), the NIST edition of the SI
+  Brochure, next to [NIST SP 811 (2008)](docs/standards.md#nist-sp-811). Citations of NIST reference data name the database
+  (NIST Chemistry WebBook, SRD 69), its update date and when it was read; docs/conformance.md
+  lists each use, with the gaps found (water values that differ slightly from today's
+  WebBook, critical constants not re-checked, a droplet carrier viscosity without a recorded
+  source).
 
 ### Fixed
 
@@ -206,6 +286,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
   frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
   profile lists the tick's frames.
+- Opening a modal structures scene held the app for a minute or more: the module finds the
+  modes when it is set up, and each of the subspace iteration's ([Bathe and Wilson 1972](docs/standards.md#subspace-iteration)) solves with `K + s M` ran
+  conjugate gradients, thousands of iterations on a thin plate. The app's Structures example
+  (`examples/world/struct_plate_modes.json`) took 88 s to open on an Apple M3 Pro, and
+  `gui.agent_struct` under the coverage build took up to 240 s to start its agent link. Bodies
+  whose band fits (at most 128 MB, 2e10 operations) now factor `K + s M` once (banded
+  Cholesky) and solve directly: the plate's modes take 1.1 s instead of 51.6 s, the same
+  frequencies to 1e-8 relative (`unit.struct_static` `test_modes_direct`, which also checks
+  the factorisation is used). [MCP 2026-07-28](docs/standards.md#mcp) `struct_report` gives `modal.linear_solver`
+  (`banded_cholesky` or `pcg`).
 - On macOS the app's accessibility tree had no menu bar, since the menus are in the system
   menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
   unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,
@@ -222,6 +312,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   dropped out when the frame was shown at another scale. Each column now reaches where the
   trace left the column before (still every sample's least and greatest kept), so the trace
   is one unbroken stroke of column bars at every width and scale (`unit.plot_cols`).
+- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
+  and the other menu items numbered past 100, did nothing when picked from the menus or the
+  command search: their numbers ran into the Open recent range. The ranges now start above
+  them, and a build-time check keeps them apart (`gui.menu_actions`).
 - The Focus on the working area button could vanish from the end of the playback bar, leaving
   the divider before empty space: with Recorded plane shown (another plane of a paused run)
   and everything else fitting, the row had one control more than the 12 it was laid out for,
@@ -281,6 +375,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - docs/scene-format.md and docs/hem-format.md have a "Security" section: no executable
   content, digests give integrity but not authenticity (projects are not signed or
   encrypted), the mesh-path rule, and what a shared project carries.
+- Developer verification after [NISTIR 8397 (2021)](docs/standards.md#nistir-8397):
+  docs/secure-development.md maps each of its eleven techniques to the workflows and tests
+  that do it. Its two real gaps are closed: a written threat model (docs/threat-model.md:
+  assets, trust boundaries for the file parsers, the MCP server, the agent link, document
+  paths and the build, threats and mitigations with their code and tests, and the plan for
+  plug-ins), and a committed-secrets scan in CI (`tools/check_secrets.py`, the `secrets` job:
+  private keys, fixed-shape tokens, passwords in URLs and random-looking values assigned to
+  secret-like names, over every tracked file on every change and over the history on pushes
+  to `main`). It found no secret in the tree or the history.
+- docs/ai-risk.md maps the MCP server and the app's agent link to the NIST AI Risk Management
+  Framework ([NIST AI 100-1 (AI RMF 1.0)](docs/standards.md#ai-rmf)) and its Generative AI
+  Profile ([NIST AI 600-1 (2024)](docs/standards.md#genai-profile)): what agents can change,
+  capability gates, limits, locking, undo, the log, confirmations, and the gaps (no read-only
+  mode, no persistent audit record, overwrites not confirmed by HEM itself). HEM trains no
+  model, so [NIST SP 800-218A (2024)](docs/standards.md#ssdf-ai) does not apply.
 
 ## [1.12.0] - 2026-12-19
 

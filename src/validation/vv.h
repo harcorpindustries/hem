@@ -108,13 +108,19 @@ typedef struct VvStudy {
     VvGci gci;
 } VvStudy;
 
+/* Coverage factor of the expanded validation uncertainty (JCGM 100:2008 and NIST TN 1297,
+ * 1994: k = 2, about 95 % for a normal distribution). */
+#define VV_COVERAGE_K 2.0
+
 /* A validation comparison in the sense of ASME V&V 20: E = S - D, u_val from the numerical,
- * input and data uncertainties (standard uncertainties, root sum square). */
+ * input and data uncertainties (standard uncertainties, root sum square: the combined standard
+ * uncertainty of the GUM), and the expanded uncertainty U_val = k u_val. */
 typedef struct VvValidation {
     char quantity[112];
     char unit[24];
     double S, D, E;
     double u_num, u_input, u_D, u_val;
+    double k, U_val; /* coverage factor (VV_COVERAGE_K) and k u_val */
     char u_num_source[160];
 } VvValidation;
 

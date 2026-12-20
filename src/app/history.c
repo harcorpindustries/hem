@@ -1,5 +1,8 @@
 #include "app/history.h"
 
+#include "doc/doc.h"
+
+#include <cJSON.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,38 +19,52 @@ static char *dup_str(const char *s) {
     return d;
 }
 
-static void clear_list(char **list, int *n) {
-    for (int i = 0; i < *n; ++i) {
-        free(list[i]);
-        list[i] = NULL;
+static HemDocHistory *steps_of(HemHistory *h) {
+    if (!h->steps) {
+        h->steps = hem_doc_history_new(h->budget);
     }
-    *n = 0;
+    return h->steps;
 }
 
-/* Append, dropping the oldest entry when full. Takes ownership of `text`. */
-static void push(char **list, int *n, char *text) {
-    if (*n == HEM_HISTORY_MAX) {
-        free(list[0]);
-        memmove(list, list + 1, (HEM_HISTORY_MAX - 1) * sizeof list[0]);
-        --*n;
-    }
-    list[(*n)++] = text;
+static void clear_note(HemHistory *h) {
+    h->note_label[0] = '\0';
+    h->note_site[0] = '\0';
+    cJSON_Delete(h->note_calls);
+    h->note_calls = NULL;
+}
+
+/* The scene as last tracked: its text and its parse. Takes ownership of text. */
+static void set_cur(HemHistory *h, char *text) {
+    free(h->cur);
+    cJSON_Delete(h->cur_doc);
+    h->cur = text;
+    h->cur_doc = text ? cJSON_Parse(text) : NULL;
 }
 
 void hem_history_free(HemHistory *h) {
-    clear_list(h->undo, &h->n_undo);
-    clear_list(h->redo, &h->n_redo);
-    free(h->cur);
+    hem_doc_history_free(h->steps);
+    h->steps = NULL;
+    set_cur(h, NULL);
     free(h->saved);
     free(h->applied);
-    h->cur = h->saved = h->applied = NULL;
+    h->saved = h->applied = NULL;
+    clear_note(h);
 }
 
 void hem_history_reset(HemHistory *h, const HemScene *s) {
+    const size_t budget = h->budget;
     hem_history_free(h);
-    h->cur = hem_scene_to_json(s);
+    h->budget = budget;
+    set_cur(h, hem_scene_to_json(s));
     h->saved = dup_str(h->cur);
     h->applied = dup_str(h->cur);
+}
+
+void hem_history_note(HemHistory *h, const char *label, const cJSON *calls, const char *site) {
+    clear_note(h);
+    snprintf(h->note_label, sizeof h->note_label, "%s", label ? label : "");
+    snprintf(h->note_site, sizeof h->note_site, "%s", site ? site : "");
+    h->note_calls = calls ? cJSON_Duplicate(calls, 1) : NULL;
 }
 
 int hem_history_track(HemHistory *h, const HemScene *s) {
@@ -59,11 +76,20 @@ int hem_history_track(HemHistory *h, const HemScene *s) {
         free(now);
         return 0;
     }
-    if (h->cur) {
-        push(h->undo, &h->n_undo, h->cur);
+    cJSON *after = cJSON_Parse(now);
+    if (h->cur_doc && after) {
+        char label[96];
+        if (h->note_label[0]) {
+            snprintf(label, sizeof label, "%s", h->note_label);
+        } else {
+            hem_doc_change_label(h->cur_doc, after, label, sizeof label);
+        }
+        const HemDocStepInfo info = {label, h->note_calls, h->note_site[0] ? h->note_site : "app"};
+        hem_doc_history_record_step(steps_of(h), &info, h->cur_doc, after);
     }
-    h->cur = now;
-    clear_list(h->redo, &h->n_redo);
+    cJSON_Delete(after);
+    clear_note(h);
+    set_cur(h, now);
     return 1;
 }
 
@@ -80,28 +106,40 @@ static int restore(const char *text, HemScene *s) {
     return 0;
 }
 
-int hem_history_undo(HemHistory *h, HemScene *s) {
-    hem_history_track(h, s);
-    if (h->n_undo == 0 || restore(h->undo[h->n_undo - 1], s) != 0) {
+/* Apply the undo or redo patch to the scene and move. */
+static int step(HemHistory *h, HemScene *s, int undo) {
+    if (!h->steps || !h->cur_doc) {
         return -1;
     }
-    push(h->redo, &h->n_redo, h->cur);
-    h->cur = h->undo[--h->n_undo];
-    h->undo[h->n_undo] = NULL;
+    const cJSON *patch = undo ? hem_doc_history_undo_patch(h->steps, NULL)
+                              : hem_doc_history_redo_patch(h->steps, NULL);
+    if (!patch) {
+        return -1;
+    }
+    cJSON *doc = hem_json_merge(cJSON_Duplicate(h->cur_doc, 1), patch);
+    char *text = doc ? cJSON_PrintUnformatted(doc) : NULL;
+    cJSON_Delete(doc);
+    const int rc = text ? restore(text, s) : -1;
+    free(text);
+    if (rc != 0) {
+        return -1;
+    }
+    hem_doc_history_moved(h->steps, undo);
+    /* the scene's own JSON (the same text the step was made from) */
+    set_cur(h, hem_scene_to_json(s));
     return 0;
+}
+
+int hem_history_undo(HemHistory *h, HemScene *s) {
+    hem_history_track(h, s);
+    return step(h, s, 1);
 }
 
 int hem_history_redo(HemHistory *h, HemScene *s) {
     if (hem_history_track(h, s)) {
         return -1; /* an edit since the undo dropped the redo list */
     }
-    if (h->n_redo == 0 || restore(h->redo[h->n_redo - 1], s) != 0) {
-        return -1;
-    }
-    push(h->undo, &h->n_undo, h->cur);
-    h->cur = h->redo[--h->n_redo];
-    h->redo[h->n_redo] = NULL;
-    return 0;
+    return step(h, s, 0);
 }
 
 int hem_history_revert(HemHistory *h, HemScene *s) {
@@ -112,6 +150,7 @@ int hem_history_revert(HemHistory *h, HemScene *s) {
     if (restore(h->applied, s) != 0) {
         return -1;
     }
+    hem_history_note(h, "Revert edits", NULL, "app");
     return hem_history_track(h, s) ? 0 : -1;
 }
 
@@ -134,10 +173,62 @@ int hem_history_unsaved(const HemHistory *h) {
     return h->cur && (!h->saved || strcmp(h->cur, h->saved) != 0);
 }
 
+int hem_history_at_applied(const HemHistory *h) {
+    return h->applied && h->cur && strcmp(h->applied, h->cur) == 0;
+}
+
 int hem_history_can_undo(const HemHistory *h) {
-    return h->n_undo > 0;
+    return hem_doc_history_can_undo(h->steps);
 }
 
 int hem_history_can_redo(const HemHistory *h) {
-    return h->n_redo > 0;
+    return hem_doc_history_can_redo(h->steps);
+}
+
+const char *hem_history_undo_label(const HemHistory *h) {
+    return hem_doc_history_label(h->steps, 1);
+}
+
+const char *hem_history_redo_label(const HemHistory *h) {
+    return hem_doc_history_label(h->steps, 0);
+}
+
+void hem_history_set_budget(HemHistory *h, size_t bytes) {
+    h->budget = bytes;
+    if (h->steps) {
+        hem_doc_history_set_budget(h->steps, bytes);
+    }
+}
+
+cJSON *hem_history_summary(const HemHistory *h) {
+    if (h->steps) {
+        return hem_doc_history_summary(h->steps);
+    }
+    HemDocHistory *none = hem_doc_history_new(h->budget);
+    cJSON *o = hem_doc_history_summary(none);
+    hem_doc_history_free(none);
+    return o;
+}
+
+cJSON *hem_history_save(const HemHistory *h, size_t max_bytes) {
+    return hem_doc_history_save(h->steps, max_bytes);
+}
+
+int hem_history_load(HemHistory *h, const cJSON *saved, const HemScene *s, char *err,
+                     size_t err_size) {
+    char *text = hem_scene_to_json(s);
+    cJSON *doc = text ? cJSON_Parse(text) : NULL;
+    int rc = -1;
+    if (!doc) {
+        snprintf(err, err_size, "out of memory");
+    } else {
+        rc = hem_doc_history_load(steps_of(h), saved, doc, err, err_size);
+    }
+    cJSON_Delete(doc);
+    if (rc == 0) {
+        set_cur(h, text);
+    } else {
+        free(text);
+    }
+    return rc;
 }

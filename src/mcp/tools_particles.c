@@ -260,6 +260,39 @@ static int t_particles(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON_AddNumberToObject(tot, "field_energy_j", st.field_energy);
     cJSON_AddNumberToObject(tot, "total_energy_j", st.kinetic_energy + st.field_energy);
     cJSON_AddNumberToObject(tot, "escaped_charge_c", st.escaped_charge);
+    const HemCollisions *col = job->scene.particles ? job->scene.particles->collisions : NULL;
+    if (col && col->enabled) {
+        /* collisions with the gas: totals, then each colliding species' processes */
+        static const char *const kinds[] = {"elastic", "excitation", "ionisation", "isotropic",
+                                            "charge_exchange"};
+        cJSON *co = cJSON_AddObjectToObject(r->data, "collisions");
+        cJSON_AddStringToObject(co, "gas", col->gas);
+        cJSON_AddNumberToObject(co, "gas_density_m3", hem_collisions_density(col));
+        cJSON_AddNumberToObject(co, "gas_temperature_k", col->temperature);
+        cJSON_AddNumberToObject(co, "collisions", st.collisions);
+        cJSON_AddNumberToObject(co, "ionisations", st.ionisations);
+        cJSON_AddNumberToObject(co, "gas_heat_j", st.gas_heat);
+        cJSON_AddNumberToObject(co, "inelastic_energy_j", st.inelastic_energy);
+        cJSON *per = cJSON_AddArrayToObject(co, "species");
+        for (int k = 0; k < job->scene.particles->n_species; ++k) {
+            double cnt[16];
+            int kd[16];
+            const int np = hem_solver_collision_counts(job->sv, k, cnt, kd, 16);
+            if (np <= 0) {
+                continue;
+            }
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "name", job->scene.particles->species[k].name);
+            cJSON *pr = cJSON_AddArrayToObject(e, "processes");
+            for (int i = 0; i < np; ++i) {
+                cJSON *q = cJSON_CreateObject();
+                cJSON_AddStringToObject(q, "kind", kd[i] >= 0 && kd[i] < 5 ? kinds[kd[i]] : "?");
+                cJSON_AddNumberToObject(q, "count", cnt[i]);
+                cJSON_AddItemToArray(pr, q);
+            }
+            cJSON_AddItemToArray(per, e);
+        }
+    }
 
     const McpPartHist *ph = job->ph;
     cJSON *objs = cJSON_AddArrayToObject(r->data, "objects");
@@ -860,6 +893,8 @@ const McpTool mcp_tools_particles[] = {
     {"particles", "Particle results",
      "Charged particles of a run job (running or finished): totals now and over time (count, "
      "injected, removed, kinetic and field energy, charge escaped through the boundary), the "
+     "collisions with the background gas (counts per species and process, ionisations, heat "
+     "given to the gas, energy spent on excitation and ionisation), the "
      "charge each object collected and its current, an energy histogram in eV and a phase "
      "space (position along phase_x against momentum gamma v or energy) as numbers and a "
      "density picture. Filter by species and by region.",
