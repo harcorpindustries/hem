@@ -186,9 +186,11 @@ set(HEM_CORE_SOURCES
   src/world/module_em.c
   src/world/module_particles.c
   src/world/frames.c
+  src/doc/capability.c
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
+  src/cad/predicates.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
@@ -199,6 +201,11 @@ set(HEM_CORE_SOURCES
 
 # the CPU solver runs its loops on a thread pool
 find_package(Threads REQUIRED)
+
+# the exact predicates' error bounds and two-product assume no fused multiply-add
+if(NOT MSVC)
+  set_source_files_properties(src/cad/predicates.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 
 # static archive used by the app, the CLI and the tests
 add_library(hem_core STATIC ${HEM_CORE_SOURCES})
