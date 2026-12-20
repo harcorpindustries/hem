@@ -188,7 +188,10 @@ The budget covers every coupling, not only those that carry energy:
 - `hem_world_energy` adds them up, with the energy **no coupling accounts for**: what a module
   emitted beyond what its couplings took, plus what a coupling delivered beyond what the
   module took in. It is zero, to rounding, when every joule that left one module arrived in
-  another.
+  another. A source that varies within a window shows here too: a time-averaged coupling takes
+  the window's mean from the values at its sub-steps, so a module with few sub-steps per window
+  and a fast-changing output is carried with that quadrature's error, which this number then
+  reports.
 
 The start of the budget (each module's stored energy at setup, each coupling's start-up energy)
 is saved in the checkpoint (`BUDG` chunk), so a resumed run reports the same change. A checkpoint from before the chunk
@@ -197,8 +200,8 @@ existed still loads; its change is then unknown (NaN) until a new world is set u
 `unit.energy_budget` closes the budget on one cross-domain world: a 2.45 GHz plane wave heats a
 lossy slab (EM to heat: energy), the slab's temperature feeds its temperature-dependent
 permittivity ([IEC 80000-6:2022](standards.md#em-quantities)) back to EM and a static thermal-stress analysis (states), gravity comes from the
-environment, and a modulated reference source feeds an energy store on a coarse, misaligned
-grid (energy). Every coupling is reported with what it carries; each energy coupling's sent and
+environment, and a reference source feeds an energy store on a coarse, misaligned grid
+(energy). Every coupling is reported with what it carries; each energy coupling's sent and
 received agree within 1e-6; each sender emitted what its couplings took and each receiver
 took in what was delivered, within 1e-6; each receiver's stored change plus losses equals what
 it took in, within 1e-6; the unaccounted energy is below 1e-6 of what moved; and a world loaded
