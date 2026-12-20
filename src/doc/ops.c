@@ -361,6 +361,34 @@ static int exec_physics(cJSON *doc, const cJSON *p, cJSON *result, char *err, si
     return 0;
 }
 
+/* ------------------------------------------------------------------ project.capability.set */
+
+/* Turn a project capability on or off (doc.h, hem_capabilities_set): one undo step, the same
+ * from the app, a template and MCP. Never refused by a capability, so it can always turn one
+ * back on. */
+static int exec_capability(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    const char *id = pstr(p, "capability");
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(p, "on");
+    if (!id) {
+        return oerr(err, n, "give the capability (op_list lists them)");
+    }
+    if (!cJSON_IsBool(on)) {
+        return oerr(err, n, "give on: true or false");
+    }
+    if (hem_capabilities_set(doc, id, cJSON_IsTrue(on), err, n) != 0) {
+        return -1;
+    }
+    HemCapabilitySet set;
+    hem_capabilities_get(doc, &set);
+    cJSON *list = cJSON_AddArrayToObject(result, "capabilities");
+    for (int i = 0; i < hem_capability_count(); ++i) {
+        if (hem_capabilities_on(&set, hem_capability_at(i)->id)) {
+            cJSON_AddItemToArray(list, cJSON_CreateString(hem_capability_at(i)->id));
+        }
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ registry */
 
 static const HemOperator k_ops[] = {
@@ -382,6 +410,10 @@ static const HemOperator k_ops[] = {
     {"material.physics", "Material physics",
      "Merge values into a material's property groups, or remove a group.", "op.material.physics",
      NULL, exec_physics},
+    {"project.capability.set", "Turn a capability on or off",
+     "Turn one of the project's capabilities on or off; what is off leaves no trace in the app, "
+     "and nothing is deleted.",
+     "op.project.capability", NULL, exec_capability},
 };
 
 /* The registry: the generic operators above, then each domain's table (entities, heat, ...). */

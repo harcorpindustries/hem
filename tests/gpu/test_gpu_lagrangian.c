@@ -12,6 +12,7 @@
  *   - droplets: Stokes settling on the GPU against the exact solution; Schiller-Naumann
  *     settling on the GPU against the CPU; two-way coupling with the fluid on the GPU
  *     conserving momentum, against the same run on the CPU
+ *   - mass-loaded relaxation and settling on the GPU against the exact two-phase solution
  */
 #include "lagrangian_cases.h"
 
@@ -271,6 +272,26 @@ static void test_two_way_gpu(void) {
     CHECK(fabs(p[1][1] - p[0][1]) < 1e-4 * p[0][0] && fabs(p[1][2] - p[0][2]) < 1e-4 * p[0][0]);
 }
 
+/* Mass-loaded relaxation and settling on the GPU (droplets and fluid there) against the exact
+ * two-phase solution, at loadings 1 and 100 with dt / tau = 450; the fluid is binary32 on the
+ * GPU; the budget holds to 10^-5 as on the CPU. */
+static void test_loaded_gpu(void) {
+    static const char *const solvers[2] = {"lbm", "projection"};
+    static const double loads[2] = {1.0, 100.0};
+    for (int s = 0; s < 2; ++s) {
+        const double tol = 1e-4;
+        for (int k = 0; k < 2; ++k) {
+            double ev = 0.0, eu = 0.0, eb = 0.0;
+            pt_loaded_case("gpu", solvers[s], loads[k], 0.001, &ev, &eu, &eb);
+            printf("  loaded box on the GPU (%s), loading %g: droplets %.2e m/s, fluid %.2e m/s, "
+                   "budget %.2e\n",
+                   solvers[s], loads[k], ev, eu, eb);
+            CHECK(ev < tol && eu < tol);
+            CHECK(eb < 1e-5);
+        }
+    }
+}
+
 int main(void) {
     RUN_TEST(test_sort_gpu);
     RUN_TEST(test_busy_cpu_gpu);
@@ -278,5 +299,6 @@ int main(void) {
     RUN_TEST(test_checkpoint_gpu);
     RUN_TEST(test_droplets_gpu);
     RUN_TEST(test_two_way_gpu);
+    RUN_TEST(test_loaded_gpu);
     return TEST_EXIT();
 }

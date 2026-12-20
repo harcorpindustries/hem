@@ -1780,7 +1780,15 @@ static void scene_panel(App *app) {
         hem_ui_label_fit(ctx, sc->name, HEM_COL_TEXT, app->w->scale);
         char buf[200];
         tree_row(app, HEM_SEL_GRID, 0, "Grid and time", 0);
-        {
+        /* the groups of a capability that is off leave no trace (DESIGN.md "One tool, not a
+         * bundle", rule A.1); what they hold stays in the scene */
+        const int em = hem_app_cap_on(app, "physics.em");
+        const int part = hem_app_cap_on(app, "physics.particles");
+        int n_photon = 0;
+        for (int i = 0; i < sc->n_monitors; ++i) {
+            n_photon += sc->monitors[i].type == HEM_MONITOR_PHOTON_DETECTOR;
+        }
+        if (em) {
             int pml = 0, pec = 0, per = 0;
             for (int f = 0; f < 6; ++f) {
                 pml += sc->boundary[f] == HEM_BC_CPML;
@@ -1818,8 +1826,8 @@ static void scene_panel(App *app) {
                 tree_row(app, 2, i, buf, 0);
             }
         }
-        if (tree_group(app, 2, "Sources",
-                       sc->n_sources + sc->n_ports + (sc->plane_wave.enabled ? 1 : 0))) {
+        if (em && tree_group(app, 2, "Sources",
+                             sc->n_sources + sc->n_ports + (sc->plane_wave.enabled ? 1 : 0))) {
             if (sc->plane_wave.enabled) {
                 snprintf(buf, sizeof buf, "Plane wave %c%c, E%c",
                          sc->plane_wave.direction > 0 ? '+' : '-', "XYZ"[sc->plane_wave.axis],
@@ -1843,15 +1851,21 @@ static void scene_panel(App *app) {
                 tree_row(app, 3, i, buf, 0);
             }
         }
-        if (tree_group(app, 3, "Measurement",
-                       sc->n_probes + sc->n_monitors + (sc->far_field.enabled ? 1 : 0))) {
-            for (int i = 0; i < sc->n_probes; ++i) {
+        const int n_measure = em ? sc->n_probes + sc->n_monitors - (part ? 0 : n_photon) +
+                                       (sc->far_field.enabled ? 1 : 0)
+                              : part ? n_photon
+                                     : 0;
+        if ((em || (part && n_photon > 0)) && tree_group(app, 3, "Measurement", n_measure)) {
+            for (int i = 0; i < sc->n_probes && em; ++i) {
                 snprintf(buf, sizeof buf, "%s  \xc2\xb7  probe, %s", sc->probes[i].name,
                          hem_component_name(sc->probes[i].component));
                 tree_row(app, HEM_SEL_PROBE, i, buf, 0);
             }
             for (int i = 0; i < sc->n_monitors; ++i) {
                 const HemMonitor *m = &sc->monitors[i];
+                if (!(m->type == HEM_MONITOR_PHOTON_DETECTOR ? part : em)) {
+                    continue;
+                }
                 char pos[32];
                 hem_format_length(m->position, pos, sizeof pos);
                 snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, %c = %s", m->name,
@@ -1860,14 +1874,14 @@ static void scene_panel(App *app) {
                          "XYZ"[m->axis % 3], pos);
                 tree_row(app, HEM_SEL_MONITOR, i, buf, 0);
             }
-            if (sc->far_field.enabled) {
+            if (sc->far_field.enabled && em) {
                 snprintf(buf, sizeof buf, "Far-field box  \xc2\xb7  %d frequenc%s",
                          sc->far_field.nfreq, sc->far_field.nfreq == 1 ? "y" : "ies");
                 tree_row(app, HEM_SEL_FAR_FIELD, 0, buf, 0);
             }
         }
         const HemParticles *pp = sc->particles;
-        if (pp && tree_group(app, 4, "Particles", pp->n_species + pp->n_sources)) {
+        if (pp && part && tree_group(app, 4, "Particles", pp->n_species + pp->n_sources)) {
             tree_row(app, HEM_SEL_PARTICLES, 0, "Particle settings", 0);
             for (int i = 0; i < pp->n_species; ++i) {
                 char wt[32];
@@ -1908,7 +1922,7 @@ static void scene_panel(App *app) {
         /* the Insert menu's items, grouped the same way under their captions */
         const char *labels[32];
         int kinds[32];
-        const int n = hem_menu_insert_rows(labels, kinds, 32);
+        const int n = hem_menu_insert_rows(app, labels, kinds, 32);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
         const float w = nk_widget_width(ctx);
         const struct nk_rect ib = nk_widget_bounds(ctx);
@@ -1944,28 +1958,50 @@ static void scene_panel(App *app) {
 
 /* The World group of the scene tree: the world model's settings and lists (kept as JSON in
  * the scene and edited through the document operators, app/inspect.c). */
+/* Entries of a world page that are shown: a physics module only while its capability is on. */
+static int page_shown(const App *app, int pg, const cJSON *list) {
+    int n = 0;
+    const cJSON *e;
+    cJSON_ArrayForEach(e, list) {
+        const cJSON *kind = cJSON_GetObjectItemCaseSensitive(e, "kind");
+        n += pg != HEM_PAGE_PHYSICS || !cJSON_IsString(kind) ||
+             hem_app_cap_on(app, hem_capability_of_module(kind->valuestring));
+    }
+    return n;
+}
+
 static void world_tree(App *app) {
     cJSON *doc = hem_inspect_doc(&app->sim.scene);
     if (!doc) {
         return;
     }
+    /* the pages and modules of capabilities that are off leave no trace (DESIGN.md "One tool,
+     * not a bundle", rule A.1): the environment and frames are the World capability's, each
+     * module its physics' */
+    const int world_on = hem_app_cap_on(app, "world");
     int total = 0;
     for (int pg = 0; pg < HEM_PAGE_COUNT; ++pg) {
         const HemWorldPageInfo *info = hem_world_page(pg);
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(doc, info->key);
-        total += info->is_list ? cJSON_GetArraySize(v) : (v != NULL);
+        if (!world_on && (pg == HEM_PAGE_ENVIRONMENT || pg == HEM_PAGE_FRAMES)) {
+            continue;
+        }
+        total += info->is_list ? page_shown(app, pg, v) : (v != NULL);
     }
     if (tree_group(app, 5, "World", total)) {
         for (int pg = 0; pg < HEM_PAGE_COUNT; ++pg) {
             const HemWorldPageInfo *info = hem_world_page(pg);
             const cJSON *v = cJSON_GetObjectItemCaseSensitive(doc, info->key);
             char buf[160];
+            if (!world_on && (pg == HEM_PAGE_ENVIRONMENT || pg == HEM_PAGE_FRAMES)) {
+                continue;
+            }
             if (!info->is_list) {
                 snprintf(buf, sizeof buf, "%s%s", info->title, v ? "" : "  \xc2\xb7  not set");
                 tree_row(app, HEM_SEL_WORLD, hem_world_sel(pg, -1), buf, 0);
                 continue;
             }
-            snprintf(buf, sizeof buf, "%s  \xc2\xb7  %d", info->title, cJSON_GetArraySize(v));
+            snprintf(buf, sizeof buf, "%s  \xc2\xb7  %d", info->title, page_shown(app, pg, v));
             tree_row(app, HEM_SEL_WORLD, hem_world_sel(pg, -1), buf, 0);
             int k = 0;
             const cJSON *e;
@@ -1975,6 +2011,11 @@ static void world_tree(App *app) {
                 const cJSON *to = cJSON_GetObjectItemCaseSensitive(e, "to");
                 const cJSON *field = cJSON_GetObjectItemCaseSensitive(e, "field");
                 const cJSON *kind = cJSON_GetObjectItemCaseSensitive(e, "kind");
+                if (pg == HEM_PAGE_PHYSICS && cJSON_IsString(kind) &&
+                    !hem_app_cap_on(app, hem_capability_of_module(kind->valuestring))) {
+                    ++k; /* hidden, still counted: selections keep their index */
+                    continue;
+                }
                 if (cJSON_IsString(nm)) {
                     snprintf(buf, sizeof buf, "    %s%s%s", nm->valuestring,
                              cJSON_IsString(kind) ? "  \xc2\xb7  " : "",
@@ -2262,6 +2303,9 @@ static void checks_block(App *app) {
     }
     if (app->checks_frame < 0 || app->frame - app->checks_frame >= 15) {
         hem_checks_run(&sim->scene, &app->checks);
+        if (!hem_app_cap_on(app, "physics.em")) {
+            app->checks.n = 0; /* the pre-run checks are the electromagnetic run's */
+        }
         app->checks_frame = app->frame;
     }
     const HemCheckReport *r = &app->checks;
@@ -4757,7 +4801,9 @@ static void build_panels(App *app) {
     }
     if (L->right == HEM_PANEL_OPEN) {
         control_panel(app);
-        probes_panel(app);
+        if (hem_app_cap_on(app, "physics.em")) { /* the electromagnetic probes' plot */
+            probes_panel(app);
+        }
     } else if (L->right == HEM_PANEL_COLLAPSED) {
         column_strip(app, "control_strip", app->w->r_right, 1);
     }
@@ -4804,7 +4850,9 @@ static void build_window(App *app, int kind) {
         app->w->r_probes = (HemRect){gap, app->w->r_sim.y + app->w->r_sim.h + gap, W - 2 * gap,
                                      H - app->w->r_sim.h - 3 * gap};
         control_panel(app);
-        probes_panel(app);
+        if (hem_app_cap_on(app, "physics.em")) { /* the electromagnetic probes' plot */
+            probes_panel(app);
+        }
         break;
     default: /* HEM_WIN_LOG */
         app->w->r_log = all;
@@ -4823,6 +4871,11 @@ static void build_main(App *app, int kind) {
  * dialog, a sheet or a menu is up the panels are drawn but see no input; dialogs and sheets
  * are shown by the main window only. */
 static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
+    /* the project's capabilities as the scene now has them; a view of one that is off goes
+     * back to the Slice (an undo, an agent's change or File > Capabilities may have turned it
+     * off) */
+    hem_app_caps_refresh(app);
+    app->w->view_mode = hem_app_view_allowed(app, app->w->view_mode);
     app->w->r_timeline = (HemRect){0, 0, 0, 0};  /* set again if the timeline is drawn */
     app->w->r_focus_btn = (HemRect){0, 0, 0, 0}; /* with its focus button */
     app->w->r_toolbar = (HemRect){0, 0, 0, 0};   /* and the 3D view's column and gizmo */

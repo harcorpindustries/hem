@@ -22,8 +22,8 @@ static int serr(char *err, size_t n, const char *fmt, ...) {
     return -1;
 }
 
-void mcc_randoms(uint32_t seed, uint32_t slot, uint32_t step, uint32_t block, float r[4]) {
-    const HemPhilox4 c = {{slot, step, block, 0u}};
+void mcc_randoms(uint32_t seed, uint32_t id, uint32_t step, uint32_t block, float r[4]) {
+    const HemPhilox4 c = {{id, step, block, 0u}};
     const HemPhilox4 w = hem_philox4x32_10(c, seed, MCC_KEY);
     for (int i = 0; i < 4; ++i) {
         r[i] = hem_u01(w.v[i]);

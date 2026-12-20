@@ -663,6 +663,32 @@ Rules:
 - **Terms:** —
 - **Cite as:** NASA-STD-7009B
 
+<a id="gum"></a>
+
+### Expression of uncertainty in measurement (GUM)
+
+- **Standard:** JCGM 100:2008, *Evaluation of measurement data: Guide to the expression of uncertainty in measurement* (GUM 1995 with minor corrections), Joint Committee for Guides in Metrology, published by the BIPM, doi:10.59161/JCGM100-2008E
+- **Edition:** JCGM 100:2008 (September 2008)
+- **Status:** current (the BIPM's publications page, read 2026-12-20, lists no replacement; it lists JCGM GUM-1:2023, the introduction to the GUM series, and JCGM 100:2008/Amd.1:2026, *Nonlinearity in measurement models*, which HEM has not yet reviewed)
+- **Last checked:** 2026-12-20
+- **Clause:** 2.3 (terms), 4.2 (Type A evaluation), 4.3 (Type B evaluation), 5.1 (combined standard uncertainty, uncorrelated inputs), 6 (expanded uncertainty), 7 (reporting)
+- **Definition:** A standard uncertainty is an uncertainty written as a standard deviation, evaluated by statistics (Type A) or by other means (Type B); the combined standard uncertainty is their root sum square through the sensitivity coefficients; the expanded uncertainty U = k u_c defines an interval with a stated coverage. docs/validation.md ("Measurement uncertainty") applies it to every u in V&V 20's u_val.
+- **Terms:** standard uncertainty, combined standard uncertainty, expanded uncertainty, coverage factor, GUM
+- **Cite as:** JCGM 100:2008 (GUM)
+
+<a id="nist-tn-1297"></a>
+
+### NIST guidelines for expressing uncertainty
+
+- **Standard:** B. N. Taylor and C. E. Kuyatt, *Guidelines for Evaluating and Expressing the Uncertainty of NIST Measurement Results*, NIST Technical Note 1297, doi:10.6028/NIST.TN.1297
+- **Edition:** 1994 Edition (dated September 1994 in NIST's record; supersedes the January 1993 edition)
+- **Status:** current (NIST's TN 1297 pages, read 2026-12-20, show no later edition)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 2 to 6 (components, Type A and Type B evaluation, combined and expanded uncertainty), 7 (reporting); the NIST policy of coverage factor k = 2
+- **Definition:** NIST's statement of the GUM for its own results: report the expanded uncertainty U = k u_c with k = 2 unless stated otherwise, list the components and say how each was evaluated.
+- **Terms:** TN 1297
+- **Cite as:** NIST TN 1297 (1994)
+
 ## Thermodynamic properties
 
 <a id="iapws-if97"></a>
@@ -1630,6 +1656,58 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Practices for preparing the organisation, protecting the software, producing well-secured software and responding to vulnerabilities (docs/secure-development.md).
 - **Terms:** SSDF
 - **Cite as:** NIST SP 800-218 (SSDF 1.1)
+
+<a id="nistir-8397"></a>
+
+### Developer verification of software
+
+- **Standard:** P. E. Black, B. Guttman and V. Okun, *Guidelines on Minimum Standards for Developer Verification of Software*, NISTIR 8397, NIST, doi:10.6028/NIST.IR.8397
+- **Edition:** October 2021 (final, with the October 2021 errata)
+- **Status:** current (the CSRC page, read 2026-12-20, lists only the October 2021 final)
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (the eleven techniques, 2.1 threat modeling to 2.11 included software), section 3 (background)
+- **Definition:** The minimum verification a developer does: threat modeling, automated testing, static analysis, a review for hardcoded secrets, language-provided checks and protections, black box, code-based and historical test cases, fuzzing, web application scanning where it applies, and checking included software. docs/secure-development.md maps each to what HEM does.
+- **Terms:** NISTIR 8397
+- **Cite as:** NISTIR 8397 (2021)
+
+<a id="ai-rmf"></a>
+
+### AI Risk Management Framework
+
+- **Standard:** NIST AI 100-1, *Artificial Intelligence Risk Management Framework (AI RMF 1.0)*, doi:10.6028/NIST.AI.100-1
+- **Edition:** 1.0 (January 2023)
+- **Status:** revision in progress (the AI RMF page, read 2026-12-20, announces an initial public draft of its first update, NIST SP 2400-101, released 9 December 2026 with comments due 8 February 2027; AI RMF 1.0 applies until a final successor is published)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 5.1 to 5.4 (the Govern, Map, Measure and Manage functions)
+- **Definition:** A voluntary framework for managing the risks of AI systems through four functions: Govern (policies, roles, accountability), Map (context and risks), Measure (assess and track them) and Manage (prioritise and act). docs/ai-risk.md applies it to agents that use HEM over MCP.
+- **Terms:** AI RMF
+- **Cite as:** NIST AI 100-1 (AI RMF 1.0)
+
+<a id="genai-profile"></a>
+
+### Generative AI Profile
+
+- **Standard:** NIST AI 600-1, *Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile*, doi:10.6028/NIST.AI.600-1
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (twelve risks unique to or made worse by generative AI), section 3 (suggested actions by AI RMF subcategory)
+- **Definition:** The AI RMF's profile for generative AI: its twelve risks (among them confabulation, information security, human–AI configuration and value chain and component integration) and actions to manage them.
+- **Terms:** Generative AI Profile
+- **Cite as:** NIST AI 600-1 (2024)
+
+<a id="ssdf-ai"></a>
+
+### SSDF community profile for AI models
+
+- **Standard:** NIST SP 800-218A, *Secure Software Development Practices for Generative AI and Dual-Use Foundation Models: An SSDF Community Profile*, doi:10.6028/NIST.SP.800-218A
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** SSDF practices added for those who produce, train or fine-tune AI models. HEM trains, fine-tunes and ships no model, so the profile does not apply; HEM's agent interface is covered by SSDF 1.1 and docs/ai-risk.md.
+- **Terms:** SP 800-218A
+- **Cite as:** NIST SP 800-218A (2024)
 
 <a id="slsa"></a>
 

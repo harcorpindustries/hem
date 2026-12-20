@@ -372,6 +372,7 @@ world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
 field_catalogue                          the quantities modules exchange and every kind's ports
 op_list, op_call, batch                  operators by name; several as one transaction
+capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
 entity_get                               an object with all its aspects
 undo, redo, history                      every edit tool makes one undo step
@@ -453,6 +454,14 @@ as it was.
   the app's scene is a step of the app's history under its operator's label, and `undo`
   undoes it there. `project_save` with `history` true keeps a scene's undo steps in the project
   (off by default), and `project_open` takes them back when they lead to the saved scene.
+- Project capabilities (DESIGN.md "One tool, not a bundle", rule A; docs/scene-format.md
+  `capabilities`): `capabilities_get` lists each capability with `on` and `used` (the scene's
+  contents use it) and whether the scene names its set (`chosen`). `op_call` with
+  `project.capability.set` `{capability, on}` turns one on or off in one undo step, as the app's
+  File > Capabilities does. While a scene names its set, every operator of a capability that is
+  off is refused with its name ("Heat is turned off in this project: turn it on to use
+  heat.setup"); turn it on first, in the same `batch` if you like. A scene that names no set
+  follows its contents and refuses nothing, as before.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -732,7 +741,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
   per species its method, particle mass and counts; droplet species add their drag law,
   Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
-  with the carrier's density and viscosity, the last window's drag force on it and the drag
+  with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the last window's drag force on it and the drag
   impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force),
   `lagrangian_particles` (id, species,
   position and velocity of the particles held, a page at a time, optionally one species) and
@@ -745,8 +754,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   [ASME VVUQ 1-2022](standards.md#vv-terminology)), the reference, quantity, tolerance and its source, and
   the standards table. `validation_run` runs a case, a group (`em.`) or all of them at the
   `quick` or `full` level, optionally on the GPU, and returns the checks, FSV (ADM, FDM, GDM,
-  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val as
-  JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
+  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val and
+  the expanded U_val = k u_val (k = 2; docs/validation.md, "Measurement uncertainty") as JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
   `hem-cli validate` and the app's Help > Validation report.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on
