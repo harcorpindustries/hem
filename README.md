@@ -72,8 +72,9 @@ speed ([architecture](docs/architecture.md)).
 command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian KEY=VALUE`,
 checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
 structures and `--lg-device` and `--lg-csv FILE.csv` for particles (a report of each module is
-printed after the run, for a modal analysis with how its solves were made: a banded
-factorisation or conjugate gradients; `hem-cli --help` lists every flag).
+printed after the run, with the drag of droplets on their carrier and, for a modal analysis,
+how its solves were made: a banded factorisation or conjugate gradients; `hem-cli --help`
+lists every flag).
 
 ## C API
 
