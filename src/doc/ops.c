@@ -389,6 +389,18 @@ static int exec_capability(cJSON *doc, const cJSON *p, cJSON *result, char *err,
     return 0;
 }
 
+/* Not now: keep a suggestion's dismissal in the document (its key names the reason). */
+static int exec_dismiss(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    (void)result;
+    return hem_capabilities_dismiss(doc, pstr(p, "key"), err, n);
+}
+
+/* Set the capabilities a project template lists. */
+static int exec_template(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    (void)result;
+    return hem_project_template_apply(doc, pstr(p, "template"), err, n);
+}
+
 /* ------------------------------------------------------------------ registry */
 
 static const HemOperator k_ops[] = {
@@ -414,6 +426,13 @@ static const HemOperator k_ops[] = {
      "Turn one of the project's capabilities on or off; what is off leaves no trace in the app, "
      "and nothing is deleted.",
      "op.project.capability", NULL, exec_capability},
+    {"project.capability.dismiss", "Not now",
+     "Dismiss a suggestion to turn a capability on; it stays dismissed until its reason changes.",
+     "op.project.dismiss", NULL, exec_dismiss},
+    {"project.template.apply", "Apply a template",
+     "Set the project's capabilities to those of a kind of project (antenna, electronics "
+     "cooling, flow, structure, room acoustics, particle beam, product design).",
+     "op.project.template", NULL, exec_template},
 };
 
 /* The registry: the generic operators above, then each domain's table (entities, heat, ...). */

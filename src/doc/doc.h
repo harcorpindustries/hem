@@ -170,6 +170,37 @@ int hem_capabilities_on(const HemCapabilitySet *set, const char *id);
  * the set differs from what the contents use, so turning one off and on again gives the
  * document back byte for byte. Core cannot be turned off. 0, or -1 with a message. */
 int hem_capabilities_set(cJSON *doc, const char *id, int on, char *err, size_t err_size);
+/* A suggestion to turn a capability on (DESIGN.md "One tool, not a bundle", rule A.4): what
+ * the design holds that it would help with, in one sentence. Never acted on by itself; the
+ * person turns it on or dismisses it ("Not now"), and a dismissal is kept in the document by its
+ * `key`, which names the reason, so it comes back only when the reason changes. */
+typedef struct HemCapabilitySuggestion {
+    const char *capability; /* "physics.heat" */
+    char reason[192];       /* "Copper and FR-4 have thermal properties: ..." */
+    char key[96];           /* the reason as a key: "physics.heat:thermal:copper,fr4" */
+} HemCapabilitySuggestion;
+
+/* The suggestions for a document: one per capability that is off and that a detector finds a
+ * reason for, leaving out those dismissed for the same reason. Returns how many (only `max` are
+ * written). */
+int hem_capabilities_suggest(const cJSON *doc, HemCapabilitySuggestion *out, int max);
+/* Keep a dismissal (capabilities.dismissed). 0, or -1 with a message. */
+int hem_capabilities_dismiss(cJSON *doc, const char *key, char *err, size_t err_size);
+
+/* A project template: a kind of project and the capabilities it turns on (File > New project's
+ * "What are you making?", the Capabilities page's Apply a template, MCP). */
+typedef struct HemProjectTemplate {
+    const char *id;    /* "antenna" */
+    const char *title; /* "Antenna or RF part" */
+    const char *description;
+    const char *capabilities; /* space-separated ids */
+} HemProjectTemplate;
+int hem_project_template_count(void);
+const HemProjectTemplate *hem_project_template_at(int index);
+const HemProjectTemplate *hem_project_template_find(const char *id);
+/* Set the document's capabilities to exactly the template's (core always). 0, or -1. */
+int hem_project_template_apply(cJSON *doc, const char *id, char *err, size_t err_size);
+
 /* The operator context of a document: an operator is refused when its capability is off in a
  * document that names its set (one that does not, takes every operator, as before). `set`
  * must outlive the context. */
