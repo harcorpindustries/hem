@@ -73,7 +73,8 @@ command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian K
 checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
 structures and `--lg-device` and `--lg-csv FILE.csv` for particles (a report of each module is
 printed after the run, with the drag of droplets on their carrier and, for grains, their
-sub-steps, contacts and energy budget; the CSV gives grains' radius and angular velocity;
+sub-steps, contacts and energy budget; the CSV ([RFC 4180](docs/standards.md#csv)) gives
+grains' radius and angular velocity;
 `hem-cli --help` lists every flag).
 
 ## C API
