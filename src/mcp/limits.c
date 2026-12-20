@@ -10,18 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *const mcp_limit_names[] = {"max_calls",
-                                       "max_jobs",
-                                       "max_file",
-                                       "max_worlds",
-                                       "max_windows",
-                                       "max_library",
-                                       "max_subscriptions",
-                                       "page_size",
-                                       "http_max_conns",
-                                       "http_max_body",
-                                       "http_read_timeout_s",
-                                       NULL};
+const char *const mcp_limit_names[] = {
+    "max_calls",           "max_jobs",          "max_file",  "max_worlds",     "max_windows",
+    "max_library",         "max_subscriptions", "page_size", "http_max_conns", "http_max_body",
+    "http_read_timeout_s", "max_history",       NULL};
 
 void mcp_limits_defaults(McpLimits *l) {
     l->max_calls = 256;
@@ -35,6 +27,7 @@ void mcp_limits_defaults(McpLimits *l) {
     l->http_max_conns = 256;
     l->http_max_body = 256LL << 20;
     l->http_read_timeout_s = 60;
+    l->max_history = 256LL << 20;
 }
 
 void mcp_limits_resolve(McpLimits *l) {
@@ -55,6 +48,7 @@ void mcp_limits_resolve(McpLimits *l) {
     FILL(http_max_conns)
     FILL(http_max_body)
     FILL(http_read_timeout_s)
+    FILL(max_history)
 #undef FILL
 }
 
@@ -88,7 +82,7 @@ int mcp_limits_set(McpLimits *l, const char *name, const char *value, char *err,
         {"max_calls", 1000000},          {"max_jobs", 1000000},          {"max_file", 1LL << 50},
         {"max_worlds", 100000},          {"max_windows", 1LL << 52},     {"max_library", 10000000},
         {"max_subscriptions", 10000000}, {"page_size", 100000000},       {"http_max_conns", 100000},
-        {"http_max_body", 1LL << 50},    {"http_read_timeout_s", 86400},
+        {"http_max_body", 1LL << 50},    {"http_read_timeout_s", 86400}, {"max_history", 1LL << 40},
     };
     for (size_t j = 0; j < sizeof k / sizeof k[0]; ++j) {
         if (strcmp(key, k[j].name) != 0) {
@@ -129,8 +123,11 @@ int mcp_limits_set(McpLimits *l, const char *name, const char *value, char *err,
         case 9:
             l->http_max_body = v;
             break;
-        default:
+        case 10:
             l->http_read_timeout_s = (int)v;
+            break;
+        default:
+            l->max_history = v;
             break;
         }
         return 0;
@@ -173,6 +170,7 @@ cJSON *mcp_limits_json(const McpLimits *l) {
     cJSON_AddNumberToObject(o, "http_max_conns", l->http_max_conns);
     cJSON_AddNumberToObject(o, "http_max_body", (double)l->http_max_body);
     cJSON_AddNumberToObject(o, "http_read_timeout_s", l->http_read_timeout_s);
+    cJSON_AddNumberToObject(o, "max_history", (double)l->max_history);
     return o;
 }
 

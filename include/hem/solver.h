@@ -219,6 +219,12 @@ HEM_API double hem_solver_far_field_freq(const HemSolver *sv, int freq_index);
 /** Bistatic radar cross-section (m^2) towards (theta, phi) in radians, for the plane-wave
  *  excitation: out[0] total, out[1] theta-polarised, out[2] phi-polarised. */
 HEM_API int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]);
+/** The same for `count` directions at once (theta[i], phi[i] in radians), into out[3 i],
+ *  out[3 i + 1], out[3 i + 2]: the fields are weighted once and each face's sums run as
+ *  complex matrix products, much faster than `count` calls of hem_solver_rcs, and equal to
+ *  them to about 1e-13 relative. Needs 3 * count doubles. 0 directions is a no-op. */
+HEM_API int hem_solver_rcs_many(HemSolver *sv, int freq_index, size_t count, const double *theta,
+                                const double *phi, double *out);
 
 /* ------------------------------------------------------------------ ports */
 
@@ -250,11 +256,22 @@ typedef struct HemParticleStats {
     double kinetic_energy; /* J, sum of (gamma - 1) m c^2 over the real particles */
     double field_energy;   /* J, electric and magnetic energy on the grid */
     double escaped_charge; /* C, carried out through the domain boundary */
-    double reserved[8];    /* zero; room for new fields within 1.x */
+    /* collisions with the background gas (particles.collisions; since 1.13) */
+    double collisions;       /* collision events so far (all species and processes) */
+    double ionisations;      /* of them, ionisations (each made an electron and an ion) */
+    double gas_heat;         /* J the gas gained as heat (elastic recoil, ion exchange) */
+    double inelastic_energy; /* J spent on excitation and ionisation thresholds */
+    double reserved[4];      /* zero; room for new fields within 1.x */
 } HemParticleStats;
 
 /** Particle totals. -1 when the scene has no particles. */
 HEM_API int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out);
+/** Collisions with the gas of one species so far, per process: counts[k] for k < the return
+ *  value (at most `max`), kinds[k] (0 elastic, 1 excitation, 2 ionisation, 3 isotropic, 4
+ *  charge exchange; may be NULL). Returns the number of processes (0 when the species does not
+ *  collide), or -1 when the scene has no particles or no such species. */
+HEM_API int hem_solver_collision_counts(HemSolver *sv, int species, double *counts, int *kinds,
+                                        int max);
 /** Charge absorbed so far by scene object `object` (its index), C. -1 when the scene has no
  *  particles or no such object. */
 HEM_API int hem_solver_collected_charge(const HemSolver *sv, int object, double *charge);

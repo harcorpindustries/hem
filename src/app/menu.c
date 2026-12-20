@@ -845,9 +845,15 @@ static void menu_items_raw(App *app, int menu, MList *l) {
         sep(l);
         add(l, MI_ACTION, M_QUIT, LABEL_QUIT, KEY_QUIT, 1, 0);
         break;
-    case MENU_EDIT:
-        add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
-        add(l, MI_ACTION, M_REDO, "Redo", KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
+    case MENU_EDIT: {
+        /* "Undo Add object plate": the step it takes, by name */
+        char undo_l[112], redo_l[112];
+        const char *ul = hem_history_undo_label(&app->hist),
+                   *rl = hem_history_redo_label(&app->hist);
+        snprintf(undo_l, sizeof undo_l, "Undo%s%s", ul ? " " : "", ul ? ul : "");
+        snprintf(redo_l, sizeof redo_l, "Redo%s%s", rl ? " " : "", rl ? rl : "");
+        add(l, MI_ACTION, M_UNDO, undo_l, MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
+        add(l, MI_ACTION, M_REDO, redo_l, KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
         add_selection_rows(app, l);
         sep(l);
@@ -857,6 +863,7 @@ static void menu_items_raw(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
         add(l, MI_SUB, SUB_FIXES, "Fixes", "", scene && !locked && any_fix(app), 0);
         break;
+    }
     case MENU_INSERT: /* (the Scene panel's Insert button shows the same rows) */
         insert_items(app, l);
         break;

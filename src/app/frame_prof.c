@@ -29,7 +29,8 @@ static const char *const g_names[HEM_PROF_COUNT] = {"frame (start to start)",
                                                     "  GPU: the frame's own work (sync)",
                                                     "  view windows",
                                                     "  agent link",
-                                                    "paced turn (steps only)"};
+                                                    "paced turn (steps only)",
+                                                    "modal tick frame (loop held)"};
 
 static int g_on, g_sync;
 static double g_t0[HEM_PROF_COUNT], g_sum[HEM_PROF_COUNT], g_max[HEM_PROF_COUNT];
@@ -80,7 +81,8 @@ void hem_prof_report(void) {
     HEM_INFO("frame profile: %ld drawn frames, %ld paced turns%s (ms per drawn frame; max)",
              g_n[HEM_PROF_FRAME], g_n[HEM_PROF_PACED], g_sync ? ", GPU waited for" : "");
     for (int s = 0; s < HEM_PROF_COUNT; ++s) {
-        const long per = s == HEM_PROF_PACED ? (g_n[s] > 0 ? g_n[s] : 1) : frames;
+        const long per =
+            s == HEM_PROF_PACED || s == HEM_PROF_MODAL ? (g_n[s] > 0 ? g_n[s] : 1) : frames;
         HEM_INFO("frame profile: %-34s %7.3f  %7.3f  (%ld)", g_names[s],
                  g_sum[s] * 1e3 / (double)per, g_max[s] * 1e3, g_n[s]);
     }

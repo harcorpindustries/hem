@@ -642,6 +642,8 @@ cJSON *vv_result_json(const VvCase *c, const VvResult *r, int with_series) {
         json_num(j, "u_input", v->u_input);
         json_num(j, "u_D", v->u_D);
         json_num(j, "u_val", v->u_val);
+        json_num(j, "k", v->k);
+        json_num(j, "U_val", v->U_val);
         cJSON_AddStringToObject(j, "u_num_source", v->u_num_source);
         cJSON_AddItemToArray(vals, j);
     }
@@ -719,9 +721,10 @@ static void md_case(Buf *b, const VvCase *c, const VvResult *r) {
         bprintf(b,
                 "\nValidation comparison (ASME V&V 20), %s: S = %.8g, D = %.8g, E = S - D = "
                 "%.4g %s, u_val = %.3g %s (u_num %.3g, u_input %.3g, u_D %.3g; u_num from %s); "
-                "|E| %s u_val\n",
+                "|E| %s u_val; U_val = %.3g %s (k = %g); |E| %s U_val\n",
                 v->quantity, v->S, v->D, v->E, v->unit, v->u_val, v->unit, v->u_num, v->u_input,
-                v->u_D, v->u_num_source, fabs(v->E) <= v->u_val ? "<=" : ">");
+                v->u_D, v->u_num_source, fabs(v->E) <= v->u_val ? "<=" : ">", v->U_val, v->unit,
+                v->k, fabs(v->E) <= v->U_val ? "<=" : ">");
     }
 }
 
@@ -956,7 +959,11 @@ static void html_case(Buf *b, const VvCase *c, const VvResult *r) {
                 "%.3g, u<sub>D</sub> %.3g; u<sub>num</sub> from ",
                 v->u_val, v->u_num, v->u_input, v->u_D);
         besc_html(b, v->u_num_source);
-        bprintf(b, "); |E| %s u<sub>val</sub></p>", fabs(v->E) <= v->u_val ? "&le;" : "&gt;");
+        bprintf(b,
+                "); |E| %s u<sub>val</sub>; <b>U<sub>val</sub> = %.3g</b> (k = %g); |E| %s "
+                "U<sub>val</sub></p>",
+                fabs(v->E) <= v->u_val ? "&le;" : "&gt;", v->U_val, v->k,
+                fabs(v->E) <= v->U_val ? "&le;" : "&gt;");
     }
     bprintf(b, "<div class=\"plots\">");
     for (int i = 0; i < r->n_series; ++i) {

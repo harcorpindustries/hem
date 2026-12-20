@@ -312,7 +312,7 @@ static void test_undo(void) {
         return;
     }
     char *start = print(doc);
-    HemDocHistory *h = hem_doc_history_new(16);
+    HemDocHistory *h = hem_doc_history_new(0);
     cJSON *before = cJSON_Duplicate(doc, 1);
     CHECK(set_cap(doc, "physics.heat", 1, err, sizeof err) == 0);
     CHECK(hem_doc_history_record(h, "Change capabilities", before, doc) == 0);
