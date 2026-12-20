@@ -128,6 +128,16 @@ def act(node, action="click", value=None):
     return not res.get("isError")
 
 
+def until(fn, ok, wait=10.0):
+    """fn() again until ok(value) or `wait` seconds pass; the last value."""
+    end = time.time() + wait
+    v = fn()
+    while not ok(v) and time.time() < end:
+        time.sleep(0.5)
+        v = fn()
+    return v
+
+
 def view_text():
     n = find(lambda n: n.get("role") == "image" and n.get("name") == "Sketch view", wait=5.0)
     return (n or {}).get("description", "")
@@ -171,13 +181,15 @@ try:
           "Edit sketch")
     st = call("app_control", {"action": "status"})[1].get("view", {})
     check(st.get("mode") == "sketch", "the Sketch view is open (%s)" % st.get("mode"))
-    check(named("Sketch") is not None and "4 degrees of freedom" in view_text(),
+    check(named("Sketch") is not None and
+          "4 degrees of freedom" in until(view_text, lambda t: "4 degrees" in t),
           "the view says the sketch has 4 degrees of freedom (%s)" % view_text())
 
     pick_and_constrain("P1", "Fix")
     pick_and_constrain("L1", "Length")
     pick_and_constrain("L2", "Length")
-    check(status() == "well" and "fully defined" in view_text(),
+    check(until(status, lambda v: v == "well") == "well" and
+          "fully defined" in until(view_text, lambda t: "fully defined" in t),
           "fully defined (%s)" % view_text())
 
     # a third length, then a wrong value in its field: a conflict, named
@@ -187,8 +199,10 @@ try:
     field = find(lambda n: n.get("role") == "text" and n.get("name") == "Value")
     check(act(field, "set_value", "25 mm"), "D3's value set to 25 mm in its field")
     time.sleep(0.3)
-    check(status() == "over_conflicting", "over-defined: conflicting")
-    check("conflict" in view_text(), "the view says so (%s)" % view_text())
+    check(until(status, lambda v: v == "over_conflicting") == "over_conflicting",
+          "over-defined: conflicting")
+    check("conflict" in until(view_text, lambda t: "conflict" in t),
+          "the view says so (%s)" % view_text())
     check(named("Plate  ·  Over-defined: D3 conflicts") is not None or
           named("Plate  ·  Over-defined:") is not None,
           "the scene tree names the conflict")
