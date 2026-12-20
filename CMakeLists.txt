@@ -52,6 +52,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/lbm.wgsl
   shaders/struct.wgsl
   shaders/particles.wgsl
+  shaders/pic_mcc.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
   data/materials/library.json
@@ -84,6 +85,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene_json_write.c
   src/scene/scene_world.c
   src/scene/scene_frames.c
+  src/scene/scene_design.c
   src/scene/mesh.c
   src/scene/mesh_gate.c
   src/scene/checks.c
@@ -171,6 +173,9 @@ set(HEM_CORE_SOURCES
   src/particles/particles_mpm.c
   src/particles/particles_gpu.c
   src/particles/particles_module.c
+  src/pic/mcc.c
+  src/pic/mcc_setup.c
+  src/pic/mcc_argon.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -183,9 +188,18 @@ set(HEM_CORE_SOURCES
   src/world/module_em.c
   src/world/module_particles.c
   src/world/frames.c
+  src/doc/capability.c
   src/doc/doc.c
+  src/doc/graph.c
+  src/cad/expr.c
   src/doc/entity.c
+  src/doc/history.c
+  src/doc/tools.c
   src/doc/ops.c
+  src/cad/predicates.c
+  src/cad/sdf.c
+  src/cad/nurbs.c
+  src/cad/curve2d.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
@@ -196,6 +210,11 @@ set(HEM_CORE_SOURCES
 
 # the CPU solver runs its loops on a thread pool
 find_package(Threads REQUIRED)
+
+# the exact predicates' error bounds and two-product assume no fused multiply-add
+if(NOT MSVC)
+  set_source_files_properties(src/cad/predicates.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 
 # static archive used by the app, the CLI and the tests
 add_library(hem_core STATIC ${HEM_CORE_SOURCES})
@@ -340,6 +359,7 @@ if(HEM_BUILD_APP)
     src/app/backdrop.c
     src/app/brand.c
     src/app/brand_fit.c
+    src/app/capabilities.c
     src/app/commands.c
     src/app/edit.c
     src/app/frame_prof.c

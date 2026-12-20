@@ -913,26 +913,9 @@ static int t_far_field(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON_AddNumberToObject(r->data, "freq_index", f);
     cJSON_AddNumberToObject(r->data, "steps_accumulated", (double)hem_solver_steps_done(job->sv));
 
-    int rc = 0;
-    double out[3];
-    /* backscatter: towards where the plane wave comes from */
-    const HemPlaneWave *pw = &job->scene.plane_wave;
-    if (pw->enabled) {
-        double d[3] = {0, 0, 0};
-        d[pw->axis] = -(double)pw->direction;
-        double th, ph;
-        direction_angles(d, &th, &ph);
-        if (hem_solver_rcs(job->sv, f, th, ph, out) == 0) {
-            cJSON *b = cJSON_AddObjectToObject(r->data, "backscatter");
-            cJSON_AddNumberToObject(b, "theta_deg", th * 180.0 / PI);
-            cJSON_AddNumberToObject(b, "phi_deg", ph * 180.0 / PI);
-            cJSON_AddNumberToObject(b, "rcs_m2", out[0]);
-            cJSON_AddNumberToObject(b, "rcs_dbsm", 10.0 * log10(fmax(out[0], 1e-30)));
-        }
-    }
+    /* every direction in one batch (hem_solver_rcs_many): the points asked for, in order, then
+     * the backscatter, towards where the plane wave comes from */
     const cJSON *dirs = cJSON_GetObjectItemCaseSensitive(args, "directions");
-    cJSON *arr = cJSON_AddArrayToObject(r->data, "points");
-    double best = -1.0, best_th = 0.0, best_ph = 0.0;
     const int list = cJSON_IsArray(dirs);
     const cJSON *cuts = cJSON_GetObjectItemCaseSensitive(args, "phi_cuts_deg");
     double phis[16] = {0.0, 90.0};
@@ -946,34 +929,66 @@ static int t_far_field(McpCall *c, const cJSON *args, McpResult *r) {
         }
     }
     const int nth = (int)floor(180.0 / step_deg) + 1;
+    const size_t npts = list ? (size_t)cJSON_GetArraySize(dirs) : (size_t)nphi * (size_t)nth;
+    const HemPlaneWave *pw = &job->scene.plane_wave;
+    const size_t nall = npts + (pw->enabled ? 1u : 0u);
+    /* per direction: theta and phi in degrees, then in radians, then the three RCS values */
+    double *buf = (double *)malloc((nall + 1) * 7 * sizeof(double));
+    if (!buf) {
+        mcp_job_release(job);
+        return mcp_fail(r, "out of memory");
+    }
+    double *th = buf, *ph = th + nall + 1, *thr = ph + nall + 1, *phr = thr + nall + 1,
+           *out = phr + nall + 1;
+    int rc = 0;
     const cJSON *d = list ? dirs->child : NULL;
-    for (int k = 0; rc == 0 && (list ? d != NULL : k < nphi * nth); ++k) {
-        double th, ph;
+    for (size_t k = 0; k < npts && rc == 0; ++k) {
         if (list) {
             const cJSON *t = cJSON_GetArrayItem(d, 0), *p = cJSON_GetArrayItem(d, 1);
             if (!cJSON_IsNumber(t) || !cJSON_IsNumber(p)) {
                 rc = mcp_fail(r, "directions must be [[theta_deg, phi_deg], ...]");
                 break;
             }
-            th = t->valuedouble;
-            ph = p->valuedouble;
+            th[k] = t->valuedouble;
+            ph[k] = p->valuedouble;
             d = d->next;
         } else {
-            ph = phis[k / nth];
-            th = fmin(180.0, (double)(k % nth) * step_deg);
+            ph[k] = phis[k / (size_t)nth];
+            th[k] = fmin(180.0, (double)(k % (size_t)nth) * step_deg);
         }
-        if (hem_solver_rcs(job->sv, f, th * PI / 180.0, ph * PI / 180.0, out) != 0) {
-            rc = mcp_fail(r, "%s", hem_solver_error(job->sv));
-            break;
-        }
-        const double row[6] = {th, ph, out[0], 10.0 * log10(fmax(out[0], 1e-30)), out[1], out[2]};
+        thr[k] = th[k] * PI / 180.0;
+        phr[k] = ph[k] * PI / 180.0;
+    }
+    if (pw->enabled) {
+        double v[3] = {0, 0, 0};
+        v[pw->axis] = -(double)pw->direction;
+        direction_angles(v, &thr[npts], &phr[npts]);
+    }
+    const int batch = rc == 0 ? hem_solver_rcs_many(job->sv, f, nall, thr, phr, out) : -1;
+    if (rc == 0 && batch != 0) {
+        rc = mcp_fail(r, "%s", hem_solver_error(job->sv));
+    }
+    if (rc == 0 && pw->enabled) {
+        const double *o = out + 3 * npts;
+        cJSON *b = cJSON_AddObjectToObject(r->data, "backscatter");
+        cJSON_AddNumberToObject(b, "theta_deg", thr[npts] * 180.0 / PI);
+        cJSON_AddNumberToObject(b, "phi_deg", phr[npts] * 180.0 / PI);
+        cJSON_AddNumberToObject(b, "rcs_m2", o[0]);
+        cJSON_AddNumberToObject(b, "rcs_dbsm", 10.0 * log10(fmax(o[0], 1e-30)));
+    }
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "points");
+    double best = -1.0, best_th = 0.0, best_ph = 0.0;
+    for (size_t k = 0; rc == 0 && k < npts; ++k) {
+        const double *o = out + 3 * k;
+        const double row[6] = {th[k], ph[k], o[0], 10.0 * log10(fmax(o[0], 1e-30)), o[1], o[2]};
         cJSON_AddItemToArray(arr, cJSON_CreateDoubleArray(row, 6));
-        if (out[0] > best) {
-            best = out[0];
-            best_th = th;
-            best_ph = ph;
+        if (o[0] > best) {
+            best = o[0];
+            best_th = th[k];
+            best_ph = ph[k];
         }
     }
+    free(buf);
     cJSON_AddStringToObject(r->data, "columns",
                             "theta_deg, phi_deg, rcs_m2, rcs_dbsm, rcs_theta_m2, rcs_phi_m2");
     if (best >= 0.0) {

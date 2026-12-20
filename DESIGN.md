@@ -532,7 +532,7 @@ Alignment rules:
 - **Text never overflows.** A label that doesn't fit ends in an ellipsis and shows the
   whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
   key–value values all do this.
-- **Overlays share edges.** The view tabs, the field header and the top of the 3D view's
+- **Overlays share edges.** The view tabs and the top of the 3D view's
   navigation gizmo share the top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
@@ -624,8 +624,9 @@ navigation, the selection pill and the corner label over the view ("One tool, no
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
 - **Viewport overlays** keep clear of the view tabs at the top left, in every view: the
-  field header sits right of them while it fits, else under them (with a shorter hint line);
-  the top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
+  slice's plane, field, range and zoom are its corner label at the bottom left, above the
+  timeline, as the 3D view's view and projection are ("One tool, not a bundle", rule B); the
+  top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
   "3D view navigation"); the agent card opens under the tabs' row at the right. The
   accessibility walk fails if a control's rectangle runs out of its own area (header,
   columns, log, the 3D view's column, timeline, view) or into another
@@ -1345,7 +1346,14 @@ principles 1 and 6 and the component sections.
 
 ## One tool, not a bundle
 
-**Status: approved direction (owner decision, 2026-12-19); not built yet.** These rules set
+**Status: approved direction (owner decision, 2026-12-19); being built (PLAN.md Phase 12g).**
+Built so far: rules A.1 to A.3 and A.5 for what exists today (the capabilities are in the
+document; a capability that is off leaves no view tab, scene-tree group, menu item, Insert row
+or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
+this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
+too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
+with one operator). Also built: rule B's corner label for the slice (its header and hint line no longer sit at the
+view's top; `gui.view_clear`). These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1663,7 +1671,11 @@ squeezed. This holds for the main window and every view window, on every platfor
 does. It checks that every frame presented has the framebuffer's size, that no frame is
 drawn inside another, that a callback inside a frame is refused, and that the solver did not
 step. It also checks that the last frame's layout equals a fresh launch's at that size
-(`hem --resize-test`, `--layout-out`).
+(`hem --resize-test`, `--layout-out`). The test's window floats above other windows, as `--frame-profile`'s
+does: macOS refuses the drawables of a window it cannot see (reported as occluded), so a
+window covered by others presents nothing and there would be nothing to check. If no frame
+reaches the screen even so (the window on another Space, the screen locked, the display
+asleep), the test fails and says how many drawables were refused.
 
 ### Frames during system loops (`src/platform/modal_tick.c`)
 
@@ -1676,14 +1688,17 @@ whose `WM_TIMER` the menu and size loops dispatch, acted on only while one of th
 dialog the window owns is running (`GetGUIThreadInfo`), since the frame loop dispatches it too
 and on a slow GPU a tick there would keep `glfwPollEvents` from returning; Linux has no such
 loops. Every 1/60 s, when
-a run is going on and the frame loop has started no frame for 50 ms while it waits for events,
-the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
+a run is going on and the frame loop has been inside one wait for events for 50 ms (not
+counting the frame before it: a frame over 50 ms must not get a second one from the tick, which
+on macOS fires in every wait), the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
 and draws the frame the way a resize callback does (`live_frame_main`), never inside another
 frame. While a window's edge is being dragged the resize callbacks draw instead and the solver
 waits, as "Resizing a window" describes; moving a window, an open menu and the panels keep it
 running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second during a run, on
 macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
-was drawn.
+was drawn; `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`)
+makes every frame take over 50 ms and fires the tick in every wait, and fails if the tick drew
+a frame. The frame profile lists the tick's frames ("modal tick frame").
 
 ### Runs in the background (`src/platform/activity.c`)
 
@@ -1805,7 +1820,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
@@ -1816,6 +1831,19 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 (· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
+Each item has a number in `src/app/menu.c`: the actions count up from 1, and the lists made
+at run time (Open recent, Examples, Insert, ...) start at fixed ranges above them; a check at
+build time stops the actions from reaching the first range, where a picked item would run as
+something else.
+
+**Capabilities in the menus** ("One tool, not a bundle", rule A.1): each item that belongs to a
+capability (the views and exports of a physics, the Insert rows of sources, measurements and
+charged particles, the Display menu's field component, PML and particles) is left out while
+that capability is off, and so is a caption left with nothing under it. The command search
+(Find a command…) still lists those items, after the ones that can run, dimmed, with "Turn on
+Fluids to use this" in place of the shortcut; choosing one turns the capability on (one undo
+step) and runs the item. Screen readers get each search row as a button named by its path,
+described by that hint.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
@@ -1912,6 +1940,13 @@ is the system's; the theme above applies to everything in the window.
   the system's key, moves to the menu bar).
 - `HEM_INWINDOW_MENU=1` keeps the menus in the window on macOS (debugging, and screenshots
   that match the other systems); so does `--menu`.
+- The accessibility tree (screen readers through it, and agents through `app_ui_tree`) has
+  the same **Menus** menu bar as on the other systems: a menu item per title, File to Help,
+  at no width at the top bar's place, since nothing is drawn there. Used from the tree, a
+  title opens its menu in the window, below the top bar, as Alt or F10 would elsewhere, with
+  the same rows (Settings and Quit in File, About in Help, as the model has them); its rows
+  run as from the system menu bar. So the tree, and every agent and test that reads it, sees
+  the same menus on every platform.
 
 ### Sheets (`src/app/sheets.c`)
 
@@ -2372,9 +2407,24 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
 
 ### Undo, redo and unsaved changes
 
-`src/app/history.c` keeps up to 100 scene states as JSON text. An edit becomes a step once
-the pointer and the text fields are let go in every window, so dragging a value is one step
-wherever it is dragged.
+`src/app/history.c` keeps the undo steps in the document history that hem-mcp keeps too
+(`src/doc/history.c`, docs/suite/cad.md "History"): each step is the change as a pair of
+merge patches with a label, not a copy of the scene. An edit becomes a step once the pointer
+and the text fields are let go in every window, so dragging a value is one step wherever it
+is dragged.
+
+- **Named steps.** Edit > Undo and Redo name the step they take: "Undo Set world end time",
+  "Redo Add object plate". An edit made in the panels is named from what changed (one value:
+  "Set plate material"; one item added, removed or renamed: "Add object plate", "Rename plate
+  to lid"; more: "Edit world"); an agent's edit by the operator that made it ("Add line",
+  "Add line and 2 more" for a batch).
+- **Memory, not a count.** The history holds as many steps as fit in Settings > Projects >
+  Undo memory (16 MiB to 4 GiB, 256 MiB by default); past it the oldest steps are folded
+  into the history's starting point and can no longer be undone. A one-value step costs a
+  few hundred bytes, so the budget holds far more than the 100 states the app kept before.
+- **Kept in the project, when asked.** Settings > Projects > Keep the undo history when saving
+  (off by default, so a shared project holds no past edits) saves the steps in the project; it
+  then reopens with them.
 
 Undo covers every change to the scene, whatever made it: the panels and inspectors of any
 window, the menus, context menus and command palette, the world settings (each a document
@@ -2759,7 +2809,10 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   `particle_frame` (-1 follows the
   latest) and lists `particle_modules` (name, frames, the frame shown, its time and
   particles) in its state; projects keep the colouring and the frame shown.
-- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage),
+- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage, and
+  "Collisions with a gas": the gas from the `collisions` option set, then one "Collisions of
+  [species]" group per set from `collision_set`, each with Remove set, and Add electron set /
+  Add ion set buttons that pick the first species of the right sign without a set),
   species (kind: electron, positron, proton or custom; charge in e; mass in kg; weight) and
   particle sources (type; species; a beam's disc, direction, energy, current and optional
   current waveform; a plasma's box, density, temperature and drift; a cathode's direction,
@@ -2770,14 +2823,16 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 - **View switch:** a segmented control in the viewport's top-left corner (every view: the
   top-right corner stays free, for the 3D view's gizmo) switches between
   **Slice**, **3D**, **Far field**, **S-parameters**, **Photons**, **Sound**, **Flow** and
-  **Structures** (`src/app/results.c`). Its names are never shortened: each segment is as
-  wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so the eight take one
+  **Structures** (`src/app/results.c`), each only while its capability is on ("One tool,
+  not a bundle", rule A.1: Slice and 3D always; Far field and S-parameters with
+  Electromagnetics, Photons with Particles, Sound with Acoustics, Flow with Fluids,
+  Structures with Structures). A view whose capability is turned off goes back to the Slice;
+  asking for it (`--view`, the command search) turns its capability on. Its names are never shortened: each segment is as
+  wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so all eight take one
   row (about 520 px at 1x) while the view has room for them. In a narrower view the switch
-  wraps into two rows of four (Slice to S-parameters, then Photons to Structures), 56 px
+  wraps into two rows (all eight: four and four, Slice to S-parameters, then Photons to Structures), 56 px
   high, as the S-parameter legend wraps; the indicator slides between the rows, and the
-  overlays beside the switch (the field header) keep to its
-  first row while the ones under it (the agent card, the header in a narrow view, the slice)
-  move down with it. The other views replace the field slice and keep the same rounded card
+  overlays under it (the agent card, the slice) move down with it. The other views replace the field slice and keep the same rounded card
   behind them.
 - **Flow view** (`src/app/flow_view.c`): its quantity list holds only what the module publishes,
   so a compressible run adds **Mach number** (viridis, like every magnitude) and its side bar
@@ -2792,6 +2847,10 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     colours 1 and 2.
   - A segmented frequency picker.
   - A side bar with peak, backscatter and forward values in mono.
+  - Computed after the run across frames, 10 ms a frame, with its progress shown: each cut's
+    91 directions in batches (`hem_nf2ff_rcs_many`), as many as the frame's 10 ms takes at the
+    last batch's pace, so the UI keeps its frame rate while the pattern fills in about a tenth
+    of the time one direction at a time took.
 - **S-parameters:**
   - **Run sweep** (primary) drives each port in turn and turns into **Cancel sweep**
     (danger) with a pulsing warn tag while it runs.
@@ -3207,8 +3266,9 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   whole recording across the bar, at least 6 px per frame.
 - **View > Trackpad scroll zooms:** for those who prefer it, trackpad scrolling zooms like a
   wheel again (kept in the settings file as `scroll_zoom`).
-- The hint line in the slice header names the current gestures; the 3D view has none. Help >
-  Keyboard shortcuts lists them all, and the command palette finds them under Navigate.
+- Neither the slice nor the 3D view draws a hint line over the view ("One tool, not a bundle",
+  rule B): Help > Keyboard shortcuts lists the gestures, and the command palette finds them
+  under Navigate.
 
 ## Accessibility
 

@@ -132,7 +132,11 @@ static void test_limits_api(void) {
         CHECK(mcp_limits_set(&t, mcp_limit_names[n], "7", err, sizeof err) == 0);
         ++n;
     }
-    CHECK(n == 11);
+    CHECK(n == 12);
+    /* the undo history's budget, in bytes (docs/mcp.md) */
+    CHECK(l.max_history == 256LL << 20);
+    CHECK(mcp_limits_set(&l, "max-history", "16777216", err, sizeof err) == 0 &&
+          l.max_history == 16777216LL);
 }
 
 static const char *k_scene =

@@ -129,9 +129,16 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `hem_scene_add_species` and `hem_scene_add_particle_source`) runs on either backend; on
   the GPU the particles stay on the device and these calls read them back. During a run,
   `hem_solver_particle_stats` gives the particle count, kinetic and field energy and the
-  charge that left the domain, `hem_solver_collected_charge` the charge each object
-  absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
-  `hem_solver_add_particles` places particles by hand.
+  charge that left the domain (and, with `particles.collisions`, the collisions,
+  ionisations, heat given to the gas and energy spent on thresholds),
+  `hem_solver_collision_counts` the collisions of one species per process,
+  `hem_solver_collected_charge` the charge each object absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
+  `hem_solver_add_particles` places particles by hand. Each particle keeps a permanent id
+  for its life, unique for the run and the same on both backends, which keys the collisions'
+  random numbers: a run repeats bit for bit on either backend, and checkpoints keep the ids
+  (older checkpoints load with ids by slot). `hem_solver_read_particle_ids` reads them in the
+  order of `hem_solver_read_particles`. A run that would make more than 4,261,412,864
+  particles stops with an error rather than reuse ids.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
 - **Tiled field updates.** `HemSolverOptions.gpu_tiling` (0 = `HEM_GPU_TILING`, default
@@ -172,7 +179,9 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
   the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).
 - **Far field.** ([IEEE Std 145-2025](standards.md#far-field)) `hem_solver_rcs` transforms one direction at a time;
-  `hem_solver_write_far_field_csv` transforms each frequency's 362 directions in one batch
+  `hem_solver_rcs_many` takes many directions (`theta[i]`, `phi[i]`, results in `out[3 i]` to
+  `out[3 i + 2]`) in one batch, as `hem_solver_write_far_field_csv` does for each frequency's
+  362 directions
   (complex matrix products, Apple's Accelerate on macOS), much faster. The two agree to about
   1e-13 relative ([numerics.md](numerics.md#far-field-transform)).
 
@@ -204,6 +213,11 @@ if (hem_solver_detector_info(sv, 0, &di) == 0) {
 The model is semi-classical: photons are random detection events drawn from the classical
 wave's flux. See [the scene format](scene-format.md#photon_detector).
 
+Large requests use several CPU threads: `hem_solver_detector_hits` and
+`hem_solver_write_photons_csv` split 131 072 events or more into fixed blocks. The events, and
+the CSV file's bytes, are the same whatever the thread count and the same as in 1.12 for the
+same seed ([numerics](numerics.md#photon-detectors-sampling-and-export)).
+
 ## Compatibility
 
 From 1.0.0 the API follows [Semantic Versioning 2.0.0](https://semver.org):
@@ -232,6 +246,9 @@ documented columns, the GUI, and command-line output formatting.
 
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
+`HemScene` gained `design` (1.13) in place of one of its `reserved` doubles: the document's
+design sections (`ids`, and the CAD sections as they are added) as JSON text, owned by the scene
+and freed by `hem_scene_free`; NULL, as zero always was, means there are none.
 
 Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
 `HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8), `HEM_MAX_PHOTONS` (10,000,000

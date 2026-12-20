@@ -67,6 +67,7 @@ typedef struct MItem {
     int enabled, checked;
     char label[96];
     char key[24];
+    const char *cap; /* the capability it belongs to (NULL: every project's) */
 } MItem;
 
 #define MAX_ITEMS 40
@@ -188,11 +189,12 @@ enum {
     M_STRUCT_DEFORMED,
     M_STRUCT_MAG_AUTO,
     M_STRUCT_RANGE_AUTO,
-    M_ORTHO,     /* the 3D view: orthographic */
-    M_FRAME_SEL, /* ... frame the selection */
-    M_GRID3D,    /* ... the ground grid */
+    M_ORTHO,       /* the 3D view: orthographic */
+    M_FRAME_SEL,   /* ... frame the selection */
+    M_GRID3D,      /* ... the ground grid */
+    M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
-    M_RECENT0 = 100,
+    M_RECENT0 = 180,
     M_EXAMPLE0 = 200,
     M_ADD0 = 300,
     M_SPF0 = 400,
@@ -215,8 +217,12 @@ enum {
     M_STRUCT_AXIS0 = 1800, /* the Structures view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
     M_STRUCT_MODE0 = 1900, /* the Structures view shows mode k + 1 (the scene's mode_shown) */
     M_TL_MARKER0 = 2000,   /* the timeline shows marker k (Go to marker) */
-    M_LOOK0 = 2100         /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
+    M_LOOK0 = 2100,        /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
+    M_CAP0 = 2200          /* File > Capabilities: turn capability k (registry index) on or off */
 };
+/* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
+ * and the 3D view's items did nothing from the menus */
+_Static_assert(M_ACTIONS_END <= M_RECENT0, "menu actions overlap the Open recent range");
 
 enum {
     SUB_RECENT = 1,
@@ -236,7 +242,8 @@ enum {
     SUB_WINDOWS,
     SUB_TL_LOOP,    /* Simulation > Loop and markers */
     SUB_TL_MARKERS, /* ... > Go to marker */
-    SUB_LOOK        /* View > Look from: the 3D view's six sides */
+    SUB_LOOK,       /* View > Look from: the 3D view's six sides */
+    SUB_CAPS        /* File > Capabilities: the project's capabilities */
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
@@ -318,6 +325,119 @@ static const char *const k_comp[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|",
 static const char *const k_cmap[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging", "Viridis",
                                                    "Cividis"};
 
+/* The capability a menu item belongs to (DESIGN.md "One tool, not a bundle", rule A.1): an item
+ * of a capability that is off leaves no trace in the menus. NULL: every project has it. */
+static const char *item_cap(MiKind kind, int id) {
+    if (kind == MI_HEAD || kind == MI_SEP) {
+        return NULL;
+    }
+    if (kind == MI_SUB) {
+        return id == SUB_PARTICLES ? "physics.particles" : id == SUB_FIELD ? "physics.em" : NULL;
+    }
+    switch (id) {
+    case M_VIEW_FF:
+    case M_VIEW_SP:
+    case M_EXP_TOUCHSTONE:
+    case M_EXP_SP_CSV:
+    case M_EXP_FF:
+    case M_EXP_PROBES:
+    case M_COPY_PROBES:
+    case M_PROBE_AT:
+    case M_SWEEP:
+    case M_PML:
+        return "physics.em";
+    case M_VIEW_PHOTONS:
+    case M_EXP_PHOTONS:
+        return "physics.particles";
+    case M_VIEW_SOUND:
+    case M_EXP_SOUND_CSV:
+    case M_EXP_SOUND_WAV:
+    case M_EXP_SOUND_ROOM:
+    case M_SOUND_SHOW0:
+    case M_SOUND_SHOW1:
+    case M_SOUND_SHOW2:
+    case M_SOUND_DB:
+        return "physics.acoustics";
+    case M_VIEW_FLOW:
+    case M_EXP_FLOW:
+    case M_FLOW_ARROWS:
+    case M_FLOW_RANGE_AUTO:
+        return "physics.fluid";
+    case M_VIEW_STRUCT:
+    case M_EXP_STRUCT:
+    case M_STRUCT_DEFORMED:
+    case M_STRUCT_MAG_AUTO:
+    case M_STRUCT_RANGE_AUTO:
+        return "physics.structures";
+    default:
+        break;
+    }
+    const int n_add = (int)(sizeof k_add_kind / sizeof k_add_kind[0]);
+    if (id >= M_ADD0 && id < M_ADD0 + n_add) {
+        const char *c = hem_add_kind_capability(k_add_kind[id - M_ADD0]);
+        return strcmp(c, "core") == 0 ? NULL : c;
+    }
+    if (id >= M_WINVIEW0 && id < M_WINVIEW0 + 8) {
+        const char *c = hem_view_mode_capability(id - M_WINVIEW0);
+        return strcmp(c, "core") == 0 ? NULL : c;
+    }
+    if (id >= M_COMP0 && id < M_COMP0 + 8) {
+        return "physics.em";
+    }
+    if (id >= M_PART0 && id < M_PART0 + 100) {
+        return "physics.particles";
+    }
+    if (id >= M_SOUND_PROBE0 && id < M_SOUND_PROBE0 + 100) {
+        return "physics.acoustics";
+    }
+    if (id >= M_FLOW_QTY0 && id < M_FLOW_AXIS0 + 100) {
+        return "physics.fluid";
+    }
+    if (id >= M_STRUCT_QTY0 && id < M_STRUCT_MODE0 + 100) {
+        return "physics.structures";
+    }
+    return NULL;
+}
+
+/* While set, items of capabilities that are off stay in the lists, marked by their `cap`
+ * (hem_menu_commands_all: the command search lists them dimmed). */
+static int g_keep_off;
+
+/* Take out what belongs to a capability that is off, then the captions left with nothing under
+ * them and the separators left doubled or at an end. */
+static void hide_off(const App *app, MList *l) {
+    int w = 0;
+    for (int i = 0; i < l->n; ++i) {
+        const MItem *it = &l->it[i];
+        if (!g_keep_off && it->cap && !hem_app_cap_on(app, it->cap)) {
+            continue;
+        }
+        l->it[w++] = *it;
+    }
+    l->n = w;
+    w = 0;
+    for (int i = 0; i < l->n; ++i) {
+        const MItem *it = &l->it[i];
+        if (it->kind == MI_HEAD) {
+            int j = i + 1;
+            while (j < l->n && !inert(l->it[j].kind)) {
+                ++j;
+            }
+            if (j == i + 1) {
+                continue; /* a caption with nothing under it */
+            }
+        }
+        if (it->kind == MI_SEP && (w == 0 || l->it[w - 1].kind == MI_SEP || i == l->n - 1)) {
+            continue;
+        }
+        l->it[w++] = *it;
+    }
+    while (w > 0 && l->it[w - 1].kind == MI_SEP) {
+        --w;
+    }
+    l->n = w;
+}
+
 static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *key, int enabled,
                   int checked) {
     if (l->n >= MAX_ITEMS) {
@@ -331,6 +451,7 @@ static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *
     it->checked = checked;
     hem_utf8_copy(it->label, sizeof it->label, label ? label : ""); /* long file names */
     snprintf(it->key, sizeof it->key, "%s", key ? key : "");
+    it->cap = item_cap(kind, id);
     return it;
 }
 
@@ -700,7 +821,7 @@ static int window_of(const App *app, HemWinKind kind) {
     return -1;
 }
 
-static void menu_items(App *app, int menu, MList *l) {
+static void menu_items_raw(App *app, int menu, MList *l) {
     const HemSim *sim = &app->sim;
     const int scene = sim->has_scene, locked = sim->sweep_active;
     l->n = 0;
@@ -716,13 +837,20 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_SAVE_AS, "Save as" ELLIPSIS, MOD "Shift+S", scene, 0);
         add(l, MI_SUB, SUB_EXPORT, "Export", "", 1, 0);
         sep(l);
+        add(l, MI_SUB, SUB_CAPS, "Capabilities", "", scene, 0);
         add(l, MI_ACTION, M_SETTINGS, "Settings" ELLIPSIS, MOD ",", 1, 0);
         sep(l);
         add(l, MI_ACTION, M_QUIT, LABEL_QUIT, KEY_QUIT, 1, 0);
         break;
-    case MENU_EDIT:
-        add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
-        add(l, MI_ACTION, M_REDO, "Redo", KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
+    case MENU_EDIT: {
+        /* "Undo Add object plate": the step it takes, by name */
+        char undo_l[112], redo_l[112];
+        const char *ul = hem_history_undo_label(&app->hist),
+                   *rl = hem_history_redo_label(&app->hist);
+        snprintf(undo_l, sizeof undo_l, "Undo%s%s", ul ? " " : "", ul ? ul : "");
+        snprintf(redo_l, sizeof redo_l, "Redo%s%s", rl ? " " : "", rl ? rl : "");
+        add(l, MI_ACTION, M_UNDO, undo_l, MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
+        add(l, MI_ACTION, M_REDO, redo_l, KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
         add_selection_rows(app, l);
         sep(l);
@@ -732,6 +860,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
         add(l, MI_SUB, SUB_FIXES, "Fixes", "", scene && !locked && any_fix(app), 0);
         break;
+    }
     case MENU_INSERT: /* (the Scene panel's Insert button shows the same rows) */
         insert_items(app, l);
         break;
@@ -838,7 +967,7 @@ static void menu_items(App *app, int menu, MList *l) {
     }
 }
 
-static void sub_items(App *app, int sub, MList *l) {
+static void sub_items_raw(App *app, int sub, MList *l) {
     const HemSim *sim = &app->sim;
     char key[8];
     l->n = 0;
@@ -960,6 +1089,26 @@ static void sub_items(App *app, int sub, MList *l) {
         }
         break;
     }
+    case SUB_CAPS: {
+        /* every capability but core, in the groups of DESIGN.md ("One tool, not a bundle",
+         * rule A); a check mark for each that is on. Turning one off deletes nothing. */
+        static const char *const heads[3] = {"Design", "Simulation", "Further"};
+        for (int g = 0; g < 3; ++g) {
+            add(l, MI_HEAD, 0, heads[g], "", 0, 0);
+            for (int i = 1; i < hem_capability_count(); ++i) {
+                const HemCapability *c = hem_capability_at(i);
+                const int sim_cap = strncmp(c->id, "physics.", 8) == 0;
+                const int design = strcmp(c->id, "modelling") == 0 ||
+                                   strcmp(c->id, "electronics") == 0 ||
+                                   strcmp(c->id, "drawings") == 0;
+                if ((g == 0 && design) || (g == 1 && sim_cap) || (g == 2 && !design && !sim_cap)) {
+                    add(l, MI_CHECK, M_CAP0 + i, c->title, "", sim->has_scene,
+                        hem_app_cap_on(app, c->id));
+                }
+            }
+        }
+        break;
+    }
     case SUB_LOOK: {
         /* in the order of the keypad keys: front, back, right, left, top, bottom */
         static const int order[6] = {3, 2, 0, 1, 4, 5};
@@ -1057,6 +1206,17 @@ static void sub_items(App *app, int sub, MList *l) {
     }
 }
 
+/* A menu's or submenu's items as shown: nothing of a capability that is off. */
+static void menu_items(App *app, int menu, MList *l) {
+    menu_items_raw(app, menu, l);
+    hide_off(app, l);
+}
+
+static void sub_items(App *app, int sub, MList *l) {
+    sub_items_raw(app, sub, l);
+    hide_off(app, l);
+}
+
 /* ------------------------------------------------------------------ actions */
 
 static void fit_view(App *app) {
@@ -1070,6 +1230,18 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_CAP0 && id < M_CAP0 + hem_capability_count()) {
+        const HemCapability *c = hem_capability_at(id - M_CAP0);
+        char err[256];
+        const int on = !hem_app_cap_on(app, c->id);
+        if (hem_app_set_capability(app, c->id, on, err, sizeof err) != 0) {
+            hem_app_notice(app, HEM_COL_WARN, "%s", err);
+        } else {
+            hem_app_notice(app, HEM_COL_ACCENT, "%s turned %s", c->title,
+                           on ? "on" : "off: hidden, nothing deleted");
+        }
+        return;
+    }
     if (id >= M_LOOK0 && id < M_LOOK0 + 6) {
         const int v = id - M_LOOK0; /* exactly that side, no flip (the gizmo flips) */
         app->w->view_mode = 3;
@@ -1735,6 +1907,38 @@ float hem_menu_bar_width(App *app) {
     return w;
 }
 
+/* The menu bar in the accessibility tree only (macOS, where the menus are in the system menu
+ * bar): a menu item per title, at no width, that opens and closes the menu in the window. */
+static void menu_bar_tree(App *app, struct nk_rect r, float h) {
+    struct nk_context *ctx = app->w->nk;
+    HemA11yNode *bar = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_BAR, "Menus", nk_rect(r.x, r.y, 0, r.h));
+    if (!bar) {
+        return;
+    }
+    hem_a11y_ui_enter(bar);
+    int open_at = -1;
+    for (int i = 0; i < N_MENUS; ++i) {
+        const struct nk_rect t = nk_rect(r.x, r.y + (r.h - h) * 0.5f, 0, h);
+        app->w->menu_title[i] = (HemRect){t.x, t.y, t.w, t.h}; /* where its menu opens */
+        const int open = app->w->menu_open == i + 1;
+        HemA11yNode *mi = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_ITEM, k_titles[i], t);
+        if (mi) {
+            mi->expanded = (signed char)open;
+            mi->actions = HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+            if (hem_a11y_ui_take(
+                    mi, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL)) {
+                open_at = open ? N_MENUS : i;
+            }
+        }
+    }
+    hem_a11y_ui_close();
+    if (open_at == N_MENUS) {
+        hem_menu_close(app);
+    } else if (open_at >= 0) {
+        hem_menu_open(app, open_at, 1);
+    }
+}
+
 void hem_menu_bar_draw(App *app, struct nk_rect r) {
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -1742,7 +1946,12 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
     const float h = S(HEM_UI_MENU_ROW);
     float x = r.x;
     if (app->native_menu) {
+        /* the titles are in the system menu bar; the window draws none and takes no pointer
+         * on them, but the tree keeps the same menu bar as elsewhere, so agents and tree
+         * readers find the same menus on every platform: a title used there opens its menu
+         * in the window, from the bar's place, as from the keyboard */
         app->w->menu_count = 0;
+        menu_bar_tree(app, r, h);
         return;
     }
     app->w->menu_count = N_MENUS;
@@ -1815,7 +2024,10 @@ static void menu_refresh(App *app, int index) {
         refresh_recent(app);
     }
     if (index == MENU_EDIT && app->sim.has_scene) {
-        hem_checks_run(&app->sim.scene, &app->checks); /* Fixes lists what is wrong now */
+        hem_checks_run(&app->sim.scene, &app->checks);
+        if (!hem_app_cap_on(app, "physics.em")) {
+            app->checks.n = 0; /* the pre-run checks are the electromagnetic run's */
+        } /* Fixes lists what is wrong now */
         app->checks_frame = app->frame;
     }
 }
@@ -2302,6 +2514,7 @@ void hem_menu_frame(App *app) {
 #define PATH_SEP " \xe2\x80\xba "
 
 static void command_at(HemCommand *c, int menu, const char *parent, const MItem *it) {
+    memset(c, 0, sizeof *c);
     c->menu = menu;
     c->id = it->id;
     c->enabled = it->enabled;
@@ -2315,7 +2528,15 @@ static void command_at(HemCommand *c, int menu, const char *parent, const MItem 
     snprintf(c->key, sizeof c->key, "%s", it->key);
 }
 
-int hem_menu_commands(App *app, HemCommand *out, int max) {
+/* The capability of an item that is off, into c->off (its parent's when the parent is off). */
+static void mark_off(const App *app, HemCommand *c, const MItem *parent, const MItem *it) {
+    const char *cap = parent && parent->cap && !hem_app_cap_on(app, parent->cap) ? parent->cap
+                      : it->cap && !hem_app_cap_on(app, it->cap)                 ? it->cap
+                                                                                 : NULL;
+    snprintf(c->off, sizeof c->off, "%s", cap ? cap : "");
+}
+
+static int commands(App *app, HemCommand *out, int max) {
     int n = 0;
     for (int m = 0; m < N_MENUS && n < max; ++m) {
         MList top;
@@ -2327,7 +2548,8 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
             }
             if (it->kind != MI_SUB) {
                 if (it->id != M_NONE) {
-                    command_at(&out[n++], m, NULL, it);
+                    command_at(&out[n], m, NULL, it);
+                    mark_off(app, &out[n++], NULL, it);
                 }
                 continue;
             }
@@ -2337,6 +2559,7 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
                 const MItem *si = &sub.it[k];
                 if (!inert(si->kind) && si->id != M_NONE) {
                     command_at(&out[n], m, it->label, si);
+                    mark_off(app, &out[n], it, si);
                     out[n].enabled = out[n].enabled && it->enabled;
                     ++n;
                 }
@@ -2364,6 +2587,44 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
     return n;
 }
 
+int hem_menu_commands(App *app, HemCommand *out, int max) {
+    return commands(app, out, max);
+}
+
+int hem_menu_commands_all(App *app, HemCommand *out, int max) {
+    g_keep_off = 1;
+    const int n = commands(app, out, max);
+    g_keep_off = 0;
+    return n;
+}
+
+int hem_menu_run_off(App *app, const HemCommand *cmd) {
+    if (!cmd || !cmd->off[0]) {
+        hem_menu_run(app, cmd);
+        return 0;
+    }
+    const HemCapability *c = hem_capability_find(cmd->off);
+    char err[256];
+    if (hem_app_set_capability(app, cmd->off, 1, err, sizeof err) != 0) {
+        hem_app_notice(app, HEM_COL_WARN, "%s", err);
+        return -1;
+    }
+    /* the command as the menus show it now that its capability is on */
+    static HemCommand now[512];
+    const int n = commands(app, now, 512);
+    for (int i = 0; i < n; ++i) {
+        if (now[i].menu == cmd->menu && now[i].id == cmd->id &&
+            strcmp(now[i].path, cmd->path) == 0) {
+            if (now[i].enabled) {
+                hem_menu_run(app, &now[i]);
+                return 0;
+            }
+            break;
+        }
+    }
+    hem_app_notice(app, HEM_COL_ACCENT, "%s turned on", c ? c->title : cmd->off);
+    return 0;
+}
 void hem_menu_run(App *app, const HemCommand *cmd) {
     app->ctx_log_line = -1;
     if (cmd && cmd->enabled && cmd->id != M_NONE) {
@@ -2371,21 +2632,27 @@ void hem_menu_run(App *app, const HemCommand *cmd) {
     }
 }
 
-int hem_menu_insert_rows(const char **labels, int *kinds, int max) {
-    const int nheads = (int)(sizeof k_insert_heads / sizeof k_insert_heads[0]);
-    int n = 0, head = 0;
-    if (n < max) {
-        labels[n] = k_insert_heads[head++];
-        kinds[n++] = -2;
-    }
-    for (int i = 0; i < (int)(sizeof k_insert_groups / sizeof k_insert_groups[0]) && n < max; ++i) {
-        const int k = k_insert_groups[i];
-        if (k >= 0) {
-            labels[n] = k_add_items[k];
-            kinds[n++] = k_add_kind[k];
-        } else if (head < nheads) {
-            labels[n] = k_insert_heads[head++];
+int hem_menu_insert_rows(const App *app, const char **labels, int *kinds, int max) {
+    /* the Insert menu's rows as shown (captions with nothing under them are dropped) */
+    MList l;
+    l.n = 0;
+    insert_items(app, &l);
+    hide_off(app, &l);
+    int n = 0;
+    for (int i = 0; i < l.n && n < max; ++i) {
+        const MItem *it = &l.it[i];
+        if (it->kind == MI_HEAD) {
+            labels[n] = NULL;
+            for (size_t h = 0; h < sizeof k_insert_heads / sizeof k_insert_heads[0]; ++h) {
+                if (strcmp(k_insert_heads[h], it->label) == 0) {
+                    labels[n] = k_insert_heads[h];
+                }
+            }
             kinds[n++] = -2;
+        } else if (it->id >= M_ADD0 &&
+                   it->id < M_ADD0 + (int)(sizeof k_add_kind / sizeof k_add_kind[0])) {
+            labels[n] = k_add_items[it->id - M_ADD0];
+            kinds[n++] = k_add_kind[it->id - M_ADD0];
         }
     }
     return n;

@@ -39,8 +39,15 @@ static const HemOption k_module[] = {
       "particle's travel per step below a cell. With mpm species the step used is the smaller "
       "of this and mpm_cfl cells per elastic wave crossing.", 0, NULL),
     O("gravity", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "environment", "none|environment|standard",
-      "Gravity on ballistic particles: the environment's at each particle, standard gravity "
-      "9.80665 m/s^2 down the z axis, or none.", 0, NULL),
+      "Gravity on ballistic particles and droplets: the environment's at each particle, "
+      "standard gravity 9.80665 m/s^2 down the z axis, or none.", 0, NULL),
+    O("carrier_density", HEM_OPT_NUMBER, "kg/m^3", 0.0, 1e6, 0, 0, 1.2041, NULL, NULL,
+      "Density of the fluid droplets move in, for their drag and buoyancy, when no density "
+      "field is coupled into carrier_density (default: dry air at 20 C and 101.325 kPa).", 0,
+      NULL),
+    O("carrier_viscosity", HEM_OPT_NUMBER, "Pa s", 0.0, 1e6, 1, 0, 1.8205e-5, NULL, NULL,
+      "Dynamic viscosity of the fluid droplets move in, for their drag (default: dry air at "
+      "20 C).", 0, NULL),
     O("device", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "auto", "auto|cpu|gpu",
       "Where the particles run (auto: the GPU from 65536 particles of capacity on, when there "
       "is one).", 0, NULL),
@@ -73,11 +80,17 @@ static const HemOption k_module[] = {
 static const HemOption k_species[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Name the sources refer to.", 0,
       NULL),
-    O("method", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "tracer", "tracer|ballistic|mpm",
+    O("method", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "tracer", "tracer|ballistic|droplet|mpm",
       "tracer: follows the coupled carrier velocity (a flow's), or keeps its own velocity "
-      "without one; ballistic: a point mass moved by gravity; mpm: a material point of a "
+      "without one; ballistic: a point mass moved by gravity; droplet: an inertial sphere "
+      "(droplet, aerosol, dust) dragged towards the carrier velocity, with gravity and "
+      "buoyancy, whose drag acts back on a coupled fluid; mpm: a material point of a "
       "continuum (an elastic solid, sand or snow) moved by the material point method on the "
       "region's grid.", 0, NULL),
+    O("drag", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "schiller_naumann", "schiller_naumann|stokes",
+      "Drag law of droplets: schiller_naumann (Stokes drag times 1 + 0.15 Re^0.687 up to a "
+      "particle Reynolds number of 1000, Cd = 0.44 above) or stokes (creeping flow, Re below "
+      "about 1).", 0, NULL),
     O("density", HEM_OPT_NUMBER, "kg/m^3", 0.0, 1e6, 0, 0, 1000.0, NULL, NULL,
       "Density of the particles' material.", 0, NULL),
     O("diameter", HEM_OPT_NUMBER, "m", 0.0, BIG, 0, 0, 1e-4, NULL, NULL,
@@ -166,7 +179,15 @@ static const HemOption k_op_setup[] = {
       "Options of the module (module.lagrangian), merged into it; null removes one.", 0, NULL),
     O("carrier_from", HEM_OPT_FIELD, "", 0, 0, 0, 0, 0.0, NULL, NULL,
       "A velocity (m/s, three components) of another module, such as fluid.u, that tracers "
-      "follow: coupled into the module's carrier_velocity.", 0, NULL),
+      "follow and droplets are dragged towards: coupled into the module's carrier_velocity.", 0,
+      NULL),
+    O("density_from", HEM_OPT_FIELD, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "A density (kg/m^3) of another module, such as fluid.rho, for the droplets' drag and "
+      "buoyancy: coupled into the module's carrier_density (else the carrier_density option).",
+      0, NULL),
+    O("force_to", HEM_OPT_FIELD, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "A force density input (N/m^3) of a fluid module, such as fluid.force_density: the "
+      "droplets' drag acts back on that fluid (two-way coupling, momentum conserved).", 0, NULL),
 };
 /* clang-format on */
 
@@ -174,15 +195,18 @@ static const HemOption k_op_setup[] = {
 
 static const HemOptionSet k_sets[] = {
     {"module.lagrangian", "Particles", "physics[] (kind lagrangian)",
-     "Particles on a region: species of tracers that follow a coupled flow and ballistic point "
-     "masses under gravity, from sources that fill a box or feed it at a rate, with faces "
-     "that absorb, reflect or wrap them. One store, sorted by cell every step, deterministic "
-     "for a seed on the CPU and the GPU. Publishes number_density (1/m^3), mass_density "
-     "(kg/m^3), volume_fraction (1) and velocity (m/s, the mass-weighted mean); reads "
-     "carrier_velocity (m/s) through a coupling and gravity (m/s^2) from the environment.",
+     "Particles on a region: species of tracers that follow a coupled flow, ballistic point "
+     "masses under gravity and droplets dragged by the flow (Stokes or Schiller-Naumann drag, "
+     "gravity, buoyancy), from sources that fill a box or feed it at a rate, with faces that "
+     "absorb, reflect or wrap them. One store, sorted by cell every step, deterministic for a "
+     "seed on the CPU and the GPU. Publishes number_density (1/m^3), mass_density (kg/m^3), "
+     "volume_fraction (1), velocity (m/s, the mass-weighted mean) and, with droplets, "
+     "force_density (N/m^3: their drag on the carrier); reads carrier_velocity (m/s) and "
+     "carrier_density (kg/m^3) through couplings and gravity (m/s^2) from the environment.",
      k_module, N(k_module), 1, 0},
     {"lagrangian.species", "Particle species", "physics[].species[] (kind lagrangian)",
-     "A kind of particle: its method, material density and size.", k_species, N(k_species), 1, 0},
+     "A kind of particle: its method, drag law, material density and size.", k_species,
+     N(k_species), 1, 0},
     {"lagrangian.source", "Particle source", "physics[].sources[] (kind lagrangian)",
      "A box or point that particles start in or are fed into.", k_source, N(k_source), 1, 0},
     {"lagrangian.boundary", "Particle boundary", "physics[].boundaries[] (kind lagrangian)",
@@ -246,7 +270,8 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
     }
     static const char *const dev[] = {"auto", "cpu", "gpu"};
     static const char *const grav[] = {"none", "environment", "standard"};
-    static const char *const meth[] = {"tracer", "ballistic", "mpm"};
+    static const char *const meth[] = {"tracer", "ballistic", "droplet", "mpm"};
+    static const char *const drag[] = {"schiller_naumann", "stokes"};
     static const char *const model[] = {"neo_hookean", "sand", "snow"};
     static const char *const mwall[] = {"separate", "slip", "sticky"};
     static const char *const fill[] = {"random", "lattice"};
@@ -257,6 +282,8 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
     cfg->dt = hem_option_number(ms, c, "time_step");
     cfg->dt_option = cfg->dt;
     cfg->mpm_cfl = hem_option_number(ms, c, "mpm_cfl");
+    cfg->carrier_density = hem_option_number(ms, c, "carrier_density");
+    cfg->carrier_viscosity = hem_option_number(ms, c, "carrier_viscosity");
     cfg->seed = (uint64_t)hem_option_number(ms, c, "seed");
     cfg->cap = (long)hem_option_number(ms, c, "max_particles");
     cfg->record_interval = hem_option_number(ms, c, "record_interval");
@@ -276,7 +303,8 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
                 rc = perr(err, n, "lagrangian: two species are called '%s'", s->name);
             }
         }
-        s->method = (PtMethod)choice(hem_option_string(ss, it, "method"), meth, 3);
+        s->method = (PtMethod)choice(hem_option_string(ss, it, "method"), meth, 4);
+        s->drag = (PtDrag)choice(hem_option_string(ss, it, "drag"), drag, 2);
         s->model = (PtModel)choice(hem_option_string(ss, it, "model"), model, 3);
         s->youngs = hem_option_number(ss, it, "youngs_modulus");
         s->poisson = hem_option_number(ss, it, "poisson_ratio");
@@ -288,6 +316,12 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
         s->theta_s = hem_option_number(ss, it, "critical_stretch");
         s->density = hem_option_number(ss, it, "density");
         s->diameter = hem_option_number(ss, it, "diameter");
+        if (s->method == PT_DROPLET && !(s->density > 0.0 && s->diameter > 0.0)) {
+            rc = perr(err, n,
+                      "lagrangian: droplet species '%s' needs a density and a diameter "
+                      "above 0",
+                      s->name);
+        }
         s->weight = hem_option_number(ss, it, "weight");
         s->volume =
             s->weight * 3.14159265358979323846 * s->diameter * s->diameter * s->diameter / 6.0;

@@ -55,7 +55,7 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 | --- | --- |
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
 | `hem` | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
-| `hem-cli` | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`); tunes the GPU's workgroup shapes (`hem-cli gpu-tune`), saves, inspects and exports `.hem` projects with their mesh files embedded (`hem-cli project`), stops a run to resume it later bit for bit (`--stop-at`, `--save-project`, `--resume`, `--autosave`), records a field plane while it runs (`--record`), runs a quick look at 16-bit field precision (`--precision preview`), and exports a project's recording as pictures or values (`project export-recording`) |
+| `hem-cli` | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, with collision totals when the particles collide with a gas, and `collected.csv`); tunes the GPU's workgroup shapes (`hem-cli gpu-tune`), saves, inspects and exports `.hem` projects with their mesh files embedded (`hem-cli project`), stops a run to resume it later bit for bit (`--stop-at`, `--save-project`, `--resume`, `--autosave`), records a field plane while it runs (`--record`), runs a quick look at 16-bit field precision (`--precision preview`), and exports a project's recording as pictures or values (`project export-recording`) |
 | `hem-mcp` | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
 `hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
@@ -72,8 +72,10 @@ speed ([architecture](docs/architecture.md)).
 command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian KEY=VALUE`,
 checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
 structures and `--lg-device` and `--lg-csv FILE.csv` for particles (a report of each module is
-printed after the run, with the material point method's ([Sulsky et al. 1994](docs/standards.md#mpm)) step limit, plastic strain and stress
-when it has material points; `hem-cli --help` lists every flag).
+printed after the run, with the drag of droplets on their carrier, the material point method's
+([Sulsky et al. 1994](docs/standards.md#mpm)) step limit, plastic strain and stress when it has
+material points and, for a modal analysis, how its solves were made: a banded factorisation or
+conjugate gradients; `hem-cli --help` lists every flag).
 
 ## C API
 
