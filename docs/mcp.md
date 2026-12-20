@@ -705,7 +705,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
   per species its method, particle mass and counts; droplet species add their drag law,
   Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
-  with the carrier's density and viscosity, the last window's drag force on it and the drag
+  with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the last window's drag force on it and the drag
   impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force),
   `lagrangian_particles` (id, species,
   position and velocity of the particles held, a page at a time, optionally one species) and

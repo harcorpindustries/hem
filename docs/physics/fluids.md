@@ -178,8 +178,11 @@ field `name.<scalar>` in the unit it is given.
 components; a `lagrangian` module's `force_density`, the drag of its droplets,
 [particles.md](particles.md)) adds a force per volume to the fluid cells: the lattice Boltzmann
 solver adds it, as `f Δt² / (ρ0 Δx)` in lattice units, to the force of Guo's scheme in each
-cell, and the projection solver to the momentum equation on each face (the mean of its two
-cells' values). Its work joins the energy in, the fluid's report gives its integral (the
+cell (the momentum arrives exactly; Guo's velocity is half a step behind it), and the projection
+solver to each face's velocity (the mean of its two cells' values) by forward Euler, outside the
+Adams-Bashforth extrapolation, so a force that changes from window to window delivers exactly
+its impulse. The particle module steps droplets and fluid together implicitly, so the coupling is
+stable at any mass loading. Its work joins the energy in, the fluid's report gives its integral (the
 coupled force, N) and the fluid's momentum (kg m/s, every solver), and droplets and fluid
 together keep their momentum (tested to 10⁻⁵ of the momentum on the CPU, 10⁻⁴ on the GPU in binary32 ([IEEE 754-2019](../standards.md#ieee-754))). The
 compressible solver refuses the coupling for now.

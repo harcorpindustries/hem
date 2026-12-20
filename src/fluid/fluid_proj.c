@@ -527,8 +527,7 @@ static void momentum(FlProj *P, int a) {
                         lap += up - 2.0 * self + um;
                     }
                 }
-                P->ra[a][fi] =
-                    -adv + nu_face(P, a, x) * lap + g + buoyancy(P, a, x) + ext_force(P, a, x);
+                P->ra[a][fi] = -adv + nu_face(P, a, x) * lap + g + buoyancy(P, a, x);
             }
         }
     }
@@ -885,6 +884,15 @@ int fl_proj_step(FlProj *P, double *mac) {
             const double r = P->have_old ? 1.5 * P->ra[a][f] - 0.5 * P->ro[a][f] : P->ra[a][f];
             P->us[a][f] = P->u[a][f] + r;
             P->ro[a][f] = P->ra[a][f];
+            if (P->m->fext && !P->fix[a][f]) {
+                /* a coupled force density (particles' drag) by forward Euler, outside the
+                 * Adams-Bashforth extrapolation: the impulse it carries arrives exactly, step by
+                 * step, whenever it changes */
+                const size_t d0 = a == 0 ? P->nf[0] : P->n[0];
+                const size_t d1 = a == 1 ? P->nf[1] : P->n[1];
+                const long x[3] = {(long)(f % d0), (long)((f / d0) % d1), (long)(f / (d0 * d1))};
+                P->us[a][f] += ext_force(P, a, x);
+            }
         }
     }
     P->have_old = 1;

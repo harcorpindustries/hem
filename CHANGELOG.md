@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- `examples/world/particles_spray_air.json`: a dense mist sprayed into a small chamber of air,
+  two-way coupled, on the lattice Boltzmann and projection solvers (smoke tests
+  `unit.cli_spray_air_lbm`, `unit.cli_spray_air_projection`); docs/physics/particles.md gives what
+  else limits a dense spray (the fluid's resolution, Mach and Courant limits) and what stopped the
+  6.4 air and water trials. Requirements REQ-PART-014 and REQ-PART-015.
+
 - `hem_solver_rcs_many` in the C API: the radar cross-section ([IEEE Std 686-2024](docs/standards.md#rcs)) in many directions at once,
   equal to `hem_solver_rcs` per direction to about 1e-13 relative and much faster
   (`unit.api`).
@@ -140,6 +146,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   registry gains the references Phase 6 cites.
 
 ### Changed
+
+- Droplets two-way coupled to a fluid ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag)) now step implicitly with it: each cell's droplets and
+  fluid relax together exactly over every step (the exact two-phase solution for droplets of one
+  relaxation time, at any mass loading and any step against the relaxation time), each droplet
+  follows the fluid's resulting velocity with its own relaxation time, and the fluid takes minus
+  their drag impulses, so momentum is kept exactly; sub-steps see the fluid as the exchange has
+  left it. Stable at any mass loading (the explicit exchange of 6.4 overshot once a cell's droplets
+  outweighed its fluid). CPU and GPU, deterministic. `lagrangian_report` gives the exchange.
+- The projection solver adds a coupled force density by forward Euler outside its Adams-Bashforth
+  extrapolation, so a force that changes from window to window delivers exactly its impulse.
 
 - The far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) transform runs in batches in the app and over [MCP 2026-07-28](docs/standards.md#mcp) (`hem_nf2ff_rcs_many`,
   complex matrix products, Accelerate on macOS): the app's far-field view batches each cut

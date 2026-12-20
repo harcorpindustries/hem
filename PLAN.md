@@ -322,7 +322,7 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 
 ## Phase 6—Particle methods (beyond today's PIC)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002, REQ-PART-001, REQ-PART-002, REQ-PART-003, REQ-PART-004, REQ-PART-010, REQ-PART-011, REQ-PART-012, REQ-PART-013.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002, REQ-PART-001, REQ-PART-002, REQ-PART-003, REQ-PART-004, REQ-PART-010, REQ-PART-011, REQ-PART-012, REQ-PART-013, REQ-PART-014, REQ-PART-015.
 
 - **PIC upgrades**: Monte Carlo collisions ([Vahedi and Surendra 1995](docs/standards.md#mcc)) (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
 - **DEM** granular (sand, powders) with GPU neighbour search (sorted cells); fluid drag.

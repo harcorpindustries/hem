@@ -644,7 +644,7 @@ static void two_way_budget(const char *solver, double *res_out, double *moved_ou
 }
 
 static void test_two_way(void) {
-    static const char *const solvers[2] = {"lbm", "projection"};
+    static const char *const solvers[2] = {"projection", "lbm"};
     for (int k = 0; k < 2; ++k) {
         double res = 0.0, moved = 0.0;
         two_way_budget(solvers[k], &res, &moved);
@@ -733,6 +733,114 @@ static void test_spray_example(void) {
     hem_world_destroy(w);
 }
 
+/* Mass-loaded relaxation and settling against the exact two-phase solution: in every cell the
+ * droplets (loading 0.1, 1, 10, 100 times the fluid's mass) and the fluid relax together and
+ * settle, for droplets whose relaxation time is far below the step (1 mm: tau = 2.2 us,
+ * dt / tau = 450) and above it (40 mm: tau = 3.6 ms, dt / tau = 0.28), on the lattice
+ * Boltzmann and the projection solvers. At each window's end: the droplets' mean velocity, the
+ * fluid's (its momentum plus the impulse published and not yet handed over), and the momentum
+ * budget (droplets + fluid + pending = initial + the droplets' weight less buoyancy times t).
+ * The lattice Boltzmann velocity is Guo's, half a step behind the forcing: its momentum is
+ * rho u + F dt / 2, and the velocity the droplets see lags by half a fluid step of the window's
+ * impulse, so its tolerance is dt_f / (2 window) of the initial slip. */
+static void test_loaded(void) {
+    static const double loads[4] = {0.1, 1.0, 10.0, 100.0};
+    static const double ds[2] = {0.001, 0.04};
+    static const char *const solvers[2] = {"lbm", "projection"};
+    double worst[2][3] = {{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+    for (int s = 0; s < 2; ++s) {
+        /* the projection solver takes the impulse exactly; the lattice Boltzmann velocity lags
+         * half a fluid step (0.1 ms) of the 10 ms window's impulse (an initial slip of 1 m/s) */
+        const double tol = s == 0 ? 0.5 * 0.0001 / 0.01 : 1e-4;
+        for (int j = 0; j < 2; ++j) {
+            for (int k = 0; k < 4; ++k) {
+                double ev = 0.0, eu = 0.0, eb = 0.0;
+                pt_loaded_case("cpu", solvers[s], loads[k], ds[j], &ev, &eu, &eb);
+                const double tau = PT_LOADED_RHO_P * ds[j] * ds[j] / (18.0 * PT_LOADED_MU);
+                printf("  loaded box (%s), loading %g, dt / tau %.3g: largest error over 5 "
+                       "windows: droplets %.2e m/s, fluid %.2e m/s; momentum budget %.2e\n",
+                       solvers[s], loads[k], 0.001 / tau, ev, eu, eb);
+                CHECK(ev < tol);
+                CHECK(eu < tol);
+                CHECK(eb < 1e-5);
+                worst[s][0] = fmax(worst[s][0], ev);
+                worst[s][1] = fmax(worst[s][1], eu);
+                worst[s][2] = fmax(worst[s][2], eb);
+            }
+        }
+        printf("  loaded box (%s), worst: droplets %.2e m/s, fluid %.2e m/s, budget %.2e\n",
+               solvers[s], worst[s][0], worst[s][1], worst[s][2]);
+    }
+}
+
+/* The air spray example (a dense mist sprayed into a small chamber of air, two-way coupled, the
+ * mist's mass up to 17 times the air's in a cell of the plume) runs stably on the lattice Boltzmann and on
+ * the projection solver: 0.1 s, the droplets reach the floor, the air takes their drag, and the
+ * flow stays below half its Mach and Courant limits. */
+static void test_spray_air(void) {
+    static const char *const solvers[2] = {"lbm", "projection"};
+    for (int k = 0; k < 2; ++k) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/world/particles_spray_air.json", g_examples);
+        HemScene s;
+        char err[1024] = "";
+        if (hem_scene_load_json(path, &s, err, sizeof err) != 0) {
+            printf("  %s: %s\n", path, err);
+            CHECK(0);
+            return;
+        }
+        for (int i = 0; s.world && i < s.world->n_physics; ++i) {
+            char *j = s.world->physics[i].config;
+            cJSON *c = cJSON_Parse(j);
+            cJSON_DeleteItemFromObjectCaseSensitive(c, "device");
+            cJSON_AddStringToObject(c, "device", "cpu");
+            if (strcmp(s.world->physics[i].kind, "fluid") == 0) {
+                cJSON_DeleteItemFromObjectCaseSensitive(c, "solver");
+                cJSON_AddStringToObject(c, "solver", solvers[k]);
+            }
+            s.world->physics[i].config = cJSON_PrintUnformatted(c);
+            cJSON_Delete(c);
+            free(j);
+        }
+        HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
+        hem_scene_free(&s);
+        if (!w) {
+            printf("  world refused: %s\n", err);
+            CHECK(0);
+            return;
+        }
+        CHECK(pt_run(w, 0.1, 0.01) == 0);
+        PtReport r;
+        FlReport f;
+        CHECK(pt_module_report(pt_state(w), &r) == 0 &&
+              fl_module_report(pt_fluid_state(w), &f) == 0);
+        const double air = f.mass, mist = r.mass;
+        /* the largest mass loading of a cell: the mist's mass density over the air's */
+        const int fm = hem_world_find_field(w, "mist.mass_density");
+        const int fr = hem_world_find_field(w, "air.rho");
+        HemFieldInfo fi;
+        double load = 0.0;
+        const float *md = hem_world_field_data(w, fm), *rho = hem_world_field_data(w, fr);
+        if (md && rho && hem_world_field_info(w, fm, &fi) == 0) {
+            for (size_t q = 0; q < fi.values; ++q) {
+                load = fmax(load, (double)md[q] / (double)rho[q]);
+            }
+        }
+        printf("  air spray (%s) after 0.1 s: %ld droplets held, %ld on the floor; mist %.3e kg "
+               "against %.3e kg of air, largest mass loading of a cell %.1f; drag on the air "
+               "%.3e N down; fastest air %.4f m/s\n",
+               solvers[k], r.held, r.removed, mist, air, load, -r.carrier_force[2], f.u_max);
+        CHECK(load > 1.0); /* a dense spray: some cells hold more mist than air */
+        CHECK(r.injected == r.held + r.removed + r.dropped);
+        CHECK(r.removed > 0);
+        CHECK(r.carrier_force[2] < 0.0 && f.external);
+        /* velocity_scale 0.5 m/s: the Mach and Courant limits are at 2 m/s; the air stays
+         * below half of them */
+        CHECK(f.u_max > 0.0 && f.u_max < 1.0);
+        hem_world_destroy(w);
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         g_examples = argv[1];
@@ -752,5 +860,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_two_way);
     RUN_TEST(test_two_way_checkpoint);
     RUN_TEST(test_spray_example);
+    RUN_TEST(test_loaded);
+    RUN_TEST(test_spray_air);
     return TEST_EXIT();
 }
