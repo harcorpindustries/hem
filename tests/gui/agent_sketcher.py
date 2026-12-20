@@ -223,10 +223,21 @@ try:
     check(status() in ("over_redundant", "well", "under"),
           "undo: the conflict is gone (%s)" % status())
 
+    # back to the top of the sketch's page, where Finish sketch is (the narrow window scrolls)
+    for row in ("K1 ", "Rectangle ", "Delete constraint", "Set variable"):
+        # rows round the two Finish sketch buttons: the page's first, the sketch tools' last
+        r = named(row)
+        if r is not None:
+            call("app_ui_act", {"id": r["id"], "action": "scroll_into_view"})
+            time.sleep(0.3)
+        if find(lambda n: n.get("role") == "button" and
+                (n.get("name") or "").startswith("Finish sketch"), wait=2.0):
+            break
     check(act(find(lambda n: n.get("role") == "button" and
                    (n.get("name") or "").startswith("Finish sketch"))), "Finish sketch")
-    st = call("app_control", {"action": "status"})[1].get("view", {})
-    check(st.get("mode") == "3d", "back in the 3D view (%s)" % st.get("mode"))
+    mode = until(lambda: call("app_control", {"action": "status"})[1].get("view", {}).get("mode"),
+                 lambda m: m == "3d")
+    check(mode == "3d", "back in the 3D view (%s)" % mode)
 except Exception as e:  # report and fail
     check(False, "exception: %r" % (e,))
 finally:
