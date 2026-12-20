@@ -156,6 +156,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
+  and the other menu items numbered past 100, did nothing when picked from the menus or the
+  command search: their numbers ran into the Open recent range. The ranges now start above
+  them, and a build-time check keeps them apart (`gui.menu_actions`).
 - On macOS the app's accessibility tree had no menu bar, since the menus are in the system
   menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
   unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,
