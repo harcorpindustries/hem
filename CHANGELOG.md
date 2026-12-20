@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   Frame selected, then X-ray, Slice and Volume (a popover with the volume's four modes). Every
   one is named for screen readers, at least 24 px, in Tab order after the gizmo's circles,
   with a tooltip giving its key.
+- CAD kernel, first piece (PLAN.md Phase C1.1, docs/suite/cad.md): exact geometric
+  predicates `orient2d`, `orient3d`, `incircle` and `insphere` (`src/cad/predicates.c`). A
+  floating-point filter with a proven error bound decides almost every call; near-degenerate
+  inputs are decided exactly with floating-point expansions
+  ([Shewchuk 1997](docs/standards.md#robust-predicates)), so collinear, coplanar, cocircular
+  and cospherical points give exactly zero and a point one ulp off gives the right side.
+  Checked against an independent big-integer evaluation (`unit.cad_predicates`); timed by
+  `bench.cad`.
 - An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
   the shading and the boxes all work in it; saved in projects (`camera.projection`).
 - Frame selected: the object, source or probe selected fills the 3D view.
@@ -28,6 +36,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
 - A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
   Orthographic", "User view · Perspective") and the grid's spacing.
+- Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
+  now has a project capability (Core, Modelling, Electronics, Drawings, Project management,
+  each physics, World, Generate, Content), a category, an undo label, a default shortcut,
+  flags and a rule for when it is relevant to the selection. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` returns them, the list of
+  capabilities, and, given a `selection`, which operators are relevant to it (as the app's
+  Tools tab will list them); `op_call` records its undo step under the operator's label. The
+  core can refuse operators of a capability that is turned off and count each operator run for
+  Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
+  same result through MCP as when called directly.
 - Keys for the 3D view: Alt+1 / 3 / 7 (or keypad 1 / 3 / 7) look from the front, right and
   top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
   orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
@@ -94,6 +111,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `examples/world/particles_dam_break.json`; requirements REQ-PART-020 to REQ-PART-029; tests
   `unit.lagrangian_sph`, `unit.cli_lagrangian_sph`, SPH cases in `gpu.lagrangian` and
   `unit.mcp_lagrangian`.
+- The Monte Carlo collision engine for charged particles (PLAN.md 6.2, first part; not yet
+  wired into the particle-in-cell ([Birdsall and Langdon](docs/standards.md#pic)) solver): the null-collision method
+  ([Vahedi and Surendra 1995](docs/standards.md#mcc)) with electron elastic, excitation and
+  ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
+  reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
+  `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 
@@ -122,9 +145,24 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
   cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
   (docs/numerics.md "Material indices on the GPU").
+- Photon detectors are faster on the CPU, with the same results: for the same seed the
+  events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
+  1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
+  blocks (each event's random draws depend only on its index), the histogram counts on several
+  threads, and the CSV export formats its lines on several threads with a fast exact `%.9g`.
+  On an Apple M3 Pro (`bench_workloads photons`, medians of five alternating rounds): 10⁷
+  events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
+  and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
+  sampling and export").
 
 ### Fixed
 
+- On macOS the app's accessibility tree had no menu bar, since the menus are in the system
+  menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
+  unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,
+  File to Help; a title used through it (`app_ui_act` `click`) opens its menu in the window
+  with the same rows. Test: `gui.agent_ui_tree` checks every title and opens File >
+  Settings through the tree on every platform.
 - View > Full screen could make the app hang on macOS: it used a monitor mode that switched
   the display's video mode (a display reconfiguration, seconds long, and a Retina display
   dropped to a 1x mode). On macOS full screen is now the system's own, as the window's

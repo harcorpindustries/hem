@@ -269,6 +269,43 @@ estimated: one resolution runs in CI.
 - One smoothing length per module; all `sph` species share `c0`, `h` and the step.
 - A particle injected at a rate joins its neighbours' sums from the next sub-step.
 
+## Monte Carlo collisions (6.2, in progress)
+
+`src/pic/mcc.c` is the collision engine the particle-in-cell solver will call after each push
+(the next pull request wires it into the PIC solver on the CPU and the GPU and into the scene):
+
+- **Null collisions** ([Vahedi and Surendra 1995](../standards.md#mcc)): for each charged
+  species, `ν_max = n_g max_E (v(E) Σ_k σ_k(E))` over the cross-section tables (piecewise
+  linear in energy, zero below a process's threshold, the last value held past the last
+  point). Each step a particle collides with probability `1 − exp(−ν_max Δt)`; the process is
+  picked by the cumulative shares `ν_k(E) / ν_max`, the rest being a null collision. The random
+  numbers are passed in (Philox words keyed by particle and step), so the CPU and the GPU can
+  make the same choices.
+- **Kinematics** (non-relativistic): electron elastic scattering, isotropic, losing
+  `2 (m / M)(1 − cos χ) E`; excitation loses its threshold; ionisation loses its threshold and
+  shares the rest uniformly between the scattered and the new electron, with a new ion at the
+  velocity of a gas atom; ion isotropic scattering in the centre-of-mass frame against a gas
+  atom drawn from the Maxwellian at the gas temperature; charge exchange gives the ion the gas
+  atom's velocity. Every collision reports the energy given to the gas.
+- **Cross-section data**: tables in the LXCat text format
+  ([Pitchford et al. 2017](../standards.md#lxcat)) are read by `mcc_parse_lxcat` (ELASTIC,
+  EFFECTIVE, EXCITATION and IONIZATION blocks; ATTACHMENT is refused for now). LXCat's terms
+  of use do not allow third parties to redistribute its data, so HEM ships no LXCat tables:
+  the user downloads the database they choose from the LXCat site (accepting its terms) and
+  points HEM at the file. Which data, if any, HEM bundles for argon is an open decision
+  (cross-sections computed from published formulas, or NIST data whose licence is checked
+  first), recorded in PLAN.md item 6.2.
+
+Verification (`unit.mcc`, statistical checks within four standard deviations, fixed seeds):
+
+| Case | Reference |
+| --- | --- |
+| Unscattered fraction of a 10 eV electron beam in argon of constant cross-section, at `ν t = 1` | the method's own law `(1 − P ν/ν_max)^steps`: 0.40083 measured and expected; against `exp(−n σ v t)` = 0.37008 the rate is low by about `ν_max Δt / 2` (here `ν_max Δt` = 0.19), so steps should keep `ν_max Δt` below 0.1 |
+| Elastic cooling at a constant collision frequency, `M = 100 m` | `E0 exp(−2 (m/M) ν t)`: 6.0854 eV measured, 6.0653 eV exact at `ν t` = 25 |
+| Excitation and ionisation | the threshold lost exactly; equal cross-sections, equal counts |
+| Charge exchange at 500 K | mean ion energy `3/2 k T`: 1.0418e-20 J measured, 1.0355e-20 J exact (sd 3.8e-23 J) |
+| LXCat reader | a sample file read; other targets, ATTACHMENT, decreasing energies and unclosed tables refused |
+
 ## Validation plan
 
 Each case runs in CI on the CPU and, where the method runs there, on the GPU, with its
