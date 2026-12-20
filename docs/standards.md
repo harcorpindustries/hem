@@ -178,6 +178,19 @@ Rules:
 - **Terms:** sound pressure, acoustic impedance
 - **Cite as:** ISO 80000-8:2020
 
+<a id="codata"></a>
+
+### Fundamental physical constants (CODATA)
+
+- **Standard:** CODATA Task Group on Fundamental Constants, *CODATA Recommended Values of the Fundamental Physical Constants: 2022*, P. J. Mohr, D. B. Newell, B. N. Taylor and E. Tiesinga, Rev. Mod. Phys. 97, 025002 (2025), doi:10.1103/RevModPhys.97.025002; values as published by NIST at physics.nist.gov/cuu/Constants (the complete listing `Table/allascii.txt`, "2022 CODATA adjustment", read 2026-12-20)
+- **Edition:** CODATA 2022 adjustment (released by NIST in May 2024)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The internationally recommended values of the fundamental constants. Since the 2019 SI, h, e, k, N_A and c are exact, so constants built only from them (R = N_A k, σ, F) are exact too; the measured ones (μ₀, ε₀, the particle masses, α) change between adjustments. HEM uses CODATA 2022 values in code (`include/hem/scene.h`, `src/heat/heat.h`, `src/thermo/thermo.h`, `src/pic/mcc.c`, `shaders/fdtd.wgsl`), and `tools/check_constants.py` fails CI on a citation or a changed value of an older adjustment.
+- **Terms:** CODATA
+- **Cite as:** CODATA 2022
+
 <a id="stefan-boltzmann"></a>
 
 ### Stefan–Boltzmann constant
@@ -400,6 +413,32 @@ Rules:
 - **Definition:** A community database of electron and ion scattering cross-sections and swarm data for low-temperature plasmas, each database kept by its contributors under its own terms of use, with a plain-text format of blocks (ELASTIC, EFFECTIVE, EXCITATION, IONIZATION, ATTACHMENT) of energy and cross-section pairs.
 - **Terms:** LXCat
 - **Cite as:** Pitchford et al. 2017
+
+<a id="phelps-argon"></a>
+
+### Argon cross-sections from analytic fits (Phelps)
+
+- **Standard:** no formal standard. A. V. Phelps, collision data compilation, JILA, University of Colorado (unpublished; formerly ftp://jila.colorado.edu/collision_data/): file `electronneutral/ELECTRON.TXT`, argon, "Analytic cross sections" (corrected 2002-04-27), the fits Qmel (elastic momentum transfer), Qex (total excitation, threshold 11.5 eV) and Qion (ionisation, threshold 15.8 eV); file `ionneutral/IONATOM.TXT`, "Argon ions elastic" (updated 2005-08-20), Qi = 21.6 / Erel^0.5 and Qb = 52 / Erel^0.08 / (1 + 0.08 / Erel) / (1 + Erel / 1000)^0.3 (10⁻²⁰ m², centre-of-mass energy in eV), revising A. V. Phelps, "The application of scattering cross sections to ion flux models in discharge sheaths", J. Appl. Phys. 76, 747–753 (1994), doi:10.1063/1.357820. Read from the web archive's copies of those files (2018 and 2010 captures).
+- **Edition:** files as corrected 2002 (electrons) and updated 2005 (ions)
+- **Status:** no formal standard; Phelps asks that unpublished material be cited as "A. V. Phelps, unpublished"; to be cross-checked against, or replaced by, the peer-reviewed A. V. Phelps and Z. Lj. Petrović, Plasma Sources Sci. Technol. 8, R21 (1999), doi:10.1088/0963-0252/8/3/201
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Analytic fits of the electron–argon elastic momentum-transfer, total excitation and ionisation cross-sections (the set Phelps used in two-term Boltzmann calculations whose ionisation coefficients are within 15 % of Kruithof's measurements from 30 to 300 Td) and of the Ar⁺–Ar isotropic and backward (charge-transfer) cross-sections; HEM tabulates them as its built-in argon set.
+- **Terms:** Phelps argon fits
+- **Cite as:** Phelps, unpublished (JILA compilation)
+
+<a id="argon-swarm"></a>
+
+### Electron swarm data in argon
+
+- **Standard:** no formal standard. Y. Nakamura and M. Kurachi, "Electron transport parameters in argon and its momentum transfer cross section", J. Phys. D 21, 718–723 (1988), doi:10.1088/0022-3727/21/5/008 (drift velocity at 300 K); J. Dutton, "A survey of electron swarm data", J. Phys. Chem. Ref. Data 4, 577–856 (1975), doi:10.1063/1.555525 (Tables 1.5 and 2.3); A. V. Phelps, unpublished tabulation `electronneutral/eletrans.txt` (two-term Boltzmann transport coefficients of the analytic argon set).
+- **Edition:** 1988 paper; 1975 survey
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured electron drift velocity in argon against the reduced field E/N (1 Td = 10⁻²¹ V m²), and the mean energy computed from the same analytic cross-sections, the references of HEM's argon swarm validation.
+- **Terms:** swarm data
+- **Cite as:** Nakamura and Kurachi 1988
 
 <a id="paschen"></a>
 
@@ -669,12 +708,12 @@ Rules:
 
 ### NIST reference data
 
-- **Standard:** NIST Standard Reference Data: REFPROP (SRD 23), Chemistry WebBook (SRD 69), NIST-JANAF Thermochemical Tables (4th ed., 1998), CODATA constants
-- **Edition:** REFPROP 10; WebBook online; JANAF 4th ed. (1998)
+- **Standard:** NIST Standard Reference Data (SRD). The databases HEM's data come from or are checked against: the *NIST Chemistry WebBook*, NIST Standard Reference Database Number 69, P. J. Linstrom (general editor) and W. G. Mallard (editor emeritus), doi:10.18434/T4D303, its "Thermophysical Properties of Fluid Systems" section (data computed from the reference equations of state, for water IAPWS-95); the *Fundamental Physical Constants* (CODATA 2022, see [CODATA 2022](#codata)). Planned, not yet used: REFPROP (SRD 23) and the NIST-JANAF Thermochemical Tables (4th ed., 1998, J. Phys. Chem. Ref. Data Monograph 9).
+- **Edition:** Chemistry WebBook: the site shows no release number; its pages read "Last update to data: 2025" and "Last update to the site: March, 2025" (read 2026-12-20)
 - **Status:** current
-- **Last checked:** 2026-12-10
+- **Last checked:** 2026-12-20
 - **Clause:** —
-- **Definition:** Evaluated reference values for fluid properties and thermochemistry that HEM's property and chemistry modules are checked against.
+- **Definition:** Evaluated reference values for fluid properties, thermochemistry and constants. Where HEM's numbers come from a NIST database, the citation names the database, its SRD number, the release or update date shown and the date it was read; the uses are listed in docs/conformance.md ("NIST reference data").
 - **Terms:** —
 - **Cite as:** NIST SRD
 
@@ -1840,6 +1879,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Practical rules for writing numbers with units: a space before the unit symbol, upright symbols, no plural symbols.
 - **Terms:** SP 811
 - **Cite as:** NIST SP 811 (2008)
+
+<a id="nist-sp-330"></a>
+
+### NIST edition of the SI Brochure
+
+- **Standard:** NIST Special Publication 330, *The International System of Units (SI)*, D. B. Newell and E. Tiesinga (eds.), doi:10.6028/NIST.SP.330-2019; the United States edition of the BIPM SI Brochure ([SI Brochure 9th ed.](#si-units)), with NIST SP 811 giving the rules for writing quantities with it
+- **Edition:** 2019 edition (supersedes the 2008 edition)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** Chapter 2 (the defining constants and the base units), Chapter 3 (prefixes), Chapter 5 (writing unit symbols and names)
+- **Definition:** The SI as revised in 2019: seven defining constants with exact values, the base and derived units built on them, the prefixes and the rules for unit symbols. HEM's units and the exact constants in its code follow it.
+- **Terms:** SP 330
+- **Cite as:** NIST SP 330 (2019)
 
 <a id="iso-690"></a>
 

@@ -188,11 +188,12 @@ enum {
     M_STRUCT_DEFORMED,
     M_STRUCT_MAG_AUTO,
     M_STRUCT_RANGE_AUTO,
-    M_ORTHO,     /* the 3D view: orthographic */
-    M_FRAME_SEL, /* ... frame the selection */
-    M_GRID3D,    /* ... the ground grid */
+    M_ORTHO,       /* the 3D view: orthographic */
+    M_FRAME_SEL,   /* ... frame the selection */
+    M_GRID3D,      /* ... the ground grid */
+    M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
-    M_RECENT0 = 100,
+    M_RECENT0 = 180,
     M_EXAMPLE0 = 200,
     M_ADD0 = 300,
     M_SPF0 = 400,
@@ -216,6 +217,9 @@ enum {
     M_TL_MARKER0 = 2000,   /* the timeline shows marker k (Go to marker) */
     M_LOOK0 = 2100         /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
 };
+/* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
+ * and the 3D view's items did nothing from the menus */
+_Static_assert(M_ACTIONS_END <= M_RECENT0, "menu actions overlap the Open recent range");
 
 enum {
     SUB_RECENT = 1,
@@ -719,9 +723,15 @@ static void menu_items(App *app, int menu, MList *l) {
         sep(l);
         add(l, MI_ACTION, M_QUIT, LABEL_QUIT, KEY_QUIT, 1, 0);
         break;
-    case MENU_EDIT:
-        add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
-        add(l, MI_ACTION, M_REDO, "Redo", KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
+    case MENU_EDIT: {
+        /* "Undo Add object plate": the step it takes, by name */
+        char undo_l[112], redo_l[112];
+        const char *ul = hem_history_undo_label(&app->hist),
+                   *rl = hem_history_redo_label(&app->hist);
+        snprintf(undo_l, sizeof undo_l, "Undo%s%s", ul ? " " : "", ul ? ul : "");
+        snprintf(redo_l, sizeof redo_l, "Redo%s%s", rl ? " " : "", rl ? rl : "");
+        add(l, MI_ACTION, M_UNDO, undo_l, MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
+        add(l, MI_ACTION, M_REDO, redo_l, KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
         add_selection_rows(app, l);
         sep(l);
@@ -731,6 +741,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
         add(l, MI_SUB, SUB_FIXES, "Fixes", "", scene && !locked && any_fix(app), 0);
         break;
+    }
     case MENU_INSERT: /* (the Scene panel's Insert button shows the same rows) */
         insert_items(app, l);
         break;

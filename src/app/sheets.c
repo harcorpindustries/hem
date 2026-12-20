@@ -886,6 +886,34 @@ static void settings_page(App *app, int tab) {
         settings_toggle(app, "Keep the recording when saving", &app->prefs.save_recording, 1);
         settings_note(app, "The timeline's frames and every probe, so a finished run replays "
                            "and scrubs without running again.");
+        {
+            /* the undo history's memory budget (MCP app_control history budget_bytes) */
+            static const char *const sizes[7] = {"16 MiB",  "64 MiB", "128 MiB", "256 MiB",
+                                                 "512 MiB", "1 GiB",  "4 GiB"};
+            static const long long mib[7] = {16, 64, 128, 256, 512, 1024, 4096};
+            int cur = 3;
+            for (int i = 0; i < 7; ++i) {
+                cur = mib[i] << 20 == app->prefs.history_bytes ? i : cur;
+            }
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Undo memory", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const float uw = nk_widget_width(ctx);
+            const int next = hem_ui_combo(ctx, sizes, 7, cur, (int)S(HEM_UI_ROW),
+                                          nk_vec2(uw, S(HEM_UI_LIST_ROW) * 7 + S(HEM_UI_S3)));
+            if (next != cur) {
+                app->prefs.history_bytes = mib[next] << 20;
+                hem_history_set_budget(&app->hist, (size_t)app->prefs.history_bytes);
+                hem_prefs_save(&app->prefs);
+            }
+            settings_note(app, "Undo keeps every step it can within this memory; past it the "
+                               "oldest steps can no longer be undone.");
+        }
+        settings_toggle(app, "Keep the undo history when saving", &app->prefs.save_history, 1);
+        settings_note(app, "The project then reopens with its undo steps. Off by default, so "
+                           "a project you share holds none of your past edits.");
         static const char *const prec[2] = {"Exact (lossless)", "Within an error bound"};
         const int bounded = app->prefs.rec_error_e > 0.0 || app->prefs.rec_error_h > 0.0;
         nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));

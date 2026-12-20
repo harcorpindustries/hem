@@ -81,6 +81,7 @@ an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the clien
 | `--http-max-conns N` | 256 | HTTP connections at once |
 | `--http-max-body BYTES` | 256 MiB | bytes of one HTTP request |
 | `--http-read-timeout-s S` | 60 | seconds before a stalled HTTP client is dropped |
+| `--max-history BYTES` | 256 MiB | bytes one scene's undo history may hold; past it the oldest steps are folded away |
 
 **Nothing is cut off.** Long answers come in pages with a cursor: `tools/list` (`nextCursor`),
 `world_field_read` (`next_cursor`: every value of a field, a page at a time; `max_values` asks
@@ -419,7 +420,7 @@ as it was.
   `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
   lists `regions`, `physics`, `couplings`, `outputs` and `frames`, found by `name` or `index`
   (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
-  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
+  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields, and its `collisions` with a gas) is changed with
   `scene_patch`.
 - `options_schema` describes every option set of the one option schema: scene items and
   settings, materials and their physical groups, the world model (`world`, `environment`,
@@ -439,6 +440,18 @@ as it was.
   object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
   nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
   ...; each domain adds its own). `op_call` records its undo step under the operator's label.
+- Undo history: every edit tool makes one step, `batch` one step for all its calls (labelled
+  `label`, else the first call's label and how many more: "Add line and 2 more"), and the
+  list tools a step named by what changed ("Add material copper"). `history` lists the steps
+  oldest first, each with its `label`, `id` and `parent` (the step it follows: the steps form
+  a tree, ready for branches later), `time` (seconds since 1970 UTC), `site` (`app` or
+  `mcp`), `ops` (the operators its calls ran) and `bytes`, and the history's `position`,
+  `undo_label`, `redo_label`, `bytes`, `budget_bytes` and `folded` (old steps folded away to
+  stay within the budget, `--max-history`). `undo` and `redo` answer the labels they took.
+  On the app's scene they are the app's own steps, the ones Edit > Undo names: an MCP edit of
+  the app's scene is a step of the app's history under its operator's label, and `undo`
+  undoes it there. `project_save` with `history` true keeps a scene's undo steps in the project
+  (off by default), and `project_open` takes them back when they lead to the saved scene.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -499,6 +512,10 @@ their input schemas come from `options_schema` too.
   that did not close left, and recovers or discards the copy the app offered at start (or
   the one at `path`). `app_control` takes the same as the actions `autosave` and
   `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- The app's undo history (app link only): `app_control` action `history` answers the steps
+  as `history` does, and sets Settings > Projects' `budget_bytes` (16 MiB to 4 GiB, 256 MiB by
+  default) and `save_with_project` (Save keeps the undo history; off by default); with `undo`
+  or `redo` it takes that many steps. The state reports `undo_label` and `redo_label`.
 - `project_recent` (app link) lists the app's recent projects and scenes as its welcome
   screen shows them: for a project its title, state, progress, whether its run and recording
   are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`
@@ -533,7 +550,9 @@ its GPU memory until `job_close`.
   quantum states of light.
 - `particles` reads the charged particles of a run job, while it runs or after: totals now
   and over time (count, injected, removed, kinetic and field energy, charge escaped through
-  the boundary), the charge each object collected and its current, an energy histogram in
+  the boundary), the collisions with a background gas (`collisions`: the gas, totals,
+  ionisations, heat given to the gas, energy spent on thresholds and counts per species and
+  process), the charge each object collected and its current, an energy histogram in
   eV, and a phase space (position along `phase_x` against `phase_p`: a momentum component
   gamma·v or the energy) as numbers and a density picture. `species`, `region_min` and
   `region_max` narrow the selection. The totals over time are recorded while the job runs,
@@ -680,7 +699,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   largest displacement, von Mises stress and yield ratio; waves: steps, time step, the fastest
   P and slowest S speed and the energy budget; statics: solves, conjugate-gradient iterations
   and residual and the energy bookkeeping; modes: each mode's frequency, participation factors,
-  effective masses and mass fractions), `struct_series` (a probe's velocity and displacement
+  effective masses and mass fractions, and `linear_solver`: `banded_cholesky` when `K + s M`
+  was factored once, `pcg` when its solves iterated, with `cg_iterations`), `struct_series` (a probe's velocity and displacement
   every step, a page at a time), `struct_slice` (displacement, velocity, a stress component,
   von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
   (the modes; `show` puts a mode's shape in the fields at once and sets the scene's

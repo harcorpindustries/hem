@@ -51,6 +51,7 @@ enum {
 };
 
 struct HemPic;
+struct HemPicCollisions;
 typedef struct HemGpuReduce HemGpuReduce; /* gpu_reduce.c */
 
 /* Charged particles on the GPU (pic_gpu.c). The particle arrays live on the GPU; beams and
@@ -72,9 +73,10 @@ typedef struct HemPicGpu {
     uint64_t hold_items;  /* edges in the held-voltage region (0: none) */
     uint64_t state_words; /* words in the state buffer */
     long removed, dropped, emitted;
-    long saturated;    /* current deposits clamped to the fixed-point range */
-    double escaped;    /* C */
-    double *collected; /* [scene objects] C */
+    long saturated;           /* current deposits clamped to the fixed-point range */
+    double escaped;           /* C */
+    double *collected;        /* [scene objects] C */
+    struct HemPicMccGpu *mcc; /* collisions with a gas (shaders/pic_mcc.wgsl), NULL without */
 } HemPicGpu;
 
 typedef struct HemFdtdGpu {
@@ -181,6 +183,9 @@ void hem_fdtd_gpu_pic_counts(const HemFdtdGpu *g, HemPicGpuStats *out);
  *  nearest node: out[node] for every node (NULL: only reset). Summed in float on the GPU. Waits
  *  for it. 0 or -1. */
 int hem_fdtd_gpu_pic_wall_heat(HemFdtdGpu *g, double *out, int reset);
+/** Totals of the collisions with the gas, as of the last batch (no GPU work). -1 without
+ *  particles. */
+int hem_fdtd_gpu_pic_collisions(const HemFdtdGpu *g, struct HemPicCollisions *out);
 /** Charge collected by scene object `object`, C. -1 without particles or no such object. */
 int hem_fdtd_gpu_pic_collected(const HemFdtdGpu *g, int object, double *charge);
 /** Copy up to `max` live particles: positions in m, momenta gamma v, species. -1 on error. */
