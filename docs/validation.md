@@ -92,6 +92,10 @@ tolerance comes from**. That source is the reference's own precision (for exampl
 significant digits of the IF97 tables), a stated discretisation error bound, or the matching
 ctest tolerance.
 
+Physical constants in the cases are the CODATA 2022 values ([CODATA 2022](standards.md#codata))
+from `include/hem/scene.h`; no case keeps its own copy of a measured constant, and
+`tools/check_constants.py` fails CI on a value or citation of an older adjustment.
+
 Every case runs at full precision: the cases build their own scenes, whose
 `solver.precision` is always `"full"`, and the preview precision
 ([scene-format.md](scene-format.md#solver)) is never used for validation.

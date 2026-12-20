@@ -1269,10 +1269,16 @@ static int struct_outputs(HemWorld *w, const char *probes_csv) {
         }
         const SmModes *md = rep.analysis == SM_MODAL ? sm_module_modes(st) : NULL;
         if (md) {
-            printf("  %d modes after %d subspace iterations (%s), %ld conjugate-gradient "
-                   "iterations\n",
-                   md->count, md->iterations, md->converged ? "converged" : "not converged",
-                   md->cg_iterations);
+            if (md->direct) {
+                printf("  %d modes after %d subspace iterations (%s), solves by a banded "
+                       "Cholesky factorisation\n",
+                       md->count, md->iterations, md->converged ? "converged" : "not converged");
+            } else {
+                printf("  %d modes after %d subspace iterations (%s), %ld conjugate-gradient "
+                       "iterations\n",
+                       md->count, md->iterations, md->converged ? "converged" : "not converged",
+                       md->cg_iterations);
+            }
         }
         for (int i = 0; md && i < md->count; ++i) {
             const double *em = md->effective_mass + 3 * i;
