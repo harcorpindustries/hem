@@ -179,8 +179,9 @@ try:
     check(act(named("Plate ")), "the sketch's row in the Design group")
     check(act(find(lambda n: n.get("role") == "button" and n.get("name") == "Edit sketch")),
           "Edit sketch")
-    st = call("app_control", {"action": "status"})[1].get("view", {})
-    check(st.get("mode") == "sketch", "the Sketch view is open (%s)" % st.get("mode"))
+    mode = until(lambda: call("app_control", {"action": "status"})[1].get("view", {}).get("mode"),
+                 lambda m: m == "sketch")
+    check(mode == "sketch", "the Sketch view is open (%s)" % mode)
     check(named("Sketch") is not None and
           "4 degrees of freedom" in until(view_text, lambda t: "4 degrees" in t),
           "the view says the sketch has 4 degrees of freedom (%s)" % view_text())
@@ -194,7 +195,8 @@ try:
 
     # a third length, then a wrong value in its field: a conflict, named
     pick_and_constrain("L3", "Length")
-    check(status() == "over_redundant", "the same length again is redundant")
+    check(until(status, lambda v: v == "over_redundant") == "over_redundant",
+          "the same length again is redundant")
     check(act(named("D3 ")), "pick D3 in the constraints list")
     field = find(lambda n: n.get("role") == "text" and n.get("name") == "Value")
     check(act(field, "set_value", "25 mm"), "D3's value set to 25 mm in its field")
