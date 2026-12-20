@@ -69,9 +69,11 @@ App Nap and Windows stays out of idle sleep, so a long run in a terminal left al
 speed ([architecture](docs/architecture.md)).
 
 `hem-cli world` runs a scene's multiphysics world and takes each module's options on the
-command line: `--heat`, `--acoustics`, `--fluid` and `--struct KEY=VALUE`, checked against the
-module's options, with `--st-device` and `--st-probes FILE.csv` for structures (a report of each
-module is printed after the run; `hem-cli --help` lists every flag).
+command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian KEY=VALUE`,
+checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
+structures and `--lg-device` and `--lg-csv FILE.csv` for particles (a report of each module is
+printed after the run, with the drag of droplets on their carrier; `hem-cli --help` lists every
+flag).
 
 ## C API
 

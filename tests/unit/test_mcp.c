@@ -460,6 +460,30 @@ static void test_runs(McpServer *srv, Cap *c) {
               cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), 0)) == 6);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "points")) == 14);
     CHECK(fabs(num(d, "frequency_hz") - 12e9) < 1.0);
+    /* the points come from one batch: a list of directions gives the grid's values */
+    double grid[2][6];
+    for (int q = 0; q < 2; ++q) {
+        const cJSON *row =
+            cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), q == 0 ? 3 : 8);
+        for (int k = 0; k < 6; ++k) {
+            grid[q][k] = cJSON_GetArrayItem(row, k)->valuedouble;
+        }
+    }
+    CHECK(grid[0][0] == 90.0 && grid[0][1] == 0.0 && grid[1][0] == 30.0 && grid[1][1] == 90.0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "far_field", "{\"frequency\":12e9,\"directions\":[[90,0],[30,90]]}", 1, &d);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "points")) == 2);
+    for (int q = 0; q < 2; ++q) {
+        const cJSON *row = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), q);
+        for (int k = 0; k < 6; ++k) {
+            CHECK(fabs(cJSON_GetArrayItem(row, k)->valuedouble - grid[q][k]) <=
+                  1e-9 * fmax(fabs(grid[q][k]), 1e-30));
+        }
+    }
+    cJSON_Delete(r);
+    r = tool(srv, c, "far_field", "{\"frequency\":12e9,\"directions\":[[90,0],[\"x\",1]]}", 0,
+             NULL);
+    CHECK(contains(r, "directions must be"));
     cJSON_Delete(r);
     /* the sphere (material diel) in the material map, and field values in a box */
     r = tool(srv, c, "material_slice", "{\"axis\":\"z\",\"position\":0,\"image\":false}", 1, &d);

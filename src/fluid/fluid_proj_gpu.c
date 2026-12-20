@@ -92,6 +92,8 @@ enum {
     H_HASGRAV,
     H_HASGSRC,
     H_HASWALLT,
+    H_FEXT,    /* 3 n: coupled force density (lattice), when a coupling feeds it */
+    H_HASFEXT, /* 1 then */
     H_WORDS = 64
 };
 
@@ -247,7 +249,8 @@ static int layout(FlProjGpu *g) {
     h[H_FLINK] = (uint32_t)(c += (uint64_t)m->nwall);
     h[H_FDEF] = (uint32_t)(c += 3u * nfl);
     h[H_PROBE] = (uint32_t)(c += 2u * (uint64_t)m->nforce);
-    c += 16u * (uint64_t)m->nprobe;
+    h[H_FEXT] = (uint32_t)(c += 16u * (uint64_t)m->nprobe);
+    c += m->fext ? 3u * n : 0u;
     g->c_words = c;
     h[H_NWALL] = (uint32_t)m->nwall;
     h[H_NFORCE] = (uint32_t)m->nforce;
@@ -261,6 +264,7 @@ static int layout(FlProjGpu *g) {
     h[H_HASGRAV] = m->grav != NULL;
     h[H_HASGSRC] = m->gsrc != NULL;
     h[H_HASWALLT] = m->wall_theta != NULL;
+    h[H_HASFEXT] = m->fext != NULL;
     return g->a_words >= (1ull << 32) || g->c_words >= (1ull << 32) ? -1 : 0;
 }
 
@@ -322,6 +326,9 @@ static int fill_model(FlProjGpu *g) {
     }
     for (size_t i = 0; m->grav && i < 3 * n; ++i) {
         w[h[H_GRAV] + i] = f2u((float)m->grav[i]);
+    }
+    for (size_t i = 0; m->fext && i < 3 * n; ++i) {
+        w[h[H_FEXT] + i] = f2u((float)m->fext[i]);
     }
     for (size_t i = 0; m->gsrc && i < (size_t)m->nd * n; ++i) {
         w[h[H_GSRC] + i] = f2u((float)m->gsrc[i]);
@@ -521,6 +528,9 @@ int fl_proj_gpu_upload_fields(FlProjGpu *g) {
     }
     if (rc == 0 && m->wall_theta) {
         rc = up_floats(g, g->model, g->hdr[H_WALLT], m->wall_theta, m->ncell);
+    }
+    if (rc == 0 && m->fext) {
+        rc = up_floats(g, g->model, g->hdr[H_FEXT], m->fext, 3u * m->ncell);
     }
     return rc;
 }

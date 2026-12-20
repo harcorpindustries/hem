@@ -151,8 +151,9 @@ static int build_pml(const HemScene *scene, HemFdtdSetup *o) {
 }
 
 uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
+    const uint64_t mat_words = hem_mat_pack_words(hem_fdtd_mat_pack(s), s->n);
     uint64_t b = 6ull * s->n * sizeof(float);     /* fields */
-    b += 2ull * s->n * sizeof(uint32_t);          /* materials */
+    b += 2ull * mat_words * sizeof(uint32_t);     /* materials, packed (mat_pack.c) */
     b += (uint64_t)s->n_coef * 4 * sizeof(float); /* coefficients */
     b += (uint64_t)s->steps * s->nsrc * sizeof(float);
     b += (uint64_t)s->steps * s->nprobe * sizeof(float);
