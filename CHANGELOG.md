@@ -106,6 +106,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- The playback bar, as the layout canvas has it: the scrubber's thumb is 18 px (was 12), the
+  bar spans the field view's whole width, and the colour bar sits on its own solid chip above
+  the bar at the right (in 3D with the volume's title on it), the same at every width. The
+  slice is fitted above the chip. `gui.timeline_button_*` check every frame that the bar spans
+  the view and the chip is above it; `gui.smoke_timeline_row*` close-ups take the chip in.
 - The view tabs moved to the top left of the view, in every view; the top-right corner stays
   free (in 3D for the gizmo). The field header sits right of them, the results views' titles
   too.

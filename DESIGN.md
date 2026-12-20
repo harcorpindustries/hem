@@ -2429,14 +2429,16 @@ recording (a drag of the Slice slider starts it once, when it is let go). Lookin
 with the recording when the view returns to its plane.
 
 - **Bar:** one 40 px row of glass (a panel over the viewport, no shadow) along the bottom of
-  the field view, everything vertically centred on it; the colour bar beside it is centred on
-  the same row. The row and the colour bar share this bottom band and nothing else is drawn in
-  it: in 3D the volume's colour bar (when a volume is shown) sits in the band like the slice's,
-  its title over it; with no colour bar the row takes the band's width. The 3D view draws no
+  the field view, across its whole width inside the insets, everything vertically centred on
+  it. The colour bar is on its own chip above the row at the right: a solid well
+  (`HEM_COL_WELL`, radius `HEM_UI_R_CHIP`, 8 px inside), since data is never drawn on glass,
+  holding the bar with its tick labels under it; in 3D the volume's colour bar (when a volume
+  is shown) is on the same chip with its title over it. Nothing else is drawn in this band,
+  and the slice is fitted above the chip, so nothing covers it at zoom 1. The 3D view draws no
   navigation hint line (the user's decision, so the view keeps that space): the gestures are
   in Help > Keyboard shortcuts and the command palette, under Navigate (orbit, pan, zoom,
   select, fit), so keyboard and screen-reader users still find them
-  ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). In a narrow viewport it moves above the colour bar and spans the width.
+  ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). The order is the same at every width.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
   one another (`--draw-check-here`). It shows once two frames exist. Left to right:
   previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
@@ -2487,12 +2489,15 @@ with the recording when the view returns to its plane.
   `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers`.
   `unit.timeline_marks` tests the points, the markers and playback round a loop;
   `gui.smoke_timeline_row_marks` takes a close-up of the row with a loop and three markers.
-- **The full playback bar (to come):** the layout canvas's bar also has an 18 px knob, the bar
-  across the view's whole bottom edge with the side panels ending above it, and the colour bar
-  on its own chip above the bar. These are a follow-up.
+- **Still to come:** in the layout canvas the bar runs across the window's whole bottom edge,
+  with the side panels ending above it; here it spans the view's width between the panels.
+  That changes the window's layout (and so when the panels give up room), and is left for its
+  own change.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
-  the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
-  slider for screen readers. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
+  the off-track fill (3.79:1), an 18 px white thumb (the layout canvas's knob); the loop's ticks
+  stay 12 px high and the markers sit just above them; click or drag anywhere on it; a named
+  slider for screen readers. `gui.timeline_button_*` also check every frame that the bar spans
+  the view and the colour bar's chip lies above it inside the view. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
   screenshots of the row (`--timeline-shot`).
 - **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
   marker at the replayed step next to the warn line at the live step. Play runs at the chosen

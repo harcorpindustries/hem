@@ -3132,13 +3132,32 @@ static float view_band_bottom(App *app) {
     return v.y + v.h - S(HEM_UI_INSET_Y);
 }
 
-/* the colour bar's top, centred on the timeline's 40 px row beside it; stacked under the
- * timeline (narrow), its labels' bottom on the band's bottom */
-static float view_colour_bar_y(App *app, float cbh) {
+/* The colour bar's chip (DESIGN.md, "Timeline"): a solid well (data never on glass) at the
+ * view's right, above the playback bar's row, holding the bar with its tick labels under it
+ * and, with `title` (the 3D volume's), a title over it. *cbx, *cby: where the bar goes. */
+static struct nk_rect view_colour_chip(App *app, const char *title, float *cbx, float *cby) {
     const struct nk_user_font *f = app->w->nk->style.font;
-    const float block = cbh + S(HEM_UI_S1) + f->height;
-    const float bb = view_band_bottom(app);
-    return app->w->narrow_bottom ? bb - block : bb - 0.5f * S(HEM_UI_S10) - 0.5f * block;
+    const HemRect v = app->w->r_view;
+    const float cbw = S(HEM_UI_COLOUR_BAR_W), cbh = S(HEM_UI_COLOUR_BAR_H);
+    const float pad = S(HEM_UI_COLOUR_CHIP_PAD);
+    const float tw = title ? text_width(f, title) : 0.0f;
+    const float head = title ? f->height + S(HEM_UI_S1) : 0.0f;
+    const float w = fmaxf(cbw, tw) + 2 * pad;
+    const float h = head + cbh + S(HEM_UI_COLOUR_BAR_GAP) + f->height + 2 * pad;
+    const float bottom = view_band_bottom(app) - S(HEM_UI_TIMELINE_H + HEM_UI_GAP);
+    const struct nk_rect r = nk_rect(v.x + v.w - S(HEM_UI_INSET) - w, bottom - h, w, h);
+    if (cbx) {
+        *cbx = r.x + r.w - pad - cbw;
+    }
+    if (cby) {
+        *cby = r.y + pad + head;
+    }
+    return r;
+}
+
+static void view_colour_chip_fill(App *app, struct nk_command_buffer *cv, struct nk_rect r) {
+    nk_fill_rect(cv, r, S(HEM_UI_R_CHIP), hem_nk(HEM_COL_WELL, 255));
+    app->w->r_colour_chip = (HemRect){r.x, r.y, r.w, r.h};
 }
 
 static void viewport_overlay(App *app) {
@@ -3395,19 +3414,14 @@ static void viewport_overlay(App *app) {
                              HEM_COL_ACCENT, 255);
             }
 
-            /* colour bar bottom right: the bar and its labels centred on the timeline's row
-             * beside it (40 px above the bottom inset); with the timeline above it (narrow),
-             * its labels' bottom on the inset */
+            /* the colour bar bottom right, on its own chip above the playback bar's row */
             const float cbw = S(HEM_UI_COLOUR_BAR_W), cbh = S(HEM_UI_COLOUR_BAR_H);
-            const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
-            const float cby = view_colour_bar_y(app, cbh);
+            float cbx, cby;
+            const struct nk_rect chip = view_colour_chip(app, NULL, &cbx, &cby);
+            view_colour_chip_fill(app, cv, chip);
             colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->w->slice->display_range);
-            /* the particles' energy (or species) legend above it (narrow: above the timeline,
-             * which then sits over the colour bar) */
-            hem_particles_draw_legend(app, cv, f,
-                                      app->w->narrow_bottom
-                                          ? cby - S(HEM_UI_TIMELINE_H + 2 * HEM_UI_GAP)
-                                          : cby - S(2 * HEM_UI_GAP));
+            /* the particles' energy (or species) legend above the chip */
+            hem_particles_draw_legend(app, cv, f, chip.y - S(HEM_UI_GAP));
         } else {
             overlay_text(cv, f, v.x + S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), "No scene loaded",
                          HEM_COL_TITLE, 255);
@@ -3485,6 +3499,21 @@ static void view3d_words(App *app, struct nk_rect area) {
     hem_a11y_ui_image(app->w->nk, area, "3D view", d);
 }
 
+/* The 3D volume colour bar's title: what the volume shows. */
+static void volume_title(const App *app, char *title, size_t n) {
+    const HemVolumeSettings *vs = &app->prefs.volume;
+    const char *comp = k_comp_items[app->w->view.component & 7];
+    const int db1 = (int)lroundf(fminf(vs->iso_db, 999.0f));
+    const int db2 = (int)lroundf(fminf(vs->iso2_db, 999.0f));
+    if (vs->mode == HEM_VOLUME_CLOUD) {
+        snprintf(title, n, "Volume  \xc2\xb7  %s", comp);
+    } else if (vs->two_levels) {
+        snprintf(title, n, "%s  \xc2\xb7  \xe2\x88\x92%d / \xe2\x88\x92%d dB", comp, db1, db2);
+    } else {
+        snprintf(title, n, "%s  \xc2\xb7  isosurface \xe2\x88\x92%d dB", comp, db1);
+    }
+}
+
 /* The timeline bar's top when it is shown in this view (timeline_bar places it), else the
  * bottom of the view's band: what the corner label and the navigation column stay above. */
 static float view_timeline_top(App *app) {
@@ -3492,13 +3521,7 @@ static float view_timeline_top(App *app) {
     if (app->tl.count < 2 || !app->sim.has_setup) {
         return bottom;
     }
-    const struct nk_user_font *f = app->w->nk->style.font;
-    const float h = S(HEM_UI_S10);
-    if (view_legend_on(app) && app->w->narrow_bottom) {
-        return bottom - (S(HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) + f->height) -
-               S(HEM_UI_GAP) - h;
-    }
-    return bottom - h;
+    return bottom - S(HEM_UI_TIMELINE_H);
 }
 
 /* A disc of radius r at (x, y), or only its rim `rim` wide, with a dark halo round it so it
@@ -3856,9 +3879,9 @@ static void view3d_overlay(App *app) {
     /* the column stays above the timeline and the volume's colour bar with its title */
     float limit = view_timeline_top(app);
     if (app->prefs.volume.mode != HEM_VOLUME_OFF && app->volume.valid) {
-        const struct nk_user_font *f = ctx->style.font;
-        limit =
-            fminf(limit, view_colour_bar_y(app, S(HEM_UI_COLOUR_BAR_H)) - S(HEM_UI_S1) - f->height);
+        char title[96];
+        volume_title(app, title, sizeof title);
+        limit = fminf(limit, view_colour_chip(app, title, NULL, NULL).y);
     }
     nav_column(app, g, limit - S(HEM_UI_GAP));
     view3d_corner_label(app);
@@ -3869,33 +3892,16 @@ static void view3d_overlay(App *app) {
             struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
             const struct nk_user_font *f = ctx->style.font;
             const float cbw = S(HEM_UI_COLOUR_BAR_W), cbh = S(HEM_UI_COLOUR_BAR_H);
-            const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
-            const float cby = view_colour_bar_y(app, cbh); /* in the timeline's band */
-            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->volume.display_range);
             char title[96];
-            const HemVolumeSettings *vs = &app->prefs.volume;
-            const char *comp = k_comp_items[app->w->view.component & 7];
-            const int db1 = (int)lroundf(fminf(vs->iso_db, 999.0f));
-            const int db2 = (int)lroundf(fminf(vs->iso2_db, 999.0f));
-            if (vs->mode == HEM_VOLUME_CLOUD) {
-                snprintf(title, sizeof title, "Volume  \xc2\xb7  %s", comp);
-            } else if (vs->two_levels) {
-                snprintf(title, sizeof title, "%s  \xc2\xb7  \xe2\x88\x92%d / \xe2\x88\x92%d dB",
-                         comp, db1, db2);
-            } else {
-                snprintf(title, sizeof title, "%s  \xc2\xb7  isosurface \xe2\x88\x92%d dB", comp,
-                         db1);
-            }
-            /* over the colour bar, right-aligned to it, where the timeline sits beside it;
-             * left of its labels where the timeline sits above it (narrow), if it fits */
+            volume_title(app, title, sizeof title);
+            float cbx, cby;
+            const struct nk_rect chip = view_colour_chip(app, title, &cbx, &cby);
+            view_colour_chip_fill(app, cv, chip);
+            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->volume.display_range);
+            /* the title over the colour bar, right-aligned to it, on the same chip */
             const float tw = text_width(f, title);
-            if (!app->w->narrow_bottom) {
-                overlay_text(cv, f, cbx + cbw - tw, cby - S(HEM_UI_S1) - f->height, title,
-                             HEM_COL_TEXT_DIM, 255);
-            } else if (cbx - S(2 * HEM_UI_GAP) - tw >= v.x + S(HEM_UI_INSET)) {
-                overlay_text(cv, f, cbx - S(2 * HEM_UI_GAP) - tw, cby + cbh + S(HEM_UI_S1), title,
-                             HEM_COL_TEXT_DIM, 255);
-            }
+            overlay_text(cv, f, cbx + cbw - tw, cby - S(HEM_UI_S1) - f->height, title,
+                         HEM_COL_TEXT_DIM, 255);
         }
         nk_end(ctx);
     }
@@ -4215,20 +4221,11 @@ static void timeline_bar(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemRect v = app->w->r_view;
     const float h = S(HEM_UI_S10);
-    /* In the view's bottom band (view_band_bottom), beside the colour bar (180 px bar + inset
-     * + gap), or above it when the viewport is narrow (app->w->narrow_bottom); the whole band
-     * when there is no colour bar. compute_layout keeps the slice clear of this band. */
+    /* the view's bottom band, its whole width (view_band_bottom); the colour bar sits on its
+     * own chip above it. compute_layout keeps the slice clear of both. */
     const struct nk_user_font *f = ctx->style.font;
     const float bottom = view_band_bottom(app);
-    const float colour_bar_h = S(HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) + f->height;
-    float right = S(HEM_UI_INSET), y = bottom - h;
-    if (!view_legend_on(app)) {
-        /* the whole band */
-    } else if (app->w->narrow_bottom) {
-        y = bottom - colour_bar_h - S(HEM_UI_GAP) - h;
-    } else {
-        right = S(HEM_UI_INSET + HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP);
-    }
+    const float right = S(HEM_UI_INSET), y = bottom - h;
     const struct nk_rect r = nk_rect(v.x + S(HEM_UI_INSET), y, v.w - S(HEM_UI_INSET) - right, h);
     if (r.w < S(HEM_UI_TIMELINE_ROW_MIN_W)) {
         return;
@@ -4534,9 +4531,10 @@ static void notice_toast(App *app) {
     }
     const float h = f->height + S(HEM_UI_S4);
     /* above the bottom band (timeline and colour bar) */
-    const float band = app->w->narrow_bottom ? S(HEM_UI_TIMELINE_H + HEM_UI_GAP + HEM_UI_S3) +
-                                                   f->height + S(HEM_UI_S2)
-                                             : S(HEM_UI_TIMELINE_H + HEM_UI_GAP);
+    const float band =
+        view_legend_on(app)
+            ? view_band_bottom(app) - view_colour_chip(app, NULL, NULL, NULL).y + S(HEM_UI_GAP)
+            : S(HEM_UI_TIMELINE_H + HEM_UI_GAP);
     const struct nk_rect r =
         nk_rect(v.x + (v.w - w) * 0.5f, view_band_bottom(app) - band - h, w, h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
@@ -4741,9 +4739,10 @@ static void build_main(App *app, int kind) {
  * dialog, a sheet or a menu is up the panels are drawn but see no input; dialogs and sheets
  * are shown by the main window only. */
 static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
-    app->w->r_timeline = (HemRect){0, 0, 0, 0};  /* set again if the timeline is drawn */
-    app->w->r_focus_btn = (HemRect){0, 0, 0, 0}; /* with its focus button */
-    app->w->r_toolbar = (HemRect){0, 0, 0, 0};   /* and the 3D view's column and gizmo */
+    app->w->r_timeline = (HemRect){0, 0, 0, 0};    /* set again if the timeline is drawn */
+    app->w->r_focus_btn = (HemRect){0, 0, 0, 0};   /* with its focus button */
+    app->w->r_colour_chip = (HemRect){0, 0, 0, 0}; /* and the colour bar's chip */
+    app->w->r_toolbar = (HemRect){0, 0, 0, 0};     /* and the 3D view's column and gizmo */
     app->w->r_gizmo = (HemRect){0, 0, 0, 0};
     if (!app->confirm_open && !app->sheet && !app->w->menu_open) {
         app->w->modal_focus.focus = 0; /* the next sheet or dialog starts without the ring */

@@ -37,7 +37,8 @@ typedef struct HemRgba {
 
 /* the timeline's scrubber (logical px; DESIGN.md, "Timeline") */
 #define HEM_UI_SCRUB_TRACK  4.0f  /* the track */
-#define HEM_UI_SCRUB_THUMB  12.0f /* the round thumb, across */
+#define HEM_UI_SCRUB_THUMB  18.0f /* the round thumb, across */
+#define HEM_UI_SCRUB_TICK_H 12.0f /* the loop's ticks, high; markers sit just above them */
 #define HEM_UI_SCRUB_LOOP   8.0f  /* the track inside the loop: twice as thick */
 #define HEM_UI_SCRUB_TICK   2.0f  /* the loop's in and out ticks, wide (the thumb's height) */
 #define HEM_UI_SCRUB_MARKER 8.0f  /* a marker's diamond, across, above the track */
@@ -46,11 +47,9 @@ typedef struct HemRgba {
  * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as
  * normal vision (unit.colormap_cvd). The species set is the Okabe-Ito palette (Okabe and Ito
  * 2008, "Color Universal Design"). Traces are also used as text: >= 4.5:1 on the panel. */
-#define HEM_TRACE_COUNT 6
-#define HEM_TRACE_COLORS                                                                           \
-    { 0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF }
-#define HEM_SPECIES_COLORS                                                                         \
-    { 0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00 }
+#define HEM_TRACE_COUNT    6
+#define HEM_TRACE_COLORS   {0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF}
+#define HEM_SPECIES_COLORS {0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00}
 
 /* the welcome screen's background (DESIGN.md, "Start screen"; src/app/welcome_bg.c): soft
  * light drifting under the page's glass, never seen except through it. Decoration, not data

@@ -164,10 +164,10 @@
 #define HEM_UI_SPLIT_LEFT_DEF     0.48f   /* the left column's split (fraction of its height) */
 #define HEM_UI_SPLIT_RIGHT_DEF    0.60f   /* the right column's split */
 #define HEM_UI_VIEW_NARROW_W      760.0f /* a view narrower than this puts its header under the tabs */
-#define HEM_UI_TIMELINE_MIN_W     320.0f /* the timeline beside the colour bar, at least */
 #define HEM_UI_COLOUR_BAR_W       180.0f /* the colour bar */
 #define HEM_UI_COLOUR_BAR_H       HEM_UI_S2
 #define HEM_UI_COLOUR_BAR_GAP     HEM_UI_S1 /* the colour bar to its tick labels */
+#define HEM_UI_COLOUR_CHIP_PAD    HEM_UI_S2 /* the colour bar's chip, round its contents */
 #define HEM_UI_SLICE_MARGIN       48.0f /* the slice to the view's sides: ticks and their labels */
 #define HEM_UI_VIEW_TABS_H        28.0f /* the view tabs */
 #define HEM_UI_HEADER_GAP         6.0f  /* the two header lines of the view */
@@ -351,16 +351,14 @@
 #define HEM_A3D_GRID_MAJOR 0.34f /* every tenth line */
 #define HEM_A3D_GRID_AXIS  0.85f /* the X and Y axes on it */
 /* the 3D view's object colours, in order */
-#define HEM_OBJECT_COLORS                                                                          \
-    { 0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A }
+#define HEM_OBJECT_COLORS {0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A}
 /* viridis (van der Walt and Smith 2015) at nine stops: the flow view's speed */
 #define HEM_VIRIDIS_STOPS                                                                          \
-    { 0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C, 0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725 }
+    {0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C, 0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725}
 #define HEM_COL_VIRIDIS_LO  0x440154 /* its ends and middle: the Appearance preview's gradient */
 #define HEM_COL_VIRIDIS_MID 0x21918C
 #define HEM_COL_VIRIDIS_HI  0xFDE725
 /* the particles' energy ramp, low to high */
-#define HEM_ENERGY_RAMP                                                                            \
-    { 0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0 }
+#define HEM_ENERGY_RAMP {0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0}
 
 #endif
