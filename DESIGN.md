@@ -1352,21 +1352,18 @@ document; a capability that is off leaves no view tab, scene-tree group, menu it
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
 this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
 too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
-with one operator), and rule A.4's
+with one operator), rule A.4's
 **Capabilities page** (File > Project capabilities…: a page over the working area like the
 welcome page, titled with the project's name and "· Capabilities", with Back to design (Esc); a line on what
 off means; Apply a template; the suggestions, each one sentence with **Turn on X** (primary)
 and **Not now**; then Design, Simulation and Further, each capability a switch named by it
-with its one line and "Used by this project." where the contents use it), and rule A.6's
-**File > New project…**: a sheet titled "What are you making?" with one choice per kind of
-project (Empty scene, then each template, its capabilities named under its title), Create
+with its one line and "Used by this project." where the contents use it), rule A.6's
+**File > New project…** (a sheet titled "What are you making?" with one choice per kind of
+project: Empty scene, then each template, its capabilities named under its title; Create
 (primary) and Cancel; Create asks to save the open scene first, as New scene does, and opens an
-empty project with exactly the template's capabilities. Describing the project in words to a
-linked agent, and Ask the agent, come next. These rules set
-with its one line and "Used by this project." where the contents use it). Ask the agent and
-File > New project's "What are you making?" come next. These rules set
-with one operator). Also built: rule B's corner label for the slice (its header and hint line no longer sit at the
-view's top; `gui.view_clear`). These rules set
+empty project with exactly the template's capabilities), and rule B's corner label for the
+slice (its header and hint line no longer sit at the view's top; `gui.view_clear`).
+Describing the project in words to a linked agent, and Ask the agent, come next. These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
