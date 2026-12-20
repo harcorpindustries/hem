@@ -602,7 +602,7 @@ Rules:
 
 ### Expression of uncertainty in measurement (GUM)
 
-- **Standard:** JCGM 100:2008, *Evaluation of measurement data — Guide to the expression of uncertainty in measurement* (GUM 1995 with minor corrections), Joint Committee for Guides in Metrology, published by the BIPM, doi:10.59161/JCGM100-2008E
+- **Standard:** JCGM 100:2008, *Evaluation of measurement data: Guide to the expression of uncertainty in measurement* (GUM 1995 with minor corrections), Joint Committee for Guides in Metrology, published by the BIPM, doi:10.59161/JCGM100-2008E
 - **Edition:** JCGM 100:2008 (September 2008)
 - **Status:** current (the BIPM's publications page, read 2026-12-20, lists no replacement; it lists JCGM GUM-1:2023, the introduction to the GUM series, and JCGM 100:2008/Amd.1:2026, *Nonlinearity in measurement models*, which HEM has not yet reviewed)
 - **Last checked:** 2026-12-20
