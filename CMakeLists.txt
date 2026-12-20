@@ -195,6 +195,7 @@ set(HEM_CORE_SOURCES
   src/doc/history.c
   src/doc/tools.c
   src/doc/ops.c
+  src/cad/snap.c
   src/cad/predicates.c
   src/cad/sdf.c
   src/cad/nurbs.c

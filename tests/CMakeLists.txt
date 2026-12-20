@@ -225,6 +225,8 @@ add_test(NAME unit.cad_expr COMMAND test_cad_expr)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+hem_test_exe(test_cad_snap unit/test_cad_snap.c)
+add_test(NAME unit.cad_snap COMMAND test_cad_snap)
 hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
 add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
 hem_test_exe(test_cad_sdf unit/test_cad_sdf.c)
@@ -523,7 +525,7 @@ if(APPLE)
   set_tests_properties(unit.menubar PROPERTIES LABELS "unit" TIMEOUT 120)
 endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
-                     unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
+                     unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves
