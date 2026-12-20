@@ -286,6 +286,16 @@ That gives three things at once:
 The `.hem` project keeps the history in a chunk of its own (optional, off by default for
 sharing), so a project reopens with its undo steps and named versions.
 
+Built (C0.2): `HemDocHistory` in `src/doc/history.c` with the step record above (id, parent,
+label, time, site, calls, patches) kept as compact JSON text so the bytes counted are the bytes
+held; the byte budget with folding into the base snapshot (`unit.history`: never over budget,
+undo after folding restores exactly); the app's history on it, with labels from the operator
+or from what changed and Edit > Undo naming the step; MCP edits of the app's scene recorded in
+the app's history; the budget as a preference (Settings > Projects, `app_control` `history`,
+hem-mcp `--max-history`); the `.hem` chunk `history.json` (Save's `history`, off by default),
+taken on opening only when its steps lead exactly to the saved scene. Branches, named versions
+and merging come with Phase C14; nothing here sends anything over a network.
+
 ### The dependency graph (C0.4)
 
 `src/doc/graph.c` is one directed graph over document items, built from the document:

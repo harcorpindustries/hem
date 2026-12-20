@@ -469,6 +469,7 @@ if(Python3_FOUND)
   set_tests_properties(unit.cli_particles PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
+target_link_libraries(test_history PRIVATE hem_cjson)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 # the app's log buffer: lines from several threads while the UI reads and clears
 hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)

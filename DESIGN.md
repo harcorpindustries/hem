@@ -2401,9 +2401,24 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
 
 ### Undo, redo and unsaved changes
 
-`src/app/history.c` keeps up to 100 scene states as JSON text. An edit becomes a step once
-the pointer and the text fields are let go in every window, so dragging a value is one step
-wherever it is dragged.
+`src/app/history.c` keeps the undo steps in the document history that hem-mcp keeps too
+(`src/doc/history.c`, docs/suite/cad.md "History"): each step is the change as a pair of
+merge patches with a label, not a copy of the scene. An edit becomes a step once the pointer
+and the text fields are let go in every window, so dragging a value is one step wherever it
+is dragged.
+
+- **Named steps.** Edit > Undo and Redo name the step they take: "Undo Set world end time",
+  "Redo Add object plate". An edit made in the panels is named from what changed (one value:
+  "Set plate material"; one item added, removed or renamed: "Add object plate", "Rename plate
+  to lid"; more: "Edit world"); an agent's edit by the operator that made it ("Add line",
+  "Add line and 2 more" for a batch).
+- **Memory, not a count.** The history holds as many steps as fit in Settings > Projects >
+  Undo memory (16 MiB to 4 GiB, 256 MiB by default); past it the oldest steps are folded
+  into the history's starting point and can no longer be undone. A one-value step costs a
+  few hundred bytes, so the budget holds far more than the 100 states the app kept before.
+- **Kept in the project, when asked.** Settings > Projects > Keep the undo history when saving
+  (off by default, so a shared project holds no past edits) saves the steps in the project; it
+  then reopens with them.
 
 Undo covers every change to the scene, whatever made it: the panels and inspectors of any
 window, the menus, context menus and command palette, the world settings (each a document
