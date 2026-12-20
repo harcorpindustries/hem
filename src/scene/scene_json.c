@@ -1005,6 +1005,134 @@ static int parse_particle_sources(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
+/* An LXCat file named by a scene: resolved against the scene's folder; a document's file must
+ * lie in that folder (or below it), as its mesh files must (mesh_gate.h), unless the person
+ * opening it allowed more. */
+static int lxcat_path(Ctx *c, const char *file, char *out, size_t size, const char *who) {
+    char path[4096];
+    if (c->gate) {
+        const HemMeshPlace at = hem_mesh_place(c->base, file, path, sizeof path);
+        if (at == HEM_MESH_PLACE_MISSING) {
+            return fail(c, "collisions of '%s': cannot open the LXCat file '%s'", who, file);
+        }
+        if (at == HEM_MESH_PLACE_NOT_FILE) {
+            return fail(c, "collisions of '%s': '%s' is not a regular file", who, file);
+        }
+        if (at == HEM_MESH_PLACE_OUTSIDE && c->gate->policy != HEM_MESH_ALLOW) {
+            return fail(c,
+                        "collisions of '%s': the LXCat file '%s' lies outside the scene's "
+                        "folder",
+                        who, file);
+        }
+    } else {
+        snprintf(path, sizeof path, "%s%s", hem_path_is_absolute(file) ? "" : c->base, file);
+    }
+    if (strlen(path) >= size) {
+        return fail(c, "collisions of '%s': the LXCat path is too long", who);
+    }
+    snprintf(out, size, "%s", path);
+    return 0;
+}
+
+static int parse_collision_set(Ctx *c, const cJSON *it, HemScene *s, int index) {
+    char where[96];
+    snprintf(where, sizeof where, "collisions.sets[%d]", index);
+    if (!cJSON_IsObject(it)) {
+        return fail(c, "%s: must be an object", where);
+    }
+    const char *kind = get_string(c, it, "kind");
+    HemCollisionKind k = HEM_COLL_ELECTRON;
+    if (kind && strcmp(kind, "ion") == 0) {
+        k = HEM_COLL_ION;
+    } else if (kind && strcmp(kind, "electron") != 0) {
+        return fail(c, "%s: 'kind' must be electron or ion", where);
+    }
+    HemCollisionSet cs;
+    hem_collision_set_defaults(&cs, k);
+    const char *sp = get_string(c, it, "species");
+    if (!sp || !sp[0]) {
+        return fail(c, "%s: 'species' must name the colliding species", where);
+    }
+    hem_utf8_copy(cs.species, sizeof cs.species, sp);
+    const char *data = get_string(c, it, "cross_sections");
+    if (data && strcmp(data, "lxcat") == 0) {
+        cs.data = HEM_XS_LXCAT;
+    } else if (data && strcmp(data, "argon") != 0) {
+        return fail(c, "%s: 'cross_sections' must be argon or lxcat", where);
+    }
+    const char *ion = get_string(c, it, "ion_species");
+    if (ion) {
+        hem_utf8_copy(cs.ion_species, sizeof cs.ion_species, ion);
+    }
+    const char *target = get_string(c, it, "target");
+    if (target) {
+        hem_utf8_copy(cs.target, sizeof cs.target, target);
+    }
+    if (get_bool(c, it, "elastic", &cs.elastic, where) < 0 ||
+        get_bool(c, it, "excitation", &cs.excitation, where) < 0 ||
+        get_bool(c, it, "ionisation", &cs.ionisation, where) < 0 ||
+        get_bool(c, it, "isotropic", &cs.isotropic, where) < 0 ||
+        get_bool(c, it, "charge_exchange", &cs.charge_exchange, where) < 0) {
+        return -1;
+    }
+    if (cs.data == HEM_XS_LXCAT) {
+        const char *file = get_string(c, it, "file");
+        if (!file || !file[0]) {
+            return fail(c, "%s: LXCat cross-sections need 'file'", where);
+        }
+        if (lxcat_path(c, file, cs.file, sizeof cs.file, cs.species) != 0) {
+            return -1;
+        }
+    }
+    if (hem_scene_add_collision_set(s, &cs) < 0) {
+        return fail(c, "collisions: at most %d sets", HEM_MAX_COLLISION_SETS);
+    }
+    return 0;
+}
+
+static int parse_collisions(Ctx *c, const cJSON *o, HemScene *s) {
+    if (!cJSON_IsObject(o)) {
+        return fail(c, "particles: 'collisions' must be an object");
+    }
+    HemCollisions *col = hem_scene_collisions(s);
+    if (!col) {
+        return fail(c, "out of memory");
+    }
+    double seed = (double)col->seed;
+    if (get_bool(c, o, "enabled", &col->enabled, "collisions") < 0 ||
+        get_number(c, o, "pressure", &col->pressure, 0, "collisions") < 0 ||
+        get_number(c, o, "density", &col->density, 0, "collisions") < 0 ||
+        get_number(c, o, "temperature", &col->temperature, 0, "collisions") < 0 ||
+        get_number(c, o, "mass_amu", &col->mass_amu, 0, "collisions") < 0 ||
+        get_number(c, o, "seed", &seed, 0, "collisions") < 0) {
+        return -1;
+    }
+    if (cJSON_GetObjectItemCaseSensitive(o, "density") &&
+        !cJSON_GetObjectItemCaseSensitive(o, "pressure")) {
+        col->pressure = 0.0; /* the density sets the gas */
+    }
+    if (!(seed >= 0.0 && seed <= 4294967295.0)) {
+        return fail(c, "collisions: 'seed' must be 0 .. 4294967295");
+    }
+    col->seed = (unsigned)seed;
+    const char *gas = get_string(c, o, "gas");
+    if (gas) {
+        hem_utf8_copy(col->gas, sizeof col->gas, gas);
+    }
+    const cJSON *sets = cJSON_GetObjectItemCaseSensitive(o, "sets");
+    if (sets && !cJSON_IsArray(sets)) {
+        return fail(c, "collisions: 'sets' must be an array");
+    }
+    int i = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, sets) {
+        if (parse_collision_set(c, it, s, i++) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(root, "particles");
     if (!o) {
@@ -1033,7 +1161,8 @@ static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
     }
     p->max = (long)max;
     p->seed = (unsigned)seed;
-    return 0;
+    const cJSON *col = cJSON_GetObjectItemCaseSensitive(o, "collisions");
+    return col ? parse_collisions(c, col, s) : 0;
 }
 
 static int parse_scene(const char *text, const char *base, HemMeshGate *gate, HemScene *s,

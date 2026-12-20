@@ -48,6 +48,7 @@ static void usage(FILE *f) {
             "  --http-max-conns N     HTTP connections at once (256)\n"
             "  --http-max-body BYTES  bytes of one HTTP request (256 MiB)\n"
             "  --http-read-timeout-s S  seconds before a stalled HTTP client is dropped (60)\n"
+            "  --max-history BYTES    bytes of one scene's undo history (256 MiB)\n"
             "\n"
             "  --print-config     print a client configuration for this install and exit\n"
             "  --version          print the version and exit\n"

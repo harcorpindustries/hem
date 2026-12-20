@@ -91,6 +91,14 @@ try:
                                         "position": mid}})
     check(not res.get("isError") and d["counts"]["probes"] == n_probes + 1,
           "agent edit reaches the app")
+    # one history: the agent's edit is a step of the app's, named for Edit > Undo
+    res, d = call("history", {"scene": "app"})
+    h = d.get("history", {})
+    check(h.get("undo_label") == "Add probe agent_probe" and
+          (h.get("steps") or [{}])[-1].get("site") == "mcp" and
+          0 < h.get("bytes", 0) <= h.get("budget_bytes", 0), "the app's undo names the agent's step")
+    res, d = call("app_control", {"action": "status"})
+    check(d.get("undo_label") == "Add probe agent_probe", "the app's state names the undo step")
     res, d = call("app_control", {"action": "view", "mode": "field", "axis": "z",
                                   "component": "E", "position": mid[2]})
     check(d["view"]["component"] == "E" and d["view"]["axis"] == "z", "app view set")

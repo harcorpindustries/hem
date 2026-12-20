@@ -142,7 +142,7 @@ int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *l
     }
     cJSON *out = NULL;
     if (rc == 0) {
-        out = mcp_scene_commit(c->srv, cur, doc, before, label, id, r);
+        out = mcp_scene_commit(c->srv, cur, doc, before, label, calls, id, r);
         if (!out) {
             /* the loader refused the result: the stored scene is unchanged */
             char msg[sizeof r->error];
@@ -188,8 +188,22 @@ static int t_op_call(McpCall *c, const cJSON *args, McpResult *r) {
 
 static int t_batch(McpCall *c, const cJSON *args, McpResult *r) {
     const char *label = mcp_arg_str(args, "label");
-    return mcp_run_ops(c, scene_of(args), cJSON_GetObjectItemCaseSensitive(args, "calls"),
-                       label ? label : "batch", r);
+    const cJSON *calls = cJSON_GetObjectItemCaseSensitive(args, "calls");
+    char named[96] = "";
+    if (!label || !label[0]) {
+        /* the first call's undo label, and how many more: "Add line and 2 more" */
+        const cJSON *first = cJSON_GetArrayItem(calls, 0);
+        const HemOperator *op =
+            hem_operator_find(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "op")));
+        const int more = cJSON_GetArraySize(calls) - 1;
+        if (op && more > 0) {
+            snprintf(named, sizeof named, "%s and %d more", hem_operator_label(op), more);
+        } else {
+            snprintf(named, sizeof named, "%s", op ? hem_operator_label(op) : "Batch");
+        }
+        label = named;
+    }
+    return mcp_run_ops(c, scene_of(args), calls, label, r);
 }
 
 static int t_prop_get(McpCall *c, const cJSON *args, McpResult *r) {
@@ -406,7 +420,12 @@ const McpTool mcp_tools_doc[] = {
     {"redo", "Redo", "Redo steps undone before (a new edit drops them).",
      "{'type':'object','properties':{" SCENE_P ",'steps':{'type':'integer','minimum':1}}}",
      MCP_DESTRUCTIVE, t_redo},
-    {"history", "Undo history", "The steps of a scene's history and where it stands.",
+    {"history", "Undo history",
+     "The steps of a scene's history and where it stands: each step's label (what Edit > Undo "
+     "names), operator calls, site, time and size in bytes, the labels Undo and Redo would "
+     "take, the bytes held against the budget (hem-mcp --max-history; the app's Settings > "
+     "Projects) and how many old steps were folded away. One history for the app and MCP: on "
+     "the app's scene these are the app's own steps.",
      "{'type':'object','properties':{" SCENE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_history},
 };
 

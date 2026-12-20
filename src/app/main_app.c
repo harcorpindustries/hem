@@ -37,6 +37,7 @@
 #include "platform/paths.h"
 #include "platform/thread.h"
 #include "io/run_state.h"
+#include "doc/doc.h"
 #include "project/project.h"
 #include "schema/options.h"
 
@@ -118,6 +119,7 @@ typedef struct AppArgs {
     int fullscreen_test;       /* --fullscreen-test: full screen in and out, frames go on */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
+    int modal_tick_probe;      /* --modal-tick-probe: slow frames, the tick fired in each wait */
     int activity_test;         /* --activity-test: the run activity held and released (CI) */
 } AppArgs;
 
@@ -223,6 +225,9 @@ static void usage(void) {
         "  --modal-run-test      with --smoke-test: at frame 30, hold the frame loop for a\n"
         "                        second as a menu of the menu bar does (on macOS a real one);\n"
         "                        fail if the solver did not go on (CI)\n"
+        "  --modal-tick-probe    with --perf-run: every frame takes over 50 ms and the modal\n"
+        "                        tick fires in each wait for events, as on macOS; fails if\n"
+        "                        the tick drew a frame (CI)\n"
         "  --activity-test       with --smoke-test: check the run activity (no App Nap or\n"
         "                        idle sleep) is held while the run goes, released when it is\n"
         "                        paused, and held again when it goes on\n"
@@ -408,6 +413,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--modal-run-test") == 0) {
             a->modal_run_test = 1;
+        } else if (strcmp(s, "--modal-tick-probe") == 0) {
+            a->modal_tick_probe = 1;
         } else if (strcmp(s, "--activity-test") == 0) {
             a->activity_test = 1;
         } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
@@ -1107,9 +1114,7 @@ static void clamp_selection(App *app) {
 static void scene_restored(App *app, const char *what) {
     clamp_selection(app);
     app->checks_frame = -1;
-    const int same =
-        app->hist.applied && app->hist.cur && strcmp(app->hist.applied, app->hist.cur) == 0;
-    app->scene_dirty = !same;
+    app->scene_dirty = !hem_history_at_applied(&app->hist);
     HEM_INFO("%s", what);
 }
 
@@ -1489,19 +1494,19 @@ static void compute_layout(App *app) {
     const HemRect v = app->w->r_view;
     const float fh =
         app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
-    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap) with the two header lines
-     * beside them, or, narrow, the tabs then the header under them; bottom band: the colour
-     * bar with the timeline beside it, or, narrow, the timeline above it. The slice fits
-     * between, so nothing covers it at zoom 1. */
+    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap); bottom band: the colour
+     * bar with the timeline beside it, or, narrow, the timeline above it, and over them the
+     * corner label's two lines (plane, field; DESIGN.md "One tool, not a bundle", rule B). The
+     * slice fits between, so nothing covers it at zoom 1. */
     const float tabs_band = HEM_UI_INSET_Y * s + hem_results_tabs_rect(app).h; /* 1 or 2 rows */
-    const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
-                                                  HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
-                                            : tabs_band + fh + HEM_UI_S3 * s;
+    const float above = tabs_band + HEM_UI_S3 * s;
     const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float corner = 2 * fh + (2 * HEM_UI_NUDGE + HEM_UI_GAP) * s;
     const float below =
-        app->w->narrow_bottom
-            ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
-            : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s;
+        corner +
+        (app->w->narrow_bottom
+             ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
+             : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s);
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -2976,14 +2981,30 @@ static void input_finish(App *app) {
 }
 
 static void resize_test_run(App *app);
+static void modal_tick(void *user);
+
+/* The modal tick acts once the frame loop has been inside one wait for events this long
+ * (DESIGN.md, "Frames during system loops") */
+#define HEM_MODAL_TICK_HELD_S 0.05
+static int g_modal_tick_probe; /* --modal-tick-probe */
 
 /* The frame's events. While the loop waits for them, the resize callbacks may draw whole
  * frames (live_resize.h): the OS's own loop for a drag on the window's edge runs in here. */
 static void poll_input(App *app) {
     nk_input_begin(app->w->nk);
     app->w->scroll_px_y = 0.0;
+    if (g_modal_tick_probe) {
+        /* --modal-tick-probe: the frame before took over 50 ms */
+        const double t0 = glfwGetTime();
+        while (glfwGetTime() - t0 < HEM_MODAL_TICK_HELD_S + 0.01) {
+        }
+    }
     hem_live_wait_begin(&app->live);
+    app->t_wait = glfwGetTime();
     wait_or_poll(app);
+    if (g_modal_tick_probe) {
+        modal_tick(app); /* as the system's timer fires inside glfwPollEvents on macOS */
+    }
     resize_test_run(app); /* --resize-test: a drag, scripted, inside the same wait */
     hem_live_wait_end(&app->live);
     input_finish(app);
@@ -4761,6 +4782,12 @@ static char *agent_state(App *app) {
     }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
+    if (hem_history_undo_label(&app->hist)) { /* Edit > Undo's name for it */
+        cJSON_AddStringToObject(o, "undo_label", hem_history_undo_label(&app->hist));
+    }
+    if (hem_history_redo_label(&app->hist)) {
+        cJSON_AddStringToObject(o, "redo_label", hem_history_redo_label(&app->hist));
+    }
     {
         /* the project's capabilities that are on, as the app shows them this frame */
         hem_app_caps_refresh(app);
@@ -5131,6 +5158,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 const cJSON *rq = cJSON_GetObjectItemCaseSensitive(req, "recording");
                 const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
                 const int keep_ref = app->prefs.reference_meshes;
+                const int keep_hist = app->prefs.save_history;
+                const cJSON *hq = cJSON_GetObjectItemCaseSensitive(req, "history");
+                if (cJSON_IsBool(hq)) {
+                    app->prefs.save_history = cJSON_IsTrue(hq); /* this save only */
+                }
                 const char *mm =
                     cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "meshes"));
                 if (mm) {
@@ -5152,6 +5184,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 app->prefs.rec_error_e = keep_e;
                 app->prefs.rec_error_h = keep_h;
                 app->prefs.reference_meshes = keep_ref;
+                app->prefs.save_history = keep_hist;
             }
         } else {
             const char *mode = hem_option_string(set, req, "mode");
@@ -5422,6 +5455,74 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         }
         if (app->scene_dirty) {
             apply_edits(app); /* the agent's steps are applied, like its edits */
+        }
+    } else if (strcmp(a, "history") == 0) {
+        /* the undo history (MCP history, undo and redo of the app's scene): undo or redo so
+         * many steps, and Settings > Projects' budget_bytes and save_with_project */
+        const cJSON *bb = cJSON_GetObjectItemCaseSensitive(req, "budget_bytes");
+        const cJSON *sw = cJSON_GetObjectItemCaseSensitive(req, "save_with_project");
+        const cJSON *nu = cJSON_GetObjectItemCaseSensitive(req, "undo");
+        const cJSON *nr = cJSON_GetObjectItemCaseSensitive(req, "redo");
+        if (bb && (!cJSON_IsNumber(bb) || bb->valuedouble < (double)HEM_HISTORY_BYTES_MIN ||
+                   bb->valuedouble > (double)HEM_HISTORY_BYTES_MAX ||
+                   bb->valuedouble != floor(bb->valuedouble))) {
+            rc = -1;
+            snprintf(err, err_size,
+                     "budget_bytes is a whole number from %lld (16 MiB) to %lld "
+                     "(4 GiB)",
+                     HEM_HISTORY_BYTES_MIN, HEM_HISTORY_BYTES_MAX);
+        } else if ((sw && !cJSON_IsBool(sw)) ||
+                   (nu && (!cJSON_IsNumber(nu) || nu->valuedouble < 1)) ||
+                   (nr && (!cJSON_IsNumber(nr) || nr->valuedouble < 1))) {
+            rc = -1;
+            snprintf(err, err_size,
+                     "save_with_project is true or false; undo and redo are a "
+                     "number of steps (1 or more)");
+        } else {
+            if (bb || sw) {
+                if (bb) {
+                    app->prefs.history_bytes = (long long)bb->valuedouble;
+                    hem_history_set_budget(&app->hist, (size_t)app->prefs.history_bytes);
+                }
+                if (sw) {
+                    app->prefs.save_history = cJSON_IsTrue(sw);
+                }
+                hem_prefs_save(&app->prefs);
+            }
+            cJSON *o = cJSON_CreateObject();
+            const int undo_n = nu ? (int)nu->valuedouble : 0,
+                      redo_n = nr ? (int)nr->valuedouble : 0;
+            if (nu || nr) {
+                cJSON *done = cJSON_AddArrayToObject(o, nu ? "undone" : "redone");
+                hem_history_track(&app->hist, &sim->scene);
+                for (int k = 0; k < (nu ? undo_n : redo_n); ++k) {
+                    const char *lb = nu ? hem_history_undo_label(&app->hist)
+                                        : hem_history_redo_label(&app->hist);
+                    if (!lb) {
+                        break; /* nothing more to go to */
+                    }
+                    char said[96];
+                    snprintf(said, sizeof said, "%s", lb);
+                    const int at = hem_doc_history_position(app->hist.steps);
+                    if (nu) {
+                        undo(app);
+                    } else {
+                        redo(app);
+                    }
+                    if (hem_doc_history_position(app->hist.steps) == at) {
+                        break; /* refused (a sweep is running) */
+                    }
+                    cJSON_AddItemToArray(done, cJSON_CreateString(said));
+                }
+                if (app->scene_dirty) {
+                    apply_edits(app); /* the agent's steps are applied, like its edits */
+                }
+            }
+            cJSON *h = hem_history_summary(&app->hist);
+            cJSON_AddBoolToObject(h, "save_with_project", app->prefs.save_history);
+            cJSON_AddItemToObject(o, "history", h);
+            answer = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
         }
     } else if (strcmp(a, "timeline") == 0) {
         const cJSON *fr = cJSON_GetObjectItemCaseSensitive(req, "frame");
@@ -5860,8 +5961,16 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
             loaded(app);
             return 0;
         }
-        /* the user's pending edits become a step of their own, then the agent's edit */
+        /* the user's pending edits become a step of their own, then the agent's edit, named
+         * by the operator calls that made it when the agent says (MCP op_call, batch) */
         hem_history_track(&app->hist, &sim->scene);
+        cJSON *step = hem_agent_step() ? cJSON_Parse(hem_agent_step()) : NULL;
+        const char *step_label =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(step, "label"));
+        const cJSON *step_calls = cJSON_GetObjectItemCaseSensitive(step, "calls");
+        hem_history_note(&app->hist, step_label && step_label[0] ? step_label : "Edit by the agent",
+                         cJSON_IsArray(step_calls) ? step_calls : NULL, "mcp");
+        cJSON_Delete(step);
         hem_scene_free(&sim->scene);
         sim->scene = s;
         clamp_selection(app);
@@ -6869,6 +6978,11 @@ static int project_write(App *app, const char *p, int run, int recording, int le
     HemProject pr;
     hem_project_init(&pr);
     pr.scene = hem_scene_to_json(&sim->scene);
+    if (app->prefs.save_history && pr.scene) {
+        /* the steps lead to the scene written (pending edits become a step first) */
+        hem_history_track(&app->hist, &sim->scene);
+        pr.history = hem_history_save(&app->hist, HEM_FILE_MAX_JSON_CHUNK);
+    }
     pr.settings = hem_app_settings_capture(app);
     int wins[HEM_PREFS_WINS][6];
     const int nw = windows_now(app, wins, HEM_PREFS_WINS);
@@ -6988,6 +7102,12 @@ static int project_open(App *app, const char *path, int mode, int meshes, char *
         }
         if (!pr.info.has_run) {
             hem_app_notice(app, HEM_COL_WARN, "%s holds no run to resume; it opened as saved", p);
+        }
+    }
+    if (pr.history) {
+        char why[256];
+        if (hem_history_load(&app->hist, pr.history, &app->sim.scene, why, sizeof why) != 0) {
+            HEM_WARN("open %s: its undo history was not taken: %s", p, why);
         }
     }
     if (pr.settings) {
@@ -8199,6 +8319,28 @@ static int write_layout(const App *app, const char *path) {
         }
         fprintf(f, "\n  ]},\n");
     }
+    {
+        /* the texts drawn over the view: the content's, the corner label's, the colour bar's
+         * (tests/gui/view_clear.py) */
+        const char *vt[64];
+        struct nk_rect vr[64];
+        const int nv = hem_view_texts(vt, vr, 64);
+        fprintf(f, "  \"view_texts\": [");
+        for (int k = 0; k < nv; ++k) {
+            fprintf(f, "%s\n    {\"text\": \"", k ? "," : "");
+            for (const char *c = vt[k]; *c; ++c) {
+                if (*c == '"' || *c == '\\') {
+                    fputc('\\', f);
+                }
+                if ((unsigned char)*c >= 0x20) {
+                    fputc(*c, f);
+                }
+            }
+            fprintf(f, "\", \"bounds\": [%.2f, %.2f, %.2f, %.2f]}", (double)vr[k].x,
+                    (double)vr[k].y, (double)vr[k].w, (double)vr[k].h);
+        }
+        fprintf(f, "\n  ],\n");
+    }
     fprintf(f, "  \"windows\": [");
     int n = 0;
     for (const struct nk_window *win = w->nk->begin; win; win = win->next) {
@@ -8340,19 +8482,24 @@ static void modal_frame(App *app) {
 static void modal_tick(void *user) {
     App *app = (App *)user;
     const double now = glfwGetTime();
-    /* not while a window's edge is being dragged: those frames come from the resize callbacks,
+    /* only when the loop has been inside one wait for 50 ms: the time since it last started a
+     * frame would also count a slow frame, and on macOS the tick fires in every wait (the
+     * common modes), so each frame over 50 ms would get a second one drawn by the tick.
+     * Not while a window's edge is being dragged: those frames come from the resize callbacks,
      * which keep the solver still so the picture follows the edge (DESIGN.md, "Resizing a
      * window") */
     if (!app->live.waiting || app->live.drawing || app->live.handling || app->w != &app->main_w ||
         !app->w->configured || app->sim.state != HEM_SIM_RUNNING ||
-        now - app->t_loop_frame < 0.05 || now - app->t_live_drawn < 0.25) {
+        now - app->t_wait < HEM_MODAL_TICK_HELD_S || now - app->t_live_drawn < 0.25) {
         return;
     }
+    hem_prof_begin(HEM_PROF_MODAL);
     hem_live_frame_begin(&app->live);
     app->live_callback = 1;
     modal_frame(app);
     app->live_callback = 0;
     hem_live_frame_end(&app->live);
+    hem_prof_end(HEM_PROF_MODAL);
     app->modal_frames++;
     app->t_active = glfwGetTime();
 }
@@ -8364,6 +8511,7 @@ static int modal_run_test(App *app) {
     const uint32_t before = hem_sim_step_index(&app->sim);
     const long frames0 = app->modal_frames;
     hem_live_wait_begin(&app->live);
+    app->t_wait = glfwGetTime();
     const int menu = hem_modal_tick_track_menu("Simulation", 1.0) == 0;
     if (!menu) {
         /* no system menu here: the loop held, the tick called as the system's timer would */
@@ -8735,6 +8883,7 @@ int main(int argc, char **argv) {
     glfwSetWindowRefreshCallback(app.w->window, on_refresh);
     /* the solver goes on while the system runs a loop of its own (a menu held open) */
     hem_modal_tick_start(app.w->window, 1.0 / 60.0, modal_tick, &app);
+    g_modal_tick_probe = args.modal_tick_probe && args.perf_run > 0.0;
     hem_scroll_classifier_init(&app.w->scroll_cls);
     {
         /* trackpad gestures GLFW does not report (macOS: pinch, rotate, smart zoom) */
@@ -8794,6 +8943,7 @@ int main(int argc, char **argv) {
     } else {
         hem_prefs_load(&app.prefs);
     }
+    app.hist.budget = (size_t)app.prefs.history_bytes; /* Settings > Projects */
     if (!app.prefs.read_only) {
         /* this session's recovery project and lock (autosave; app/recovery.h) */
         char dir[1024];
@@ -9022,7 +9172,6 @@ int main(int argc, char **argv) {
         poll_input(&app);
         hem_prof_end(HEM_PROF_POLL);
         hem_prof_begin(HEM_PROF_REQUESTS);
-        app.t_loop_frame = glfwGetTime();
         if (args.modal_run_test && args.smoke_frames > 0 && app.frame == 30 &&
             modal_run_test(&app) != 0) {
             rc = 1;
@@ -9601,10 +9750,12 @@ int main(int argc, char **argv) {
             static double t_p = -1.0;
             static long v_p = 0;
             static uint32_t s_p = 0;
+            static long m_p = 0;
             const double t = glfwGetTime() - app.t_start;
             if (t_p < 0.0 && t >= 2.0) {
                 t_p = t;
                 hem_prof_reset();
+                m_p = app.modal_frames;
                 v_p = app.view_frames;
                 s_p = hem_sim_step_index(&app.sim);
             } else if (t_p >= 0.0 &&
@@ -9618,6 +9769,13 @@ int main(int argc, char **argv) {
                     steps * (double)app.sim.setup.n / span * 1e-6, app.sim.steps_per_frame,
                     display_hz(&app), run_fps());
                 hem_prof_report();
+                HEM_INFO("perf run: %ld frames drawn by the modal tick", app.modal_frames - m_p);
+                if (args.modal_tick_probe && app.modal_frames != m_p) {
+                    /* the loop never waited 50 ms: every one of them was a frame too many */
+                    HEM_FAIL("perf run: the modal tick added %ld frames to slow frames",
+                             app.modal_frames - m_p);
+                    rc = 1;
+                }
                 const double fps = run_fps();
                 const double drawn = (double)(app.view_frames - v_p) / span;
                 if (fps > 0.0 && display_hz(&app) > fps * 1.05 && drawn > fps * 1.2) {
