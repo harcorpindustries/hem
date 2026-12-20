@@ -131,7 +131,14 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `hem_solver_particle_stats` gives the particle count, kinetic and field energy and the
   charge that left the domain, `hem_solver_collected_charge` the charge each object
   absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
-  `hem_solver_add_particles` places particles by hand.
+  `hem_solver_add_particles` places particles by hand. With collisions with a gas the stats
+  carry their totals and `hem_solver_collision_counts` the counts per process; with
+  secondary emission (`hem_scene_add_emission_rule`) the stats carry the electrons released
+  and `hem_solver_emission` the impacts and released electrons of one surface (an object, or
+  a face of the domain after the objects) and species. `hem_breakdown_analyse` judges a
+  series (a particle count, an ionisation or emission rate) as growing, steady or decaying
+  from a fit of its logarithm over the later half: sustained exponential growth is
+  breakdown.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
 - **Tiled field updates.** `HemSolverOptions.gpu_tiling` (0 = `HEM_GPU_TILING`, default
