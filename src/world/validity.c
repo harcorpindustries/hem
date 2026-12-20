@@ -99,6 +99,12 @@ static const HemValidityLimit k_rigid[] = {
      "docs/physics/rigid.md, Limits"},
 };
 
+static const HemValidityLimit k_lagrangian[] = {
+    {"lagrangian.point_particles", "particle diameter / cell", "below 1",
+     "resolve the particles as bodies (rigid bodies, or a resolved fluid-particle model)",
+     "docs/physics/particles.md, Limits (particles are point samples of the carrier)"},
+};
+
 static const HemModelCard k_cards[] = {
     {"fdtd", "Electromagnetics (FDTD)",
      "Maxwell's equations on a staggered Yee grid, explicit leapfrog in time at the Courant limit; "
@@ -145,6 +151,13 @@ static const HemModelCard k_cards[] = {
      "ISO 80000-5:2019; ASME V&V 20-2009 (R2021) for validation",
      "unit.heat, unit.heat_em, docs/validation.md (the heat. cases)",
      k_heat, (int)(sizeof k_heat / sizeof k_heat[0])},
+    {"lagrangian", "Particles and droplets (Lagrangian)",
+     "Point particles carried by their own equations of motion, with drag from a carrier flow "
+     "interpolated at their centres, gravity from the environment, and walls; number, mass "
+     "and volume per cell published for other modules.",
+     "ISO 80000-9:2019 (number density, volume fraction); Stokes drag (docs/physics/particles.md)",
+     "unit.lagrangian, unit.mcp_lagrangian",
+     k_lagrangian, (int)(sizeof k_lagrangian / sizeof k_lagrangian[0])},
     {"rigid", "Rigid bodies",
      "Rigid bodies with velocity Verlet and the DLM rotation splitting; contacts found from "
      "overlaps at the steps, Coulomb friction, restitution.",

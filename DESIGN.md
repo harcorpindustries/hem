@@ -1810,7 +1810,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 
@@ -2754,6 +2754,20 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   Particles, Kinetic energy, Field energy, and Current into each of the first six metal
   objects (from the collected charge between the last two reads). A warn line says how
   many were dropped when the store is full.
+- **Colour by particle:** one of the species colours per particle (its id), so single
+  particles can be followed through a replay.
+- **Particle modules** (the `lagrangian` world module, docs/physics/particles.md): the 3D
+  view draws them with the same crosses and colours as charged particles: one renderer for
+  every source, up to 40,000 crosses in all (each source thinned evenly), 0.6 of the smallest
+  cell. They come from the frame each module recorded last (frames are taken every
+  `record_interval`, by default at every window), or from an earlier frame: Display >
+  Particles has **Follow the latest frame**, **Earlier frame** and **Later frame** (stepping
+  past the last frame follows the latest again); colour by energy is the speed on the energy
+  ramp, from zero to the frame's fastest. The legend gets one dim line per module (at most
+  three) above the ramp: "dust: 4,000 at 1.2 s (frame 25 of 40, latest)". The agent link
+  takes `particle_color` (`energy`, `species`, `id`) and `particle_frame` (-1 follows the
+  latest) and lists `particle_modules` (name, frames, the frame shown, its time and
+  particles) in its state; projects keep the colouring and the frame shown.
 - **Editors:** Particle settings (most particles, seed, static E and B, hold voltage),
   species (kind: electron, positron, proton or custom; charge in e; mass in kg; weight) and
   particle sources (type; species; a beam's disc, direction, energy, current and optional
