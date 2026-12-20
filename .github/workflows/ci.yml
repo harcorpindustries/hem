@@ -77,6 +77,25 @@ jobs:
             echo "Docs-only change: builds and tests are skipped; the required checks pass." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # Committed-secrets review (NISTIR 8397 section 2.4; docs/secure-development.md): every
+  # tracked file on every event, and the history of every branch on pushes to main. Runs on
+  # docs-only changes too, since a credential can land in any file.
+  secrets:
+    name: secrets (committed-secret scan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+      - name: Self-test
+        run: python3 tools/check_secrets.py --self-test
+      - name: Tracked files
+        run: python3 tools/check_secrets.py
+      - name: History of every branch (pushes to main)
+        if: github.event_name == 'push'
+        run: python3 tools/check_secrets.py --history
+
   build:
     name: build (${{ matrix.name }})
     needs: changes
