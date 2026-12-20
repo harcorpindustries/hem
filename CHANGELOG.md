@@ -234,6 +234,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
   frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
   profile lists the tick's frames.
+- Opening a modal structures scene held the app for a minute or more: the module finds the
+  modes when it is set up, and each of the subspace iteration's ([Bathe and Wilson 1972](docs/standards.md#subspace-iteration)) solves with `K + s M` ran
+  conjugate gradients, thousands of iterations on a thin plate. The app's Structures example
+  (`examples/world/struct_plate_modes.json`) took 88 s to open on an Apple M3 Pro, and
+  `gui.agent_struct` under the coverage build took up to 240 s to start its agent link. Bodies
+  whose band fits (at most 128 MB, 2e10 operations) now factor `K + s M` once (banded
+  Cholesky) and solve directly: the plate's modes take 1.1 s instead of 51.6 s, the same
+  frequencies to 1e-8 relative (`unit.struct_static` `test_modes_direct`, which also checks
+  the factorisation is used). [MCP 2026-07-28](docs/standards.md#mcp) `struct_report` gives `modal.linear_solver`
+  (`banded_cholesky` or `pcg`).
 - On macOS the app's accessibility tree had no menu bar, since the menus are in the system
   menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
   unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,
