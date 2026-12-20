@@ -1872,6 +1872,25 @@ static void tool_settings(App *app) {
     }
 }
 
+/* A section title of the Tools tab, a heading for screen readers and agents too. */
+static void tools_heading(App *app, const char *title) {
+    struct nk_context *ctx = app->w->nk;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return;
+    }
+    hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, title, b);
+    hem_ui_text_bottom(nk_window_get_canvas(ctx), ctx->style.font, b.x,
+                       b.y + (b.h + ctx->style.font->height) * 0.5f, title, HEM_COL_TEXT_DIM);
+}
+
+/* 1 when the operator names the selection's kind itself (not only "any selection"). */
+static int names_kind(const HemOperator *op, const char *kind) {
+    const HemOperatorInfo *in = hem_operator_info(op);
+    return in && in->kinds && strstr(in->kinds, kind) != NULL;
+}
+
 void hem_tools_tab(App *app) {
     if (app->tool_op) {
         tool_settings(app);
@@ -1890,20 +1909,23 @@ void hem_tools_tab(App *app) {
     if (np == 0) {
         snprintf(title, sizeof title, "Nothing selected: create");
     }
-    subsection(app, title);
+    tools_heading(app, title);
     static const HemOperator *list[256];
     const int n = hem_tools_for_selection(&sel, NULL, &tctx, list, 256);
-    for (int i = 0; i < n && i < 256; ++i) {
-        if (tool_row(app, list[i])) {
-            hem_app_tool_pick(app, list[i]->name);
-            return;
+    const char *kind = hem_selection_kind_id(&sel, NULL);
+    for (int pass = 0; pass < 2; ++pass) { /* the tools made for this kind first */
+        for (int i = 0; i < n && i < 256; ++i) {
+            if (names_kind(list[i], kind) == !pass && tool_row(app, list[i])) {
+                hem_app_tool_pick(app, list[i]->name);
+                return;
+            }
         }
     }
     if (n == 0) {
         note(app, "No tools for this selection.", HEM_COL_TEXT_DIM);
     }
     if (app->n_tool_recent > 0) {
-        subsection(app, "Your recent");
+        tools_heading(app, "Your recent");
         for (int i = 0; i < app->n_tool_recent; ++i) {
             const HemOperator *op = hem_operator_find(app->tool_recent[i]);
             if (op && hem_tool_capability_on(op, &tctx) && tool_row(app, op)) {
@@ -1913,7 +1935,7 @@ void hem_tools_tab(App *app) {
         }
     }
     if (app->prefs.n_fav > 0) {
-        subsection(app, "Favourites");
+        tools_heading(app, "Favourites");
         for (int i = 0; i < app->prefs.n_fav; ++i) {
             const HemOperator *op = hem_operator_find(app->prefs.fav[i]);
             if (op && hem_tool_capability_on(op, &tctx) && tool_row(app, op)) {
@@ -1922,7 +1944,7 @@ void hem_tools_tab(App *app) {
             }
         }
     }
-    subsection(app, "All tools");
+    tools_heading(app, "All tools");
     const int na = hem_tools_all(&tctx, list, 256);
     int group = 0;
     for (int i = 0; i < na && i < 256;) {

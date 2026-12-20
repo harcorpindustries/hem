@@ -46,7 +46,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   panel, filled from the selection, with OK and Cancel (Enter and Esc); never a dialog over the
   view. The command search finds every tool, those of a capability that is off with "Turn on
   X to use this". Interactive tools (the Sketcher's) register a hook (`HemAppTool`).
-  `hem --keymap-check` fails when a tool's shortcut clashes with a menu key. MCP:
+  `hem --keymap-check` fails when a tool's shortcut clashes with a menu key. The generic list
+  and property edits (`item.update`, `item.remove`, `item.duplicate`, `property.set`,
+  `property.unset`) are internal now: agents and the inspector use them, the Tools tab does not
+  list them. MCP:
   `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
   `gui.tools_panel`, `gui.keymap_clash`.
 - Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
