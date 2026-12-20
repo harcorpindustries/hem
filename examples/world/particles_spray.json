@@ -1,0 +1,51 @@
+{
+  "schema_version": 2,
+  "name": "Droplets: oil droplets and sand grains in a water channel",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "environment": { "gravity": { "model": "uniform", "vector": [0, 0, -9.80665] } },
+  "world": { "window": 0.05, "end_time": 5 },
+  "regions": [ { "name": "channel", "min": [0, 0, 0], "max": [0.1, 0.02, 0.03], "cell": 0.001 } ],
+  "physics": [
+    { "name": "water", "kind": "fluid", "region": "channel", "background": "water",
+      "solver": "projection",
+      "velocity_scale": 0.1,
+      "boundaries": [
+        { "where": "xmin", "type": "velocity", "velocity": [0.01, 0, 0], "ramp_time": 0.2 },
+        { "where": "xmax", "type": "outflow" },
+        { "where": "ymin", "type": "periodic" },
+        { "where": "ymax", "type": "periodic" },
+        { "where": "zmin", "type": "wall" },
+        { "where": "zmax", "type": "wall" }
+      ] },
+    { "name": "spray", "kind": "lagrangian", "region": "channel", "gravity": "environment",
+      "time_step": 0.001, "seed": 3, "record_interval": 0.05, "max_particles": 40000,
+      "carrier_viscosity": 1.0016e-3,
+      "species": [
+        { "name": "oil", "method": "droplet", "drag": "schiller_naumann", "density": 850,
+          "diameter": 1e-4 },
+        { "name": "sand", "method": "droplet", "drag": "schiller_naumann", "density": 2650,
+          "diameter": 1e-4 } ],
+      "sources": [
+        { "name": "nozzle", "species": "oil", "min": [0.005, 0, 0.002],
+          "max": [0.015, 0.02, 0.006], "rate": 500, "velocity": [0.01, 0, -0.02],
+          "velocity_spread": [0.005, 0.005, 0.005] },
+        { "name": "nozzle", "species": "sand", "min": [0.005, 0, 0.002],
+          "max": [0.015, 0.02, 0.006], "rate": 500, "velocity": [0.01, 0, -0.02],
+          "velocity_spread": [0.005, 0.005, 0.005] } ],
+      "boundaries": [ { "where": "all", "type": "reflect" },
+                      { "where": "ymin", "type": "periodic" },
+                      { "where": "ymax", "type": "periodic" },
+                      { "where": "zmin", "type": "absorb" },
+                      { "where": "zmax", "type": "absorb" },
+                      { "where": "xmax", "type": "absorb" } ] }
+  ],
+  "couplings": [
+    { "from": "water.u", "to": "spray.carrier_velocity", "kind": "direct",
+      "transfer": "trilinear" },
+    { "from": "water.rho", "to": "spray.carrier_density", "kind": "direct",
+      "transfer": "trilinear" },
+    { "from": "spray.force_density", "to": "water.force_density", "kind": "direct",
+      "transfer": "conservative" }
+  ]
+}

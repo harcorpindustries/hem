@@ -515,7 +515,12 @@ typedef struct HemScene {
      * accurate; never for validation). JSON: "solver": {"precision": "full" | "preview"}. */
     int field_precision;
     HemWorldScene *world; /* schema 2 world description, or NULL (another reserved slot) */
-    double reserved[13];  /* zero; room for new fields within 1.x */
+    /* The document's design sections (since 1.13): the top-level keys the solvers do not read
+     * ("ids", and the CAD sections as they are added: docs/suite/cad.md) as one JSON object in
+     * text, kept so a scene round-trips through this struct; NULL when there are none. Owned by
+     * the scene (heap); takes one of the reserved slots. */
+    char *design;
+    double reserved[12]; /* zero; room for new fields within 1.x */
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */

@@ -84,6 +84,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene_json_write.c
   src/scene/scene_world.c
   src/scene/scene_frames.c
+  src/scene/scene_design.c
   src/scene/mesh.c
   src/scene/mesh_gate.c
   src/scene/checks.c
@@ -170,6 +171,7 @@ set(HEM_CORE_SOURCES
   src/particles/particles_core.c
   src/particles/particles_gpu.c
   src/particles/particles_module.c
+  src/pic/mcc.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -184,7 +186,9 @@ set(HEM_CORE_SOURCES
   src/world/frames.c
   src/doc/capability.c
   src/doc/doc.c
+  src/doc/graph.c
   src/doc/entity.c
+  src/doc/tools.c
   src/doc/ops.c
   src/cad/predicates.c
   src/cad/nurbs.c

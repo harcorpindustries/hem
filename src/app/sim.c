@@ -315,11 +315,13 @@ static void compute_far_field(HemSim *sim) {
     sim->ff_total = nf * HEM_FF_CUTS * HEM_FF_POINTS;
     sim->ff_done = 0;
     sim->ff_busy = 1;
+    sim->ff_per_dir = 0.0; /* the first batch a whole cut, then at its pace */
     sim->ff_t0 = hem_clock_seconds();
 }
 
 /* Advance the far-field transform for at most `budget` seconds (it runs across frames so the
- * UI stays responsive). */
+ * UI stays responsive). The directions of a cut go in batches (hem_nf2ff_rcs_many): as many
+ * as the budget left takes at the last batch's pace, at least 4 (the first a whole cut). */
 static void far_field_step(HemSim *sim, double budget) {
     if (!sim->ff_busy) {
         return;
@@ -329,15 +331,32 @@ static void far_field_step(HemSim *sim, double budget) {
     const double t_end = hem_clock_seconds() + budget;
     while (sim->ff_done < sim->ff_total) {
         const int k = sim->ff_done;
-        const int t = k % HEM_FF_POINTS;
+        const int t0 = k % HEM_FF_POINTS;
         const int cut = (k / HEM_FF_POINTS) % HEM_FF_CUTS;
         const int f = k / (HEM_FF_POINTS * HEM_FF_CUTS);
-        double out[3] = {0.0, 0.0, 0.0};
-        const double th = pi * (double)t / (double)(HEM_FF_POINTS - 1);
-        hem_nf2ff_rcs(g, sim->ff_dft, (uint32_t)f, th, cut * pi * 0.5, out);
-        sim->ff_dbsm[k] = (float)(10.0 * log10(out[0] + 1e-30));
-        sim->ff_done++;
-        if ((sim->ff_done & 3) == 0 && hem_clock_seconds() > t_end) {
+        int n = HEM_FF_POINTS - t0; /* the rest of the cut */
+        if (sim->ff_per_dir > 0.0) {
+            const double left = t_end - hem_clock_seconds();
+            const double fit = left / sim->ff_per_dir;
+            n = fit < 4.0 ? 4 : (fit < (double)n ? (int)fit : n);
+            n = n > HEM_FF_POINTS - t0 ? HEM_FF_POINTS - t0 : n;
+        }
+        double th[HEM_FF_POINTS], ph[HEM_FF_POINTS], out[HEM_FF_POINTS][3];
+        for (int i = 0; i < n; ++i) {
+            th[i] = pi * (double)(t0 + i) / (double)(HEM_FF_POINTS - 1);
+            ph[i] = cut * pi * 0.5;
+        }
+        const double ts = hem_clock_seconds();
+        if (hem_nf2ff_rcs_many(g, sim->ff_dft, (uint32_t)f, (size_t)n, th, ph, out) == -1) {
+            memset(out, 0, sizeof out); /* as one direction at a time left them */
+        }
+        const double te = hem_clock_seconds();
+        sim->ff_per_dir = (te - ts) / (double)n;
+        for (int i = 0; i < n; ++i) {
+            sim->ff_dbsm[k + i] = (float)(10.0 * log10(out[i][0] + 1e-30));
+        }
+        sim->ff_done += n;
+        if (te > t_end) {
             return;
         }
     }

@@ -76,15 +76,22 @@ product: the weighted fields (2 h x w: E over H) times the phases (w x direction
 Accelerate framework on macOS and a plain loop elsewhere; the second axis and the face factor
 follow per direction. The far-field CSV ([RFC 4180](standards.md#csv)) export (`hem_solver_write_far_field_csv`: `farfield.csv` of
 `hem-cli run`, the MCP ([MCP 2026-07-28](standards.md#mcp)) `far_field` tool's `file`) runs each frequency's two cuts (362
-directions) as one batch; the app and single directions (`hem_solver_rcs`) keep the
-one-direction transform.
+directions) as one batch. The MCP `far_field` tool's points and backscatter go in one batch
+through `hem_solver_rcs_many`. The app's far-field view batches each cut (91 directions):
+the first batch is a whole cut, then each batch is as many directions as the frame's 10 ms
+budget allows at the last batch's pace, at least 4. `hem_solver_rcs` keeps the one-direction
+transform for a single direction.
 
 `unit.nf2ff` checks the batched transform against the one-direction transform on a sphere
 scene's box with random face data: the largest relative difference is about 1e-13 (limit
 1e-9). Apple M3 Pro, 85 x 85 x 85 box, 362 directions at one frequency (`test_nf2ff bench`, best
 of five): one at a time 315 ms; batched 28 ms with Accelerate (11x), 207 ms with the plain loop
 (1.5x). Writing the CSV of the eight-frequency sphere scene of the GPU benchmark went from
-2549 ms to 461 ms.
+2549 ms to 461 ms. The app's view (4 frequencies x 4 cuts x 91 directions on the same box, `test_nf2ff
+bench`, best of five, two runs): one at a time 1350 to 1366 ms; a cut per batch 115 to 116 ms
+with Accelerate (11.7x), 849 to 864 ms with the plain loop (1.6x). `unit.nf2ff` checks that
+the view's dBsm values, stored as floats, are the same in all 1456 directions whether they are
+transformed one at a time, a whole cut at a time or in runs of 4 or 13.
 
 ## Photon detectors: sampling and export
 
@@ -318,3 +325,35 @@ The largest grid is set by the largest buffer binding, not by the material indic
 components) must fit one binding, so with the 4 GiB binding of an Apple M3 Pro (Metal) a grid
 holds at most 357.8 million nodes either way. At that size the solver's field and material
 buffers take 9.3 GB instead of 11.5 GB for a scene with up to 4 entries.
+
+## Shared mathematical forms
+
+**Status: planned (PLAN.md Phase 13b, item 13b.6; owner decision, 2026-12-20).** Not built yet;
+this section records the design so each module and each solver added from now on fits it.
+
+Different physics often lead to the same equations. HEM records the **form** of every equation
+a module solves, so one solver, one set of verification tests and one set of generators serve
+every domain that shares it, and so an engineer (or the agent) can carry intuition from one
+field to another. The forms and the modules that use them:
+
+| Form | Equation, in general terms | Modules today | Modules planned | Shared pieces |
+| --- | --- | --- | --- | --- |
+| Diffusion | `c du/dt = div(k grad u) + s` | heat conduction ([docs/physics/heat.md](physics/heat.md)); scalar diffusion in fluids ([docs/physics/fluids.md](physics/fluids.md)) | magnetic diffusion (eddy currents), species in chemistry, dopant diffusion (Phase C5d level 3), moisture | the variable-coefficient operator and multigrid above (implicit steps); explicit stencils with the stable time step |
+| Waves | first-order pairs on a staggered grid, leapfrog in time | EM (FDTD); acoustics ([docs/physics/acoustics.md](physics/acoustics.md)); elastic waves ([Virieux 1986](standards.md#velocity-stress)) | seismic and ultrasonic waves at world scale | staggered layouts, the absorbing layers ([Roden and Gedney 2000](standards.md#cpml)) and their elastic form, source signals (`signal.c`) |
+| Transport | `du/dt + v . grad u = ...` | fluid momentum and scalars; heat carried by flow; particles in fields | chemistry, atmosphere and ocean | upwind and limited fluxes, particle push and deposit |
+| Potential | `-div(k grad u) = f` | pressure projection; electrostatics; steady conduction; structural statics (the vector form) | magnetostatics, porous flow, quasi-static EM (Phase 8b) | the Poisson and variable-coefficient solvers, multigrid, matrix-free conjugate gradients |
+| Eigenproblems | `A x = lambda B x` | structural modes (subspace iteration, [Bathe and Wilson 1972](standards.md#subspace-iteration)) | cavity and waveguide modes, band diagrams of periodic structures (Phase C15, item C15.30), acoustic room modes | one generalised eigensolver over the same operators |
+
+What the form gives:
+
+- **One solver per form.** A module states the form and its coefficients; the shared solver does
+  the work. Two modules of the same form with mapped coefficients give bit-identical fields
+  (`unit.form_registry`).
+- **One verification per form.** A manufactured-solution test per form, with the observed order
+  of accuracy and the grid convergence index ([Celik et al. 2008](standards.md#gci)), runs for
+  every module that uses the form, so a new module of a known form is verified by the tests
+  that already exist.
+- **Analogies for people and the agent.** The inspector and MCP show a module's form and its
+  analogues (thermal resistance and electrical resistance, acoustic and electrical impedance), so
+  a reduced model or a generator written for one domain can be reused for another with its
+  coefficients mapped.
