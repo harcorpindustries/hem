@@ -27,6 +27,7 @@ enum {
     K_GATHER,
     K_DEPOSIT,
     K_RAND,
+    K_FORCE,
     K_SPH_DENSITY,
     K_SPH_APPLY,
     K_SPH_RATES,
@@ -51,17 +52,26 @@ enum {
     H_GRAVITY,
     H_DEPOSIT,
     H_NSPECIES,
-    H_RHO0 = 64,
-    H_KMASS = 80,
-    H_BCOEF = 96,
-    H_SH = 112,
+    H_DRAG = 64, /* droplets, 16 each: drag law, material density, diameter, Stokes time */
+    H_RHOP = 80,
+    H_DIAM = 96,
+    H_TAUS = 112,
+    H_RHOF = 128, /* carrier density and viscosity (no field) */
+    H_MUF,
+    H_CRHO,       /* carrier density field [ncell] */
+    H_FACC,       /* impulse on the carrier, summed [3 ncell] */
+    H_IMP,        /* drag impulse of each particle this step [3 cap] */
+    H_RHO0 = 144, /* SPH, 16 each: rest density, kernel mass, Tait coefficient */
+    H_KMASS = 160,
+    H_BCOEF = 176,
+    H_SH = 192, /* SPH scalars */
     H_C0,
     H_ALPHA,
     H_DELTA,
     H_SUMMATION,
     H_DIMS,
     H_NORM,
-    H_WORDS = 128
+    H_WORDS = 208
 };
 
 #define ARRAYS 10 /* x (3), v (3), species, id, density, pressure */
@@ -79,6 +89,7 @@ struct PtGpu {
     uint32_t scratch; /* first word of the scan's scratch in U */
     uint32_t upper;   /* bound on the particles held */
     uint64_t c_len;
+    int droplets; /* a species is a droplet: the drag on the carrier is summed */
 };
 
 static float u2f(uint32_t u) {
@@ -145,7 +156,7 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     const uint64_t c = cap > 0 ? (uint64_t)cap : 1u;
     const uint64_t words = 5u * c + ncell + 3u + COUNTERS + 8u + c / 128u + 64u;
     const uint64_t state = (uint64_t)ARRAYS * c;
-    g->c_len = H_WORDS + 16u * ncell;
+    g->c_len = H_WORDS + 20u * ncell + 3u * c;
     uint64_t big = state > g->c_len ? state : g->c_len;
     big = big > words ? big : words;
     if (big > 0x3FFFFFF0u || (g->gpu.limits.maxStorageBufferBindingSize &&
@@ -164,9 +175,9 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
         return NULL;
     }
     static const char *const entries[K_N] = {
-        "pt_inject",      "pt_inject_count", "pt_push",     "pt_flag",    "pt_scatter",
-        "pt_ranges",      "pt_count",        "pt_gather",   "pt_deposit", "pt_rand",
-        "pt_sph_density", "pt_sph_apply",    "pt_sph_rates"};
+        "pt_inject", "pt_inject_count", "pt_push",      "pt_flag",     "pt_scatter",
+        "pt_ranges", "pt_count",        "pt_gather",    "pt_deposit",  "pt_rand",
+        "pt_force",  "pt_sph_density",  "pt_sph_apply", "pt_sph_rates"};
     g->kernel =
         hem_gpu_num_add_kernels(g->num, "particles", hem_embed_particles_wgsl, entries, K_N);
     g->a = hem_gpu_num_buffer(g->num, "pt-state", state * 4u);
@@ -192,8 +203,19 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     h[H_CARRIER] = H_WORDS;
     h[H_GRAVITY] = H_WORDS + 3u * g->ncell;
     h[H_DEPOSIT] = H_WORDS + 6u * g->ncell;
+    h[H_CRHO] = H_WORDS + 16u * g->ncell;
+    h[H_FACC] = H_WORDS + 17u * g->ncell;
+    h[H_IMP] = H_WORDS + 20u * g->ncell;
+    for (int k = 0; k < st->nspecies; ++k) {
+        g->droplets |= st->method[k] == PT_DROPLET;
+    }
     uint32_t zero[COUNTERS] = {0};
-    if (pt_gpu_set_fields(g, st) != 0 ||
+    float *fz = (float *)calloc(3u * (size_t)g->ncell, sizeof(float));
+    const int zrc = fz ? hem_gpu_num_upload(g->num, g->c, (uint64_t)h[H_FACC] * 4u, fz,
+                                            3u * (uint64_t)g->ncell * 4u)
+                       : -1;
+    free(fz);
+    if (zrc != 0 || pt_gpu_set_fields(g, st) != 0 ||
         hem_gpu_num_upload(g->num, hem_gpu_num_scratch(g->num), (uint64_t)h[H_COUNT] * 4u, zero,
                            sizeof zero) != 0) {
         snprintf(err, err_size, "particle GPU upload failed: %s", hem_gpu_num_error(g->num));
@@ -210,14 +232,23 @@ int pt_gpu_set_fields(PtGpu *g, const PtStep *st) {
         head[H_METHOD + s] = u2f(st->method[s]);
         head[H_MASS + s] = st->mass[s];
         head[H_VOLUME + s] = st->volume[s];
+        head[H_DRAG + s] = u2f(st->drag[s]);
+        head[H_RHOP + s] = st->rho_p[s];
+        head[H_DIAM + s] = st->diam[s];
+        head[H_TAUS + s] = st->tau_s[s];
         head[H_RHO0 + s] = st->rho0[s];
         head[H_KMASS + s] = st->kmass[s];
         head[H_BCOEF + s] = st->bcoef[s];
     }
-    for (int w = H_CAP; w <= H_NSPECIES; ++w) {
+    for (int w = H_CAP; w < H_DRAG; ++w) {
+        head[w] = u2f(g->hdr[w]);
+    }
+    for (int w = H_CRHO; w <= H_IMP; ++w) {
         head[w] = u2f(g->hdr[w]);
     }
     head[H_NSPECIES] = u2f((uint32_t)st->nspecies);
+    head[H_RHOF] = st->rho_f;
+    head[H_MUF] = st->mu_f;
     head[H_SH] = st->sh;
     head[H_C0] = st->c0;
     head[H_ALPHA] = st->alpha;
@@ -235,6 +266,10 @@ int pt_gpu_set_fields(PtGpu *g, const PtStep *st) {
     }
     if (st->gravity &&
         hem_gpu_num_upload(g->num, g->c, (uint64_t)g->hdr[H_GRAVITY] * 4u, st->gravity, f) != 0) {
+        return -1;
+    }
+    if (st->carrier_rho && hem_gpu_num_upload(g->num, g->c, (uint64_t)g->hdr[H_CRHO] * 4u,
+                                              st->carrier_rho, (uint64_t)g->ncell * 4u) != 0) {
         return -1;
     }
     return 0;
@@ -335,7 +370,7 @@ int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint6
         p.u0 |= (st->wall[2 * a] & 3u) << (4 * a);
         p.u0 |= (st->wall[2 * a + 1] & 3u) << (4 * a + 2);
     }
-    p.u1 = (st->carrier ? 1u : 0u) | (st->gravity ? 2u : 0u);
+    p.u1 = (st->carrier ? 1u : 0u) | (st->gravity ? 2u : 0u) | (st->carrier_rho ? 8u : 0u);
     p.ihx2 = st->g[0];
     p.ihy2 = st->g[1];
     p.ihz2 = st->g[2];
@@ -347,6 +382,12 @@ int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint6
     }
     if (run(g, K_PUSH, &p, n) != 0 || sort_and_bin(g, n, g->ncell + 2u) != 0) {
         return -1;
+    }
+    if (g->droplets) {
+        HemGpuNumParams f = params(g, g->ncell);
+        if (run(g, K_FORCE, &f, g->ncell) != 0) {
+            return -1;
+        }
     }
     HemGpuNumParams q = params(g, n);
     if (run(g, K_GATHER, &q, n) != 0 || run(g, K_COUNT, &q, 1) != 0) {
@@ -420,6 +461,18 @@ int pt_gpu_get_store(PtGpu *g, PtStore *s, long *removed, long *dropped) {
     memset(cnt + 1, 0, sizeof cnt - sizeof cnt[0]);
     g->upper = (uint32_t)n;
     return hem_gpu_num_upload(g->num, U, (uint64_t)g->hdr[H_COUNT] * 4u, cnt, sizeof cnt);
+}
+
+int pt_gpu_take_force(PtGpu *g, float *facc) {
+    const uint64_t bytes = 3u * (uint64_t)g->ncell * 4u;
+    if (hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[H_FACC] * 4u, facc, bytes) != 0) {
+        return -1;
+    }
+    float *z = (float *)calloc(3u * (size_t)g->ncell, sizeof(float));
+    const int rc =
+        z ? hem_gpu_num_upload(g->num, g->c, (uint64_t)g->hdr[H_FACC] * 4u, z, bytes) : -1;
+    free(z);
+    return rc;
 }
 
 int pt_gpu_deposit(PtGpu *g, float *dep) {

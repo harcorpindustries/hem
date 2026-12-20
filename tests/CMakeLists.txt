@@ -217,9 +217,15 @@ add_test(NAME unit.frames COMMAND test_frames)
 hem_test_exe(test_world_options unit/test_world_options.c)
 target_link_libraries(test_world_options PRIVATE hem_cjson)
 add_test(NAME unit.world_options COMMAND test_world_options)
+hem_test_exe(test_doc_ids unit/test_doc_ids.c)
+target_link_libraries(test_doc_ids PRIVATE hem_cjson)
+add_test(NAME unit.doc_ids COMMAND test_doc_ids ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_doc unit/test_doc.c)
 target_link_libraries(test_doc PRIVATE hem_cjson)
 add_test(NAME unit.doc COMMAND test_doc)
+hem_test_exe(test_graph unit/test_graph.c)
+target_link_libraries(test_graph PRIVATE hem_cjson)
+add_test(NAME unit.graph COMMAND test_graph)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
@@ -398,6 +404,12 @@ set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
+# the tools registry: the Tools tab's lists for every selection kind, and the one keymap
+hem_test_exe(test_tools unit/test_tools.c)
+target_link_libraries(test_tools PRIVATE hem_cjson)
+add_test(NAME unit.tools_context COMMAND test_tools context)
+add_test(NAME unit.keymap_clash COMMAND test_tools keymap)
+set_tests_properties(unit.tools_context unit.keymap_clash PROPERTIES LABELS "unit" TIMEOUT 120)
 hem_test_exe(test_operator_parity unit/test_operator_parity.c)
 target_link_libraries(test_operator_parity PRIVATE hem_mcp hem_cjson)
 add_test(NAME unit.operator_parity COMMAND test_operator_parity ${CMAKE_BINARY_DIR}/op-parity-out)
@@ -508,9 +520,9 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
-                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
+                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree
-                     unit.a11y_json
+                     unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")
@@ -569,6 +581,12 @@ add_test(NAME unit.cli_lagrangian_sph COMMAND hem-cli world
          --lg-csv ${CMAKE_BINARY_DIR}/cli_lagrangian_sph.csv)
 set_tests_properties(unit.cli_lagrangian_sph PROPERTIES LABELS "unit" TIMEOUT 300
                      PASS_REGULAR_EXPRESSION "SPH: h 0.0045 m")
+# hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
+add_test(NAME unit.cli_droplets COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray.json --until 0.2
+         --lagrangian carrier_viscosity=1.0016e-3 --lg-device cpu)
+set_tests_properties(unit.cli_droplets PROPERTIES LABELS "unit" TIMEOUT 300
+                     PASS_REGULAR_EXPRESSION "drag on the carrier")
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world
@@ -1530,6 +1548,14 @@ if(HEM_BUILD_APP)
                    --size 1600x900 --frame-profile)
   set_tests_properties(gui.frame_profile PROPERTIES PASS_REGULAR_EXPRESSION
                        "frame profile: +frame \\(start to start\\)")
+  # frames over 50 ms with the modal tick firing in every wait for events (as the macOS
+  # timer does in glfwPollEvents): the tick draws no frame of its own unless the loop is held
+  add_test(NAME gui.frame_profile_modal
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 2
+                   --size 1600x900 --frame-profile --modal-tick-probe)
+  set_tests_properties(gui.frame_profile_modal PROPERTIES PASS_REGULAR_EXPRESSION
+                       "perf run: 0 frames drawn by the modal tick" LABELS "gui" TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle gui.run_pacing gui.frame_profile PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)

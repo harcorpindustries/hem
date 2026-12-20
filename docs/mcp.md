@@ -383,7 +383,7 @@ acoustics_auralise                       a listener's WAV (optionally a dry reco
 fluid_setup                              flow on an object or region (conjugate_with a heat module)
 fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
 rigid_report, rigid_series               bodies, joints, contacts, energy budget; a body's motion, paged
-lagrangian_setup                         particles on an object or region (carrier_from fluid.u)
+lagrangian_setup                         particles on an object or region (carrier_from, density_from, force_to)
 lagrangian_report, lagrangian_particles  counts, species, mass, energy; the particles held, paged
 lagrangian_frames                        the frames recorded for replay; one frame's sample, paged
 fluid_slice                              any flow quantity on a plane of cells, paged
@@ -435,7 +435,10 @@ as it was.
   whether it is internal (generic edits agents use but the app's Tools tab does not list), and
   the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
   operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
-  operators. `op_call` records its undo step under the operator's label.
+  operators, and `selection` gives the selection's kind and the Tools tab's title for it ("1
+  object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
+  nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
+  ...; each domain adds its own). `op_call` records its undo step under the operator's label.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -520,7 +523,7 @@ its GPU memory until `job_close`.
   included; `plane.origin_uv_m` and `cell_uv_m` give the coordinates.
 - `probes` gives signals and spectra with their strongest peaks (resonances).
 - `monitor` gives frequency-domain planes from DFT monitors.
-- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum.
+- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum. Every direction it is asked for, and the backscatter, are transformed in one batch (`hem_solver_rcs_many`), about 12 times faster on macOS and 1.6 times elsewhere than one at a time, with the same values.
 - `photons` shows light as particles on a photon detector (a monitor of type
   `photon_detector`): detection events drawn from the wave's energy flux at the detector's
   frequency, a histogram along the detector against the counts the flux predicts (with a
@@ -692,18 +695,25 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   centre of mass, orientation, velocities and energies sample by sample, a page at a time).
 - Particles (docs/physics/particles.md): `lagrangian_setup` gives an object or region a
   particle module in one undo step (the `lagrangian.setup` operator: `options` of
-  `module.lagrangian` with its `species`, `sources` and `boundaries`, and `carrier_from` a
-  flow's velocity such as `flow.u` for tracers to follow); every option is then edited with
+  `module.lagrangian` with its `species`, `sources` and `boundaries`, `carrier_from` a
+  flow's velocity such as `flow.u` for tracers to follow and droplets to be dragged by,
+  `density_from` a flow's density such as `flow.rho` for the droplets' drag and buoyancy, and
+  `force_to` a fluid's `force_density` input such as `flow.force_density` that the droplets'
+  drag acts back on); every option is then edited with
   `prop_set` (`physics/dust/species/0/density`, `physics/dust/sources/1/rate`). After
   `world_open` and `world_run`: `lagrangian_report` (device, time, steps, particles held,
-  injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, per
-  species its method, particle mass and counts, and for SPH ([Monaghan 2005](standards.md#sph)) an `sph` object: smoothing
-  length, sound speed, sub-step and sub-steps per `time_step`, largest speed, Mach number,
-  largest density error and the pressure range), `lagrangian_particles` (id, species,
-  position, velocity, density and pressure of the particles held, a page at a time,
-  optionally one species) and `lagrangian_frames` (the frames recorded for replay, and one
-  frame's sample a page at a time, with density and pressure). The app's view settings
-  `particle_color` (`energy`, `species`, `id`, `pressure`) and
+  injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
+  per species its method, particle mass and counts; droplet species add their drag law,
+  Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
+  with the carrier's density and viscosity, the last window's drag force on it and the drag
+  impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force; for
+  SPH ([Monaghan 2005](standards.md#sph)) an `sph` object: smoothing length, sound speed,
+  sub-step and sub-steps per `time_step`, largest speed, Mach number, largest density error
+  and the pressure range), `lagrangian_particles` (id, species, position, velocity, density
+  and pressure of the particles held, a page at a time, optionally one species) and
+  `lagrangian_frames` (the frames recorded for replay, and one frame's sample a page at a
+  time, with density and pressure). The app's view settings `particle_color` (`energy`,
+  `species`, `id`, `pressure`) and
   `particle_frame` (-1 the latest) go through `app_control`.
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),

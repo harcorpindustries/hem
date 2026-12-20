@@ -9,16 +9,19 @@
  *   1. sources inject new particles at the end of the store (their random numbers come from
  *      Philox keyed by the particle's id, so they do not depend on order, threads or device)
  *   2. every particle moves by its species' method (tracer: midpoint rule through the carrier
- *      velocity; ballistic: kick-drift-kick under gravity; sph: weakly compressible smoothed
- *      particle hydrodynamics, whose rates are sums over the neighbours found in the cell
- *      ranges of the last sort, particles_sph.c), then meets the region's faces (reflect,
- *      absorb or periodic)
+ *      velocity; ballistic: kick-drift-kick under gravity; droplet: the exact exponential
+ *      relaxation towards the carrier under drag, gravity and buoyancy; sph: weakly
+ *      compressible smoothed particle hydrodynamics, whose rates are sums over the neighbours
+ *      found in the cell ranges of the last sort, particles_sph.c), then meets the region's
+ *      faces (reflect, absorb or periodic)
  *   3. a key per particle (its cell of the region's grid; removed particles: the dead key) is
  *      sorted by a stable radix sort, each cell's range is found from the sorted keys, and the
  *      store is gathered into the sorted order, so neighbours sit together and the order is
  *      the same on the CPU and the GPU
  *   4. each cell sums its particles in that order: the deposits (count, mass, momentum,
- *      kinetic energy, first moment of mass, volume) behind the module's fields.
+ *      kinetic energy, first moment of mass, volume) behind the module's fields, and the drag
+ *      impulses of the droplets that end the step in it (the reaction on the carrier fluid,
+ *      summed over the steps of a window: the force_density field).
  *
  * pt_cpu_* is the reference; particles_gpu.c runs the same steps with the same arithmetic in
  * binary32 (shaders/particles.wgsl), and the sort gives the same permutation bit for bit.
@@ -45,11 +48,17 @@ enum { PT_RNG_POSITION = 0, PT_RNG_VELOCITY = 1 };
 typedef enum PtMethod {
     PT_TRACER = 0,  /* follows the carrier velocity (no carrier: keeps its own) */
     PT_BALLISTIC,   /* a point mass under gravity */
+    PT_DROPLET,     /* an inertial sphere: drag from the carrier, gravity and buoyancy */
     PT_SPH,         /* a liquid particle of weakly compressible SPH */
     PT_SPH_BOUNDARY /* a fixed SPH wall particle (dynamic boundary: density and pressure) */
 } PtMethod;
 
-#define PT_METHODS 4
+#define PT_METHODS 5
+
+/* Drag law of a droplet species: the drag factor f = Cd Re / 24 that divides the Stokes
+ * relaxation time (Stokes: 1; Schiller-Naumann: 1 + 0.15 Re^0.687 up to Re 1000, Newton's
+ * Cd = 0.44 above). */
+typedef enum PtDrag { PT_DRAG_SCHILLER_NAUMANN = 0, PT_DRAG_STOKES } PtDrag;
 
 typedef enum PtFill { PT_FILL_RANDOM = 0, PT_FILL_LATTICE } PtFill;
 
@@ -68,6 +77,7 @@ typedef enum PtDevice { PT_DEVICE_AUTO = 0, PT_DEVICE_CPU, PT_DEVICE_GPU } PtDev
 typedef struct PtSpecies {
     char name[HEM_NAME_MAX];
     PtMethod method;
+    PtDrag drag;     /* droplets */
     double density;  /* kg/m^3 of the material */
     double diameter; /* m */
     double weight;   /* real particles per computational particle */
@@ -112,8 +122,10 @@ typedef struct PtConfig {
     int nsource;
     PtSource source[PT_MAX_SOURCES];
     PtSph sph;
-    double record_interval; /* s: frames this often (0: every window) */
-    long record_max;        /* particles per frame */
+    double carrier_density;   /* kg/m^3: of the carrier fluid when no field is coupled in */
+    double carrier_viscosity; /* Pa s: dynamic viscosity of the carrier fluid */
+    double record_interval;   /* s: frames this often (0: every window) */
+    long record_max;          /* particles per frame */
     int max_frames;
 } PtConfig;
 
@@ -122,6 +134,7 @@ typedef struct PtSetup {
     char magic[4];       /* "LAGR" */
     char *json;          /* the physics entry: options of module.lagrangian */
     int coupled_carrier; /* a coupling feeds <name>.carrier_velocity */
+    int coupled_density; /* a coupling feeds <name>.carrier_density */
 } PtSetup;
 
 /** Parse and check a configuration. 0, or -1 with a message. */
@@ -158,9 +171,11 @@ typedef struct PtStep {
     float L[3];    /* region size, m */
     float dt;
     uint32_t wall[6];
-    const float *carrier; /* [3 ncell] m/s, or NULL */
-    const float *gravity; /* [3 ncell] m/s^2, or NULL (then g below) */
+    const float *carrier;     /* [3 ncell] m/s, or NULL */
+    const float *gravity;     /* [3 ncell] m/s^2, or NULL (then g below) */
+    const float *carrier_rho; /* [ncell] kg/m^3, or NULL (then rho_f below) */
     float g[3];
+    float rho_f, mu_f; /* carrier density (kg/m^3) and dynamic viscosity (Pa s) */
     int nspecies;
     uint32_t method[PT_MAX_SPECIES];
     float mass[PT_MAX_SPECIES], volume[PT_MAX_SPECIES];
@@ -170,6 +185,10 @@ typedef struct PtStep {
     uint32_t summation, dims;   /* PtSphDensity; 2 or 3 */
     float norm;                 /* the kernel's factor: 21 / (16 pi h^3), 7 / (4 pi h^2) */
     float rho0[PT_MAX_SPECIES], kmass[PT_MAX_SPECIES], bcoef[PT_MAX_SPECIES];
+    /* droplets: drag law, material density (kg/m^3), diameter (m) and Stokes relaxation time
+     * rho_p d^2 / (18 mu_f) (s) */
+    uint32_t drag[PT_MAX_SPECIES];
+    float rho_p[PT_MAX_SPECIES], diam[PT_MAX_SPECIES], tau_s[PT_MAX_SPECIES];
 } PtStep;
 
 /* An injection of `count` particles by source `src` with ids from `first_id` on. */
@@ -181,12 +200,16 @@ typedef struct PtInject {
 } PtInject;
 
 /* Scratch of the CPU step: keys and values (and their sort copies), each cell's first
- * particle in the sorted store (kept: the bins neighbour searches read), the gather target. */
+ * particle in the sorted store (kept: the bins neighbour searches read), the gather target,
+ * the drag impulse of each particle in the step (in the order before the sort) and each cell's
+ * sum of them over the steps of the window. */
 typedef struct PtWork {
     uint32_t *keys, *vals, *keys2, *vals2;
     uint32_t *cell_start; /* [ncell + 3] */
     float *acc, *drho;    /* SPH rates: [3 cap] m/s^2, [cap] kg/m^3/s */
     PtStore tmp;          /* gather target */
+    float *imp;           /* [3 cap] N s: drag impulse on each particle this step */
+    float *facc;          /* [3 ncell] N s: impulse on the carrier, summed (component-major) */
     long cap;
     size_t ncell;
 } PtWork;
@@ -236,6 +259,24 @@ float pt_sph_kernel(const PtStep *st, float r2, float *F);
 
 /** Deposits per cell (PT_DEPOSIT floats each, cell-major) of the sorted store. */
 void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *dep);
+/** After pt_cpu_sort: add to w->facc minus the drag impulse of the particles that ended the
+ *  step in each cell, summed in the sorted order (the reaction on the carrier). */
+void pt_cpu_force(PtWork *w);
+/** One droplet step (binary32, the GPU's arithmetic): position x, velocity v, carrier
+ *  velocity u and density rho_f at x, gravity g, species sp. Writes the drag impulse on the
+ *  particle (N s, per computational particle) to imp. */
+void pt_droplet_step(const PtStep *st, uint32_t sp, const float u[3], float rho_f, const float g[3],
+                     float x[3], float v[3], float imp[3]);
+/** The drag factor f = Cd Re / 24 of a drag law at particle Reynolds number re. */
+float pt_drag_factor(uint32_t drag, float re);
+/** Stokes relaxation time rho_p d^2 / (18 mu) of a species (s). */
+double pt_relaxation_time(const PtSpecies *s, double mu);
+/** Settling velocity (m/s, the speed) of a sphere in still fluid under gravity g by a drag law:
+ *  the root of v f(Re(v)) = tau_s g (1 - rho_f / rho_p), solved in double by bisection (0 when
+ *  the sphere does not sink, or g is 0; a rising sphere's speed is returned negative). */
+double pt_terminal_velocity(PtDrag drag, double rho_p, double d, double rho_f, double mu, double g);
+/** A scalar carrier field at x (trilinear between cell centres, clamped). */
+float pt_sample1(const float *f, const uint32_t n[3], const float h[3], const float x[3]);
 
 /** The carrier or gravity field at x (relative position), trilinear between cell centres,
  *  clamped to the grid (as the GPU does). */
@@ -258,6 +299,9 @@ int pt_gpu_set_fields(PtGpu *g, const PtStep *st);
 int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint64_t seed);
 /** Bin the store where it is (after pt_gpu_set_store from a checkpoint). */
 int pt_gpu_rebin(PtGpu *g, const PtStep *st);
+/** Read the drag impulses on the carrier summed since the last call (3 ncell floats,
+ *  component-major) and zero them. */
+int pt_gpu_take_force(PtGpu *g, float *facc);
 /** Read the store back (count, every array) and the removal counters. */
 int pt_gpu_get_store(PtGpu *g, PtStore *s, long *removed, long *dropped);
 /** Deposits of the sorted store (ncell PT_DEPOSIT floats). */
@@ -309,6 +353,13 @@ typedef struct PtReport {
     double sph_mach;                           /* max speed / sound speed */
     double sph_density_error;                  /* max |rho / rho0 - 1| of the liquid particles */
     double sph_pressure_min, sph_pressure_max; /* Pa */
+    /* droplets: the force on the carrier fluid of the last window (N, the published
+     * force_density integrated over the region), the impulse given to the carrier so far
+     * (N s, windows closed) and the carrier properties used */
+    int two_way; /* the module publishes force_density */
+    double carrier_force[3];
+    double carrier_impulse[3];
+    double carrier_density, carrier_viscosity;
 } PtReport;
 
 /** The module state of world module `module` when it is a lagrangian module (its name in

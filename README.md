@@ -73,8 +73,8 @@ command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian K
 checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
 structures and `--lg-device` and `--lg-csv FILE.csv` for particles (the CSV ([RFC 4180](docs/standards.md#csv)) has each
 particle's position, velocity, and for SPH ([Monaghan 2005](docs/standards.md#sph)) liquids its density and pressure; a report of each
-module, with the SPH step and density error, is printed after the run; `hem-cli --help` lists
-every flag).
+module is printed after the run, with the drag of droplets on their carrier and the SPH step
+and density error; `hem-cli --help` lists every flag).
 
 ## C API
 

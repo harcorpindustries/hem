@@ -109,6 +109,14 @@ What is missing for CAD:
   and gain no id until a design item first refers to one. Then the operator adds an `id` key to
   that item. Scenes without design data are therefore written exactly as before.
 
+Built (C0.3): `hem_doc_mint_id` and the `ids` section (`seed`, `next`), path segments by id
+(an id made only of digits is still an id), and `HemScene.design`, which keeps the design
+sections through the C structs (`src/scene/scene_design.c`). `unit.doc_ids` mints 100 000 ids
+from each of two seeds with no repeat between or within them, checks that undoing a mint
+restores the counter, that paths find items by id, name and index, that `ids` round-trips and is
+refused when malformed, and that all 15 example scenes are written with no new key and the same
+text twice.
+
 ### Persistent naming of generated topology
 
 Sketch entities are stored, so their ids are simply kept. Geometry that is *generated* (the
@@ -185,6 +193,34 @@ Built (C0.1): the metadata table and accessors, the capability registry, `hem_op
 a selection, and `unit.operator_parity`. Turning capabilities on and off in a project, and the
 interface that hides what is off, land with the app's Tools tab and capabilities (with the
 owner's interface decisions), so no setting appears before both the app and MCP can change it.
+
+**The tools registry** (`src/doc/tools.h`, PLAN.md Phase 12g item 12g.6) is what the Tools tab,
+the command search and `op_list` build on, so the Sketcher (C1.7) and every later domain join
+the Tools tab with constant tables only:
+
+- **Selection kinds** (`HemSelectionKind`: id, capability, "one" and "many" words, a
+  `match(path, doc)` test). The core registers one kind per list of the scene (`object`,
+  `material`, `region`, `physics`, `source`, ...). A domain adds a table
+  (`hem_sketch_selection_kinds`: `sketch.line`, `sketch.arc`, ..., then `sketch`, the most
+  specific first) to the list in `tools.c`. `hem_selection_kind_id` gives a selection's kind
+  (`none`, a kind, or `mixed`) and `hem_selection_title` the first section's title ("1 face
+  selected").
+- **Which tools a kind gets**: `HemOperatorInfo.kinds`, space-separated kind ids (`none` for
+  nothing selected, `any` for any selection), used when the row has no `relevant` function;
+  `hem_operator_applies(op, kind)`. A domain adds its metadata table
+  (`hem_sketch_operator_info`) to the list in `capability.c`; fields are only ever appended, so
+  positional rows stay valid.
+- **The lists**: `hem_tools_for_selection` (the first section), `hem_tools_all` (All tools,
+  sorted by category title and title; `hem_tool_category_title`), `hem_tools_search` (every
+  listed tool, best match first, with `capability_off` set for those whose capability is off;
+  `hem_tool_off_hint` gives "Turn on Modelling to use this").
+- **The keymap**: `hem_key_normalise` (one written form, "Mod" for Cmd on macOS and Ctrl
+  elsewhere) and `hem_keymap_clashes` (operators' shortcuts and the app's fixed keys clash
+  when they share a key in an overlapping context).
+
+In the app, picking a tool shows its option set in the Tools tab with OK and Cancel (the
+default), unless the tool registers an app hook: an interactive tool (`HEM_OPF_MODAL`, such as
+drawing a line) gets `start`, `preview` and `cancel` calls and ends in one operator call.
 
 A tool's parameters are its operator's option set, so they open in the Tools tab of the left
 panel, drawn by the same inspector code as any other options, never in a dialog over the view.
@@ -271,6 +307,14 @@ MCP and every operator with a functional form is available as a node. Implicit g
 field-valued socket type evaluated on the GPU; lattices, TPMS and topology optimisation are
 node types over fields. The graph evaluator lands in C0.4; node graphs as an editor later
 (Phase 12c "one node system").
+
+Built (C0.4, first part): `HemGraph` with topological order, named cycles, the dirty set and
+dependants, built from a scene document through the schema's reference and field options;
+`HemNodeGraph` with typed sockets, type-checked and cycle-checked links, and incremental
+evaluation (`number` and `add` as the first node kinds). `src/doc/entity.c` keeps its rules for
+now; `unit.graph` shows the graph finds exactly the same dependants, so the switch to the
+generic rule can be made without a change in behaviour. Expressions (C1.3) are the first
+client.
 
 ### Selection, snapping and precise input (C0.5)
 
@@ -532,7 +576,7 @@ Tolerances are fixed here and never loosened. h is the voxel size, R a radius of
 | Strut lattice volume fraction | Cubic cell of size a, strut radius r: 3π(r/a)² − 8√2(r/a)³ (exact for r ≤ a/2) | Within 1e-3 at r/a = 0.1, a/h = 64; observed order at least 1.8 |
 | Triply periodic lattice volume fraction | Gyroid and Schwarz P networks at level 0: 0.5 by symmetry | Within 1e-3 at 32 voxels per cell |
 | Robustness | 10⁴ random overlapping primitives through every boolean | Every value finite; re-distancing criterion above holds |
-| Determinism | Two runs of every case | Bit-identical on the same backend; the CPU reference bit-identical on every CI platform |
+| Determinism | Two runs of every case | Every stored value bit-identical on the same backend (the order of bricks in memory may differ between runs, since slots are taken with an atomic counter); the CPU reference bit-identical on every CI platform |
 
 Each case is a test in `unit.field_kernel` (CPU) and `gpu.field_kernel` (software adapters),
 and its numbers are reported in the validation report (Phase 14) with the observed order where

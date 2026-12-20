@@ -15,7 +15,7 @@ marked *planned* describe work not merged yet.
 | Monte Carlo collisions | Electron–neutral and ion–neutral collisions of PIC particles with a background gas: elastic, excitation, ionisation, charge exchange ([Vahedi and Surendra 1995](../standards.md#mcc)) | `src/pic/` with hooks in the PIC solver | Planned (6.2) |
 | Breakdown and secondary emission | Ionisation avalanches and ion-induced electron emission at cathodes: gas breakdown ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) | `src/pic/` | Planned (6.3) |
 | Tracers and ballistic points | Massless points that follow a flow (streaklines, mixing, residence time); point masses under gravity | `src/particles/`, world module `lagrangian`, methods `tracer` and `ballistic` | Shipped (6.1) |
-| Droplets and aerosols | Inertial particles with drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity, buoyancy and evaporation, one- or two-way coupled to a fluid | `lagrangian`, method `droplet` | Planned (6.4) |
+| Droplets and aerosols | Inertial particles with drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity and buoyancy, one- or two-way coupled to a fluid; evaporation planned | `lagrangian`, method `droplet` | Shipped (6.4) |
 | Discrete elements | Grains with Hertz–Mindlin contacts, friction and rolling resistance ([Cundall and Strack 1979](../standards.md#dem)) | `lagrangian`, method `dem` | Planned (6.5) |
 | Smoothed particle hydrodynamics | Free-surface liquids as particles ([Monaghan 2005](../standards.md#sph)): weakly compressible, Wendland C2 kernel, fixed boundary particles | `lagrangian`, methods `sph` and `sph_boundary` | Shipped (6.6) |
 | Material point method | Elastic and plastic continua on a background grid: snow, soil, sand, fracture ([Sulsky et al. 1994](../standards.md#mpm)) | `lagrangian`, method `mpm` | Planned (6.7) |
@@ -42,7 +42,7 @@ with 32-bit indices and ids (the f32 / 32-bit default of HEM):
 | `rho`, `p` | density (kg/m^3) and pressure (Pa) of SPH particles (0 for other methods); sorted, gathered, recorded in frames and checkpointed with the rest |
 | method side arrays (planned) | radius and angular velocity (DEM ([Cundall and Strack 1979](../standards.md#dem))), deformation gradient, affine velocity matrix and plastic state (MPM), diameter and temperature (droplets) |
 
-Each species (`species[]`) has a name, a method (`tracer`, `ballistic`, `sph` or `sph_boundary`), a material
+Each species (`species[]`) has a name, a method (`tracer`, `ballistic`, `droplet`, `sph` or `sph_boundary`), a material
 density, a diameter and a weight (real particles per computational particle), which give the
 mass and volume of one computational particle (`weight ρ π d³ / 6`, `weight π d³ / 6`). Particles are added by sources (`sources[]`: a box, or a point when `min` equals `max`,
 filled with `count` particles at the start and fed at `rate` particles per second between
@@ -92,6 +92,8 @@ Each method moves a particle over a step `Δt` in binary32:
 - `ballistic`: kick-drift-kick, `v ← v + Δt/2 g(x)`, `x ← x + Δt v`, `v ← v + Δt/2 g(x)`, with
   `g` standard gravity, the environment's (sampled where the particle is) or none. Under a
   constant `g` it is exact: only rounding is left.
+- `droplet`: the exact exponential relaxation under drag, gravity and buoyancy (see
+  [Droplets and aerosols](#droplets-and-aerosols-64)).
 
 Carrier and gravity fields are cell-centred and interpolated trilinearly between cell
 centres, clamped to the grid at its faces. The module's `time_step` is fixed; it takes as many
@@ -103,11 +105,13 @@ The `lagrangian` module follows the module interface of [world.md](../world.md):
 
 - **Publishes** cell fields: `number_density` (1/m^3), `mass_density` (kg/m^3),
   `volume_fraction` (1) and `velocity` (m/s, the mass-weighted mean), each the sum over the
-  particles in the cell (nearest cell) divided by its volume. Later methods add
-  `force_density` (N/m^3, the drag the particles put on a fluid) and `heat` (W/m^3).
+  particles in the cell (nearest cell) divided by its volume. With droplets it also publishes
+  `force_density` (N/m^3, the drag the droplets put on the carrier fluid); later methods add
+  `heat` (W/m^3).
 - **Reads** `carrier_velocity` (m/s, three components) when a coupling feeds it (the `u` of
-  any fluid solver; `lagrangian.setup` with `carrier_from` makes the coupling), and `gravity`
-  (m/s^2) from the environment when `gravity` is `environment`.
+  any fluid solver; `lagrangian.setup` with `carrier_from` makes the coupling),
+  `carrier_density` (kg/m^3, a flow's `rho`; `density_from`) and `gravity` (m/s^2) from the
+  environment when `gravity` is `environment`.
 - **Steps** at its own `time_step`, sub-cycled inside the world's windows. A method with a
   stability limit splits each `time_step` into equal sub-steps within it (SPH: the acoustic
   and force limits below; later methods: contact time for DEM, elastic wave speed for MPM).
@@ -121,8 +125,9 @@ The `lagrangian` module follows the module interface of [world.md](../world.md):
   ([hem-format.md](../hem-format.md)) save, resume and replay particle runs.
 - **Budgets**: particles injected, held, removed and dropped per species
   (injected = held + removed + dropped, exactly), mass, momentum, kinetic energy and, under
-  uniform gravity, potential energy `−g · Σ m x`. Later methods add the work of coupled
-  forces and their losses (contacts, drag, damping).
+  uniform gravity, potential energy `−g · Σ m x`; with droplets, the drag force on the carrier
+  of the last window and the drag impulse given to it so far. Later methods add the work of
+  coupled forces and their losses (contacts, damping).
 
 ### Rendering and replay
 
@@ -306,6 +311,124 @@ Verification (`unit.mcc`, statistical checks within four standard deviations, fi
 | Charge exchange at 500 K | mean ion energy `3/2 k T`: 1.0418e-20 J measured, 1.0355e-20 J exact (sd 3.8e-23 J) |
 | LXCat reader | a sample file read; other targets, ATTACHMENT, decreasing energies and unclosed tables refused |
 
+## Droplets and aerosols (6.4)
+
+A `droplet` species is a rigid sphere of diameter `d` and material density `ρ_p` (a water
+droplet, an aerosol, dust, a sediment grain) that the carrier fluid drags towards its own
+velocity. Its equation of motion is
+
+```text
+dv/dt = (u − v) / τ + (1 − ρ_f / ρ_p) g,    τ = τ_s / f(Re),    τ_s = ρ_p d² / (18 μ)
+Re = ρ_f |u − v| d / μ
+```
+
+with `u` and `ρ_f` the carrier's velocity and density at the particle, `μ` its dynamic
+viscosity, `g` gravity and `τ_s` the Stokes relaxation time
+([Stokes 1851](../standards.md#stokes-drag)). The term `(1 − ρ_f / ρ_p) g` is gravity less
+buoyancy, so a droplet lighter than its carrier (an oil droplet in water, a bubble) rises. The
+drag factor `f = C_D Re / 24` is the species' `drag`:
+
+| `drag` | `f(Re)` | Range |
+| --- | --- | --- |
+| `stokes` | 1 | creeping flow, Re below about 1 |
+| `schiller_naumann` (default) | `1 + 0.15 Re^0.687` ([Schiller and Naumann 1933](../standards.md#stokes-drag)); above Re 1000 Newton's `C_D = 0.44`, `f = 0.44 Re / 24` | to Re about 2 × 10^5 |
+
+Added mass, the Basset history force, lift (Saffman, Magnus) and the pressure-gradient force of
+an accelerating carrier are left out: they matter when the particle is not much denser than
+its carrier (bubbles), and are planned with the coupling of 6.8.
+
+### Integrator
+
+Over a step `Δt` the carrier velocity, its density, gravity and `τ` (from the Reynolds number
+at the start of the step) are held, and the equation is integrated exactly. With the terminal
+velocity `w = u + τ (1 − ρ_f / ρ_p) g` and `h = Δt / τ`:
+
+```text
+v ← w + (v − w) e^−h
+x ← x + Δt w + (v − w) τ (1 − e^−h)
+```
+
+`1 − e^−h` comes from its series below `h = 0.1`, so nothing cancels when `τ ≫ Δt`. The scheme
+is unconditionally stable: when `τ ≪ Δt` (fine aerosols) the droplet simply takes the terminal
+velocity, and it is exact for Stokes drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) in a uniform carrier whatever `h`. With
+Schiller–Naumann drag the frozen `τ` makes the transient first order in `Δt / τ`, but the
+terminal velocity (the fixed point) is exact. The carrier velocity and density are sampled
+trilinearly at the start of the step, as for tracers. The arithmetic is binary32 in the same
+order on the CPU (`pt_droplet_step`) and the GPU (`shaders/particles.wgsl`).
+
+### Carrier and two-way coupling
+
+The carrier's velocity comes from `carrier_velocity` (couple a flow's `u`; without it the
+carrier is at rest), its density from `carrier_density` (couple a flow's `rho`; without it the
+`carrier_density` option) and its viscosity from the `carrier_viscosity` option. The defaults
+are dry air at 20 °C and 101.325 kPa: 1.2041 kg/m³ and 1.8205 × 10⁻⁵ Pa s
+([NIST SRD](../standards.md#nist-data)).
+
+Each droplet's drag impulse over a step, `J = m (Δv − (1 − ρ_f / ρ_p) g Δt)`, acts on the
+carrier with the opposite sign. Every step each cell sums `−J` of the droplets that end the
+step in it, in the sorted order (deterministic on the CPU and the GPU, no atomics), and at the
+end of each window of the world the module publishes
+
+```text
+force_density = Σ (−J) / (cell volume × window length)        (N/m^3)
+```
+
+A coupling into a fluid's `force_density` (`lagrangian.setup` with `force_to`, transfer
+`conservative`) hands it to the fluid at the start of the next window, where the lattice
+Boltzmann solver adds it to the force of Guo's scheme and the projection solver to the momentum
+equation on each face (the mean of its two cells); the compressible solver does not take it
+yet. With windows of one length the fluid receives exactly the impulse the droplets lost, one
+window later, so droplets and fluid together keep their momentum: the module's report gives the
+drag force of the last window (still to be handed over) and the impulse given so far, and the
+fluid's report its momentum and the coupled force. Buoyancy's reaction is the fluid's own
+hydrostatic balance and is not sent. A droplet absorbed by a face in a step takes that step's
+drag with it.
+
+The exchange is explicit and lags by one window, so it is stable while the droplets' mass in a
+cell stays below the fluid's (a mass loading below 1): heavier loadings of droplets that relax
+within a window overshoot from window to window. Shorter windows do not change that limit;
+dense sprays need the implicit exchange planned with DEM's fluid drag (6.5).
+
+### Deposition
+
+A droplet that crosses an absorbing face deposits there: it is removed and counted per species
+(`removed`), so the deposited mass of each species is `removed × particle_mass`. Reflecting
+faces bounce droplets elastically and periodic faces wrap them.
+
+### Options and tools
+
+`species[].method` `droplet` and `species[].drag`; `carrier_density` and `carrier_viscosity`
+on the module; `density_from` and `force_to` on `lagrangian.setup` (MCP `lagrangian_setup`).
+`lagrangian_report` gives each droplet species its drag law, Stokes relaxation time and
+settling velocity in still carrier under standard gravity (the drag law solved exactly), and
+the module's carrier block: density, viscosity, the last window's drag force and the impulse
+so far. `hem-cli world` prints the drag force and impulse with each module's report. The app
+draws droplets like every particle, coloured by species, speed or particle.
+
+Example: `examples/world/particles_spray.json` (oil droplets and sand grains fed into a water
+channel: the oil rises to the top, the sand settles onto the floor, both absorbed and counted
+there, and their drag acts back on the water).
+
+### Validation
+
+Measured in CI (`unit.lagrangian`, `gpu.lagrangian`; binary32), tolerances set in the tests and
+never loosened, compared after [ASME V&V 20-2009 (R2021)](../standards.md#vv-20):
+
+| Case | Reference | Tolerance | Measured |
+| --- | --- | --- | --- |
+| Stokes settling of a 50 µm water droplet in air from rest (τ = 7.63 ms, v_t = 0.0747 m/s), steps of 0.13, 0.66 and 1.3 τ, over 0.1 s | Exact `v_t (1 − e^−t/τ)` and the exact height | velocity 10⁻⁵ v_t; height half a binary32 ulp of the position per step | velocity 1.1 × 10⁻⁷, 7.7 × 10⁻⁸, 5.7 × 10⁻⁸ of v_t; height 3.0 × 10⁻⁵, 4.9 × 10⁻⁶, 3.0 × 10⁻⁶ m (rounding of the position near 9 m) |
+| Schiller–Naumann terminal velocity, water droplets in air of 210, 300, 400 and 600 µm (Re 10.5, 23.2, 42.6, 96.0) | The correlation solved exactly (bisection, residual below 10⁻¹⁵) | 10⁻⁵ relative | 2.4 × 10⁻⁶, 4.3 × 10⁻⁶, 4.1 × 10⁻⁶, 7.8 × 10⁻⁶ |
+| The same, velocity at 0.05 s (transient, steps of 1 ms) | RK4 in double with 10⁵ steps | 5 × 10⁻³ relative | 5.7 × 10⁻⁴, 4.3 × 10⁻⁴, 3.2 × 10⁻⁴, 2.0 × 10⁻⁴ (first order in Δt / τ) |
+| Two-way coupling: 1500 droplets thrown at 1 m/s through still fluid in a periodic box, 0.2 s; lattice Boltzmann and projection solvers | Droplets plus fluid momentum (plus the last window's drag still to be handed over) equal the initial momentum, every component | 10⁻⁵ of the initial momentum | 1.1 × 10⁻⁷ (lattice Boltzmann), 1.4 × 10⁻⁷ (projection); 93 % of the momentum moved to the fluid |
+| Two-way restart from a checkpoint at 0.05 s | The run that never stopped | bit for bit | bit for bit |
+| GPU: Stokes settling (step 0.26 τ); Schiller–Naumann at Re 43 against the CPU; two-way on the GPU against the CPU | Exact; the CPU | 10⁻⁵ v_t; 10⁻⁵ relative; imbalance 10⁻⁴ (the GPU fluid's distributions are binary32), 10⁻⁴ of the momentum from the CPU | 1.2 × 10⁻⁷ of v_t; 6.5 × 10⁻⁶; imbalance 2.8 × 10⁻⁵, droplets equal to the CPU's to 10⁻⁷ and fluid to 2.6 × 10⁻⁶ |
+
+### Evaporation (planned)
+
+The d² law of droplet evaporation needs the droplet's temperature and the carrier's vapour
+fraction and heat (a latent-heat sink in the carrier's energy), so it lands with the heat
+coupling of 6.8, together with the published `heat` field.
+
 ## Validation plan
 
 Each case runs in CI on the CPU and, where the method runs there, on the GPU, with its
@@ -325,7 +448,8 @@ recorded.
 | Unscattered fraction and energy relaxation at a constant collision frequency | Exact solutions | 6.2 |
 | Electron swarm in argon: drift velocity and mean energy against E/N | Published swarm measurements | 6.2 |
 | Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) breakdown curve of argon | Townsend–Paschen curve and published measurements, FSV | 6.3 |
-| Stokes settling ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) velocity and relaxation time | Exact solution; Schiller–Naumann correlation above Re 1 | 6.4 |
+| Stokes settling ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) velocity and relaxation time | Exact solution; Schiller–Naumann correlation above Re 1 (shipped, see [Droplets and aerosols](#droplets-and-aerosols-64)) | 6.4 |
+| Two-way momentum coupling | Droplets plus fluid momentum conserved (shipped) | 6.4 |
 | Normal impact of two spheres; granular angle of repose | Hertz contact time and restitution; measured angles ([ISO 4324:1977](../standards.md#angle-of-repose) procedure) | 6.5 |
 | Hydrostatic pressure in a still tank; dam break | `ρ0 g (H − z)`; surge front of [Martin and Moyce 1952](../standards.md#dam-break), FSV (`unit.lagrangian_sph`, shipped) | 6.6 |
 | Granular column collapse | Run-out scaling of [Lube et al. 2005](../standards.md#column-collapse) | 6.7 |
@@ -333,7 +457,11 @@ recorded.
 ## Limits
 
 - Particles are point samples: a particle smaller than the grid's cell sees the carrier fields
-  interpolated at its centre, and does not resolve the flow around itself.
+  interpolated at its centre, and does not resolve the flow around itself. Point-particle
+  drag assumes droplets smaller than a cell and a dilute spray (volume fraction below about
+  10⁻³; four-way collisions come with DEM).
+- Droplets do not evaporate yet; turbulent dispersion (a random walk from the carrier's
+  turbulence) is planned and off.
 - Positions are binary32 relative to the region's origin: the resolution is about 1e-7 of the
   region's size, which is ample for the grids HEM runs.
 - The store holds at most 2^31 − 1 particles per module (32-bit indices); the practical limit

@@ -443,6 +443,20 @@ static double buoyancy(const FlProj *P, int a, const long x[3]) {
     return -0.5 * (bl + bh);
 }
 
+/* The coupled force density on the free face x of component a: the mean of its two cells'
+ * (lattice units; the projection's density is rho0, 1 in lattice units). */
+static double ext_force(const FlProj *P, int a, const long x[3]) {
+    const FlModel *m = P->m;
+    if (!m->fext) {
+        return 0.0;
+    }
+    long lo[3] = {x[0], x[1], x[2]}, hi[3] = {x[0], x[1], x[2]};
+    lo[a] = (x[a] - 1 + (long)P->n[a]) % (long)P->n[a];
+    hi[a] = x[a] % (long)P->n[a];
+    const size_t ql = cidx(P, lo[0], lo[1], lo[2]), qh = cidx(P, hi[0], hi[1], hi[2]);
+    return 0.5 * (m->fext[(size_t)a * P->nc + ql] + m->fext[(size_t)a * P->nc + qh]);
+}
+
 /* u_c at the face of component c with a-coordinate (cell) xa, b-coordinate (face) xb, the
  * third coordinate the face's: for the edge averages of the cross terms. */
 static double vel_edge(const FlProj *P, int c, long y[3]) {
@@ -513,7 +527,8 @@ static void momentum(FlProj *P, int a) {
                         lap += up - 2.0 * self + um;
                     }
                 }
-                P->ra[a][fi] = -adv + nu_face(P, a, x) * lap + g + buoyancy(P, a, x);
+                P->ra[a][fi] =
+                    -adv + nu_face(P, a, x) * lap + g + buoyancy(P, a, x) + ext_force(P, a, x);
             }
         }
     }

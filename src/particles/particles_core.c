@@ -1,6 +1,7 @@
 /*
  * The CPU reference of the particle step (particles.h): store, random numbers, injection,
- * push, radix sort, cell ranges, gather and deposits. Arithmetic is binary32 in the order
+ * push (tracers, ballistic points and droplets with drag), radix sort, cell ranges, gather,
+ * deposits and the drag on the carrier. Arithmetic is binary32 in the order
  * shaders/particles.wgsl uses, so the GPU follows it to rounding and the sort to the bit.
  */
 #include "particles/particles.h"
@@ -50,8 +51,10 @@ int pt_work_init(PtWork *w, long cap, size_t ncell) {
     w->cell_start = (uint32_t *)calloc(ncell + 3, sizeof(uint32_t));
     w->acc = (float *)calloc(3 * c, sizeof(float));
     w->drho = (float *)calloc(c, sizeof(float));
+    w->imp = (float *)calloc(3 * c, sizeof(float));
+    w->facc = (float *)calloc(3 * (ncell ? ncell : 1u), sizeof(float));
     if (!w->keys || !w->vals || !w->keys2 || !w->vals2 || !w->cell_start || !w->acc || !w->drho ||
-        pt_store_init(&w->tmp, cap) != 0) {
+        !w->imp || !w->facc || pt_store_init(&w->tmp, cap) != 0) {
         pt_work_free(w);
         return -1;
     }
@@ -68,6 +71,8 @@ void pt_work_free(PtWork *w) {
     free(w->cell_start);
     free(w->acc);
     free(w->drho);
+    free(w->imp);
+    free(w->facc);
     pt_store_free(&w->tmp);
     memset(w, 0, sizeof *w);
 }
@@ -181,6 +186,30 @@ void pt_sample(const float *f, const uint32_t n[3], const float h[3], const floa
     }
 }
 
+float pt_sample1(const float *f, const uint32_t n[3], const float h[3], const float x[3]) {
+    uint32_t i0[3], i1[3];
+    float t[3];
+    for (int k = 0; k < 3; ++k) {
+        float s = x[k] / h[k] - 0.5f;
+        const float top = (float)(n[k] - 1u);
+        s = s < 0.0f ? 0.0f : (s > top ? top : s);
+        i0[k] = (uint32_t)floorf(s);
+        i1[k] = i0[k] + 1u < n[k] ? i0[k] + 1u : i0[k];
+        t[k] = s - (float)i0[k];
+    }
+    float v = 0.0f;
+    for (int e = 0; e < 8; ++e) {
+        const uint32_t ii = (e & 1) ? i1[0] : i0[0], jj = (e & 2) ? i1[1] : i0[1];
+        const uint32_t kk = (e & 4) ? i1[2] : i0[2];
+        const float wx = (e & 1) ? t[0] : 1.0f - t[0];
+        const float wy = (e & 2) ? t[1] : 1.0f - t[1];
+        const float wz = (e & 4) ? t[2] : 1.0f - t[2];
+        const float wt = wx * wy * wz;
+        v = v + wt * f[ii + (size_t)n[0] * (jj + (size_t)n[1] * kk)];
+    }
+    return v;
+}
+
 static void gravity_at(const PtStep *st, const float x[3], float g[3]) {
     if (st->gravity) {
         pt_sample(st->gravity, st->n, st->h, x, g);
@@ -189,6 +218,95 @@ static void gravity_at(const PtStep *st, const float x[3], float g[3]) {
         g[1] = st->g[1];
         g[2] = st->g[2];
     }
+}
+
+/* ------------------------------------------------------------------ droplets */
+
+float pt_drag_factor(uint32_t drag, float re) {
+    if (drag == PT_DRAG_STOKES || !(re > 0.0f)) {
+        return 1.0f;
+    }
+    if (re > 1000.0f) {
+        return re * (0.44f / 24.0f); /* Newton's regime: Cd = 0.44 */
+    }
+    return 1.0f + 0.15f * powf(re, 0.687f);
+}
+
+/* Over a step the carrier velocity u, its density, gravity and the relaxation time tau (from
+ * the Reynolds number at the start) are held, and
+ *
+ *   dv/dt = (u - v) / tau + (1 - rho_f / rho_p) g
+ *
+ * is integrated exactly: with w = u + tau (1 - rho_f / rho_p) g (the terminal velocity) and
+ * h = dt / tau,
+ *
+ *   v <- w + (v - w) e^-h,   x <- x + dt w + (v - w) tau (1 - e^-h),
+ *
+ * unconditionally stable and exact for Stokes drag in a uniform carrier whatever tau / dt.
+ * 1 - e^-h comes from its series below h = 0.1 (no cancellation). */
+void pt_droplet_step(const PtStep *st, uint32_t sp, const float u[3], float rho_f, const float g[3],
+                     float x[3], float v[3], float imp[3]) {
+    float r2 = 0.0f;
+    for (int a = 0; a < 3; ++a) {
+        const float r = u[a] - v[a];
+        r2 = r2 + r * r;
+    }
+    const float re = rho_f * sqrtf(r2) * st->diam[sp] / st->mu_f;
+    const float tau = st->tau_s[sp] / pt_drag_factor(st->drag[sp], re);
+    const float b = 1.0f - rho_f / st->rho_p[sp];
+    const float h = st->dt / tau;
+    const float e = expf(-h);
+    float om = 1.0f - e;
+    if (h < 0.1f) {
+        om = h *
+             (1.0f -
+              h * 0.5f *
+                  (1.0f - h * (1.0f / 3.0f) *
+                              (1.0f - h * 0.25f * (1.0f - h * 0.2f * (1.0f - h * (1.0f / 6.0f))))));
+    }
+    const float tom = tau * om;
+    for (int a = 0; a < 3; ++a) {
+        const float gb = b * g[a];
+        const float wv = u[a] + tau * gb;
+        const float d0 = v[a] - wv;
+        const float vn = wv + d0 * e;
+        x[a] = x[a] + st->dt * wv + d0 * tom;
+        imp[a] = st->mass[sp] * ((vn - v[a]) - gb * st->dt);
+        v[a] = vn;
+    }
+}
+
+double pt_relaxation_time(const PtSpecies *s, double mu) {
+    return s->density * s->diameter * s->diameter / (18.0 * mu);
+}
+
+static double drag_factor_d(PtDrag drag, double re) {
+    if (drag == PT_DRAG_STOKES || !(re > 0.0)) {
+        return 1.0;
+    }
+    return re > 1000.0 ? re * (0.44 / 24.0) : 1.0 + 0.15 * pow(re, 0.687);
+}
+
+double pt_terminal_velocity(PtDrag drag, double rho_p, double d, double rho_f, double mu,
+                            double g) {
+    const double ts = rho_p * d * d / (18.0 * mu);
+    const double a = ts * g * (1.0 - rho_f / rho_p); /* the Stokes settling velocity */
+    const double s = fabs(a);
+    if (!(s > 0.0) || !isfinite(s)) {
+        return 0.0;
+    }
+    /* v f(Re(v)) rises monotonically from 0: bisect on [0, s] (f >= 1) */
+    double lo = 0.0, hi = s;
+    for (int it = 0; it < 200; ++it) {
+        const double v = 0.5 * (lo + hi);
+        if (v * drag_factor_d(drag, rho_f * v * d / mu) < s) {
+            lo = v;
+        } else {
+            hi = v;
+        }
+    }
+    const double v = 0.5 * (lo + hi);
+    return a < 0.0 ? -v : v;
 }
 
 /* ------------------------------------------------------------------ push */
@@ -243,6 +361,7 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
         }
         const uint32_t sp = s->sp[i];
         const uint32_t method = st->method[sp];
+        float imp[3] = {0.0f, 0.0f, 0.0f};
         if (method == PT_SPH) {
             /* kick then drift (symplectic Euler: v is the mid-step velocity of leapfrog) */
             float g[3];
@@ -259,6 +378,15 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
         } else if (method == PT_SPH_BOUNDARY) {
             /* fixed (its density and pressure come from pt_cpu_sph) */
             v[0] = v[1] = v[2] = 0.0f;
+        } else if (method == PT_DROPLET) {
+            float u[3] = {0.0f, 0.0f, 0.0f}, g[3];
+            if (st->carrier) {
+                pt_sample(st->carrier, st->n, st->h, x, u);
+            }
+            const float rf =
+                st->carrier_rho ? pt_sample1(st->carrier_rho, st->n, st->h, x) : st->rho_f;
+            gravity_at(st, x, g);
+            pt_droplet_step(st, sp, u, rf, g, x, v, imp);
         } else if (method == PT_TRACER) {
             if (st->carrier) {
                 float u1[3], xm[3], u2[3];
@@ -295,6 +423,7 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
         for (int a = 0; a < 3; ++a) {
             s->x[(size_t)a * cap + (size_t)i] = x[a];
             s->v[(size_t)a * cap + (size_t)i] = v[a];
+            w->imp[(size_t)a * cap + (size_t)i] = imp[a];
         }
         if (out) {
             ++removed[sp];
@@ -416,5 +545,21 @@ void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *
             d[9] = d[9] + st->volume[sp];
         }
         memcpy(dep + c * PT_DEPOSIT, d, sizeof d);
+    }
+}
+
+void pt_cpu_force(PtWork *w) {
+    const size_t cap = (size_t)w->cap, nc = w->ncell;
+    for (size_t c = 0; c < nc; ++c) {
+        float sum[3] = {0.0f, 0.0f, 0.0f};
+        for (uint32_t i = w->cell_start[c]; i < w->cell_start[c + 1]; ++i) {
+            const size_t j = w->vals[i];
+            for (int a = 0; a < 3; ++a) {
+                sum[a] = sum[a] + w->imp[(size_t)a * cap + j];
+            }
+        }
+        for (int a = 0; a < 3; ++a) {
+            w->facc[(size_t)a * nc + c] = w->facc[(size_t)a * nc + c] - sum[a];
+        }
     }
 }
