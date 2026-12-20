@@ -4,6 +4,7 @@
 #include "hem/scene.h"
 
 #include "scene/mesh_gate.h"
+#include "scene/scene_design.h"
 #include "scene/scene_json.h"
 #include "scene/scene_world.h"
 
@@ -1096,6 +1097,9 @@ static int parse_scene(const char *text, const char *base, HemMeshGate *gate, He
         goto done;
     }
     if (c.schema >= 2 && hem_scene_world_parse(root, s, err, err_size) != 0) {
+        goto done;
+    }
+    if (hem_scene_design_parse(root, s, err, err_size) != 0) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);
