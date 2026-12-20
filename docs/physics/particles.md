@@ -273,8 +273,10 @@ with `force_to`, transfer `conservative`), the droplets and the fluid of each ce
   fluid for the next window, which therefore receives exactly the impulse the droplets lost.
 - **The fluid solvers.** The lattice Boltzmann solver adds the force density, as
   `f Δt² / (ρ0 Δx)` in lattice units, to the force of Guo's scheme in each cell: the momentum
-  arrives exactly, step by step; Guo's velocity is half a step behind the forcing, so the
-  velocity the droplets read lags by half a fluid step of the window's impulse. The projection
+  `Σ f_i c_i` arrives exactly, step by step. Guo's velocity `(Σ f_i c_i + F Δt/2) / ρ` is half a
+  step of forcing behind that momentum, so with a coupled force the module publishes
+  `u + F_ext Δt / (2ρ)`: the velocity the droplets read, and the fluid's reported momentum, hold
+  every impulse delivered so far, and the exchange sees a consistent state. The projection
   solver adds it to each face's velocity by forward Euler, outside its Adams-Bashforth
   extrapolation, so the impulse arrives exactly and the velocity holds it at once. The
   compressible solver does not take it yet.
@@ -337,12 +339,12 @@ never loosened, compared after [ASME V&V 20-2009 (R2021)](../standards.md#vv-20)
 | Stokes settling of a 50 µm water droplet in air from rest (τ = 7.63 ms, v_t = 0.0747 m/s), steps of 0.13, 0.66 and 1.3 τ, over 0.1 s | Exact `v_t (1 − e^−t/τ)` and the exact height | velocity 10⁻⁵ v_t; height half a binary32 ulp of the position per step | velocity 1.1 × 10⁻⁷, 7.7 × 10⁻⁸, 5.7 × 10⁻⁸ of v_t; height 3.0 × 10⁻⁵, 4.9 × 10⁻⁶, 3.0 × 10⁻⁶ m (rounding of the position near 9 m) |
 | Schiller–Naumann terminal velocity, water droplets in air of 210, 300, 400 and 600 µm (Re 10.5, 23.2, 42.6, 96.0) | The correlation solved exactly (bisection, residual below 10⁻¹⁵) | 10⁻⁵ relative | 2.4 × 10⁻⁶, 4.3 × 10⁻⁶, 4.1 × 10⁻⁶, 7.8 × 10⁻⁶ |
 | The same, velocity at 0.05 s (transient, steps of 1 ms) | RK4 in double with 10⁵ steps | 5 × 10⁻³ relative | 5.7 × 10⁻⁴, 4.3 × 10⁻⁴, 3.2 × 10⁻⁴, 2.0 × 10⁻⁴ (first order in Δt / τ) |
-| Two-way coupling: 1500 droplets thrown at 1 m/s through still fluid in a periodic box, 0.2 s; lattice Boltzmann and projection solvers | Droplets plus fluid momentum (plus the last window's drag still to be handed over) equal the initial momentum, every component | 10⁻⁵ of the initial momentum | 1.1 × 10⁻⁷ (lattice Boltzmann), 1.4 × 10⁻⁷ (projection); 93 % of the momentum moved to the fluid |
+| Two-way coupling: 1500 droplets thrown at 1 m/s through still fluid in a periodic box, 0.2 s; lattice Boltzmann and projection solvers | Droplets plus fluid momentum (plus the last window's drag still to be handed over) equal the initial momentum, every component | 10⁻⁵ of the initial momentum | 4.0 × 10⁻⁹ (lattice Boltzmann), 4.3 × 10⁻⁹ (projection); 93 % of the momentum moved to the fluid |
 | Two-way restart from a checkpoint at 0.05 s | The run that never stopped | bit for bit | bit for bit |
-| Mass-loaded relaxation and settling: in every cell of a periodic box, droplets thrown at 1 m/s under gravity with a mass loading of 0.1, 1, 10 and 100, Δt / τ = 450 and 0.28, 5 windows, two-way (implicit) | The exact two-phase solution (slip `r_∞ + (r_0 − r_∞) e^−λt`, centre of mass `κ (v_0 + g' t)`) and the momentum budget | projection: 10⁻⁴ m/s; lattice Boltzmann: half a fluid step of the window's impulse, 5 × 10⁻³ m/s; budget 10⁻⁵ | projection: droplets 1.3 × 10⁻⁷, fluid 1.3 × 10⁻⁶ m/s; lattice Boltzmann: droplets 1.3 × 10⁻³, fluid 4.9 × 10⁻³ m/s; budget at most 2.2 × 10⁻⁷ |
-| The same on the GPU (loadings 1 and 100) | As above | As above | projection: 1.2 × 10⁻⁷ and 1.3 × 10⁻⁶ m/s; lattice Boltzmann: 1.3 × 10⁻³ and 4.9 × 10⁻³ m/s; budget at most 3.3 × 10⁻⁷ |
+| Mass-loaded relaxation and settling: in every cell of a periodic box, droplets thrown at 1 m/s under gravity with a mass loading of 0.1, 1, 10 and 100, Δt / τ = 450 and 0.28, 5 windows, two-way (implicit) | The exact two-phase solution (slip `r_∞ + (r_0 − r_∞) e^−λt`, centre of mass `κ (v_0 + g' t)`) and the momentum budget | 10⁻⁴ m/s (both solvers); budget 10⁻⁵ | both solvers: droplets at most 1.3 × 10⁻⁷, fluid 1.3 × 10⁻⁶ m/s; budget at most 1.6 × 10⁻⁷ |
+| The same on the GPU (loadings 1 and 100) | As above | As above | lattice Boltzmann: droplets 3.0 × 10⁻⁷, fluid 1.6 × 10⁻⁶ m/s; projection: 1.2 × 10⁻⁷ and 1.3 × 10⁻⁶ m/s; budget at most 7.6 × 10⁻⁷ |
 | Air spray: a dense mist (up to 17 times the air's mass in a cell) in a chamber of air, lattice Boltzmann and projection, 0.1 s (`unit.lagrangian`, `unit.cli_spray_air_lbm`, `unit.cli_spray_air_projection`) | Runs within the solvers' limits | the air below half the Mach and Courant limits (1 m/s) | stable on both; largest mass loading of a cell 16.9 (lattice Boltzmann) and 17.2 (projection); the air up to 0.41 and 0.45 m/s; 7586 and 7567 droplets on the floor |
-| GPU: Stokes settling (step 0.26 τ); Schiller–Naumann at Re 43 against the CPU; two-way on the GPU against the CPU | Exact; the CPU | 10⁻⁵ v_t; 10⁻⁵ relative; imbalance 10⁻⁴ (the GPU fluid's distributions are binary32), 10⁻⁴ of the momentum from the CPU | 1.2 × 10⁻⁷ of v_t; 6.5 × 10⁻⁶; imbalance 2.8 × 10⁻⁵, droplets equal to the CPU's to 10⁻⁷ and fluid to 2.6 × 10⁻⁶ |
+| GPU: Stokes settling (step 0.26 τ); Schiller–Naumann at Re 43 against the CPU; two-way on the GPU against the CPU | Exact; the CPU | 10⁻⁵ v_t; 10⁻⁵ relative; imbalance 10⁻⁴ (the GPU fluid's distributions are binary32), 10⁻⁴ of the momentum from the CPU | 1.2 × 10⁻⁷ of v_t; 6.5 × 10⁻⁶; imbalance 2.5 × 10⁻⁶, droplets equal to the CPU's to 10⁻⁷ and fluid to 2.6 × 10⁻⁶ |
 
 ### Evaporation (planned)
 

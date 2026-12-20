@@ -238,8 +238,7 @@ static inline void *pt_fluid_state(HemWorld *w) {
 
 /* One loaded-box run (pt_loaded_scene) for 5 windows: the largest errors of the droplets'
  * and the fluid's velocity against pt_loaded_exact (m/s) and of the momentum budget
- * (relative to the initial momentum). The lattice Boltzmann momentum is rho u + F dt / 2
- * (Guo's velocity is half a step behind the forcing). */
+ * (relative to the initial momentum). */
 static inline void pt_loaded_case(const char *device, const char *solver, double loading, double d,
                                   double *ev, double *eu, double *eb) {
     static char json[16384];
@@ -254,7 +253,6 @@ static inline void pt_loaded_case(const char *device, const char *solver, double
     CHECK(pt_module_report(ps, &r0) == 0);
     double mv = 0.0, mu = 0.0, mb = 0.0;
     const double gp = -9.80665 * (1.0 - PT_LOADED_RHO_F / PT_LOADED_RHO_P);
-    const int lbm = strcmp(solver, "lbm") == 0;
     for (int k = 1; k <= 5; ++k) {
         const double t = 0.01 * k;
         if (pt_run(w, t, 0.01) != 0) {
@@ -275,8 +273,7 @@ static inline void pt_loaded_case(const char *device, const char *solver, double
         static const int axis[2] = {0, 2};
         for (int q = 0; q < 2; ++q) {
             const int c = axis[q];
-            const double half = lbm ? 0.5 * f.dt * f.external_force[c] : 0.0;
-            const double pf = f.momentum[c] + half + r.carrier_force[c] * 0.01;
+            const double pf = f.momentum[c] + r.carrier_force[c] * 0.01;
             const double vp = r.momentum[c] / r.mass, uf = pf / mf;
             mv = fmax(mv, fabs(vp - v[q]));
             mu = fmax(mu, fabs(uf - u[q]));

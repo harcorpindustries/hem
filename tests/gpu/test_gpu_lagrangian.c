@@ -279,7 +279,7 @@ static void test_loaded_gpu(void) {
     static const char *const solvers[2] = {"lbm", "projection"};
     static const double loads[2] = {1.0, 100.0};
     for (int s = 0; s < 2; ++s) {
-        const double tol = s == 0 ? 0.5 * 0.0001 / 0.01 : 1e-4;
+        const double tol = 1e-4;
         for (int k = 0; k < 2; ++k) {
             double ev = 0.0, eu = 0.0, eb = 0.0;
             pt_loaded_case("gpu", solvers[s], loads[k], 0.001, &ev, &eu, &eb);

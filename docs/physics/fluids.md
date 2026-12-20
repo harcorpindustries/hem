@@ -178,7 +178,9 @@ field `name.<scalar>` in the unit it is given.
 components; a `lagrangian` module's `force_density`, the drag of its droplets,
 [particles.md](particles.md)) adds a force per volume to the fluid cells: the lattice Boltzmann
 solver adds it, as `f Δt² / (ρ0 Δx)` in lattice units, to the force of Guo's scheme in each
-cell (the momentum arrives exactly; Guo's velocity is half a step behind it), and the projection
+cell (the momentum arrives exactly; Guo's velocity `(Σ f_i c_i + F Δt/2) / ρ` is half a step
+of forcing behind it, so with a coupled force the module publishes `u` plus `F_ext Δt / (2ρ)`
+and its report's momentum likewise: both hold every impulse delivered so far), and the projection
 solver to each face's velocity (the mean of its two cells' values) by forward Euler, outside the
 Adams-Bashforth extrapolation, so a force that changes from window to window delivers exactly
 its impulse. The particle module steps droplets and fluid together implicitly, so the coupling is
