@@ -241,11 +241,11 @@ typedef struct App {
     char tool_error[256];
     char tool_recent[8][48];
     int n_tool_recent;
-    unsigned tools_open;    /* bit per All tools group, in their order */
-    int request_tool_ok;    /* Enter while a tool's settings are open */
+    unsigned tools_open;     /* bit per All tools group, in their order */
+    int request_tool_ok;     /* Enter while a tool's settings are open */
     char layout_current[32]; /* the layout last applied from Layout ("" none) */
-    int caps_page_open;     /* the project home's Capabilities page covers the working area */
-    char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
+    int caps_page_open;      /* the project home's Capabilities page covers the working area */
+    char current_path[512];  /* file the scene was loaded from or saved to; "" = none */
     int request_undo, request_redo;
     int confirm_open;       /* "Save changes?" dialog is up */
     int confirm_choice;     /* 1 save, 2 don't save, 3 cancel; 0 = not answered */
