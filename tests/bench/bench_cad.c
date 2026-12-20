@@ -8,6 +8,7 @@
  */
 #include "cad/curve2d.h"
 #include "cad/predicates.h"
+#include "cad/sdf.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -135,5 +136,19 @@ int main(void) {
         ++calls;
     }
     report("tessellate_ellipse_1um", calls, now() - t0, sum);
+    /* a sphere's field sampled into 64^3 cells, 4^3 samples in the cells it crosses */
+    {
+        HemSdf sp = {HEM_SDF_SPHERE, {0, 0, 0}, 1.0, 0, {0, 0, 0}, 0, NULL, NULL, 0};
+        const double org[3] = {-1.25, -1.25, -1.25};
+        float *v = (float *)malloc((size_t)64 * 64 * 64 * sizeof(float));
+        t0 = now();
+        sum = 0;
+        for (int i = 0; v && i < 4; ++i) {
+            sum += hem_sdf_fill(&sp, org, 2.5 / 64, 64, 64, 64, 4, v) == 0;
+        }
+        printf("BENCH sdf_fill_sphere_64 %.4g cells/s\n", 4.0 * 64 * 64 * 64 / (now() - t0));
+        printf("SUM sdf_fill_sphere_64 %ld\n", sum);
+        free(v);
+    }
     return 0;
 }
