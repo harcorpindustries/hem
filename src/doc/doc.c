@@ -8,9 +8,11 @@
 #include "schema/options.h"
 
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int derr(char *err, size_t n, const char *fmt, ...) {
     if (err && n) {
@@ -83,6 +85,92 @@ cJSON *hem_json_diff(const cJSON *a, const cJSON *b) {
     return patch;
 }
 
+/* ------------------------------------------------------------------ stable ids */
+
+int hem_doc_is_id(const char *s) {
+    if (!s) {
+        return 0;
+    }
+    int n = 0;
+    for (; s[n]; ++n) {
+        const char ch = s[n];
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) || n >= HEM_DOC_ID_LEN) {
+            return 0;
+        }
+    }
+    return n == HEM_DOC_ID_LEN;
+}
+
+static uint64_t mix64(uint64_t z) {
+    /* splitmix64's finaliser: a bijection on 64-bit words */
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+
+static uint64_t parse_hex(const char *s) {
+    uint64_t v = 0;
+    for (int i = 0; s[i]; ++i) {
+        const char ch = s[i];
+        v = (v << 4) | (uint64_t)(ch <= '9' ? ch - '0' : ch - 'a' + 10);
+    }
+    return v;
+}
+
+void hem_doc_id_text(uint64_t id, char out[HEM_DOC_ID_LEN + 1]) {
+    static const char hex[] = "0123456789abcdef";
+    for (int i = HEM_DOC_ID_LEN - 1; i >= 0; --i) {
+        out[i] = hex[id & 15u];
+        id >>= 4;
+    }
+    out[HEM_DOC_ID_LEN] = '\0';
+}
+
+int hem_doc_ids_init(cJSON *doc, uint64_t seed) {
+    cJSON *ids = cJSON_GetObjectItemCaseSensitive(doc, "ids");
+    if (cJSON_IsObject(ids)) {
+        return 0;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(doc, "ids");
+    ids = cJSON_AddObjectToObject(doc, "ids");
+    char text[HEM_DOC_ID_LEN + 1];
+    hem_doc_id_text(seed, text);
+    return ids && cJSON_AddStringToObject(ids, "seed", text) &&
+                   cJSON_AddNumberToObject(ids, "next", 1)
+               ? 0
+               : -1;
+}
+
+int hem_doc_mint_id(cJSON *doc, uint64_t fallback_seed, char out[HEM_DOC_ID_LEN + 1]) {
+    if (hem_doc_ids_init(doc, fallback_seed) != 0) {
+        return -1;
+    }
+    cJSON *ids = cJSON_GetObjectItemCaseSensitive(doc, "ids");
+    const cJSON *seed = cJSON_GetObjectItemCaseSensitive(ids, "seed");
+    cJSON *next = cJSON_GetObjectItemCaseSensitive(ids, "next");
+    if (!cJSON_IsString(seed) || !hem_doc_is_id(seed->valuestring) || !cJSON_IsNumber(next) ||
+        next->valuedouble < 1.0 || next->valuedouble > 9007199254740992.0) {
+        return -1;
+    }
+    /* distinct counters give distinct ids for one seed (mix64 is a bijection); two sites with
+     * different random seeds collide with probability about 2^-64 per pair */
+    const uint64_t n = (uint64_t)next->valuedouble;
+    hem_doc_id_text(mix64(parse_hex(seed->valuestring) + n * 0x9e3779b97f4a7c15ull), out);
+    cJSON_SetNumberValue(next, (double)(n + 1));
+    return 0;
+}
+
+uint64_t hem_doc_new_seed(void) {
+    struct timespec ts = {0, 0};
+    if (timespec_get(&ts, TIME_UTC) != TIME_UTC) {
+        ts.tv_sec = time(NULL); /* the clock alone still separates documents */
+    }
+    int local = 0;
+    const uint64_t a = (uint64_t)ts.tv_sec * 1000000007ull + (uint64_t)ts.tv_nsec;
+    const uint64_t b = (uint64_t)(uintptr_t)&local ^ ((uint64_t)clock() << 32);
+    return mix64(a ^ mix64(b));
+}
+
 /* ------------------------------------------------------------------ paths */
 
 /* The child of node for one path segment (an object key, a list index or an item's name). */
@@ -97,12 +185,21 @@ static cJSON *child(const cJSON *node, const char *seg, size_t len) {
         return cJSON_GetObjectItemCaseSensitive(node, key);
     }
     if (cJSON_IsArray(node)) {
+        cJSON *it;
+        /* a stable id (16 hex digits) first: an id made only of digits is not an index */
+        if (hem_doc_is_id(key)) {
+            cJSON_ArrayForEach(it, node) {
+                const cJSON *id = cJSON_GetObjectItemCaseSensitive(it, "id");
+                if (cJSON_IsString(id) && strcmp(id->valuestring, key) == 0) {
+                    return it;
+                }
+            }
+        }
         char *end = NULL;
         const long i = strtol(key, &end, 10);
         if (end != key && !*end) {
             return i >= 0 ? cJSON_GetArrayItem(node, (int)i) : NULL;
         }
-        cJSON *it;
         cJSON_ArrayForEach(it, node) {
             const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
             if (cJSON_IsString(nm) && strcmp(nm->valuestring, key) == 0) {

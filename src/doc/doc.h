@@ -13,6 +13,7 @@
 
 #include <cJSON.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* ------------------------------------------------------------------ JSON helpers */
 
@@ -36,6 +37,24 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
  * "outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is ignored" (the
  * same words property.set refuses it with). Empty when there are none; caller deletes. */
 cJSON *hem_doc_warnings(const cJSON *doc);
+
+/* ------------------------------------------------------------------ stable ids */
+
+/* Design items, sketch entities and constraints have an immutable id beside their name
+ * (docs/suite/cad.md, "Identity"): 16 lower-case hex digits, unique in the document, never
+ * reused. The document's "ids" object holds the site's random seed and the next counter value;
+ * a path segment may name a list item by its id as well as by its name or index. */
+#define HEM_DOC_ID_LEN 16
+
+int hem_doc_is_id(const char *s);
+void hem_doc_id_text(uint64_t id, char out[HEM_DOC_ID_LEN + 1]);
+/* Give the document an "ids" object with this seed when it has none. 0 or -1. */
+int hem_doc_ids_init(cJSON *doc, uint64_t seed);
+/* A new id from the document's seed and counter (created with fallback_seed when absent);
+ * the counter advances, so the change is part of the operator's undo step. 0 or -1. */
+int hem_doc_mint_id(cJSON *doc, uint64_t fallback_seed, char out[HEM_DOC_ID_LEN + 1]);
+/* A seed for a new document: from the clock and the process (not for security). */
+uint64_t hem_doc_new_seed(void);
 
 /* ------------------------------------------------------------------ operators */
 
@@ -76,10 +95,17 @@ typedef struct HemOperatorInfo {
     unsigned flags;         /* HEM_OPF_* */
     /* Is it relevant to what is selected (the Tools tab lists and ranks by it)? */
     int (*relevant)(const HemSelection *sel, const cJSON *doc);
+    /* The selection kinds it applies to (doc/tools.h), space-separated: "none" (nothing
+     * selected), "any" (anything selected), registered kinds ("object region"). Used when
+     * `relevant` is NULL; NULL: the default rule. Fields are only ever appended below. */
+    const char *kinds;
 } HemOperatorInfo;
 
 /* The metadata registered for an operator, or NULL (defaults apply). */
 const HemOperatorInfo *hem_operator_info(const HemOperator *op);
+/* Every metadata row of every domain's table (tests check each names an operator). */
+int hem_operator_info_count(void);
+const HemOperatorInfo *hem_operator_info_at(int index);
 
 /* ------------------------------------------------------------------ capabilities (capability.c) */
 
@@ -104,9 +130,9 @@ const char *hem_operator_category(const HemOperator *op);
 const char *hem_operator_label(const HemOperator *op);
 const char *hem_operator_shortcut(const HemOperator *op);
 unsigned hem_operator_flags(const HemOperator *op);
-/* 1 when the operator belongs with the selection: its own rule, or by default an operator
- * that takes an "entity" or "path" parameter is relevant when something is selected and the
- * others when nothing is. */
+/* 1 when the operator belongs with the selection: its own rule, else the selection kinds it
+ * names (doc/tools.h), or by default an operator that takes an "entity" or "path" parameter is
+ * relevant when something is selected and the others when nothing is. */
 int hem_operator_relevant(const HemOperator *op, const HemSelection *sel, const cJSON *doc);
 
 /* How a caller runs operators: which capabilities are on (NULL: all), and a hook told of every
