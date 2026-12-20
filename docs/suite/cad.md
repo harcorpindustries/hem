@@ -190,9 +190,17 @@ anything a row leaves out takes a default:
 
 Built (C0.1): the metadata table and accessors, the capability registry, `hem_operator_run_ctx`
 (capability gating and the usage hook), `op_list` with capabilities, metadata and relevance to
-a selection, and `unit.operator_parity`. Turning capabilities on and off in a project, and the
-interface that hides what is off, land with the app's Tools tab and capabilities (with the
-owner's interface decisions), so no setting appears before both the app and MCP can change it.
+a selection, and `unit.operator_parity`.
+
+Built (PLAN.md 12g.1 to 12g.3): the project's capabilities in the document (the `capabilities`
+design section, docs/scene-format.md; `hem_capabilities_get`, `_used`, `_set`), the operator
+`project.capability.set` (core, so it is never refused), the app's File > Capabilities and the
+interface that hides what is off, MCP `capabilities_get`, and the gate: while a document
+names its set, `op_call`, `batch`, every MCP tool built on them and the app refuse an
+operator of a capability that is off (`hem_capabilities_context`). A document that names no set
+has what its contents use and refuses nothing, as before. The Sketcher's operators belong to
+`modelling`, which its sections (`sketches`, `datums`, `variables`) turn on in a document that
+names no set.
 
 **The tools registry** (`src/doc/tools.h`, PLAN.md Phase 12g item 12g.6) is what the Tools tab,
 the command search and `op_list` build on, so the Sketcher (C1.7) and every later domain join

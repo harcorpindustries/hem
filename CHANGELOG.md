@@ -133,6 +133,23 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   energy (speed), species or particle; Display > Particles follows the latest frame or steps
   through the recorded ones, the legend lists each module's frame, and the agent link takes
   `particle_color` `id` and `particle_frame`.
+- Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
+  bundle"): a project shows only what it uses. Each project has a set of capabilities
+  (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
+  Content), kept in the scene (`capabilities`, docs/scene-format.md) and in `.hem` projects.
+  File > Capabilities turns one on or off in one undo step; nothing is deleted. While one is
+  off, its view tabs (Far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and
+  S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) with Electromagnetics, Photons with Particles,
+  Sound, Flow, Structures), scene-tree groups, menu items, Insert rows and shortcut hints are
+  gone; the command search (Cmd/Ctrl+K) still lists its commands, dimmed, with "Turn on Fluids
+  to use this", and choosing one turns it on and runs it. Existing scenes and projects open
+  with the capabilities their contents use, so nothing disappears. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `capabilities_get`,
+  `op_call project.capability.set`, operators of a capability that is off refused with its
+  name, and `app_control` `search` (the command search, with `run`); the app's state lists the
+  capabilities and `view.available`. `hem --capabilities all|none|ID,...` sets them at the
+  start, and `--view` turns its view's capability on. `unit.capabilities`,
+  `gui.capabilities_mcp`, `gui.capability_off`, `gui.search_disabled_tool`.
 - The shared GPU numerics scan part of their integer scratch in place
   (`hem_gpu_num_scan_scratch`), which the particles' radix sort is built on.
 - Examples `examples/world/particles_hopper.json` and
@@ -275,6 +292,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
   frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
   profile lists the tick's frames.
+- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
+  and the other menu items numbered past 100, did nothing when picked from the menus or the
+  command search: their numbers ran into the Open recent range. The ranges now start above
+  them, and a build-time check keeps them apart (`gui.menu_actions`).
 - Opening a modal structures scene held the app for a minute or more: the module finds the
   modes when it is set up, and each of the subspace iteration's ([Bathe and Wilson 1972](docs/standards.md#subspace-iteration)) solves with `K + s M` ran
   conjugate gradients, thousands of iterations on a thin plate. The app's Structures example
@@ -301,10 +322,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   dropped out when the frame was shown at another scale. Each column now reaches where the
   trace left the column before (still every sample's least and greatest kept), so the trace
   is one unbroken stroke of column bars at every width and scale (`unit.plot_cols`).
-- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
-  and the other menu items numbered past 100, did nothing when picked from the menus or the
-  command search: their numbers ran into the Open recent range. The ranges now start above
-  them, and a build-time check keeps them apart (`gui.menu_actions`).
 - The Focus on the working area button could vanish from the end of the playback bar, leaving
   the divider before empty space: with Recorded plane shown (another plane of a paused run)
   and everything else fitting, the row had one control more than the 12 it was laid out for,
