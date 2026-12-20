@@ -193,8 +193,9 @@ enum {
     M_FRAME_SEL, /* ... frame the selection */
     M_GRID3D,    /* ... the ground grid */
     M_CAPS_PAGE, /* File > Project capabilities…: the project home's Capabilities page */
+    M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
-    M_RECENT0 = 100,
+    M_RECENT0 = 180,
     M_EXAMPLE0 = 200,
     M_ADD0 = 300,
     M_SPF0 = 400,
@@ -219,6 +220,9 @@ enum {
     M_LOOK0 = 2100,        /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
     M_CAP0 = 2200          /* File > Capabilities: turn capability k (registry index) on or off */
 };
+/* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
+ * and the 3D view's items did nothing from the menus */
+_Static_assert(M_ACTIONS_END <= M_RECENT0, "menu actions overlap the Open recent range");
 
 enum {
     SUB_RECENT = 1,
