@@ -84,8 +84,8 @@ components.
 | `heat_source_density` | W/m³ | 1 | ISO 80000-5:2019 | `em.loss_density`, `particles.wall_heat`, `fluid.wall_heat`, `source.q` | `heat.source`, `relaxation.source` |
 | `energy_density` | J/m³ | 1 | [ISO 80000-4:2019](standards.md#mechanics-quantities) | `relaxation.u` | |
 | `displacement` | m | 3 | [ISO 80000-3:2019](standards.md#space-time-quantities) | `struct.u` | |
-| `velocity` | m/s | 3 | ISO 80000-3:2019 | `fluid.u`, `struct.v`, `rigid.velocity` | |
-| `acceleration` | m/s² | 3 | ISO 80000-3:2019 | the environment's `gravity` | `fluid.gravity`, `struct.gravity`, `rigid.gravity` |
+| `velocity` | m/s | 3 | ISO 80000-3:2019 | `fluid.u`, `struct.v`, `rigid.velocity`, `lagrangian.velocity` | `lagrangian.carrier_velocity` |
+| `acceleration` | m/s² | 3 | ISO 80000-3:2019 | the environment's `gravity` | `fluid.gravity`, `struct.gravity`, `rigid.gravity`, `lagrangian.gravity` |
 | `vorticity` | 1/s | 3 | ISO 80000-3:2019 | `fluid.vorticity` | |
 | `stress` | Pa | 6 (xx, yy, zz, yz, xz, xy) | ISO 80000-4:2019 | `struct.stress` | |
 | `equivalent_stress` | Pa | 1 | ISO 80000-4:2019 | `struct.von_mises` | |
@@ -110,6 +110,9 @@ components.
 | `amount_concentration` | mol/m³ | 1 | [ISO 80000-9:2019](standards.md#physical-chemistry-quantities) | a fluid scalar in mol/m³ | |
 | `mass_fraction` | 1 | 1 | ISO 80000-9:2019 | a fluid scalar in 1 | |
 | `passive_scalar` | any | 1 | HEM's own | any other fluid scalar | |
+| `number_density` | 1/m³ | 1 | ISO 80000-9:2019 | `lagrangian.number_density` | |
+| `mass_concentration` | kg/m³ | 1 | ISO 80000-9:2019 | `lagrangian.mass_density` (the particles' mass per volume) | |
+| `volume_fraction` | 1 | 1 | ISO 80000-9:2019 | `lagrangian.volume_fraction` | |
 
 Notes:
 

@@ -48,6 +48,9 @@ static const HemQuantity k_quantities[] = {
     /* species and scalars */
     {"amount_concentration", "mol/m^3", 1, "c", "Amount-of-substance concentration of a species", "ISO 80000-9:2019", TRI, 0},
     {"mass_fraction", "1", 1, "w", "Mass fraction of a species", "ISO 80000-9:2019", TRI, 0},
+    {"number_density", "1/m^3", 1, "n", "Number of particles per volume", "ISO 80000-9:2019", CON, 0},
+    {"mass_concentration", "kg/m^3", 1, "gamma", "Mass of a dispersed phase (particles, droplets) per volume of the mixture", "ISO 80000-9:2019", CON, 0},
+    {"volume_fraction", "1", 1, "phi", "Volume of a dispersed phase per volume of the mixture", "ISO 80000-9:2019", TRI, 0},
     {"passive_scalar", "", 1, "phi", "A transported scalar in the unit its module gives (smoke, a pollutant)", "", TRI, 0},
 };
 
@@ -91,6 +94,12 @@ static const HemFieldPort k_ports[] = {
     {"rigid", "velocity", "velocity", 1, "always"},
     {"rigid", "gravity", "acceleration", 0, "gravity from the environment"},
     {"rigid", "force_density", "force_density", 0, "a coupling feeds it"},
+    {"lagrangian", "number_density", "number_density", 1, "always"},
+    {"lagrangian", "mass_density", "mass_concentration", 1, "always"},
+    {"lagrangian", "volume_fraction", "volume_fraction", 1, "always"},
+    {"lagrangian", "velocity", "velocity", 1, "always"},
+    {"lagrangian", "gravity", "acceleration", 0, "gravity from the environment"},
+    {"lagrangian", "carrier_velocity", "velocity", 0, "a coupling feeds it (drag by a carrier flow)"},
 };
 /* clang-format on */
 
