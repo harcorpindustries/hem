@@ -1775,27 +1775,21 @@ static void world_tree(App *app);
 static int side_tabs(App *app) {
     struct nk_context *ctx = app->w->nk;
     static const char *const tabs[2] = {"Project", "Tools"};
-    const float bs = S(HEM_UI_ROW);
-    if (app->win_index > 0) { /* a panel window: its button puts it back */
-        return section_button(app, tabs[app->prefs.side_tab == 1], HEM_ICON_RESTORE, NULL);
+    /* the panel's title and its collapse button first, as every panel has them, then the tabs
+     * on their own row (the Tab order: title button, tabs, content; WCAG 2.2 2.4.3) */
+    const int collapse = section_button(app, tabs[app->prefs.side_tab == 1], HEM_ICON_CHEVRON_LEFT,
+                                        "Collapse the side panel (" MOD "1 hides it)");
+    if (app->win_index > 0) {
+        return collapse;
     }
-    nk_layout_row_template_begin(ctx, S(HEM_UI_ROW_TITLE));
-    nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, bs);
-    nk_layout_row_template_end(ctx);
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     hem_a11y_ui_name_next(ctx, "Side panel");
     const int tab = hem_ui_segmented(ctx, tabs, 2, app->prefs.side_tab == 1, app->w->scale);
     if (tab != (app->prefs.side_tab == 1)) {
         app->prefs.side_tab = tab;
         hem_prefs_save(&app->prefs);
     }
-    struct nk_rect b;
-    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        return 0;
-    }
-    return hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs),
-                          HEM_ICON_CHEVRON_LEFT, "Collapse the side panel (" MOD "1 hides it)",
-                          app->w->scale);
+    return collapse;
 }
 
 /* One tool row: its name, its one line and its shortcut, a button for the keyboard and screen
@@ -1904,6 +1898,13 @@ static void tool_settings(App *app) {
     }
     note(app, op->description, HEM_COL_TEXT_DIM);
     const HemAppTool *hook = hem_app_tool_find(op->name);
+    /* OK and Cancel under the tool's line, so they stay in view above long settings */
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+    const int cancel = hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                                     HEM_COL_ACCENT, app->w->scale);
+    const int ok =
+        !(hook && hook->start) &&
+        hem_ui_button(ctx, "OK", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT, app->w->scale);
     if (hook && hook->start) {
         note(app, "Working in the view; Esc stops.", HEM_COL_TEXT_DIM);
     } else if (app->tool_params) {
@@ -1935,12 +1936,6 @@ static void tool_settings(App *app) {
     if (hem_ui_toggle(ctx, "In Favourites", &fav, app->w->scale)) {
         hem_app_tool_favourite_toggle(app, op->name);
     }
-    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
-    const int cancel = hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY,
-                                     HEM_COL_ACCENT, app->w->scale);
-    const int ok =
-        !(hook && hook->start) &&
-        hem_ui_button(ctx, "OK", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT, app->w->scale);
     if (ok || app->request_tool_ok) {
         app->request_tool_ok = 0;
         hem_app_tool_ok(app);
