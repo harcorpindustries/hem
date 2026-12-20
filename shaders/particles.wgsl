@@ -518,23 +518,31 @@ fn shift_bin(c: i32, d: i32, n: u32, a: u32) -> i32 {
     return k;
 }
 
-fn sep(xi: vec3<f32>, xj: vec3<f32>) -> vec3<f32> {
-    var d = xi - xj;
-    for (var a = 0u; a < 3u; a++) {
-        if (face(a) == PERIODIC) {
-            let L = P.gb[a];
-            let half = 0.5 * L;
-            if (d[a] > half) {
-                d[a] = d[a] - L;
-            } else if (d[a] < -half) {
-                d[a] = d[a] + L;
-            }
-        }
+// the nearest periodic image along one axis (no indexed writes: some shader compilers would
+// unroll every loop around them)
+fn wrap1(d: f32, L: f32, periodic: bool) -> f32 {
+    if (!periodic) {
+        return d;
     }
-    if (hdr(H_DIMS) == 2u) {
-        d.y = 0.0;
+    let half = 0.5 * L;
+    if (d > half) {
+        return d - L;
+    }
+    if (d < -half) {
+        return d + L;
     }
     return d;
+}
+
+fn sep(xi: vec3<f32>, xj: vec3<f32>) -> vec3<f32> {
+    let d = xi - xj;
+    let dx = wrap1(d.x, P.gb.x, face(0u) == PERIODIC);
+    var dy = wrap1(d.y, P.gb.y, face(1u) == PERIODIC);
+    let dz = wrap1(d.z, P.gb.z, face(2u) == PERIODIC);
+    if (hdr(H_DIMS) == 2u) {
+        dy = 0.0;
+    }
+    return vec3<f32>(dx, dy, dz);
 }
 
 fn bin3(x: vec3<f32>) -> vec3<i32> {
