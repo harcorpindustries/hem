@@ -50,6 +50,17 @@ static const VvStandard k_standards[] = {
      "ASME Journal of Fluids Engineering",
      "The journal's required discretisation-uncertainty procedure (three grids, observed "
      "order, extrapolated value, GCI with Roache's factor of safety 1.25)."},
+    {"JCGM 100", "JCGM 100:2008 (GUM)",
+     "Evaluation of measurement data - Guide to the expression of uncertainty in measurement",
+     "JCGM (BIPM)",
+     "The current GUM (BIPM, checked December 2026). Standard uncertainty, Type A and Type B "
+     "evaluation, combined standard uncertainty and expanded uncertainty U = k u_c, used for "
+     "every u in E and u_val."},
+    {"NIST TN 1297", "NIST Technical Note 1297, 1994 Edition",
+     "Guidelines for Evaluating and Expressing the Uncertainty of NIST Measurement Results", "NIST",
+     "NIST's statement of the GUM, current (supersedes the 1993 edition). Its reporting "
+     "convention is followed: the expanded uncertainty with coverage factor k = 2, the "
+     "components and how each was evaluated."},
     {"IAPWS-IF97", "IAPWS R7-97(2012)",
      "Revised Release on the IAPWS Industrial Formulation 1997 for the Thermodynamic "
      "Properties of Water and Steam",
@@ -334,6 +345,8 @@ VvValidation *vv_validation(VvResult *r, const char *quantity, const char *unit,
     v->u_input = u_input;
     v->u_D = u_D;
     v->u_val = sqrt(u_num * u_num + u_input * u_input + u_D * u_D);
+    v->k = VV_COVERAGE_K;
+    v->U_val = v->k * v->u_val;
     return v;
 }
 

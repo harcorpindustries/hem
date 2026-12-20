@@ -177,6 +177,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `unit.cli_droplets`.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
+- Measurement uncertainty after the GUM ([JCGM 100:2008 (GUM)](docs/standards.md#gum)) and
+  [NIST TN 1297 (1994)](docs/standards.md#nist-tn-1297), inside the
+  [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) framework: docs/validation.md
+  ("Measurement uncertainty") defines standard uncertainty, Type A and Type B evaluation, the
+  combined standard uncertainty and the expanded uncertainty with coverage factor k = 2, how
+  u_num, u_input and u_D are evaluated, and the format every validation result uses. The report
+  (Markdown, HTML, JSON ([RFC 8259](docs/standards.md#json))) and the MCP `validation_run` result now give the expanded
+  U_val = 2 u_val and `k` beside u_val, and whether |E| ≤ U_val. The doc lists the cases whose
+  uncertainty statement is incomplete (for example `fluid.cavity`'s reference uncertainty,
+  single-resolution cases, the two-stream growth rate, and the swarm and SPH ([Monaghan 2005](docs/standards.md#sph)) cases in open pull
+  requests). Both guides are in the report's standards table.
 
 ### Changed
 
