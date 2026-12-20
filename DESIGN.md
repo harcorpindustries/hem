@@ -2179,7 +2179,11 @@ then "Add Heat boundary", which adds an entry with its required keys at their de
 an alert note under the editors. The scene tree's **World** group lists World, Environment,
 and the Frames, Regions, Physics, Couplings and Outputs lists with their entries; a list's
 row shows its count and an "Add frame" (region, ...) button, an entry shows its editors and
-"Remove region" (...). A physics module's kind is a combo of the module kinds the schema
+"Remove region" (...). Once the document defines a custom feature type
+(docs/scene-format.md, "feature_types and features"), the group also lists **Feature types**
+(each type's name, title and description) and **Features** (the calls: a call's type, then
+"Parameters" with its type's own options, edited like any other option; "Add feature" adds a
+call of the first type). A physics module's kind is a combo of the module kinds the schema
 knows. An optional property that is set has a "Clear density" (...) button; a shared one
 (a material's density) shows "Shared with Thermal, Acoustic" under it, since setting or
 clearing it changes every group. Materials show their physical property groups under their EM
