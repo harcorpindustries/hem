@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- `hem_solver_rcs_many` in the C API: the radar cross-section ([IEEE Std 686-2024](docs/standards.md#rcs)) in many directions at once,
+  equal to `hem_solver_rcs` per direction to about 1e-13 relative and much faster
+  (`unit.api`).
 - 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
   the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
   +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
@@ -52,30 +55,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
-- Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
-  bundle"): a project shows only what it uses. Each project has a set of capabilities
-  (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
-  Content), kept in the scene (`capabilities`, docs/scene-format.md) and in `.hem` projects.
-  File > Capabilities turns one on or off in one undo step; nothing is deleted. While one is
-  off, its view tabs (Far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and
-  S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) with Electromagnetics, Photons with Particles,
-  Sound, Flow, Structures), scene-tree groups, menu items, Insert rows and shortcut hints are
-  gone; the command search (Cmd/Ctrl+K) still lists its commands, dimmed, with "Turn on Fluids
-  to use this", and choosing one turns it on and runs it. Existing scenes and projects open
-  with the capabilities their contents use, so nothing disappears. MCP
-  ([MCP 2026-07-28](docs/standards.md#mcp)): `capabilities_get`,
-  `op_call project.capability.set`, operators of a capability that is off refused with its
-  name, and `app_control` `search` (the command search, with `run`); the app's state lists the
-  capabilities and `view.available`. `hem --capabilities all|none|ID,...` sets them at the
-  start, and `--view` turns its view's capability on. `unit.capabilities`,
-  `gui.capabilities_mcp`, `gui.capability_off`, `gui.search_disabled_tool`.
-- The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
-  of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
-  ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
-  selection, all tools by category, a tool search that also lists the tools of a capability that
-  is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
-  context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
-  and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
 - Stable ids for design items (PLAN.md Phase C0.3, docs/suite/cad.md): 16 hex digits minted
   from the document's `ids` section (a random seed and a counter), never changed or reused, so
   references survive renames and copies edited apart do not collide. Paths in MCP
@@ -90,6 +69,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   Orthographic, Frame selected and Ground grid have them too.
 - [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
   `show_slice`, and the state has `view.camera`.
+- The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
+  of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
+  ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
+  selection, all tools by category, a tool search that also lists the tools of a capability that
+  is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
+  context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
+  and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
 - Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
   narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
   `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
@@ -122,6 +108,23 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   energy (speed), species or particle; Display > Particles follows the latest frame or steps
   through the recorded ones, the legend lists each module's frame, and the agent link takes
   `particle_color` `id` and `particle_frame`.
+- Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
+  bundle"): a project shows only what it uses. Each project has a set of capabilities
+  (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
+  Content), kept in the scene (`capabilities`, docs/scene-format.md) and in `.hem` projects.
+  File > Capabilities turns one on or off in one undo step; nothing is deleted. While one is
+  off, its view tabs (Far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and
+  S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) with Electromagnetics, Photons with Particles,
+  Sound, Flow, Structures), scene-tree groups, menu items, Insert rows and shortcut hints are
+  gone; the command search (Cmd/Ctrl+K) still lists its commands, dimmed, with "Turn on Fluids
+  to use this", and choosing one turns it on and runs it. Existing scenes and projects open
+  with the capabilities their contents use, so nothing disappears. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `capabilities_get`,
+  `op_call project.capability.set`, operators of a capability that is off refused with its
+  name, and `app_control` `search` (the command search, with `run`); the app's state lists the
+  capabilities and `view.available`. `hem --capabilities all|none|ID,...` sets them at the
+  start, and `--view` turns its view's capability on. `unit.capabilities`,
+  `gui.capabilities_mcp`, `gui.capability_off`, `gui.search_disabled_tool`.
 - The shared GPU numerics scan part of their integer scratch in place
   (`hem_gpu_num_scan_scratch`), which the particles' radix sort is built on.
 - Examples `examples/world/particles_hopper.json` and
@@ -133,11 +136,34 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
   reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
   `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
+- Droplets and aerosols (PLAN.md Phase 6.4; docs/physics/particles.md): the `lagrangian`
+  module's method `droplet`, an inertial sphere dragged towards the carrier velocity with
+  Stokes or Schiller–Naumann drag ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag); species `drag`), gravity and
+  buoyancy; the carrier's density and viscosity from `carrier_density` and
+  `carrier_viscosity` (dry air by default, [NIST SRD](docs/standards.md#nist-data)) or a coupled `carrier_density` field (a
+  flow's `rho`). An exact exponential integrator, stable for any relaxation time against the
+  step, on the CPU and the GPU. Two-way coupling: the module publishes `force_density`
+  (N/m³), each window's drag summed per cell in the sorted order, and the fluid's lattice
+  Boltzmann and projection solvers take it through a coupling into the new
+  `fluid.force_density` input, so droplets and fluid together keep their momentum.
+- `lagrangian.setup` and MCP `lagrangian_setup` take `density_from` and `force_to`;
+  `lagrangian_report` gives droplet species their drag law, relaxation time and settling
+  velocity, and the carrier's drag force and impulse; `fluid_report` gives the fluid's
+  momentum and the coupled force; `hem-cli world` prints the drag force and impulse.
+- Example `examples/world/particles_spray.json`; requirements REQ-PART-010 to REQ-PART-013;
+  tests in `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian` and
+  `unit.cli_droplets`.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 
 ### Changed
 
+- The far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) transform runs in batches in the app and over [MCP 2026-07-28](docs/standards.md#mcp) (`hem_nf2ff_rcs_many`,
+  complex matrix products, Accelerate on macOS): the app's far-field view batches each cut
+  within its 10 ms a frame, and the MCP `far_field` tool's points and backscatter are one
+  batch. Apple M3 Pro, the view's 1456 directions on an 85³ box: 1.36 s to 0.12 s with
+  Accelerate, 0.85 s with the portable loop (1.6x). The values are the same (the view's dBsm
+  floats identical, `unit.nf2ff`).
 - The view tabs moved to the top left of the view, in every view; the top-right corner stays
   free (in 3D for the gizmo). The field header sits right of them, the results views' titles
   too.
@@ -173,6 +199,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- A run with frames over 50 ms got a second frame drawn after each of them on macOS, so slow
+  frames got slower under load: the tick that keeps a run going while a menu of the menu bar
+  is open (DESIGN.md, "Frames during system loops") counted the time since the loop last
+  started a frame, which a slow frame alone passes, and on macOS it fires in every wait for
+  events. It now acts only once the loop has been inside one wait for 50 ms. Test:
+  `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
+  frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
+  profile lists the tick's frames.
 - View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
   and the other menu items numbered past 100, did nothing when picked from the menus or the
   command search: their numbers ran into the Open recent range. The ranges now start above

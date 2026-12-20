@@ -10,6 +10,7 @@
 
 #include "hem/hem.h"
 #include "hem/world.h"
+#include "fluid/fluid.h"
 #include "particles/particles.h"
 #include "world/modules.h"
 
@@ -104,6 +105,68 @@ static inline void pt_busy_scene(char *out, size_t n, const char *device, long c
         "{\"where\":\"zmax\",\"type\":\"absorb\"}]",
         device, seed, cap);
     pt_scene(out, n, phys, "");
+}
+
+/* One droplet at rest at (5, 5, 9) m in still air (the carrier options) under standard
+ * gravity: material density rho_p (kg/m^3), diameter d (m), drag law, step dt (s); the z faces
+ * periodic, so it falls for as long as the run lasts. */
+static inline void pt_settle_scene(char *out, size_t n, const char *device, const char *drag,
+                                   double rho_p, double d, double dt) {
+    char phys[2048];
+    snprintf(phys, sizeof phys,
+             "\"device\":\"%s\",\"gravity\":\"standard\",\"time_step\":%.17g,"
+             "\"carrier_density\":1.2041,\"carrier_viscosity\":1.8205e-5,"
+             "\"species\":[{\"name\":\"drop\",\"method\":\"droplet\",\"drag\":\"%s\","
+             "\"density\":%.17g,\"diameter\":%.17g}],"
+             "\"sources\":[{\"species\":\"drop\",\"min\":[5,5,9],\"max\":[5,5,9],"
+             "\"count\":1}],"
+             "\"boundaries\":[{\"where\":\"zmin\",\"type\":\"periodic\"},"
+             "{\"where\":\"zmax\",\"type\":\"periodic\"}]",
+             device, dt, drag, rho_p, d);
+    pt_scene(out, n, phys, "");
+}
+
+/* Droplets thrown through a still fluid in a periodic box, two-way coupled: a lattice
+ * Boltzmann fluid (density 1000 kg/m^3, viscosity 250 Pa s) on a 0.4 m box of 0.05 m cells and
+ * 1500 heavy droplets (density 10^4 kg/m^3, 4 mm, 10 real ones each: a tenth of the fluid's
+ * mass) starting at 1 m/s along x with a spread, the fluid stepping 0.5 ms and the droplets
+ * 1 ms; the droplets follow flow.u and their drag goes to flow.force_density. No gravity:
+ * particles and fluid together keep their momentum. */
+static inline void pt_two_way_scene(char *out, size_t n, const char *device, const char *solver) {
+    snprintf(out, n,
+             "{\"schema_version\":2,\"name\":\"two-way\",\"domain\":{\"min\":0,\"max\":1,"
+             "\"cell\":0.5},\"time\":{\"steps\":1},\"world\":{\"window\":0.01,\"end_time\":1},"
+             "\"materials\":[{\"name\":\"goo\",\"eps_r\":1,\"fluid\":{\"density\":1000,"
+             "\"viscosity\":250}}],"
+             "\"regions\":[{\"name\":\"box\",\"min\":[0,0,0],\"max\":[0.4,0.4,0.4],"
+             "\"cell\":0.05}],"
+             "\"physics\":[{\"name\":\"flow\",\"kind\":\"fluid\",\"region\":\"box\","
+             "\"background\":\"goo\",\"solver\":\"%s\",\"device\":\"%s\",\"time_step\":0.0005,"
+             "\"velocity_scale\":1,\"boundaries\":[{\"where\":\"all\",\"type\":\"periodic\"}]},"
+             "{\"name\":\"p\",\"kind\":\"lagrangian\",\"region\":\"box\",\"device\":\"%s\","
+             "\"gravity\":\"none\",\"time_step\":0.001,\"carrier_density\":1000,"
+             "\"carrier_viscosity\":250,\"seed\":11,"
+             "\"species\":[{\"name\":\"drop\",\"method\":\"droplet\",\"density\":10000,"
+             "\"diameter\":0.004,\"weight\":10}],"
+             "\"sources\":[{\"species\":\"drop\",\"min\":[0,0,0],\"max\":[0.4,0.4,0.2],"
+             "\"count\":1500,\"velocity\":[1,0,0],\"velocity_spread\":[0.5,0.5,0.5]}],"
+             "\"boundaries\":[{\"where\":\"all\",\"type\":\"periodic\"}]}],"
+             "\"couplings\":[{\"from\":\"flow.u\",\"to\":\"p.carrier_velocity\","
+             "\"kind\":\"direct\",\"transfer\":\"trilinear\"},"
+             "{\"from\":\"p.force_density\",\"to\":\"flow.force_density\",\"kind\":\"direct\","
+             "\"transfer\":\"conservative\"}]}",
+             solver, device, device);
+}
+
+/* The first fluid module's state. */
+static inline void *pt_fluid_state(HemWorld *w) {
+    for (int m = 0; w && m < hem_world_module_count(w); ++m) {
+        void *st = fl_world_module(w, m, NULL);
+        if (st) {
+            return st;
+        }
+    }
+    return NULL;
 }
 
 /* The store sorted by id into x, v (3 per particle): for comparing two runs whose stores may

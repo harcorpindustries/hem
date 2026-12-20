@@ -1682,14 +1682,17 @@ whose `WM_TIMER` the menu and size loops dispatch, acted on only while one of th
 dialog the window owns is running (`GetGUIThreadInfo`), since the frame loop dispatches it too
 and on a slow GPU a tick there would keep `glfwPollEvents` from returning; Linux has no such
 loops. Every 1/60 s, when
-a run is going on and the frame loop has started no frame for 50 ms while it waits for events,
-the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
+a run is going on and the frame loop has been inside one wait for events for 50 ms (not
+counting the frame before it: a frame over 50 ms must not get a second one from the tick, which
+on macOS fires in every wait), the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
 and draws the frame the way a resize callback does (`live_frame_main`), never inside another
 frame. While a window's edge is being dragged the resize callbacks draw instead and the solver
 waits, as "Resizing a window" describes; moving a window, an open menu and the panels keep it
 running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second during a run, on
 macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
-was drawn.
+was drawn; `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`)
+makes every frame take over 50 ms and fires the tick in every wait, and fails if the tick drew
+a frame. The frame profile lists the tick's frames ("modal tick frame").
 
 ### Runs in the background (`src/platform/activity.c`)
 
@@ -2816,6 +2819,10 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     colours 1 and 2.
   - A segmented frequency picker.
   - A side bar with peak, backscatter and forward values in mono.
+  - Computed after the run across frames, 10 ms a frame, with its progress shown: each cut's
+    91 directions in batches (`hem_nf2ff_rcs_many`), as many as the frame's 10 ms takes at the
+    last batch's pace, so the UI keeps its frame rate while the pattern fills in about a tenth
+    of the time one direction at a time took.
 - **S-parameters:**
   - **Run sweep** (primary) drives each port in turn and turns into **Cancel sweep**
     (danger) with a pulsing warn tag while it runs.

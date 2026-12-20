@@ -575,6 +575,12 @@ add_test(NAME unit.cli_lagrangian_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --lagrangian colour=7)
 set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
+add_test(NAME unit.cli_droplets COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray.json --until 0.2
+         --lagrangian carrier_viscosity=1.0016e-3 --lg-device cpu)
+set_tests_properties(unit.cli_droplets PROPERTIES LABELS "unit" TIMEOUT 300
+                     PASS_REGULAR_EXPRESSION "drag on the carrier")
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world
@@ -1536,6 +1542,14 @@ if(HEM_BUILD_APP)
                    --size 1600x900 --frame-profile)
   set_tests_properties(gui.frame_profile PROPERTIES PASS_REGULAR_EXPRESSION
                        "frame profile: +frame \\(start to start\\)")
+  # frames over 50 ms with the modal tick firing in every wait for events (as the macOS
+  # timer does in glfwPollEvents): the tick draws no frame of its own unless the loop is held
+  add_test(NAME gui.frame_profile_modal
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 2
+                   --size 1600x900 --frame-profile --modal-tick-probe)
+  set_tests_properties(gui.frame_profile_modal PROPERTIES PASS_REGULAR_EXPRESSION
+                       "perf run: 0 frames drawn by the modal tick" LABELS "gui" TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle gui.run_pacing gui.frame_profile PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
