@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "name": "Grains: sand poured through a funnel into a pile",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "world": { "window": 0.02, "end_time": 3 },
+  "regions": [ { "name": "bench", "min": [0, 0, 0], "max": [0.06, 0.06, 0.06], "cell": 0.002 } ],
+  "physics": [
+    { "name": "sand", "kind": "lagrangian", "region": "bench", "gravity": "standard",
+      "time_step": 0.004, "seed": 5, "impact_speed": 1, "record_interval": 0.02, "max_particles": 2500,
+      "ground": "disc", "ground_height": 0.004, "ground_center": [0.03, 0.03, 0],
+      "ground_radius": 0.024,
+      "wall_youngs_modulus": 1e6, "wall_restitution": 0.3, "wall_friction": 0.5,
+      "wall_rolling_friction": 0.1,
+      "species": [
+        { "name": "sand", "method": "dem", "drag": "none", "density": 2650, "diameter": 0.0018,
+          "youngs_modulus": 1e6, "poisson_ratio": 0.25, "restitution": 0.3, "friction": 0.5,
+          "rolling_friction": 0.1 } ],
+      "sources": [
+        { "name": "funnel", "species": "sand", "min": [0.028875, 0.028875, 0.026], "max": [0.028875, 0.028875, 0.026],
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 },
+        { "name": "funnel", "species": "sand", "min": [0.028875, 0.031125, 0.026], "max": [0.028875, 0.031125, 0.026],
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 },
+        { "name": "funnel", "species": "sand", "min": [0.031125, 0.028875, 0.026], "max": [0.031125, 0.028875, 0.026],
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 },
+        { "name": "funnel", "species": "sand", "min": [0.031125, 0.031125, 0.026], "max": [0.031125, 0.031125, 0.026],
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 } ] }
+  ]
+}

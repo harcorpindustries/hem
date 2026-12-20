@@ -1813,7 +1813,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle / rotation (grains) / contacts (grains) · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 
@@ -2751,6 +2751,11 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   many were dropped when the store is full.
 - **Colour by particle:** one of the species colours per particle (its id), so single
   particles can be followed through a replay.
+- **Colour by rotation (grains)** and **Colour by contacts (grains)**: grains of particle
+  modules on the energy ramp by their angular speed (0 to the fastest of the frame) or by their
+  contacts with other grains (0 to 12); a dim line under the modules' lines in the legend says
+  which ("Grains by angular speed, 0 to the fastest"). Other particles take the ramp's first
+  colour.
 - **Particle modules** (the `lagrangian` world module, docs/physics/particles.md): the 3D
   view draws them with the same crosses and colours as charged particles: one renderer for
   every source, up to 40,000 crosses in all (each source thinned evenly), 0.6 of the smallest

@@ -427,6 +427,32 @@ Rules:
 - **Terms:** DEM, discrete element method, discrete element
 - **Cite as:** Cundall and Strack 1979
 
+<a id="dem-contact"></a>
+
+### Contact laws and step limits of the discrete element method
+
+- **Standard:** no formal standard. K. L. Johnson, *Contact Mechanics*, Cambridge University Press (1985), §4.2 and eq. 11.24 (the Hertz contact and the duration of an elastic impact); Y. Tsuji, T. Tanaka and T. Ishida, "Lagrangian numerical simulation of plug flow of cohesionless particles in a horizontal pipe", Powder Technology 71, 239–250 (1992) (the normal dashpot growing as the overlap to the 1/4); A. Di Renzo and F. P. Di Maio, "Comparison of contact-force models for the simulation of collisions in DEM-based granular flow codes", Chemical Engineering Science 59, 525–541 (2004) (the effective moduli); J. Ai, J.-F. Chen, J. M. Rotter and J. Y. Ooi, "Assessment of rolling resistance models in discrete element simulations", Powder Technology 206, 269–282 (2011) (the elastic-plastic rolling spring, model C); C. M. Wensrich and A. Katterfeld, "Rolling friction as a technique for modelling particle shape in DEM", Powder Technology 217, 409–417 (2012); C. Thornton and C. W. Randall, "Applications of theoretical contact mechanics to solid particle system simulation", Micromechanics of Granular Materials, Elsevier, 133–142 (1988) (the Rayleigh time).
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The forces of a contact between two elastic spheres (or a sphere and a wall): Hertz's normal force from the overlap with a dashpot, Mindlin's tangential spring limited by Coulomb friction, an elastic-plastic rolling torque limited by the rolling friction; and the time a contact lasts (Hertz) and the time a surface (Rayleigh) wave takes across a grain, which bound the step of an explicit integration.
+- **Terms:** Rayleigh time, Hertz contact time
+- **Cite as:** Johnson 1985, Tsuji et al. 1992, Ai et al. 2011
+
+<a id="repose-glass-beads"></a>
+
+### Angle of repose of glass beads
+
+- **Standard:** no formal standard. M. Elekes and E. J. R. Parteli, "An expression for the angle of repose of dry cohesive granular materials on Earth and in planetary environments", Proceedings of the National Academy of Sciences 118(38), e2107965118 (2021): heaps of millimetre glass beads poured from a hopper stand at about 20° to 25°, and DEM heaps poured onto a fixed base with sliding friction 0.5 and rolling friction 0.05 at about 24° without cohesion.
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured and simulated angles of repose of dry, cohesionless glass beads, the reference of the granular pile's validation.
+- **Terms:** —
+- **Cite as:** Elekes and Parteli 2021
+
 <a id="angle-of-repose"></a>
 
 ### Angle of repose

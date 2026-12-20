@@ -19,7 +19,9 @@
 typedef enum HemParticleColor {
     HEM_PART_COLOR_ENERGY = 0, /* kinetic energy, on a log scale (particle modules: speed) */
     HEM_PART_COLOR_SPECIES,    /* one colour per species */
-    HEM_PART_COLOR_ID          /* one colour per particle (particle modules: by id) */
+    HEM_PART_COLOR_ID,         /* one colour per particle (particle modules: by id) */
+    HEM_PART_COLOR_ROTATION,   /* particle modules: grains by angular speed (others: energy) */
+    HEM_PART_COLOR_CONTACTS    /* particle modules: grains by contacts with other grains */
 } HemParticleColor;
 
 typedef struct HemParticleView {

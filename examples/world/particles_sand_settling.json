@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "name": "Grains: sand settling through still water",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "environment": { "gravity": { "model": "uniform", "vector": [0, 0, -9.80665] } },
+  "world": { "window": 0.01, "end_time": 1.5 },
+  "regions": [ { "name": "tank", "min": [0, 0, 0], "max": [0.01, 0.01, 0.02], "cell": 0.0005 } ],
+  "physics": [
+    { "name": "water", "kind": "fluid", "region": "tank", "background": "water",
+      "solver": "projection", "velocity_scale": 0.05,
+      "boundaries": [
+        { "where": "xmin", "type": "periodic" },
+        { "where": "xmax", "type": "periodic" },
+        { "where": "ymin", "type": "periodic" },
+        { "where": "ymax", "type": "periodic" },
+        { "where": "zmin", "type": "wall" },
+        { "where": "zmax", "type": "wall" }
+      ] },
+    { "name": "sand", "kind": "lagrangian", "region": "tank", "gravity": "environment",
+      "time_step": 0.0005, "seed": 9, "record_interval": 0.01, "max_particles": 3000,
+      "carrier_viscosity": 1.0016e-3, "impact_speed": 0.1,
+      "wall_youngs_modulus": 1e6, "wall_restitution": 0.3, "wall_friction": 0.5,
+      "wall_rolling_friction": 0.1,
+      "species": [
+        { "name": "sand", "method": "dem", "drag": "schiller_naumann", "density": 2650,
+          "diameter": 0.00025, "youngs_modulus": 1e6, "restitution": 0.3, "friction": 0.5,
+          "rolling_friction": 0.1 } ],
+      "sources": [
+        { "name": "sprinkle", "species": "sand", "min": [0.0005, 0.0005, 0.017],
+          "max": [0.0095, 0.0095, 0.019], "rate": 4000, "stop": 0.5, "size_spread": 0.1 } ],
+      "boundaries": [
+        { "where": "all", "type": "reflect" },
+        { "where": "xmin", "type": "periodic" },
+        { "where": "xmax", "type": "periodic" },
+        { "where": "ymin", "type": "periodic" },
+        { "where": "ymax", "type": "periodic" } ] }
+  ],
+  "couplings": [
+    { "from": "water.u", "to": "sand.carrier_velocity", "kind": "direct",
+      "transfer": "trilinear" },
+    { "from": "water.rho", "to": "sand.carrier_density", "kind": "direct",
+      "transfer": "trilinear" },
+    { "from": "sand.force_density", "to": "water.force_density", "kind": "direct",
+      "transfer": "conservative" }
+  ]
+}

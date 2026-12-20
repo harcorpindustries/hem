@@ -10,8 +10,9 @@
  *      Philox keyed by the particle's id, so they do not depend on order, threads or device)
  *   2. every particle moves by its species' method (tracer: midpoint rule through the carrier
  *      velocity; ballistic: kick-drift-kick under gravity; droplet: the exact exponential
- *      relaxation towards the carrier under drag, gravity and buoyancy), then meets the
- *      region's faces (reflect, absorb or periodic)
+ *      relaxation towards the carrier under drag, gravity and buoyancy; dem: a grain, the first
+ *      half of a velocity-Verlet kick and the drift, particles_dem.c), then meets the region's
+ *      faces (reflect, absorb or periodic)
  *   3. a key per particle (its cell of the region's grid; removed particles: the dead key) is
  *      sorted by a stable radix sort, each cell's range is found from the sorted keys, and the
  *      store is gathered into the sorted order, so neighbours sit together and the order is
@@ -19,7 +20,12 @@
  *   4. each cell sums its particles in that order: the deposits (count, mass, momentum,
  *      kinetic energy, first moment of mass, volume) behind the module's fields, and the drag
  *      impulses of the droplets that end the step in it (the reaction on the carrier fluid,
- *      summed over the steps of a window: the force_density field).
+ *      summed over the steps of a window: the force_density field)
+ *   5. with grains (dem): each grain's contact forces and torques are summed over the
+ *      neighbours in the 27 bins around its own (the cell ranges just made), with the tangential
+ *      and rolling history of each contact kept by the grain under its partner's id; then the
+ *      second half kick, and each cell sums its grains' energies and losses. A module with grains
+ *      takes sub-steps of its time_step short enough for the stiffest contact.
  *
  * pt_cpu_* is the reference; particles_gpu.c runs the same steps with the same arithmetic in
  * binary32 (shaders/particles.wgsl), and the sort gives the same permutation bit for bit.
@@ -41,18 +47,39 @@
         * first moment of mass (3), volume */
 
 /* random-number purposes (the third word of the counter) */
-enum { PT_RNG_POSITION = 0, PT_RNG_VELOCITY = 1 };
+enum { PT_RNG_POSITION = 0, PT_RNG_VELOCITY = 1, PT_RNG_SIZE = 2 };
 
 typedef enum PtMethod {
     PT_TRACER = 0, /* follows the carrier velocity (no carrier: keeps its own) */
     PT_BALLISTIC,  /* a point mass under gravity */
-    PT_DROPLET     /* an inertial sphere: drag from the carrier, gravity and buoyancy */
+    PT_DROPLET,    /* an inertial sphere: drag from the carrier, gravity and buoyancy */
+    PT_DEM         /* a grain: a sphere with contacts (discrete element method), and drag */
 } PtMethod;
+
+#define PT_METHOD_COUNT 4
+
+/* Grains (dem): contacts with history each grain keeps (by its partner's id), the ids that
+ * stand for the region's six faces and the ground as partners, and the floats a slot holds:
+ * the tangential spring (3, m), the rolling torque (3, N m) and the energy the two held at the
+ * end of the last sub-step (J, for the friction loss). */
+#define PT_DEM_SLOTS  12
+#define PT_DEM_FREE   0x7F7FFFFFu /* (the bits of a finite float: the GPU moves them as one) */
+#define PT_DEM_WALL0  0x7F7FFFF0u /* + face 0 .. 5, 6 the ground */
+#define PT_ID_LIMIT   0x7F7FFFF0u /* particle ids stay below it */
+#define PT_DEM_HIST   7
+#define PT_DEM_FLOATS 10 /* radius, angular velocity (3), force (3), torque (3) */
+#define PT_DEM_PS     11 /* per grain after the forces: see PtWork.dps */
+#define PT_DEM_TALLY  8  /* per cell: see PtWork.dtal */
+#define PT_FOUR_PI_3  4.18879020478639098f
 
 /* Drag law of a droplet species: the drag factor f = Cd Re / 24 that divides the Stokes
  * relaxation time (Stokes: 1; Schiller-Naumann: 1 + 0.15 Re^0.687 up to Re 1000, Newton's
  * Cd = 0.44 above). */
-typedef enum PtDrag { PT_DRAG_SCHILLER_NAUMANN = 0, PT_DRAG_STOKES } PtDrag;
+typedef enum PtDrag { PT_DRAG_SCHILLER_NAUMANN = 0, PT_DRAG_STOKES, PT_DRAG_NONE } PtDrag;
+
+/* The ground grains rest on: none, the plane z = height, or a disc of that plane (a base of
+ * fixed diameter: grains past its rim fall off). */
+typedef enum PtGround { PT_GROUND_NONE = 0, PT_GROUND_PLANE, PT_GROUND_DISC } PtGround;
 
 typedef enum PtWall { PT_WALL_ABSORB = 0, PT_WALL_REFLECT, PT_WALL_PERIODIC } PtWall;
 
@@ -64,8 +91,6 @@ typedef enum PtGravity {
 
 typedef enum PtDevice { PT_DEVICE_AUTO = 0, PT_DEVICE_CPU, PT_DEVICE_GPU } PtDevice;
 
-typedef enum PtColor { PT_COLOR_SPECIES = 0, PT_COLOR_SPEED, PT_COLOR_ID } PtColor;
-
 typedef struct PtSpecies {
     char name[HEM_NAME_MAX];
     PtMethod method;
@@ -75,6 +100,10 @@ typedef struct PtSpecies {
     double weight;   /* real particles per computational particle */
     double mass;     /* kg per computational particle: weight density pi d^3 / 6 */
     double volume;   /* m^3 per computational particle */
+    /* grains (dem): the material's Young's modulus (Pa) and Poisson's ratio, the coefficient of
+     * restitution of a normal impact, the sliding friction coefficient and the rolling friction
+     * coefficient (of the rolling torque's limit mu_r R* F_n) */
+    double youngs, poisson, restitution, friction, rolling_friction;
 } PtSpecies;
 
 typedef struct PtSource {
@@ -86,7 +115,21 @@ typedef struct PtSource {
     double start, stop;  /* s: when the rate runs (stop <= start: forever) */
     double velocity[3];  /* m/s */
     double spread[3];    /* m/s: uniform in +-spread per component */
+    double size_spread;  /* grains: diameter uniform in d (1 +- size_spread) */
 } PtSource;
+
+/* Grains (dem) of a module: the ground, the material of the walls (the region's reflecting
+ * faces and the ground) and the sub-step limits. */
+typedef struct PtDem {
+    PtGround ground;
+    double ground_height;    /* m (scene z) */
+    double ground_center[2]; /* m (scene x, y): the disc's centre */
+    double ground_radius;    /* m: the disc's */
+    double wall_youngs, wall_poisson, wall_restitution, wall_friction, wall_rolling_friction;
+    double contact_steps;     /* sub-steps per Hertz contact duration at the impact speed */
+    double rayleigh_fraction; /* sub-step at most this fraction of the Rayleigh time */
+    double impact_speed;      /* m/s of the contact duration (0: from gravity, region, sources) */
+} PtDem;
 
 typedef struct PtConfig {
     PtDevice device;
@@ -101,8 +144,9 @@ typedef struct PtConfig {
     PtSource source[PT_MAX_SOURCES];
     double carrier_density;   /* kg/m^3: of the carrier fluid when no field is coupled in */
     double carrier_viscosity; /* Pa s: dynamic viscosity of the carrier fluid */
-    double record_interval;   /* s: frames this often (0: every window) */
-    long record_max;          /* particles per frame */
+    PtDem dem;
+    double record_interval; /* s: frames this often (0: every window) */
+    long record_max;        /* particles per frame */
     int max_frames;
 } PtConfig;
 
@@ -126,9 +170,18 @@ typedef struct PtStore {
     float *v;     /* [3 cap] */
     uint32_t *sp; /* [cap] species */
     uint32_t *id; /* [cap] */
+    /* grains (dem; NULL in a module without them): radius (m), angular velocity (rad/s, 3),
+     * the contact force (N, 3) and torque (N m, 3) of the last sub-step, as rows of cap
+     * (dem[k cap + i]); the partner of each history slot (cid[k cap + i], PT_DEM_FREE when
+     * empty) and its PT_DEM_HIST floats (hist[(k PT_DEM_HIST + c) cap + i]) */
+    float *dem;
+    uint32_t *cid;
+    float *hist;
 } PtStore;
 
 int pt_store_init(PtStore *s, long cap);
+/** The grains' arrays of an initialised store (every slot empty). */
+int pt_store_init_dem(PtStore *s);
 void pt_store_free(PtStore *s);
 
 /* ------------------------------------------------------------------ random numbers */
@@ -163,6 +216,18 @@ typedef struct PtStep {
      * fluid (mass rho_f x vol) relax together, exactly (pt_cpu_exchange) */
     uint32_t two_way;
     float vol; /* m^3 of a cell */
+    /* grains (dem != 0 when a species is dem): per species pair (a PT_MAX_SPECIES square,
+     * symmetric) the effective Young's modulus E* (Pa), shear modulus G* (Pa), damping ratio
+     * zeta (from the restitution, pt_dem_damping_ratio), friction and rolling friction; per
+     * species the same against the walls (the region's reflecting faces and the ground) */
+    uint32_t dem;
+    uint32_t ground;                       /* PtGround */
+    float ground_z, ground_c[2], ground_r; /* relative to the region's origin */
+    float estar[PT_MAX_SPECIES * PT_MAX_SPECIES], gstar[PT_MAX_SPECIES * PT_MAX_SPECIES];
+    float zeta[PT_MAX_SPECIES * PT_MAX_SPECIES], mu[PT_MAX_SPECIES * PT_MAX_SPECIES];
+    float mur[PT_MAX_SPECIES * PT_MAX_SPECIES];
+    float w_estar[PT_MAX_SPECIES], w_gstar[PT_MAX_SPECIES], w_zeta[PT_MAX_SPECIES];
+    float w_mu[PT_MAX_SPECIES], w_mur[PT_MAX_SPECIES];
 } PtStep;
 
 /* An injection of `count` particles by source `src` with ids from `first_id` on. */
@@ -170,6 +235,7 @@ typedef struct PtInject {
     uint32_t count, first_id, species;
     float lo[3], ext[3]; /* box relative to the region's origin */
     float vel[3], spread[3];
+    float radius, size_spread; /* grains: radius (m) r (1 + size_spread (2 u - 1)) */
 } PtInject;
 
 /* Scratch of the CPU step: keys and values (and their sort copies), each cell's first
@@ -183,6 +249,15 @@ typedef struct PtWork {
     float *imp;           /* [3 cap] N s: drag impulse on each particle this step */
     float *facc;          /* [3 ncell] N s: impulse on the carrier, summed (component-major) */
     float *jpub;          /* [3 ncell] N s: the impulse published last, not in the carrier yet */
+    /* grains: per grain after the forces (sorted order, rows of cap): elastic energy (J, half
+     * of each contact between grains), the sub-step's losses to normal damping and to friction
+     * (J), the drag's work (J), slots that did not fit, contacts with grains, with walls, the
+     * largest overlap / diameter, and the drag impulse (N s, 3; one-way); per cell (rows of
+     * ncell): losses to damping, friction, the drag's work and slots that did not fit (summed
+     * over the sub-steps), and now: the elastic energy, contacts between grains (pairs), with
+     * walls, the largest overlap / diameter */
+    float *dps;
+    float *dtal;
     long cap;
     size_t ncell;
 } PtWork;
@@ -242,6 +317,43 @@ double pt_relaxation_time(const PtSpecies *s, double mu);
  *  the root of v f(Re(v)) = tau_s g (1 - rho_f / rho_p), solved in double by bisection (0 when
  *  the sphere does not sink, or g is 0; a rising sphere's speed is returned negative). */
 double pt_terminal_velocity(PtDrag drag, double rho_p, double d, double rho_f, double mu, double g);
+/* ------------------------------------------------------------------ grains (particles_dem.c) */
+
+/** The damping ratio zeta of the contact's normal force
+ *  F = 4/3 E* sqrt(R*) d^(3/2) + zeta sqrt(m* 4/3 E* sqrt(R*)) d^(1/4) d' (clipped at 0) that
+ *  makes a normal impact rebound with restitution e (in (0, 1]; 1 gives 0): the dimensionless
+ *  impact x'' = -max(0, x^(3/2) + zeta x^(1/4) x') is integrated in double and zeta found by
+ *  bisection (the restitution of this law does not depend on the impact speed). Returns -1
+ *  for an e it cannot reach (below about 0.01). */
+double pt_dem_damping_ratio(double e);
+/** The dimensionless restitution and duration of that impact for a given zeta. */
+void pt_dem_impact(double zeta, double *e, double *duration);
+/** Hertz contact duration of an elastic impact (Johnson 1985, eq. 11.24):
+ *  2.868 (m*^2 / (R* E*^2 v))^(1/5), s. */
+double pt_dem_hertz_time(double mstar, double rstar, double estar, double v);
+/** Rayleigh time pi r sqrt(rho / G) / (0.1631 nu + 0.8766) of a grain (s). */
+double pt_dem_rayleigh_time(double r, double rho, double youngs, double poisson);
+/** Contact constants of a step from a configuration (st->dem and the tables). */
+void pt_dem_step_setup(PtStep *st, const PtConfig *cfg, const double origin[3]);
+/** The grains' sub-steps per time_step (1 without grains); the shortest contact duration and
+ *  Rayleigh time and the impact speed they came from go to *tc, *tr and *vi when not NULL. */
+long pt_dem_substeps(const PtConfig *cfg, const double L[3], double *tc, double *tr, double *vi);
+/** After pt_cpu_sort: each grain's contact force and torque over its neighbours, its history
+ *  slots and its energies (w->dps). */
+void pt_cpu_dem_forces(PtStore *s, const PtStep *st, PtWork *w);
+/** The second half kick of the grains (and, one-way, their drag); then each cell's sums of
+ *  w->dps into w->dtal and, of the one-way drag impulses, into w->facc. */
+void pt_cpu_dem_kick(PtStore *s, const PtStep *st, PtWork *w);
+/** Mass (kg) of a grain of radius r of species sp (its moment of inertia: 0.4 m r^2). */
+float pt_dem_mass(const PtStep *st, uint32_t sp, float r);
+/** Gravity less buoyancy on a grain at x (no buoyancy without drag). */
+void pt_dem_gravity(const PtStep *st, uint32_t sp, const float x[3], float g[3]);
+/** The drag kick of a grain over the step: velocity v towards the carrier u (density rf), with
+ *  the cell fluid's drift (ad, cd, lambda; 0 one-way) as for droplets; no gravity (the grain's
+ *  sub-steps carry it). Writes the drag impulse to imp. */
+void pt_grain_drag(const PtStep *st, uint32_t sp, float r, const float u[3], float rf,
+                   const float ad[3], const float cd[3], float lambda, float v[3], float imp[3]);
+
 /** A scalar carrier field at x (trilinear between cell centres, clamped). */
 float pt_sample1(const float *f, const uint32_t n[3], const float h[3], const float x[3]);
 
@@ -269,6 +381,11 @@ int pt_gpu_rebin(PtGpu *g, const PtStep *st);
 /** Read the drag impulses on the carrier summed since the last call (3 ncell floats,
  *  component-major) and zero them. */
 int pt_gpu_take_force(PtGpu *g, float *facc);
+/** Read the grains' sums per cell (PT_DEM_TALLY rows of ncell) and zero the first four (the
+ *  losses summed over the sub-steps). */
+int pt_gpu_take_dem(PtGpu *g, float *tal);
+/** Upload the grains' sums per cell (PT_DEM_TALLY rows of ncell). */
+int pt_gpu_set_dem(PtGpu *g, const float *tal);
 /** Upload the impulse published last (3 ncell floats), for the two-way exchange. */
 int pt_gpu_set_published(PtGpu *g, const float *jpub);
 /** Read the store back (count, every array) and the removal counters. */
@@ -292,7 +409,8 @@ void *hem_lagrangian_prepare_config(const HemScene *s, const HemPhysicsSpec *p,
                                     const HemGridSpec *g, char *err, size_t err_size);
 void hem_lagrangian_release_config(void *config);
 
-#define PT_FRAME_CHANNELS 5 /* x, y, z (m, scene), speed (m/s), species */
+#define PT_FRAME_CHANNELS                                                                          \
+    7 /* x, y, z (m, scene), speed (m/s), species, angular speed (rad/s), contacts (grains) */
 
 /* A recorded frame: a sample of the particles (every k-th of the sorted store). */
 typedef struct PtFrame {
@@ -322,6 +440,20 @@ typedef struct PtReport {
     double carrier_force[3];
     double carrier_impulse[3];
     double carrier_density, carrier_viscosity;
+    /* grains (has_dem: a species is dem): sub-steps per time_step and the sub-step (s), the
+     * shortest Hertz contact duration and Rayleigh time and the impact speed of the limit;
+     * contacts between grains (pairs) and with walls, the mean coordination number (contacts
+     * with grains per grain), slots that did not fit (summed), the largest overlap / diameter;
+     * the energy budget (J): rotational kinetic, elastic, losses to normal damping and to
+     * friction (sliding and rolling), the drag's work on the grains, and the budget's residual
+     * kinetic + rotational + potential + elastic + losses - drag work - its value at the
+     * reference (the last injection or removal) */
+    int has_dem;
+    long dem_substeps;
+    double dem_dt, dem_contact_time, dem_rayleigh_time, dem_impact_speed;
+    double dem_contacts, dem_wall_contacts, dem_coordination, dem_overflow, dem_max_overlap;
+    double rotational, elastic, loss_damping, loss_friction, drag_work;
+    double budget_reference, budget_residual;
 } PtReport;
 
 /** The module state of world module `module` when it is a lagrangian module (its name in

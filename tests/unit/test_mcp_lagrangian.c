@@ -269,6 +269,73 @@ static void test_droplets(McpServer *srv, Cap *c) {
     call0(srv, c, "world_close", args, 1);
 }
 
+/* Grains through MCP: a module of grains dropped onto a ground disc, a grain option set by its
+ * path (and an out-of-range one refused), the report's grains block and energy budget, the
+ * particles' grain columns and the frames' angular speed and contacts. */
+static const char k_box[] =
+    "{\"schema_version\":2,\"name\":\"bench\",\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},"
+    "\"time\":{\"steps\":1},"
+    "\"regions\":[{\"name\":\"box\",\"min\":[0,0,0],\"max\":[0.02,0.02,0.02],\"cell\":0.0025}],"
+    "\"world\":{\"window\":0.01,\"end_time\":0.1}}";
+
+static void test_grains(McpServer *srv, Cap *c) {
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "id", "bench");
+    cJSON_AddItemToObject(a, "json", cJSON_Parse(k_box));
+    cJSON *resp = NULL;
+    call(srv, c, "scene_open", a, 1, &resp);
+    cJSON_Delete(resp);
+    call0(srv, c, "lagrangian_setup",
+          "{\"scene\":\"bench\",\"region\":\"box\",\"name\":\"sand\",\"options\":{"
+          "\"device\":\"cpu\",\"gravity\":\"standard\",\"time_step\":0.001,"
+          "\"ground\":\"disc\",\"ground_height\":0.002,\"ground_center\":[0.01,0.01,0],"
+          "\"ground_radius\":0.008,"
+          "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","
+          "\"density\":2650,\"diameter\":0.002,\"youngs_modulus\":1e6}],"
+          "\"sources\":[{\"species\":\"g\",\"min\":[0.01,0.01,0.008],"
+          "\"max\":[0.01,0.01,0.008],\"rate\":1000,\"stop\":0.05,\"size_spread\":0.1,"
+          "\"velocity\":[0,0,-2.5],\"velocity_spread\":[0.05,0.05,0]}]}}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"bench\",\"path\":\"physics/sand/species/0/rolling_friction\","
+          "\"value\":0.1}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"bench\",\"path\":\"physics/sand/species/0/restitution\",\"value\":2}", 0);
+    const cJSON *d = call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"bench\"}"), 1, &resp);
+    const int world = (int)num(d, "world");
+    cJSON_Delete(resp);
+    char args[256];
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_run", args, 1);
+    d = call(srv, c, "lagrangian_report", cJSON_Parse(args), 1, &resp);
+    const cJSON *m0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "modules"), 0);
+    const cJSON *gr = cJSON_GetObjectItemCaseSensitive(m0, "grains");
+    const cJSON *en = cJSON_GetObjectItemCaseSensitive(m0, "energy");
+    const cJSON *sp = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(m0, "species"), 0);
+    printf("  lagrangian_report (grains): %g sub-steps of %.3g s, %g contacts, coordination "
+           "%.3f, lost %.4g J to damping and %.4g J to friction, residual %.3g J\n",
+           num(gr, "substeps"), num(gr, "sub_step"), num(gr, "contacts"),
+           num(gr, "coordination_number"), num(en, "loss_damping"), num(en, "loss_friction"),
+           num(en, "budget_residual"));
+    CHECK(gr && num(gr, "substeps") >= 1.0 && num(gr, "contacts") > 0.0);
+    CHECK(num(gr, "coordination_number") > 0.0 && num(gr, "rayleigh_time") > 0.0);
+    CHECK(en && num(en, "loss_damping") > 0.0 && isfinite(num(en, "budget_residual")));
+    CHECK(num(sp, "rolling_friction") == 0.1 && num(sp, "damping_ratio") > 0.0);
+    cJSON_Delete(resp);
+    d = call(srv, c, "lagrangian_particles", cJSON_Parse(args), 1, &resp);
+    const cJSON *row = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
+    CHECK(cJSON_GetArraySize(row) == 13 && cJSON_GetArrayItem(row, 8)->valuedouble > 0.0009);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d,\"frame\":1}", world);
+    d = call(srv, c, "lagrangian_frames", cJSON_Parse(args), 1, &resp);
+    row = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
+    CHECK(cJSON_GetArraySize(row) == 8);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_close", args, 1);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: test_mcp_lagrangian OUT_DIR\n");
@@ -294,6 +361,9 @@ int main(int argc, char **argv) {
         const int before2 = hem_test_failures;
         test_droplets(srv, &c);
         printf("[%s] test_droplets\n", hem_test_failures == before2 ? " OK " : "FAIL");
+        const int before3 = hem_test_failures;
+        test_grains(srv, &c);
+        printf("[%s] test_grains\n", hem_test_failures == before3 ? " OK " : "FAIL");
         mcp_server_destroy(srv);
     }
     cJSON_Delete(c.msgs);

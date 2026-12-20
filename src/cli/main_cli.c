@@ -1195,6 +1195,19 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                      name, rep.carrier_force[0], rep.carrier_force[1], rep.carrier_force[2],
                      rep.carrier_impulse[0], rep.carrier_impulse[1], rep.carrier_impulse[2]);
         }
+        if (rep.has_dem) {
+            HEM_INFO("particles '%s': grains: %ld sub-steps of %.6g s (contact %.6g s, Rayleigh "
+                     "%.6g s, impact %.6g m/s); %.6g contacts, %.6g with walls, coordination "
+                     "%.4g, largest overlap %.4g of a diameter",
+                     name, rep.dem_substeps, rep.dem_dt, rep.dem_contact_time,
+                     rep.dem_rayleigh_time, rep.dem_impact_speed, rep.dem_contacts,
+                     rep.dem_wall_contacts, rep.dem_coordination, rep.dem_max_overlap);
+            HEM_INFO("particles '%s': grains' energy: rotational %.6g J, elastic %.6g J, lost to "
+                     "damping %.6g J, to friction %.6g J, drag work %.6g J; budget residual "
+                     "%.6g J",
+                     name, rep.rotational, rep.elastic, rep.loss_damping, rep.loss_friction,
+                     rep.drag_work, rep.budget_residual);
+        }
         if (!csv) {
             continue;
         }
@@ -1204,17 +1217,22 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                 HEM_FAIL("world: cannot write %s", csv);
                 return -1;
             }
-            fprintf(f, "module,id,species,x,y,z,vx,vy,vz\n");
+            fprintf(f, "module,id,species,x,y,z,vx,vy,vz,radius,wx,wy,wz\n");
         }
         const PtStore *s = pt_module_store(st);
         const PtConfig *cfg = pt_module_config(st);
         const double *o = pt_module_origin(st);
         const size_t cap = s ? (size_t)s->cap : 0;
         for (long i = 0; s && i < s->n; ++i) {
-            fprintf(f, "%s,%u,%s,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", name, s->id[i],
-                    cfg->species[s->sp[i] % PT_MAX_SPECIES].name, o[0] + s->x[i],
-                    o[1] + s->x[cap + (size_t)i], o[2] + s->x[2 * cap + (size_t)i], s->v[i],
-                    s->v[cap + (size_t)i], s->v[2 * cap + (size_t)i]);
+            /* grains: radius and angular velocity (0 for other particles) */
+            const size_t q = (size_t)i;
+            const double rr = s->dem ? s->dem[q] : 0.0, wx = s->dem ? s->dem[cap + q] : 0.0,
+                         wy = s->dem ? s->dem[2 * cap + q] : 0.0,
+                         wz = s->dem ? s->dem[3 * cap + q] : 0.0;
+            fprintf(f, "%s,%u,%s,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", name,
+                    s->id[i], cfg->species[s->sp[i] % PT_MAX_SPECIES].name, o[0] + s->x[i],
+                    o[1] + s->x[cap + q], o[2] + s->x[2 * cap + q], s->v[i], s->v[cap + q],
+                    s->v[2 * cap + q], rr, wx, wy, wz);
         }
     }
     if (f) {

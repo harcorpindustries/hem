@@ -706,11 +706,17 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   per species its method, particle mass and counts; droplet species add their drag law,
   Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
   with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the last window's drag force on it and the drag
-  impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force),
+  impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force;
+  modules with grains (method `dem`) add a `grains` block with the sub-steps, contact and
+  Rayleigh times, contacts, coordination number, largest overlap and slots that overflowed,
+  and the energy budget in `energy`: rotational, elastic, `loss_damping`, `loss_friction`,
+  `drag_work` and `budget_residual`),
   `lagrangian_particles` (id, species,
-  position and velocity of the particles held, a page at a time, optionally one species) and
+  position and velocity of the particles held, and for grains radius, angular velocity and
+  contacts, a page at a time, optionally one species) and
   `lagrangian_frames` (the frames recorded for replay, and one frame's sample a page at a
-  time). The app's view settings `particle_color` (`energy`, `species`, `id`) and
+  time). The app's view settings `particle_color` (`energy`, `species`, `id`, `rotation`,
+  `contacts`) and
   `particle_frame` (-1 the latest) go through `app_control`.
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),

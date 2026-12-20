@@ -398,6 +398,16 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
         text_at(cv, f, lx, y, buf, HEM_COL_TEXT_DIM);
         y -= line;
     }
+    if (app->particle_color == HEM_PART_COLOR_ROTATION ||
+        app->particle_color == HEM_PART_COLOR_CONTACTS) {
+        /* what the ramp shows (from its first colour to its last) */
+        text_at(cv, f, lx, y,
+                app->particle_color == HEM_PART_COLOR_ROTATION
+                    ? "Grains by angular speed, 0 to the fastest"
+                    : "Grains by contacts with grains, 0 to 12",
+                HEM_COL_TEXT_DIM);
+        y -= line;
+    }
     return bottom - (y + f->height) + S(HEM_UI_S1);
 }
 
@@ -502,9 +512,13 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
         if (!f || f->n == 0) {
             continue;
         }
-        float top = 0.0f;
-        for (long k = 0; k < f->n; ++k) {
-            const float sp = f->data[(size_t)k * PT_FRAME_CHANNELS + 3];
+        /* the ramp's quantity: speed, or the grains' angular speed or contacts */
+        const int ch = app->particle_color == HEM_PART_COLOR_ROTATION   ? 5
+                       : app->particle_color == HEM_PART_COLOR_CONTACTS ? 6
+                                                                        : 3;
+        float top = ch == 6 ? 12.0f : 0.0f;
+        for (long k = 0; ch != 6 && k < f->n; ++k) {
+            const float sp = f->data[(size_t)k * PT_FRAME_CHANNELS + ch];
             top = sp > top ? sp : top;
         }
         const long stride = f->n > max - m ? (f->n + (max - m) - 1) / (max - m) : 1;
@@ -516,7 +530,7 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
             } else if (app->particle_color == HEM_PART_COLOR_ID) {
                 rgb[m] = k_species_colors[f->id[k] % 6u];
             } else {
-                rgb[m] = hem_particles_ramp(top > 0.0f ? (double)(d[3] / top) : 0.0);
+                rgb[m] = hem_particles_ramp(top > 0.0f ? (double)(d[ch] / top) : 0.0);
             }
             ++m;
         }
