@@ -7,6 +7,7 @@
 #include "cad/sketch_ops.h"
 
 #include "cad/design.h"
+#include "doc/tools.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -1381,34 +1382,89 @@ static int sketch_selected(const HemSelection *sel, const cJSON *doc) {
 
 #define MOD_ "modelling"
 static const HemOperatorInfo k_info[] = {
-    {"variable.set", MOD_, "variable", "", "Set variable", 0, variable_or_none},
-    {"variable.remove", MOD_, "variable", "", "Remove variable", 0, variable_selected},
-    {"datum.add", MOD_, "datum", "", "Add datum", 0, datum_or_none},
-    {"datum.update", MOD_, "datum", "", "Change datum", 0, datum_selected},
-    {"datum.remove", MOD_, "datum", "", "Remove datum", 0, datum_selected},
-    {"sketch.create", MOD_, "sketch", "Shift+K", "New sketch", 0, in_sketch_or_none},
-    {"sketch.remove", MOD_, "sketch", "", "Delete sketch", 0, sketch_selected},
-    {"sketch.rename", MOD_, "sketch", "F2", "Rename sketch", 0, sketch_selected},
-    {"sketch.set_plane", MOD_, "sketch", "", "Move sketch to plane", 0, sketch_selected},
+    {"variable.set", MOD_, "variable", "", "Set variable", 0, variable_or_none, "none variable"},
+    {"variable.remove", MOD_, "variable", "", "Remove variable", 0, variable_selected, "variable"},
+    {"datum.add", MOD_, "datum", "", "Add datum", 0, datum_or_none, "none datum"},
+    {"datum.update", MOD_, "datum", "", "Change datum", 0, datum_selected, "datum"},
+    {"datum.remove", MOD_, "datum", "", "Remove datum", 0, datum_selected, "datum"},
+    {"sketch.create", MOD_, "sketch", "Shift+K", "New sketch", 0, in_sketch_or_none, "none sketch"},
+    {"sketch.remove", MOD_, "sketch", "", "Delete sketch", 0, sketch_selected, "sketch"},
+    {"sketch.rename", MOD_, "sketch", "F2", "Rename sketch", 0, sketch_selected, "sketch"},
+    {"sketch.set_plane", MOD_, "sketch", "", "Move sketch to plane", 0, sketch_selected, "sketch"},
     {"sketch.add_entity", MOD_, "sketch", "L", "Add sketch geometry", HEM_OPF_MODAL,
-     in_sketch_or_none},
+     in_sketch_or_none, "none sketch"},
     {"sketch.add_polyline", MOD_, "sketch", "Shift+L", "Add polyline", HEM_OPF_MODAL,
-     in_sketch_or_none},
-    {"sketch.add_rectangle", MOD_, "sketch", "R", "Add rectangle", HEM_OPF_MODAL,
-     in_sketch_or_none},
-    {"sketch.remove_entity", MOD_, "sketch", "Delete", "Delete sketch geometry", 0,
-     entities_picked},
-    {"sketch.move_point", MOD_, "sketch", "", "Move point", 0, point_selected},
-    {"sketch.drag", MOD_, "sketch", "", "Drag point", HEM_OPF_MODAL, point_selected},
-    {"sketch.set_construction", MOD_, "sketch", "X", "Construction geometry", 0, entities_picked},
-    {"sketch.constrain", MOD_, "sketch", "", "Add constraint", 0, constraint_accepts_any},
-    {"sketch.remove_constraint", MOD_, "sketch", "Delete", "Delete constraint", 0,
-     constraint_selected},
-    {"sketch.set_dimension", MOD_, "sketch", "", "Set dimension", 0, constraint_selected},
-    {"sketch.solve", MOD_, "sketch", "", "Solve sketch", 0, in_sketch_or_none},
+     in_sketch_or_none, "none sketch"},
+    {"sketch.add_rectangle", MOD_, "sketch", "R", "Add rectangle", HEM_OPF_MODAL, in_sketch_or_none,
+     "none sketch"},
+    {"sketch.remove_entity", MOD_, "sketch", "Delete", "Delete sketch geometry", 0, entities_picked,
+     "sketch.entity"},
+    {"sketch.move_point", MOD_, "sketch", "", "Move point", 0, point_selected, "sketch.entity"},
+    {"sketch.drag", MOD_, "sketch", "", "Drag point", HEM_OPF_MODAL, point_selected,
+     "sketch.entity"},
+    {"sketch.set_construction", MOD_, "sketch", "X", "Construction geometry", 0, entities_picked,
+     "sketch.entity"},
+    {"sketch.constrain", MOD_, "sketch", "", "Add constraint", 0, constraint_accepts_any,
+     "sketch.entity"},
+    {"sketch.remove_constraint", MOD_, "sketch", "", "Delete constraint", 0, constraint_selected,
+     "sketch.constraint"},
+    {"sketch.set_dimension", MOD_, "sketch", "", "Set dimension", 0, constraint_selected,
+     "sketch.constraint"},
+    {"sketch.solve", MOD_, "sketch", "", "Solve sketch", 0, in_sketch_or_none, "none sketch"},
 };
 
 const HemOperatorInfo *hem_sketch_operator_info(int *count) {
     *count = (int)(sizeof k_info / sizeof k_info[0]);
     return k_info;
+}
+
+/* ------------------------------------------------------------------ selection kinds */
+
+static int under(const char *path, const char *list, const char *sub) {
+    const size_t n = strlen(list);
+    if (!path || strncmp(path, list, n) != 0 || path[n] != '/') {
+        return 0;
+    }
+    const char *rest = path + n + 1;
+    const char *slash = strchr(rest, '/');
+    if (!sub) {
+        return rest[0] && !slash;
+    }
+    const size_t m = strlen(sub);
+    return slash && strncmp(slash + 1, sub, m) == 0 && slash[1 + m] == '/' && slash[2 + m] &&
+           !strchr(slash + 2 + m, '/');
+}
+
+static int m_entity(const char *path, const cJSON *doc) {
+    (void)doc;
+    return under(path, "sketches", "entities");
+}
+static int m_constraint(const char *path, const cJSON *doc) {
+    (void)doc;
+    return under(path, "sketches", "constraints");
+}
+static int m_sketch(const char *path, const cJSON *doc) {
+    (void)doc;
+    return under(path, "sketches", NULL);
+}
+static int m_datum(const char *path, const cJSON *doc) {
+    (void)doc;
+    return under(path, "datums", NULL);
+}
+static int m_variable(const char *path, const cJSON *doc) {
+    (void)doc;
+    return under(path, "variables", NULL);
+}
+
+static const HemSelectionKind k_kinds[] = {
+    {"sketch.entity", MOD_, "sketch entity", "sketch entities", m_entity},
+    {"sketch.constraint", MOD_, "constraint", "constraints", m_constraint},
+    {"sketch", MOD_, "sketch", "sketches", m_sketch},
+    {"datum", MOD_, "datum", "datums", m_datum},
+    {"variable", MOD_, "variable", "variables", m_variable},
+};
+
+const HemSelectionKind *hem_design_selection_kinds(int *count) {
+    *count = (int)(sizeof k_kinds / sizeof k_kinds[0]);
+    return k_kinds;
 }

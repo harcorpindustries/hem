@@ -15,6 +15,10 @@ const HemOperatorInfo *hem_sketch_operator_info(int *count);
 /* Their parameter sets and the design lists' option sets (src/schema joins them). */
 const HemOptionSet *hem_design_option_sets(int *count);
 
+/* The design's selection kinds for the Tools tab (doc/tools.h): a sketch's entity and
+ * constraint, a sketch, a datum, a variable. */
+const struct HemSelectionKind *hem_design_selection_kinds(int *count);
+
 /* The entity kinds of a selection of sketch entities, for which constraints accept it. */
 typedef struct HemSkPick {
     int points, lines, arcs, circles, ellipses, splines, total;
