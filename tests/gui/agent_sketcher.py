@@ -92,10 +92,19 @@ def walk(node):
         yield from walk(k)
 
 
-def tree():
-    res, d, _ = call("app_ui_tree", {"filter": "all", "max_depth": 16, "max_nodes": 2048,
-                                     "include_text": True})
+def tree(root=None):
+    args = {"filter": "all", "max_depth": 16, "max_nodes": 2048, "include_text": True}
+    if root:
+        args["root"] = root
+    res, d, _ = call("app_ui_tree", args)
     return d.get("tree", {}) if not res.get("isError") else {}
+
+
+def trees():
+    """The panels this test acts in, each read on its own so no cap on the whole window's
+    nodes (the menu bar is drawn in the window on Linux) leaves them out."""
+    for root in ("scene", "properties", "view", None):
+        yield tree(root)
 
 
 def find(pred, wait=15.0):
@@ -103,9 +112,10 @@ def find(pred, wait=15.0):
     renderer are slow) or `wait` seconds pass."""
     end = time.time() + wait
     while True:
-        for n in walk(tree()):
-            if pred(n):
-                return n
+        for t in trees():
+            for n in walk(t):
+                if pred(n):
+                    return n
         if time.time() >= end:
             return None
         time.sleep(0.5)
@@ -176,7 +186,12 @@ try:
         if n is not None:
             act(n, "collapse")
     # Edit sketch, as a screen reader would
-    check(act(named("Plate ")), "the sketch's row in the Design group")
+    row = named("Plate ")
+    if row is None:  # say what the scene panel holds, to see why
+        res, d, _ = call("app_ui_tree", {"root": "scene", "filter": "all", "max_depth": 16})
+        print("  scene panel: truncated %s, %s" % (d.get("truncated"), [
+            n.get("name") for n in walk(d.get("tree", {})) if n.get("name")][:60]), flush=True)
+    check(act(row), "the sketch's row in the Design group")
     check(act(find(lambda n: n.get("role") == "button" and n.get("name") == "Edit sketch")),
           "Edit sketch")
     mode = until(lambda: call("app_control", {"action": "status"})[1].get("view", {}).get("mode"),
