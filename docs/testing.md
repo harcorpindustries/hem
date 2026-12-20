@@ -88,6 +88,7 @@ with the same digest computed bit-identical results.
 | `heat_explicit` | `tests/bench/workloads/heat_explicit.json` | 128 x 128 x 32 cells | heat, explicit, one stable step per window, 50 windows |
 | `acoustics` | `tests/bench/workloads/acoustics.json` | 120 x 100 x 60 cells | acoustics, 10 windows |
 | `fluid_cavity` | `tests/bench/workloads/fluid_cavity.json` | 64³ cells | lattice Boltzmann, 10 windows |
+| `pic_diode` | `tests/bench/workloads/pic_diode.json` | 33³ nodes, a space-charge-limited cathode, a 2 keV beam and a proton plasma | particle-in-cell ([Birdsall and Langdon](standards.md#pic)), 300 steps; its digest (the fields) covers the particles' current |
 | `photons` | `examples/double_slit.json` (the double slit and its photon detector) | 300 x 4 x 240 cells (CPML included: 0.42 M nodes); detector 300 x 4 cells | FDTD, the scene's 2000 steps; then the detector's CPU stages, each timed on its own |
 
 Each workload first runs untimed (shader compilation, first uploads), then the timed run is

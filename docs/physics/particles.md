@@ -166,15 +166,24 @@ scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic
   `ν_max Δt` below about 0.1 (the rate is low by about `ν_max Δt / 2`, as `unit.mcc` shows):
   the step is the field solver's, so a denser gas needs smaller cells.
 - **Random numbers**: twelve per test, three Philox blocks
-  ([Salmon et al. 2011](../standards.md#philox)) with the counter (particle, step, block, 0) and
-  the key (seed, "MCC1"); the second and third blocks are made only for the about `P` of the
-  particles whose first number passes. The CPU keys by the particle's index in its store, which
-  the solver keeps in the same order for every thread count, so a CPU run is the same for any
-  number of threads (the energy totals are summed per thread and may differ in the last bits).
-  The GPU keys by the particle's slot: a run without particles entering or leaving repeats bit
-  for bit, but when particles are made or removed the GPU's free-slot order depends on thread
-  timing, so two GPU runs then draw different samples of the same distributions. CPU and GPU
-  results agree statistically (REQ-PIC-002, REQ-PIC-004).
+  ([Salmon et al. 2011](../standards.md#philox)) with the counter (id, step, block, 0) and the
+  key (seed, "MCC1"); the second and third blocks are made only for the about `P` of the
+  particles whose first number passes. The id is the particle's permanent id
+  (`src/fdtd/pic_id.h`), unique for the run: every id comes from one counter in an order that is
+  the same on every run and on both devices (a plasma in loading order; particles added through
+  the API when added; then each step the pairs ionisation makes, in the order of their
+  parents' ids, electron then ion; the beams' particles; cathode emission cell by cell). On the
+  GPU the pairs' ids come from a stable radix sort of the pairs by parent id (eight passes of
+  four bits, cost proportional to the number of pairs) and the cathodes' from a prefix sum over
+  the cells, so a
+  run repeats bit for bit whatever order the GPU's threads store and free particles in; the
+  CPU's result does not depend on the thread count (the energy totals are summed per thread and
+  may differ in the last bits); and the same particle has the same id and draws the same random
+  stream on both devices. A particle that is not stored still takes its id. The counter allows
+  4,261,412,864 particles per run: a run that would make more stops with an error (no id is
+  ever reused). On the GPU the id is the fourth word of the particle's momentum, kept as a
+  normal float's bits; checkpoints saved before ids existed load with ids by slot (or by index
+  on the CPU).
 - **Kinematics** (non-relativistic: `u = γ v` is turned into `v` and back): electron elastic
   scattering, isotropic, losing `2 (m / M)(1 − cos χ) E`; excitation loses its threshold;
   ionisation loses its threshold and shares the rest uniformly between the scattered and the
@@ -330,29 +339,73 @@ The viscosity's source database and release were not recorded when it was added;
 as a gap in docs/conformance.md until it is traced to a named reference.
 
 Each droplet's drag impulse over a step, `J = m (Δv − (1 − ρ_f / ρ_p) g Δt)`, acts on the
-carrier with the opposite sign. Every step each cell sums `−J` of the droplets that end the
-step in it, in the sorted order (deterministic on the CPU and the GPU, no atomics), and at the
-end of each window of the world the module publishes
+carrier with the opposite sign. Without a coupling that takes `force_density` (one-way) the
+carrier is not moved, and each droplet steps alone as above. With one (two-way, `lagrangian.setup`
+with `force_to`, transfer `conservative`), the droplets and the fluid of each cell are stepped
+**together, implicitly**:
 
-```text
-force_density = Σ (−J) / (cell volume × window length)        (N/m^3)
-```
+- **The cell's cloud and fluid relax exactly.** The droplets the last sort binned in a cell form
+  one cloud: mass `M_p = Σ m`, drag coefficient `B = Σ m / τ`, mean slip
+  `r_0 = Σ m (v − u) / M_p` and mean gravity less buoyancy `g_m`; the cell's fluid has mass
+  `M_f = ρ_f V`. The slip of cloud and fluid obeys `dr/dt = −λ r + g_m` with
+  `λ = B (1/M_p + 1/M_f)`, so over the step the fluid drifts by
 
-A coupling into a fluid's `force_density` (`lagrangian.setup` with `force_to`, transfer
-`conservative`) hands it to the fluid at the start of the next window, where the lattice
-Boltzmann solver adds it to the force of Guo's scheme and the projection solver to the momentum
-equation on each face (the mean of its two cells); the compressible solver does not take it
-yet. With windows of one length the fluid receives exactly the impulse the droplets lost, one
-window later, so droplets and fluid together keep their momentum: the module's report gives the
+  ```text
+  d(t) = a t + c (1 − e^−λt),   κ = M_p / (M_p + M_f),   a = κ g_m,   c = κ (r_0 − g_m / λ)
+  ```
+
+  Each droplet then follows `u + d(t)` exactly with its own relaxation time
+  (`v ← K + (v − K) e^−h + a (Δt − τ (1 − e^−h)) − c Q`, `K = u + c + τ g'`,
+  `Q = (e^−λΔt − e^−h) / (1 − λτ)` evaluated without cancellation; the position adds
+  `Δt K + (v − K) τ (1 − e^−h)` and the trapezoid of the drift terms). For droplets of one
+  relaxation time in a cell this is the exact two-phase solution whatever `Δt / τ` and whatever
+  the mass loading `M_p / M_f`; with several it is exact for the cloud's mean and stable.
+- **Momentum is kept exactly.** The fluid takes `−Σ J` of the cell's droplets, summed in the
+  sorted order (one thread per cell on the GPU, the CPU's order: deterministic, no atomics).
+- **Sub-steps and windows.** The module steps at `time_step` inside each window of the world.
+  The carrier velocity it reads is the fluid's at the window's start, which does not yet hold
+  the impulse published at the previous window's end, so each cell's fluid velocity is taken
+  as the field plus `(J_published + J_this_window) / M_f`: every sub-step sees the fluid as the
+  exchange has left it. At the window's end the module publishes
+  `force_density = Σ (−J) / (cell volume × window length)` (N/m³); the coupling hands it to the
+  fluid for the next window, which therefore receives exactly the impulse the droplets lost.
+- **The fluid solvers.** The lattice Boltzmann solver adds the force density, as
+  `f Δt² / (ρ0 Δx)` in lattice units, to the force of Guo's scheme in each cell: the momentum
+  `Σ f_i c_i` arrives exactly, step by step. Guo's velocity `(Σ f_i c_i + F Δt/2) / ρ` is half a
+  step of forcing behind that momentum, so with a coupled force the module publishes
+  `u + F_ext Δt / (2ρ)`: the velocity the droplets read, and the fluid's reported momentum, hold
+  every impulse delivered so far, and the exchange sees a consistent state. The projection
+  solver adds it to each face's velocity by forward Euler, outside its Adams-Bashforth
+  extrapolation, so the impulse arrives exactly and the velocity holds it at once. The
+  compressible solver does not take it yet.
+- Droplets injected in a step are binned at its end, so their first step is the one-way step
+  and their drag goes to the cell they end it in. Buoyancy's reaction is the fluid's own
+  hydrostatic balance and is not sent. A droplet absorbed by a face in a step takes that step's
+  drag with it.
+
+The exchange is unconditionally stable at any mass loading: the droplets relax towards the
+velocity the cell's mixture will have, never past it. (The explicit exchange of 6.4 relaxed them
+towards the fluid's old velocity and handed the impulse over a window later, which overshoots
+from window to window once a cell's droplets outweigh its fluid.) The module's report gives the
 drag force of the last window (still to be handed over) and the impulse given so far, and the
-fluid's report its momentum and the coupled force. Buoyancy's reaction is the fluid's own
-hydrostatic balance and is not sent. A droplet absorbed by a face in a step takes that step's
-drag with it.
+fluid's report its momentum and the coupled force.
 
-The exchange is explicit and lags by one window, so it is stable while the droplets' mass in a
-cell stays below the fluid's (a mass loading below 1): heavier loadings of droplets that relax
-within a window overshoot from window to window. Shorter windows do not change that limit;
-dense sprays need the implicit exchange planned with DEM's fluid drag (6.5).
+**What else limits a dense spray.** A spray drives its carrier: with a mass loading near or above
+1 the plume drags the air at speeds near the droplets'. The fluid's own limits then decide
+whether it runs: the lattice Boltzmann Mach limit and relaxation time (`tau = 1/2 + 3 nu dt / dx²`
+must stay above 0.505 without a turbulence model, so the cell Reynolds number `U Δx / ν` below
+about 3.5 at Mach 0.1), and the projection solver's Courant limit and its central advection
+(stable for cell Reynolds numbers of a few). Set `velocity_scale` to the speed the spray will
+drive, not the inflow's. The air duct first tried for the 6.4 example (cells of 2 cm, 2 m/s:
+cell Reynolds number 2700, `tau = 0.50007`) is unstable with no particles at all; the water
+channel tried after it (1 mm cells, `velocity_scale` 0.02 m/s) is stable alone and one-way, and
+was stopped two-way by its own limits once its 0.5 mm droplets (as large as the cells, mass
+loadings near 1 in the plume) drove the water to 0.2 m/s, ten times the velocity scale. The
+implicit exchange keeps the coupling stable; the carrier must still be resolved for the flow the
+spray drives. `examples/world/particles_spray_air.json` is a dense mist in a 1 × 1 × 2 cm chamber
+of air (0.5 mm cells; the plume drives the air to about 0.45 m/s, a cell Reynolds number of
+about 15, and `velocity_scale` 0.5 m/s keeps it below half the solvers' limits) that runs on
+both solvers.
 
 ### Deposition
 
@@ -384,9 +437,12 @@ never loosened, compared after [ASME V&V 20-2009 (R2021)](../standards.md#vv-20)
 | Stokes settling of a 50 µm water droplet in air from rest (τ = 7.63 ms, v_t = 0.0747 m/s), steps of 0.13, 0.66 and 1.3 τ, over 0.1 s | Exact `v_t (1 − e^−t/τ)` and the exact height | velocity 10⁻⁵ v_t; height half a binary32 ulp of the position per step | velocity 1.1 × 10⁻⁷, 7.7 × 10⁻⁸, 5.7 × 10⁻⁸ of v_t; height 3.0 × 10⁻⁵, 4.9 × 10⁻⁶, 3.0 × 10⁻⁶ m (rounding of the position near 9 m) |
 | Schiller–Naumann terminal velocity, water droplets in air of 210, 300, 400 and 600 µm (Re 10.5, 23.2, 42.6, 96.0) | The correlation solved exactly (bisection, residual below 10⁻¹⁵) | 10⁻⁵ relative | 2.4 × 10⁻⁶, 4.3 × 10⁻⁶, 4.1 × 10⁻⁶, 7.8 × 10⁻⁶ |
 | The same, velocity at 0.05 s (transient, steps of 1 ms) | RK4 in double with 10⁵ steps | 5 × 10⁻³ relative | 5.7 × 10⁻⁴, 4.3 × 10⁻⁴, 3.2 × 10⁻⁴, 2.0 × 10⁻⁴ (first order in Δt / τ) |
-| Two-way coupling: 1500 droplets thrown at 1 m/s through still fluid in a periodic box, 0.2 s; lattice Boltzmann and projection solvers | Droplets plus fluid momentum (plus the last window's drag still to be handed over) equal the initial momentum, every component | 10⁻⁵ of the initial momentum | 1.1 × 10⁻⁷ (lattice Boltzmann), 1.4 × 10⁻⁷ (projection); 93 % of the momentum moved to the fluid |
+| Two-way coupling: 1500 droplets thrown at 1 m/s through still fluid in a periodic box, 0.2 s; lattice Boltzmann and projection solvers | Droplets plus fluid momentum (plus the last window's drag still to be handed over) equal the initial momentum, every component | 10⁻⁵ of the initial momentum | 4.0 × 10⁻⁹ (lattice Boltzmann), 4.3 × 10⁻⁹ (projection); 93 % of the momentum moved to the fluid |
 | Two-way restart from a checkpoint at 0.05 s | The run that never stopped | bit for bit | bit for bit |
-| GPU: Stokes settling (step 0.26 τ); Schiller–Naumann at Re 43 against the CPU; two-way on the GPU against the CPU | Exact; the CPU | 10⁻⁵ v_t; 10⁻⁵ relative; imbalance 10⁻⁴ (the GPU fluid's distributions are binary32), 10⁻⁴ of the momentum from the CPU | 1.2 × 10⁻⁷ of v_t; 6.5 × 10⁻⁶; imbalance 2.8 × 10⁻⁵, droplets equal to the CPU's to 10⁻⁷ and fluid to 2.6 × 10⁻⁶ |
+| Mass-loaded relaxation and settling: in every cell of a periodic box, droplets thrown at 1 m/s under gravity with a mass loading of 0.1, 1, 10 and 100, Δt / τ = 450 and 0.28, 5 windows, two-way (implicit) | The exact two-phase solution (slip `r_∞ + (r_0 − r_∞) e^−λt`, centre of mass `κ (v_0 + g' t)`) and the momentum budget | 10⁻⁴ m/s (both solvers); budget 10⁻⁵ | both solvers: droplets at most 1.3 × 10⁻⁷, fluid 1.3 × 10⁻⁶ m/s; budget at most 1.6 × 10⁻⁷ |
+| The same on the GPU (loadings 1 and 100) | As above | As above | lattice Boltzmann: droplets at most 3.0 × 10⁻⁷, fluid 1.7 × 10⁻⁶ m/s; projection: 1.2 × 10⁻⁷ and 1.3 × 10⁻⁶ m/s; budget at most 1.4 × 10⁻⁶ (Metal, Direct3D WARP and Vulkan lavapipe) |
+| Air spray: a dense mist (up to 17 times the air's mass in a cell) in a chamber of air, lattice Boltzmann and projection, 0.1 s (`unit.lagrangian`, `unit.cli_spray_air_lbm`, `unit.cli_spray_air_projection`) | Runs within the solvers' limits | the air below half the Mach and Courant limits (1 m/s) | stable on both; largest mass loading of a cell 16.9 (lattice Boltzmann) and 17.2 (projection); the air up to 0.41 and 0.45 m/s; 7586 and 7567 droplets on the floor |
+| GPU: Stokes settling (step 0.26 τ); Schiller–Naumann at Re 43 against the CPU; two-way on the GPU against the CPU | Exact; the CPU | 10⁻⁵ v_t; 10⁻⁵ relative; imbalance 10⁻⁴ (the GPU fluid's distributions are binary32), 10⁻⁴ of the momentum from the CPU | 1.2 × 10⁻⁷ of v_t; 6.5 × 10⁻⁶; imbalance at most 2.5 × 10⁻⁶, droplets equal to the CPU's to 10⁻⁷ and fluid to 2.6 × 10⁻⁶ |
 
 ### Evaporation (planned)
 

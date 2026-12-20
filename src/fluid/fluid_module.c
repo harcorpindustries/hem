@@ -571,6 +571,22 @@ static int write_lighthill(Fl *a) {
     return 0;
 }
 
+/* The lattice velocity component k of cell q that the module publishes. The lattice Boltzmann
+ * solver keeps Guo's velocity (j + F/2) / rho, half a step of forcing behind the momentum j + F
+ * the step leaves; a coupled force density (the drag of particles) is an impulse handed over
+ * step by step, so its whole step is counted: Guo's velocity plus F_ext / (2 rho). The published
+ * velocity and the momentum in the report then hold every impulse delivered so far, as the
+ * projection solver's do. Other solvers: their velocity. */
+static double out_u(const Fl *a, int k, size_t q) {
+    const FlModel *m = &a->m;
+    const size_t n = m->ncell;
+    const double u = a->mac[(size_t)(1 + k) * n + q];
+    if (a->proj || a->comp || !m->fext) {
+        return u;
+    }
+    return u + 0.5 * m->fext[(size_t)k * n + q] / (1.0 + a->mac[q]);
+}
+
 static int write_fields(Fl *a) {
     if (fetch_mac(a) != 0) {
         return -1;
@@ -589,7 +605,7 @@ static int write_fields(Fl *a) {
     for (size_t q = 0; q < n; ++q) {
         const int fl = is_fluid(a, q);
         for (int k = 0; u && k < 3; ++k) {
-            u[(size_t)k * n + q] = fl ? (float)(a->mac[(size_t)(1 + k) * n + q] * vs) : 0.0f;
+            u[(size_t)k * n + q] = fl ? (float)(out_u(a, k, q) * vs) : 0.0f;
         }
         if (p) {
             p[q] = fl ? (float)cell_p(a, q) : 0.0f;
@@ -1705,7 +1721,7 @@ int fl_module_report(void *state, FlReport *out) {
             if (is_fluid(a, q)) {
                 const double rho = m->units.rho0 * (1.0 + a->mac[q]);
                 for (int c = 0; c < 3; ++c) {
-                    out->momentum[c] += rho * a->mac[(size_t)(1 + c) * n + q] * vs * dv;
+                    out->momentum[c] += rho * out_u(a, c, q) * vs * dv;
                 }
             }
         }

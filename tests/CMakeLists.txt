@@ -225,6 +225,8 @@ add_test(NAME unit.cad_expr COMMAND test_cad_expr)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+hem_test_exe(test_cad_snap unit/test_cad_snap.c)
+add_test(NAME unit.cad_snap COMMAND test_cad_snap)
 hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
 add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
 hem_test_exe(test_cad_sdf unit/test_cad_sdf.c)
@@ -526,7 +528,7 @@ if(APPLE)
   set_tests_properties(unit.menubar PROPERTIES LABELS "unit" TIMEOUT 120)
 endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
-                     unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
+                     unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves
@@ -591,6 +593,16 @@ add_test(NAME unit.cli_droplets COMMAND hem-cli world
          --lagrangian carrier_viscosity=1.0016e-3 --lg-device cpu)
 set_tests_properties(unit.cli_droplets PROPERTIES LABELS "unit" TIMEOUT 300
                      PASS_REGULAR_EXPRESSION "drag on the carrier")
+# the air spray (a dense mist, two-way coupled) on the lattice Boltzmann and projection solvers
+add_test(NAME unit.cli_spray_air_lbm COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray_air.json --until 0.05 --lg-device cpu
+         --fluid device=cpu)
+add_test(NAME unit.cli_spray_air_projection COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray_air.json --until 0.05 --lg-device cpu
+         --fluid device=cpu --fluid solver=projection)
+set_tests_properties(unit.cli_spray_air_lbm unit.cli_spray_air_projection PROPERTIES LABELS
+                     "unit" TIMEOUT 300 PASS_REGULAR_EXPRESSION "drag on the carrier"
+                     FAIL_REGULAR_EXPRESSION "FAIL|unstable")
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world
