@@ -1678,7 +1678,11 @@ squeezed. This holds for the main window and every view window, on every platfor
 does. It checks that every frame presented has the framebuffer's size, that no frame is
 drawn inside another, that a callback inside a frame is refused, and that the solver did not
 step. It also checks that the last frame's layout equals a fresh launch's at that size
-(`hem --resize-test`, `--layout-out`).
+(`hem --resize-test`, `--layout-out`). The test's window floats above other windows, as `--frame-profile`'s
+does: macOS refuses the drawables of a window it cannot see (reported as occluded), so a
+window covered by others presents nothing and there would be nothing to check. If no frame
+reaches the screen even so (the window on another Space, the screen locked, the display
+asleep), the test fails and says how many drawables were refused.
 
 ### Frames during system loops (`src/platform/modal_tick.c`)
 

@@ -227,6 +227,8 @@ target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
 hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
 add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
+hem_test_exe(test_cad_sdf unit/test_cad_sdf.c)
+add_test(NAME unit.cad_sdf COMMAND test_cad_sdf)
 hem_test_exe(test_cad_curves unit/test_cad_curves.c)
 add_test(NAME unit.cad_curves COMMAND test_cad_curves)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
@@ -530,7 +532,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
-                     unit.a11y unit.a11y_tree
+                     unit.a11y unit.a11y_tree unit.cad_sdf
                      unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
                      unit.parse_num unit.cad_expr

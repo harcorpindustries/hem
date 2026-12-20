@@ -1631,6 +1631,58 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** SSDF
 - **Cite as:** NIST SP 800-218 (SSDF 1.1)
 
+<a id="nistir-8397"></a>
+
+### Developer verification of software
+
+- **Standard:** P. E. Black, B. Guttman and V. Okun, *Guidelines on Minimum Standards for Developer Verification of Software*, NISTIR 8397, NIST, doi:10.6028/NIST.IR.8397
+- **Edition:** October 2021 (final, with the October 2021 errata)
+- **Status:** current (the CSRC page, read 2026-12-20, lists only the October 2021 final)
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (the eleven techniques, 2.1 threat modeling to 2.11 included software), section 3 (background)
+- **Definition:** The minimum verification a developer does: threat modeling, automated testing, static analysis, a review for hardcoded secrets, language-provided checks and protections, black box, code-based and historical test cases, fuzzing, web application scanning where it applies, and checking included software. docs/secure-development.md maps each to what HEM does.
+- **Terms:** NISTIR 8397
+- **Cite as:** NISTIR 8397 (2021)
+
+<a id="ai-rmf"></a>
+
+### AI Risk Management Framework
+
+- **Standard:** NIST AI 100-1, *Artificial Intelligence Risk Management Framework (AI RMF 1.0)*, doi:10.6028/NIST.AI.100-1
+- **Edition:** 1.0 (January 2023)
+- **Status:** revision in progress (the AI RMF page, read 2026-12-20, announces an initial public draft of its first update, NIST SP 2400-101, released 9 December 2026 with comments due 8 February 2027; AI RMF 1.0 applies until a final successor is published)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 5.1 to 5.4 (the Govern, Map, Measure and Manage functions)
+- **Definition:** A voluntary framework for managing the risks of AI systems through four functions: Govern (policies, roles, accountability), Map (context and risks), Measure (assess and track them) and Manage (prioritise and act). docs/ai-risk.md applies it to agents that use HEM over MCP.
+- **Terms:** AI RMF
+- **Cite as:** NIST AI 100-1 (AI RMF 1.0)
+
+<a id="genai-profile"></a>
+
+### Generative AI Profile
+
+- **Standard:** NIST AI 600-1, *Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile*, doi:10.6028/NIST.AI.600-1
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (twelve risks unique to or made worse by generative AI), section 3 (suggested actions by AI RMF subcategory)
+- **Definition:** The AI RMF's profile for generative AI: its twelve risks (among them confabulation, information security, human–AI configuration and value chain and component integration) and actions to manage them.
+- **Terms:** Generative AI Profile
+- **Cite as:** NIST AI 600-1 (2024)
+
+<a id="ssdf-ai"></a>
+
+### SSDF community profile for AI models
+
+- **Standard:** NIST SP 800-218A, *Secure Software Development Practices for Generative AI and Dual-Use Foundation Models: An SSDF Community Profile*, doi:10.6028/NIST.SP.800-218A
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** SSDF practices added for those who produce, train or fine-tune AI models. HEM trains, fine-tunes and ships no model, so the profile does not apply; HEM's agent interface is covered by SSDF 1.1 and docs/ai-risk.md.
+- **Terms:** SP 800-218A
+- **Cite as:** NIST SP 800-218A (2024)
+
 <a id="slsa"></a>
 
 ### SLSA
