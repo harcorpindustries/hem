@@ -65,6 +65,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
   green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
   the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
+- Snapping for every editor that places geometry (PLAN.md Phase C0.5, docs/suite/cad.md):
+  `src/cad/snap.c` finds, for a pointer position and a reach, the end point, intersection,
+  midpoint, centre, quadrant, tangent, perpendicular, line extension, nearest point,
+  horizontal or vertical alignment or grid node to snap to, by a priority order that can be
+  changed and with each kind able to be turned off. The Sketcher uses it first; the 3D view's
+  handles and measure tool will use the same call (`unit.cad_snap`).
 - A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
   Orthographic", "User view · Perspective") and the grid's spacing.
 - Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
