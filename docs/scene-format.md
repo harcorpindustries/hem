@@ -698,6 +698,7 @@ refuses its operators; nothing in the document is deleted.
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `on` | array of strings | The capability ids that are on, besides `core`, which every project has. |
+| `dismissed` | array of strings | Suggestions the person answered with Not now, by their key (the capability and its reason, `physics.heat:thermal:copper`); a suggestion comes back only when its reason changes. |
 
 ```json
 "capabilities": { "on": ["physics.heat", "physics.fluid", "world", "project"] }

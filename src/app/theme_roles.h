@@ -137,6 +137,7 @@
 #define HEM_UI_START_RULE_H     10.0f     /* the brand line's divider, above and below its centre */
 #define HEM_UI_START_TOGGLE_W   148.0f    /* Show at startup */
 #define HEM_UI_START_MAX_W      1180.0f   /* the column's greatest width */
+#define HEM_UI_HOME_BACK_W      168.0f    /* the project home's Back to design */
 #define HEM_UI_START_MARGIN     HEM_UI_S8 /* the column to the window's sides, at least */
 #define HEM_UI_START_SIDE_W     320.0f    /* the side column */
 #define HEM_UI_START_CARD_MIN_W 232.0f    /* an example card's least width for three columns */

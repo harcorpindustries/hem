@@ -70,6 +70,8 @@ static const HemOperatorInfo k_info[] = {
     {"fluid.setup", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
     {"struct.setup", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
     {"project.capability.set", NULL, NULL, NULL, "Change capabilities", 0, NULL, "none"},
+    {"project.capability.dismiss", NULL, NULL, NULL, "Not now", HEM_OPF_INTERNAL, NULL, NULL},
+    {"project.template.apply", NULL, NULL, NULL, "Apply a template", 0, NULL, "none"},
 };
 
 static const HemOperatorInfo *core_info(int *count) {
@@ -417,4 +419,196 @@ static int context_on(const char *capability, void *user) {
 HemOpContext hem_capabilities_context(const HemCapabilitySet *set) {
     HemOpContext ctx = {context_on, NULL, (void *)set};
     return ctx;
+}
+
+/* ------------------------------------------------------------------ suggestions */
+
+/* Materials with a property group: the names of those that have `group`, into names (comma
+ * separated, in document order); returns how many. */
+static int materials_with(const cJSON *doc, const char *group, char *names, size_t size) {
+    int n = 0;
+    size_t len = 0;
+    names[0] = '\0';
+    const cJSON *m;
+    cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(doc, "materials")) {
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(m, "name");
+        if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(m, group)) && cJSON_IsString(nm)) {
+            const int w = snprintf(names + len, size - len, "%s%s", n ? "," : "", nm->valuestring);
+            if (w > 0 && (size_t)w < size - len) {
+                len += (size_t)w;
+            }
+            ++n;
+        }
+    }
+    return n;
+}
+
+/* Structural loads in the document (a part under a load: Generate can make it lighter). */
+static int loads_in(const cJSON *doc) {
+    int n = 0;
+    const cJSON *m;
+    cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(doc, "physics")) {
+        n += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(m, "loads"));
+    }
+    return n;
+}
+
+/* The detectors, one per capability that has one (a module or plugin adds its own here). */
+typedef struct Detector {
+    const char *capability;
+    const char *group; /* a material group that hints at it, or NULL (loads: Generate) */
+    const char *what;  /* "thermal properties" */
+    const char *helps; /* "Heat can work out their temperature." */
+} Detector;
+
+static const Detector k_detectors[] = {
+    {"physics.heat", "thermal", "thermal properties", "Heat can work out their temperature."},
+    {"physics.structures", "mechanical", "mechanical properties",
+     "Structures can work out stresses, modes and waves."},
+    {"physics.fluid", "fluid", "fluid properties", "Fluids can simulate the flow."},
+    {"physics.acoustics", "acoustic", "acoustic properties", "Acoustics can simulate sound."},
+    {"generate", NULL, "a load", "Generate can make it lighter."},
+};
+
+static int dismissed(const cJSON *doc, const char *key) {
+    const cJSON *d = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(doc, "capabilities"), "dismissed");
+    const cJSON *it;
+    cJSON_ArrayForEach(it, d) {
+        if (cJSON_IsString(it) && strcmp(it->valuestring, key) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int hem_capabilities_suggest(const cJSON *doc, HemCapabilitySuggestion *out, int max) {
+    HemCapabilitySet set;
+    hem_capabilities_get(doc, &set);
+    int n = 0;
+    for (size_t i = 0; i < sizeof k_detectors / sizeof k_detectors[0]; ++i) {
+        const Detector *d = &k_detectors[i];
+        if (hem_capabilities_on(&set, d->capability)) {
+            continue; /* suggested only while off */
+        }
+        HemCapabilitySuggestion s;
+        memset(&s, 0, sizeof s);
+        s.capability = d->capability;
+        char names[64];
+        if (d->group) {
+            const int k = materials_with(doc, d->group, names, sizeof names);
+            if (k == 0) {
+                continue;
+            }
+            char shown[96];
+            size_t w = 0;
+            for (const char *c = names; *c && w + 3 < sizeof shown; ++c) { /* "a, b" */
+                shown[w++] = *c;
+                if (*c == ',') {
+                    shown[w++] = ' ';
+                }
+            }
+            shown[w] = '\0';
+            snprintf(s.reason, sizeof s.reason, "%s %s %s: %s", shown, k == 1 ? "has" : "have",
+                     d->what, d->helps);
+            snprintf(s.key, sizeof s.key, "%s:%s:%s", d->capability, d->group, names);
+        } else {
+            const int k = loads_in(doc);
+            if (k == 0) {
+                continue;
+            }
+            snprintf(s.reason, sizeof s.reason, "%s under %s: %s",
+                     k == 1 ? "A part is" : "Parts are", d->what, d->helps);
+            snprintf(s.key, sizeof s.key, "%s:loads:%d", d->capability, k);
+        }
+        if (s.reason[0] >= 'a' && s.reason[0] <= 'z') {
+            s.reason[0] = (char)(s.reason[0] - 'a' + 'A');
+        }
+        if (dismissed(doc, s.key)) {
+            continue;
+        }
+        if (out && n < max) {
+            out[n] = s;
+        }
+        ++n;
+    }
+    return n;
+}
+
+int hem_capabilities_dismiss(cJSON *doc, const char *key, char *err, size_t n) {
+    if (!cJSON_IsObject(doc) || !key || !key[0] || strlen(key) >= 96) {
+        return cerr(err, n, "%s", "give the suggestion's key (capabilities_get lists them)");
+    }
+    if (dismissed(doc, key)) {
+        return 0;
+    }
+    cJSON *caps = cJSON_GetObjectItemCaseSensitive(doc, "capabilities");
+    if (!cJSON_IsObject(caps)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(doc, "capabilities");
+        caps = cJSON_AddObjectToObject(doc, "capabilities");
+    }
+    cJSON *d = cJSON_GetObjectItemCaseSensitive(caps, "dismissed");
+    if (!cJSON_IsArray(d)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(caps, "dismissed");
+        d = cJSON_AddArrayToObject(caps, "dismissed");
+    }
+    cJSON_AddItemToArray(d, cJSON_CreateString(key));
+    return 0;
+}
+
+/* ------------------------------------------------------------------ templates */
+
+static const HemProjectTemplate k_templates[] = {
+    {"antenna", "Antenna or RF part", "Fields, ports, S-parameters and the far field.",
+     "physics.em"},
+    {"cooling", "Electronics cooling", "Heat in the parts and the air that cools them.",
+     "physics.heat physics.fluid world"},
+    {"flow", "Air or water flow", "Flow round and through objects, in an environment.",
+     "physics.fluid world"},
+    {"structure", "Bracket or structure", "Stresses, modes and waves in solid parts.",
+     "physics.structures"},
+    {"room", "Room or product acoustics", "Sound in rooms and around objects.",
+     "physics.acoustics"},
+    {"beam", "Particle beam or plasma", "Charged particles in electromagnetic fields.",
+     "physics.em physics.particles"},
+    {"product", "Product design project",
+     "Parts, a board, heat and airflow, with tasks and requirements.",
+     "modelling electronics drawings physics.heat physics.fluid project"},
+};
+#define N_TEMPLATES ((int)(sizeof k_templates / sizeof k_templates[0]))
+
+int hem_project_template_count(void) {
+    return N_TEMPLATES;
+}
+
+const HemProjectTemplate *hem_project_template_at(int index) {
+    return index >= 0 && index < N_TEMPLATES ? &k_templates[index] : NULL;
+}
+
+const HemProjectTemplate *hem_project_template_find(const char *id) {
+    for (int i = 0; id && i < N_TEMPLATES; ++i) {
+        if (strcmp(k_templates[i].id, id) == 0) {
+            return &k_templates[i];
+        }
+    }
+    return NULL;
+}
+
+int hem_project_template_apply(cJSON *doc, const char *id, char *err, size_t n) {
+    const HemProjectTemplate *t = hem_project_template_find(id);
+    if (!t) {
+        return cerr(err, n, "no template '%s'", id ? id : "");
+    }
+    for (int i = 1; i < N_CAPS && i < HEM_CAPABILITY_MAX; ++i) {
+        const char *cap = k_caps[i].id;
+        const size_t len = strlen(cap);
+        int want = 0;
+        for (const char *p = t->capabilities; (p = strstr(p, cap)) != NULL; p += len) {
+            want |= (p == t->capabilities || p[-1] == ' ') && (p[len] == ' ' || p[len] == '\0');
+        }
+        if (hem_capabilities_set(doc, cap, want, err, n) != 0) {
+            return -1;
+        }
+    }
+    return 0;
 }

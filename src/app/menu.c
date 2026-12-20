@@ -195,6 +195,7 @@ enum {
     M_FRAME_SEL,   /* ... frame the selection */
     M_GRID3D,      /* ... the ground grid */
     M_LAYOUT_SAVE, /* Layout > Save current layout */
+    M_CAPS_PAGE,   /* File > Project capabilities…: the project home's Capabilities page */
     M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
     M_RECENT0 = 180,
@@ -845,6 +846,7 @@ static void menu_items_raw(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_SAVE_AS, "Save as" ELLIPSIS, MOD "Shift+S", scene, 0);
         add(l, MI_SUB, SUB_EXPORT, "Export", "", 1, 0);
         sep(l);
+        add(l, MI_ACTION, M_CAPS_PAGE, "Project capabilities" ELLIPSIS, "", scene, 0);
         add(l, MI_SUB, SUB_CAPS, "Capabilities", "", scene, 0);
         add(l, MI_ACTION, M_SETTINGS, "Settings" ELLIPSIS, MOD ",", 1, 0);
         sep(l);
@@ -1679,6 +1681,10 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_FRAME_SEL:
         hem_app_frame3d(app, 1);
+        break;
+    case M_CAPS_PAGE:
+        app->caps_page_open = 1;
+        app->start_open = 0;
         break;
     case M_GRID3D:
         app->prefs.grid3d = !app->prefs.grid3d;

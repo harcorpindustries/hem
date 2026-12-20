@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "pic_diode",
+  "domain": { "min": 0, "max": 0.032, "cell": 0.001 },
+  "time": { "steps": 400 },
+  "boundaries": { "x-": "periodic", "x+": "periodic", "y-": "periodic", "y+": "periodic",
+                  "z-": "pec", "z+": "pec" },
+  "objects": [{ "name": "anode", "type": "box", "material": "pec",
+                "min": [0.008, 0.008, 0.026], "max": [0.024, 0.024, 0.028] }],
+  "species": [{ "name": "e", "preset": "electron", "weight": 2000 },
+              { "name": "p", "preset": "proton", "weight": 2000 }],
+  "particle_sources": [
+    { "name": "cathode", "type": "emission", "species": "e", "direction": "+z",
+      "position": 0.002, "energy_ev": 1 },
+    { "name": "gun", "type": "beam", "species": "e", "center": [0.016, 0.016, 0.004],
+      "radius": 0.004, "direction": "+z", "energy_ev": 2000, "current": 0.05 },
+    { "name": "gas", "type": "plasma", "species": "p", "box": { "min": 0.004, "max": 0.028 },
+      "density": 1e13, "temperature_ev": 1 }
+  ],
+  "particles": { "max": 400000, "seed": 3, "static_e": [0, 0, 2e5] }
+}

@@ -28,6 +28,7 @@ enum {
     K_DEPOSIT,
     K_RAND,
     K_FORCE,
+    K_EXCHANGE,
     K_N
 };
 
@@ -58,6 +59,7 @@ enum {
     H_CRHO, /* carrier density field [ncell] */
     H_FACC, /* impulse on the carrier, summed [3 ncell] */
     H_IMP,  /* drag impulse of each particle this step [3 cap] */
+    H_JPUB, /* the impulse published last, not in the carrier yet [3 ncell] */
     H_WORDS = 144
 };
 
@@ -141,7 +143,7 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     const uint64_t c = cap > 0 ? (uint64_t)cap : 1u;
     const uint64_t words = 5u * c + ncell + 3u + COUNTERS + 8u + c / 128u + 64u;
     const uint64_t state = 8u * c;
-    g->c_len = H_WORDS + 20u * ncell + 3u * c;
+    g->c_len = H_WORDS + 23u * ncell + 3u * c;
     uint64_t big = state > g->c_len ? state : g->c_len;
     big = big > words ? big : words;
     if (big > 0x3FFFFFF0u || (g->gpu.limits.maxStorageBufferBindingSize &&
@@ -161,7 +163,7 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     }
     static const char *const entries[K_N] = {
         "pt_inject", "pt_inject_count", "pt_push",    "pt_flag", "pt_scatter", "pt_ranges",
-        "pt_count",  "pt_gather",       "pt_deposit", "pt_rand", "pt_force"};
+        "pt_count",  "pt_gather",       "pt_deposit", "pt_rand", "pt_force",   "pt_exchange"};
     g->kernel =
         hem_gpu_num_add_kernels(g->num, "particles", hem_embed_particles_wgsl, entries, K_N);
     g->a = hem_gpu_num_buffer(g->num, "pt-state", state * 4u);
@@ -190,13 +192,16 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     h[H_CRHO] = H_WORDS + 16u * g->ncell;
     h[H_FACC] = H_WORDS + 17u * g->ncell;
     h[H_IMP] = H_WORDS + 20u * g->ncell;
+    h[H_JPUB] = H_WORDS + 20u * g->ncell + 3u * g->cap;
     for (int k = 0; k < st->nspecies; ++k) {
         g->droplets |= st->method[k] == PT_DROPLET;
     }
     uint32_t zero[COUNTERS] = {0};
     float *fz = (float *)calloc(3u * (size_t)g->ncell, sizeof(float));
     const int zrc = fz ? hem_gpu_num_upload(g->num, g->c, (uint64_t)h[H_FACC] * 4u, fz,
-                                            3u * (uint64_t)g->ncell * 4u)
+                                            3u * (uint64_t)g->ncell * 4u) |
+                             hem_gpu_num_upload(g->num, g->c, (uint64_t)h[H_JPUB] * 4u, fz,
+                                                3u * (uint64_t)g->ncell * 4u)
                        : -1;
     free(fz);
     if (zrc != 0 || pt_gpu_set_fields(g, st) != 0 ||
@@ -341,10 +346,20 @@ int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint6
         p.u0 |= (st->wall[2 * a] & 3u) << (4 * a);
         p.u0 |= (st->wall[2 * a + 1] & 3u) << (4 * a + 2);
     }
-    p.u1 = (st->carrier ? 1u : 0u) | (st->gravity ? 2u : 0u) | (st->carrier_rho ? 8u : 0u);
+    p.u1 = (st->carrier ? 1u : 0u) | (st->gravity ? 2u : 0u) | (st->carrier_rho ? 8u : 0u) |
+           (st->two_way ? 16u : 0u);
+    p.gb[3] = st->vol;
     p.ihx2 = st->g[0];
     p.ihy2 = st->g[1];
     p.ihz2 = st->g[2];
+    if (st->two_way) {
+        /* the cells' droplets and fluid relax together (pt_cpu_exchange) */
+        HemGpuNumParams e = p;
+        e.n = g->ncell;
+        if (run(g, K_EXCHANGE, &e, g->ncell) != 0) {
+            return -1;
+        }
+    }
     if (run(g, K_PUSH, &p, n) != 0 || sort_and_bin(g, n, g->ncell + 2u) != 0) {
         return -1;
     }
@@ -436,6 +451,11 @@ int pt_gpu_take_force(PtGpu *g, float *facc) {
         z ? hem_gpu_num_upload(g->num, g->c, (uint64_t)g->hdr[H_FACC] * 4u, z, bytes) : -1;
     free(z);
     return rc;
+}
+
+int pt_gpu_set_published(PtGpu *g, const float *jpub) {
+    return hem_gpu_num_upload(g->num, g->c, (uint64_t)g->hdr[H_JPUB] * 4u, jpub,
+                              3u * (uint64_t)g->ncell * 4u);
 }
 
 int pt_gpu_deposit(PtGpu *g, float *dep) {

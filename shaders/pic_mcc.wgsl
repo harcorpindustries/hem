@@ -4,13 +4,29 @@
 // shaders/fdtd.wgsl (px, pu, pstate) between the push and the injection of each step:
 //   mcc_snapshot  one thread: the slots in use now (the high-water mark) and an empty pair list
 //   mcc_collide   one thread per slot below that mark: the collision test with Philox numbers
-//                 keyed by (slot, step) and the seed (src/pic/mcc_setup.h); ionisation writes
+//                 keyed by the particle's permanent id (pu.w, src/fdtd/pic_id.h), the step and
+//                 the seed (src/pic/mcc_setup.h), so a run repeats bit for bit; ionisation writes
 //                 the new electron and ion to the pair list instead of the store, so no thread
 //                 reads a slot another thread is filling
+//   mcc_sort_*    the listed pairs sorted by their parents' ids (all different): a stable
+//                 least-significant-digit radix sort, eight passes of four bits, each a block
+//                 count, a one-workgroup prefix sum over (digit, block) and a stable scatter, so
+//                 the cost grows as the number of pairs, not its square
 //   mcc_spawn     one thread per listed pair: both particles stored with the free-stack
-//                 protocol of pic_alloc / pic_store in shaders/fdtd.wgsl
+//                 protocol of pic_alloc / pic_store in shaders/fdtd.wgsl, with the next ids of
+//                 the counter in the order of the parents' ids (the CPU's order): the pair whose
+//                 parent has the r-th smallest id takes ids next + 2 r and next + 2 r + 1
+//   mcc_ids       one thread: the counter moves on by two ids per pair
 // Counts per species and process and the heat given to the gas (64-bit fixed point, positive
 // and negative parts apart) are summed with integer atomics and read back after each batch.
+
+// One pass of the pairs' radix sort: the digit's shift and the half of msort it reads.
+struct SortPass {
+    shift: u32,
+    parity: u32,
+    pad0: u32,
+    pad1: u32,
+};
 
 struct MccParams {
     misc: vec4<u32>,   // store capacity, first free-stack word in pstate, seed, pair capacity
@@ -31,6 +47,10 @@ struct MccParams {
 @group(0) @binding(5) var<storage, read_write> mpend: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read_write> mstate: array<atomic<u32>>;
 @group(0) @binding(7) var<storage, read> counter: array<u32>;
+@group(0) @binding(8) var<storage, read_write> msort: array<u32>;  // pair indices, two halves
+@group(0) @binding(9) var<storage, read_write> mblk: array<u32>;   // radix sort: digit x block
+@group(0) @binding(10) var<storage, read_write> margs: array<u32>; // the sort's dispatch size
+@group(0) @binding(11) var<uniform> SP: SortPass;
 
 const MCC_KEY: u32 = 0x4D434331u;
 const QE: f32 = 1.602176634e-19;
@@ -46,6 +66,7 @@ const PS_HW: u32 = 0u;
 const PS_FREE: u32 = 1u;
 const PS_DROPPED: u32 = 3u;
 const PS_EMITTED: u32 = 4u;
+const PS_NEXT_ID: u32 = 7u;
 // mstate words
 const MS_HW: u32 = 0u;      // slots in use when the collisions started
 const MS_PAIRS: u32 = 1u;   // pairs listed
@@ -94,6 +115,21 @@ fn u01(x: u32) -> f32 {
 fn rand4(slot: u32, step: u32, block: u32) -> vec4<f32> {
     let w = philox(vec4<u32>(slot, step, block, 0u), vec2<u32>(M.misc.z, MCC_KEY));
     return vec4<f32>(u01(w.x), u01(w.y), u01(w.z), u01(w.w));
+}
+
+// Particle ids as a normal float's bits (src/fdtd/pic_id.h; pic_id_enc in shaders/fdtd.wgsl)
+const ID_HALF: u32 = 2130706432u; // 254 * 2^23
+
+fn id_enc(id: u32) -> f32 {
+    let sign = select(0u, 0x80000000u, id >= ID_HALF);
+    let r = select(id, id - ID_HALF, id >= ID_HALF);
+    return bitcast<f32>(sign | (((r >> 23u) + 1u) << 23u) | (r & 0x7FFFFFu));
+}
+
+fn id_dec(f: f32) -> u32 {
+    let b = bitcast<u32>(f);
+    let r = ((((b >> 23u) & 0xFFu) - 1u) << 23u) | (b & 0x7FFFFFu);
+    return select(r, r + ID_HALF, (b & 0x80000000u) != 0u);
 }
 
 fn tab_at(i: u32) -> f32 {
@@ -214,14 +250,16 @@ fn mcc_collide(@builtin(global_invocation_id) g: vec3<u32>,
         return;
     }
     let step = counter[0] - 1u;
-    let r0 = rand4(i, step, 0u);
+    let pu0 = pu[i];
+    let id = id_dec(pu0.w);
+    let r0 = rand4(id, step, 0u);
     if (!(r0.x < sp.x)) {
         return;
     }
-    let r1 = rand4(i, step, 1u);
-    let r2 = rand4(i, step, 2u);
+    let r1 = rand4(id, step, 1u);
+    let r2 = rand4(id, step, 2u);
     let m = sp.z;
-    let u = pu[i].xyz;
+    let u = pu0.xyz;
     let v = u / sqrt(1.0 + dot(u, u) / C2);
     var vg = vec3<f32>(0.0, 0.0, 0.0);
     if (spu.w != 0u) {
@@ -270,7 +308,7 @@ fn mcc_collide(@builtin(global_invocation_id) g: vec3<u32>,
             if (slot < M.misc.w) {
                 mpend[3u * slot] = vec4<f32>(p.xyz, p.w);
                 mpend[3u * slot + 1u] = vec4<f32>(to_u(vnew), f32(spu.z - 1u));
-                mpend[3u * slot + 2u] = vec4<f32>(to_u(vion), 0.0);
+                mpend[3u * slot + 2u] = vec4<f32>(to_u(vion), pu0.w); // the parent's id
             } else {
                 atomicAdd(&pstate[PS_DROPPED], 2u); // the pair list is full
             }
@@ -285,7 +323,7 @@ fn mcc_collide(@builtin(global_invocation_id) g: vec3<u32>,
         vn = vg;
         heat = 0.5 * m * (dot(v, v) - dot(vn, vn)) / QE;
     }
-    pu[i] = vec4<f32>(to_u(vn), 0.0);
+    pu[i] = vec4<f32>(to_u(vn), pu0.w);
     atomicAdd(&mstate[MS_COUNT + 16u * s + k], 1u);
     add_heat(s, heat);
 }
@@ -299,27 +337,155 @@ fn alloc_slot() -> u32 {
     return atomicAdd(&pstate[PS_HW], 1u);
 }
 
-fn store(x: vec3<f32>, s: f32, u: vec3<f32>) {
+fn store(x: vec3<f32>, s: f32, u: vec3<f32>, id: u32) {
     let slot = alloc_slot();
     if (slot >= M.misc.x) {
         atomicAdd(&pstate[PS_DROPPED], 1u);
         return;
     }
     px[slot] = vec4<f32>(x, s);
-    pu[slot] = vec4<f32>(u, 0.0);
+    pu[slot] = vec4<f32>(u, id_enc(id));
     atomicAdd(&pstate[PS_EMITTED], 1u);
+}
+
+fn listed_pairs() -> u32 {
+    return min(atomicLoad(&mstate[MS_PAIRS]), M.misc.w);
+}
+
+// ---- the pairs' radix sort (256 pairs per workgroup; the blocks fold into x * y)
+
+fn sort_blocks() -> u32 {
+    return (listed_pairs() + 255u) / 256u;
+}
+
+fn sort_block(wg: vec3<u32>, nw: vec3<u32>) -> u32 {
+    return wg.x + wg.y * nw.x;
+}
+
+@compute @workgroup_size(1)
+fn mcc_sort_args() {
+    let groups = sort_blocks();
+    var x = groups;
+    var y = 1u;
+    if (groups > 65535u) {
+        y = (groups + 65534u) / 65535u;
+        x = (groups + y - 1u) / y;
+    }
+    margs[0] = x;
+    margs[1] = select(y, 0u, groups == 0u);
+    margs[2] = 1u;
+}
+
+@compute @workgroup_size(256)
+fn mcc_sort_init(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                 @builtin(local_invocation_index) li: u32) {
+    let i = sort_block(wg, nw) * 256u + li;
+    if (i < listed_pairs()) {
+        msort[i] = i;
+    }
+}
+
+fn sort_digit(pos: u32) -> u32 {
+    let idx = msort[SP.parity * M.misc.w + pos];
+    return (id_dec(mpend[3u * idx + 2u].w) >> SP.shift) & 15u;
+}
+
+var<workgroup> sort_hist: array<atomic<u32>, 16>;
+var<workgroup> sort_dig: array<u32, 256>;
+
+@compute @workgroup_size(256)
+fn mcc_sort_count(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                  @builtin(local_invocation_index) li: u32) {
+    let b = sort_block(wg, nw);
+    let i = b * 256u + li;
+    let n = listed_pairs();
+    if (li < 16u) {
+        atomicStore(&sort_hist[li], 0u);
+    }
+    workgroupBarrier();
+    if (i < n) {
+        atomicAdd(&sort_hist[sort_digit(i)], 1u);
+    }
+    workgroupBarrier();
+    if (li < 16u && b < sort_blocks()) {
+        mblk[li * sort_blocks() + b] = atomicLoad(&sort_hist[li]);
+    }
+}
+
+// exclusive prefix sum over (digit, block), digit by digit: where each block's pairs of each
+// digit go
+var<workgroup> sort_scan: array<u32, 256>;
+
+@compute @workgroup_size(256)
+fn mcc_sort_scan(@builtin(local_invocation_index) li: u32) {
+    let total = 16u * sort_blocks();
+    let per = (total + 255u) / 256u;
+    let lo = min(li * per, total);
+    let hi = min(lo + per, total);
+    var sum = 0u;
+    for (var c = lo; c < hi; c = c + 1u) {
+        sum = sum + mblk[c];
+    }
+    sort_scan[li] = sum;
+    workgroupBarrier();
+    if (li == 0u) {
+        var acc = 0u;
+        for (var k = 0u; k < 256u; k = k + 1u) {
+            let v = sort_scan[k];
+            sort_scan[k] = acc;
+            acc = acc + v;
+        }
+    }
+    workgroupBarrier();
+    var start = sort_scan[li];
+    for (var c = lo; c < hi; c = c + 1u) {
+        let v = mblk[c];
+        mblk[c] = start;
+        start = start + v;
+    }
+}
+
+@compute @workgroup_size(256)
+fn mcc_sort_scatter(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                    @builtin(local_invocation_index) li: u32) {
+    let b = sort_block(wg, nw);
+    let i = b * 256u + li;
+    let n = listed_pairs();
+    var d = 16u;
+    if (i < n) {
+        d = sort_digit(i);
+    }
+    sort_dig[li] = d;
+    workgroupBarrier();
+    if (i < n) {
+        // stable: after the block's earlier pairs of the same digit
+        var r = 0u;
+        for (var j = 0u; j < li; j = j + 1u) {
+            r = r + select(0u, 1u, sort_dig[j] == d);
+        }
+        let dst = mblk[d * sort_blocks() + b] + r;
+        msort[(1u - SP.parity) * M.misc.w + dst] = msort[SP.parity * M.misc.w + i];
+    }
 }
 
 @compute @workgroup_size(64)
 fn mcc_spawn(@builtin(global_invocation_id) g: vec3<u32>,
              @builtin(num_workgroups) nw: vec3<u32>) {
     let t = flat_index(g, nw);
-    if (t >= min(atomicLoad(&mstate[MS_PAIRS]), M.misc.w)) {
+    if (t >= listed_pairs()) {
         return;
     }
-    let a = mpend[3u * t];
-    let b = mpend[3u * t + 1u];
-    let c = mpend[3u * t + 2u];
-    store(a.xyz, a.w, b.xyz); // the new electron, of the parent's species
-    store(a.xyz, b.w, c.xyz); // the ion
+    // the t-th pair in the order of the parents' ids (the sort ends in the first half)
+    let k = msort[t];
+    let a = mpend[3u * k];
+    let b = mpend[3u * k + 1u];
+    let c = mpend[3u * k + 2u];
+    let first = atomicLoad(&pstate[PS_NEXT_ID]) + 2u * t;
+    store(a.xyz, a.w, b.xyz, first);      // the new electron, of the parent's species
+    store(a.xyz, b.w, c.xyz, first + 1u); // the ion
+}
+
+@compute @workgroup_size(1)
+fn mcc_ids() {
+    atomicAdd(&pstate[PS_NEXT_ID], 2u * listed_pairs());
 }

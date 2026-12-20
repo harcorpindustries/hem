@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- `examples/world/particles_spray_air.json`: a dense mist sprayed into a small chamber of air,
+  two-way coupled, on the lattice Boltzmann and projection solvers (smoke tests
+  `unit.cli_spray_air_lbm`, `unit.cli_spray_air_projection`); docs/physics/particles.md gives what
+  else limits a dense spray (the fluid's resolution, Mach and Courant limits) and what stopped the
+  6.4 air and water trials. Requirements REQ-PART-014 and REQ-PART-015.
+
 - `hem_solver_rcs_many` in the C API: the radar cross-section ([IEEE Std 686-2024](docs/standards.md#rcs)) in many directions at once,
   equal to `hem_solver_rcs` per direction to about 1e-13 relative and much faster
   (`unit.api`).
@@ -59,6 +65,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
   green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
   the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
+- Snapping for every editor that places geometry (PLAN.md Phase C0.5, docs/suite/cad.md):
+  `src/cad/snap.c` finds, for a pointer position and a reach, the end point, intersection,
+  midpoint, centre, quadrant, tangent, perpendicular, line extension, nearest point,
+  horizontal or vertical alignment or grid node to snap to, by a priority order that can be
+  changed and with each kind able to be turned off. The Sketcher uses it first; the 3D view's
+  handles and measure tool will use the same call (`unit.cad_snap`).
 - A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
   Orthographic", "User view · Perspective") and the grid's spacing.
 - Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
@@ -92,6 +104,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   list them. MCP:
   `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
   `gui.tools_panel`, `gui.keymap_clash`.
+- The Capabilities page (PLAN.md Phase 12g item 12g.4; mock-up **Capabilities**): File >
+  Project capabilities… opens a page over the working area with every capability as a switch
+  and its one line (and "Used by this project."), Apply a template (antenna, electronics
+  cooling, flow, structure, room acoustics, particle beam, product design), and suggestions
+  from what the design holds (materials with thermal, mechanical, fluid or acoustic properties;
+  a part under a load) with **Turn on X** and **Not now**. Nothing turns on by itself; a
+  dismissal is kept in the project (`capabilities.dismissed`) until its reason changes. MCP:
+  `capabilities_get` lists `suggestions` and `templates`; operators
+  `project.capability.dismiss` and `project.template.apply`; `app_control` `layout`
+  `capabilities_page`. `unit.capability_suggest`, `gui.capabilities_page`.
 - Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
   bundle"): a project shows only what it uses. Each project has a set of capabilities
   (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
@@ -219,6 +241,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Example `examples/world/particles_spray.json`; requirements REQ-PART-010 to REQ-PART-013;
   tests in `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian` and
   `unit.cli_droplets`.
+- Charged particles carry a permanent id, unique for the run (`src/fdtd/pic_id.h`; the
+  momentum's fourth word on the GPU), handed out by one counter in the same order on every run
+  and on both devices; `hem_solver_read_particle_ids` reads them. The collisions' random
+  numbers are keyed by it, so a run with collisions repeats bit for bit on the GPU even when
+  particles are made and removed, and the CPU and the GPU give the same particles the same ids
+  and random streams. A run that would make more than 4,261,412,864 particles stops with an
+  error. Runs without collisions are bit-identical to before (the new `pic_diode` reference
+  workload's digest); checkpoints saved before load with ids by slot.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 - Measurement uncertainty after the GUM ([JCGM 100:2008 (GUM)](docs/standards.md#gum)) and
@@ -234,6 +264,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   requests). Both guides are in the report's standards table.
 
 ### Changed
+
+- Droplets two-way coupled to a fluid ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag)) now step implicitly with it: each cell's droplets and
+  fluid relax together exactly over every step (the exact two-phase solution for droplets of one
+  relaxation time, at any mass loading and any step against the relaxation time), each droplet
+  follows the fluid's resulting velocity with its own relaxation time, and the fluid takes minus
+  their drag impulses, so momentum is kept exactly; sub-steps see the fluid as the exchange has
+  left it. Stable at any mass loading (the explicit exchange of 6.4 overshot once a cell's droplets
+  outweighed its fluid). CPU and GPU, deterministic. `lagrangian_report` gives the exchange.
+- The projection solver adds a coupled force density by forward Euler outside its Adams-Bashforth
+  extrapolation, so a force that changes from window to window delivers exactly its impulse.
 
 - The far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) transform runs in batches in the app and over [MCP 2026-07-28](docs/standards.md#mcp) (`hem_nf2ff_rcs_many`,
   complex matrix products, Accelerate on macOS): the app's far-field view batches each cut

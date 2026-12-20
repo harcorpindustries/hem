@@ -5,15 +5,13 @@
  * replay, checkpoints and the budgets, around the step in particles_core.c (CPU) and
  * particles_gpu.c (GPU).
  *
- * Two-way coupling: each window's drag impulses on the carrier, summed per cell, are published
- * at its end as force_density = impulse / (cell volume x window length); a coupling hands it to
- * the fluid for the next window, which therefore receives exactly the impulse the droplets
- * lost (with windows of one length), one window later.
- *
- * The module keeps its own fixed step and takes as many as fit in each window of the world; a
- * step that would cross the window's end waits for the next window, so its time lags the
- * world's by less than one step. On the GPU nothing is read back while it steps: the fields
- * are marked pending and read when someone looks.
+ * Two-way coupling (a coupling takes force_density): every step each cell's droplets and its
+ * fluid relax together exactly (pt_cpu_exchange, the GPU's pt_exchange), the fluid's velocity
+ * being the carrier field plus the impulse published and not handed over yet plus this window's,
+ * divided by the cell's fluid mass. Each window's impulses on the carrier, summed per cell, are
+ * published at its end as force_density = impulse / (cell volume x window length); the coupling
+ * hands it to the fluid for the next window, which therefore receives exactly the impulse the
+ * droplets lost (with windows of one length). Stable at any mass loading.
  */
 #include "particles/particles.h"
 
@@ -28,7 +26,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BLOB_VERSION 2.0 /* 2: the published force density after the counts (droplets) */
+#define BLOB_VERSION                                                                               \
+    3.0 /* 2: the published force density after the counts (droplets); 3: and the impulse          \
+           published last */
 #define BLOB_HEAD    24
 #define GPU_AUTO_CAP 65536 /* device "auto": the GPU from this capacity on */
 #define STANDARD_G   9.80665
@@ -108,6 +108,10 @@ void *hem_lagrangian_prepare_config(const HemScene *sc, const HemPhysicsSpec *p,
         for (int i = 0; i < sc->world->n_couplings; ++i) {
             s->coupled_density |= strcmp(sc->world->couplings[i].to, want) == 0;
         }
+        snprintf(want, sizeof want, "%s.force_density", p->name);
+        for (int i = 0; i < sc->world->n_couplings; ++i) {
+            s->coupled_force |= strcmp(sc->world->couplings[i].from, want) == 0;
+        }
     }
     return s;
 }
@@ -157,6 +161,7 @@ static int pt_create(HemWorld *w, int self, const void *config, void **state, ch
         a->setup->json = dup_text(in ? in->json : (const char *)config);
         a->setup->coupled_carrier = in ? in->coupled_carrier : 0;
         a->setup->coupled_density = in ? in->coupled_density : 0;
+        a->setup->coupled_force = in ? in->coupled_force : 0;
     }
     if (!a->setup || !a->setup->json) {
         snprintf(err, n, "out of memory");
@@ -273,6 +278,7 @@ static int close_force(Pt *a) {
             if (f) {
                 f[(size_t)c * nc + q] = (float)(j * k);
             }
+            a->work.jpub[(size_t)c * nc + q] = a->work.facc[(size_t)c * nc + q];
             a->work.facc[(size_t)c * nc + q] = 0.0f;
         }
         a->carrier_impulse[c] += sum[c];
@@ -410,6 +416,8 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         s->tau_s[k] =
             (float)(sp->density * sp->diameter * sp->diameter / (18.0 * a->cfg.carrier_viscosity));
     }
+    s->two_way = a->droplets && a->setup->coupled_force ? 1u : 0u;
+    s->vol = (float)a->vol;
     a->have_gu = 1;
     if (a->cfg.gravity == PT_GRAVITY_STANDARD) {
         s->g[2] = (float)-STANDARD_G;
@@ -450,6 +458,7 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     s0.carrier = NULL;
     s0.gravity = NULL;
     s0.carrier_rho = NULL;
+    s0.two_way = 0;
     s0.g[0] = s0.g[1] = s0.g[2] = 0.0f;
     for (int k = 0; k < s0.nspecies; ++k) {
         s0.method[k] = PT_TRACER; /* binned where they are: no motion, no drag */
@@ -500,6 +509,10 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
         a->force_win = dt;
         if (a->gpu) {
             hem_world_field_pending(a->w, a->f_force);
+            if (a->st.two_way && pt_gpu_set_published(a->gpu, a->work.jpub) != 0) {
+                snprintf(err, n, "lagrangian: GPU upload failed");
+                return -1;
+            }
         }
     }
     if (target <= a->steps) {
@@ -545,6 +558,9 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
             for (int k = 0; k < ninj; ++k) {
                 const long added = pt_cpu_inject(&a->store, &inj[k], a->cfg.seed);
                 a->dropped += (long)inj[k].count - added;
+            }
+            if (a->st.two_way) {
+                pt_cpu_exchange(&a->store, &a->st, &a->work);
             }
             pt_cpu_push(&a->store, &a->st, &a->work, a->removed);
             pt_cpu_sort(&a->store, &a->work);
@@ -654,6 +670,7 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
             return -1;
         }
         put(&b, f, 3u * a->ncell * sizeof(float));
+        put(&b, a->work.jpub, 3u * a->ncell * sizeof(float));
     }
     const size_t cap = (size_t)a->store.cap, sn = (size_t)a->store.n;
     for (int c = 0; c < 3; ++c) {
@@ -712,14 +729,16 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         get(&r, rem, sizeof rem) != 0 || get(&r, carry, sizeof carry) != 0) {
         return -1;
     }
-    /* version 1 is version 2 without droplets */
-    const int version_ok = head[0] == BLOB_VERSION || (head[0] == 1.0 && !a->droplets);
+    /* version 1 and 2 are version 3 without droplets */
+    const int version_ok =
+        head[0] == BLOB_VERSION || ((head[0] == 1.0 || head[0] == 2.0) && !a->droplets);
     double imp[3] = {0.0, 0.0, 0.0}, frc[3] = {0.0, 0.0, 0.0};
     float *fd = NULL;
+    const size_t nf3 = 3u * a->ncell;
     if (version_ok && a->droplets) {
-        fd = (float *)malloc(3u * a->ncell * sizeof(float));
+        fd = (float *)malloc(2u * nf3 * sizeof(float));
         if (!fd || get(&r, imp, sizeof imp) != 0 || get(&r, frc, sizeof frc) != 0 ||
-            get(&r, fd, 3u * a->ncell * sizeof(float)) != 0 || !finite_all(fd, 3u * a->ncell) ||
+            get(&r, fd, 2u * nf3 * sizeof(float)) != 0 || !finite_all(fd, 2u * nf3) ||
             !isfinite(imp[0] + imp[1] + imp[2] + frc[0] + frc[1] + frc[2])) {
             free(fd);
             return -1;
@@ -817,11 +836,15 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         memcpy(a->carrier_impulse, imp, sizeof imp);
         memcpy(a->carrier_force, frc, sizeof frc);
         a->force_open = 0;
+        memcpy(a->work.jpub, fd + nf3, nf3 * sizeof(float));
         free(fd);
         if (a->gpu && pt_gpu_take_force(a->gpu, a->work.facc) != 0) {
             return -1; /* (zeroes the GPU's sums) */
         }
         memset(a->work.facc, 0, 3u * a->ncell * sizeof(float));
+        if (a->gpu && a->st.two_way && pt_gpu_set_published(a->gpu, a->work.jpub) != 0) {
+            return -1;
+        }
     }
     pt_store_free(&a->store);
     a->store = s;
@@ -919,6 +942,7 @@ int pt_module_report(void *state, PtReport *out) {
         return -1;
     }
     out->two_way = a->droplets;
+    out->implicit = (int)a->st.two_way;
     memcpy(out->carrier_force, a->carrier_force, sizeof a->carrier_force);
     memcpy(out->carrier_impulse, a->carrier_impulse, sizeof a->carrier_impulse);
     out->carrier_density = a->cfg.carrier_density;

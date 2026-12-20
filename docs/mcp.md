@@ -469,6 +469,12 @@ as it was.
 - Layout presets: `app_control` `layout` with `preset` (Simulate, Model, Results, as the
   capabilities offer them, or a saved layout's name), `save_as` and `remove`; a layout changes
   the panels, the side panel's tab and the view, never the scene.
+  follows its contents and refuses nothing, as before. `capabilities_get` also lists the
+  `suggestions` (a capability that is off and what in the design it would help with:
+  `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`
+  is Not now) and the project `templates` (`op_call project.template.apply {template}` sets
+  exactly a template's capabilities). `app_control` `layout` `capabilities_page` opens or
+  closes the Capabilities page.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -742,7 +748,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
   per species its method, particle mass and counts; droplet species add their drag law,
   Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
-  with the carrier's density and viscosity, the last window's drag force on it and the drag
+  with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the last window's drag force on it and the drag
   impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force),
   `lagrangian_particles` (id, species,
   position and velocity of the particles held, a page at a time, optionally one species) and

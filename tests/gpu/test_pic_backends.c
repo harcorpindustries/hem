@@ -12,7 +12,8 @@
  *      frequency against E0 exp(-2 (m / M) nu t) and its energy budget; ionisation in argon
  *      with the count and energy budgets and a full store; on the GPU the totals against the
  *      CPU's (REQ-PIC-002 with collisions on: each process's count within 5 standard
- *      deviations of the difference of two Poisson counts)
+ *      deviations of the difference of two Poisson counts), and a second run equal to the
+ *      first bit for bit (random numbers keyed by the particles' permanent ids)
  * and, on the GPU, the speed of a one-million-particle plasma (reported, not checked).
  */
 #include "hem/hem.h"
@@ -605,6 +606,14 @@ static void test_collision_ionisation(void) {
     const MccIonResult r = mcc_ionisation_case(g_backend, 100000, 400);
     check_ionisation(&r, "ionisation");
     CHECK(r.dropped == 0);
+    /* a second run repeats the first bit for bit: random numbers keyed by the particles' ids,
+     * whatever slots the GPU stores new and removed particles in */
+    const MccIonResult again = mcc_ionisation_case(g_backend, 100000, 400);
+    const int same = again.ok && again.count == r.count && again.collisions == r.collisions &&
+                     again.digest == r.digest && r.digest != 0ull &&
+                     memcmp(&again.heat, &r.heat, sizeof r.heat) == 0;
+    printf("  [%s] ionisation run twice: %s\n", name(g_backend), same ? "the same" : "different");
+    CHECK(same);
     const MccIonResult f = mcc_ionisation_case(g_backend, 9000, 400);
     check_ionisation(&f, "ionisation, full store");
     CHECK(f.dropped > 0 && f.count <= 9000);
@@ -625,6 +634,42 @@ static void test_collision_ionisation(void) {
     }
 }
 
+/* 8c. Ids through many particles made (ionisation) and removed (absorbing walls): every live
+ * id is unique, and the GPU holds exactly the CPU's ids. The second case makes thousands of
+ * pairs in each step (100 eV electrons in argon at 10 Torr), so the GPU's sort of the pairs by
+ * parent id runs over many blocks. */
+static void ids_case(const char *what, int steps, double pressure, double t_ev, double density) {
+    uint32_t *ids = NULL;
+    long made = 0;
+    const long n = mcc_ids_case(g_backend, steps, pressure, t_ev, density, &ids, &made);
+    CHECK(n > 0 && made > 0);
+    long dup = 0;
+    for (long i = 1; i < n; ++i) {
+        dup += ids[i] == ids[i - 1];
+    }
+    printf("  [%s] ids, %s: %ld live particles after %ld were made (%.0f per step), %ld "
+           "duplicate ids\n",
+           name(g_backend), what, n, made, (double)made / steps, dup);
+    CHECK(dup == 0);
+    if (g_backend == HEM_BACKEND_GPU && n > 0) {
+        uint32_t *cpu = NULL;
+        long cmade = 0;
+        const long m = mcc_ids_case(HEM_BACKEND_CPU, steps, pressure, t_ev, density, &cpu, &cmade);
+        const int same =
+            m == n && cmade == made && cpu && memcmp(cpu, ids, (size_t)n * sizeof *ids) == 0;
+        printf("  [gpu] ids, %s, against the CPU's: %s (%ld and %ld live)\n", what,
+               same ? "the same" : "different", n, m);
+        CHECK(same);
+        free(cpu);
+    }
+    free(ids);
+}
+
+static void test_particle_ids(void) {
+    ids_case("ionisation and absorption", 300, 266.6, 40.0, 1e9);
+    ids_case("thousands of pairs a step", 12, 1333.22, 100.0, 1e10);
+}
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--gpu") == 0) {
@@ -642,6 +687,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_wall_heat);
     RUN_TEST(test_collision_cooling);
     RUN_TEST(test_collision_ionisation);
+    RUN_TEST(test_particle_ids);
     if (g_backend == HEM_BACKEND_CPU) {
         RUN_TEST(test_emission_format);
     } else {

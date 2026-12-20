@@ -5062,6 +5062,14 @@ static void build_panels(App *app) {
         agent_card(app);
         return;
     }
+    if (app->caps_page_open && app->win_index == 0) {
+        status_bar(app); /* the menus stay; the page covers the panels and the view */
+        hem_capabilities_page(app);
+        log_area(app);
+        agent_card(app);
+        notice_toast(app);
+        return;
+    }
     /* drawn in reading order, which is the Tab order (WCAG 2.2 SC 2.4.3): the top bar, the
      * left column, the working area from its top to its bottom, the right column, the log.
      * Windows drawn later sit on top, so the view's tabs and timeline come after the view. */
