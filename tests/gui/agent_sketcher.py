@@ -98,11 +98,17 @@ def tree():
     return d.get("tree", {}) if not res.get("isError") else {}
 
 
-def find(pred):
-    for n in walk(tree()):
-        if pred(n):
-            return n
-    return None
+def find(pred, wait=15.0):
+    """The first node for which pred holds, read again until it shows up (frames on a software
+    renderer are slow) or `wait` seconds pass."""
+    end = time.time() + wait
+    while True:
+        for n in walk(tree()):
+            if pred(n):
+                return n
+        if time.time() >= end:
+            return None
+        time.sleep(0.5)
 
 
 def named(start):
@@ -123,7 +129,7 @@ def act(node, action="click", value=None):
 
 
 def view_text():
-    n = find(lambda n: n.get("role") == "image" and n.get("name") == "Sketch view")
+    n = find(lambda n: n.get("role") == "image" and n.get("name") == "Sketch view", wait=5.0)
     return (n or {}).get("description", "")
 
 
@@ -155,7 +161,8 @@ try:
     # fold the scene tree's other groups, so the Design group is in view
     for group in ("Materials", "Objects", "Sources", "Measurement", "World"):
         n = find(lambda n: n.get("role") == "tree_item" and
-                 (n.get("name") or "").startswith(group + "  ") and "expanded" in n.get("states", []))
+                 (n.get("name") or "").startswith(group + "  ") and "expanded" in n.get("states", []),
+                 wait=0.0)
         if n is not None:
             act(n, "collapse")
     # Edit sketch, as a screen reader would
