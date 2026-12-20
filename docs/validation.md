@@ -92,6 +92,10 @@ tolerance comes from**. That source is the reference's own precision (for exampl
 significant digits of the IF97 tables), a stated discretisation error bound, or the matching
 ctest tolerance.
 
+Physical constants in the cases are the CODATA 2022 values ([CODATA 2022](standards.md#codata))
+from `include/hem/scene.h`; no case keeps its own copy of a measured constant, and
+`tools/check_constants.py` fails CI on a value or citation of an older adjustment.
+
 Every case runs at full precision: the cases build their own scenes, whose
 `solver.precision` is always `"full"`, and the preview precision
 ([scene-format.md](scene-format.md#solver)) is never used for validation.
@@ -252,6 +256,30 @@ Full-level results on the CPU (Apple M3 Pro, December 2026):
   u_val = 0.0013 (u_num only): the 64-cell solution sits just outside its own discretisation
   band around Ghia's value, which is itself a 129 x 129 solution without a stated uncertainty.
 - Natural convection: Nu 2.2529, 0.44 % from 2.243.
+
+## Charged-particle collision cases
+
+The electron swarm in argon (`validation.argon_swarm.cpu`, nightly; `val_argon_swarm --gpu` on a
+GPU) runs electrons in a uniform field in a periodic box of argon with the built-in
+cross-sections ([Phelps, unpublished (JILA compilation)](standards.md#phelps-argon)) and Monte Carlo collisions
+([Vahedi and Surendra 1995](standards.md#mcc)); see
+[physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
+
+| Case | Reference | Fields | Tolerance |
+| --- | --- | --- | --- |
+| drift velocity | measured, [Nakamura and Kurachi 1988](standards.md#argon-swarm) (300 K), linear between their points | nightly: 30 and 50 Td, 1000 electrons; `--full` (GPU): eight fields from 10 to 50 Td, 50000 electrons | 12 % each, standard error below 3 %; `--full`: FSV ([IEEE Std 1597.1-2022](standards.md#cem-validation)) GDM grade Good or better |
+| mean energy | Phelps's two-term Boltzmann tabulation of the same cross-sections | 10 and 30 Td | 15 % |
+
+Results (`--gpu --full`, Apple M3 Pro, December 2026): W within +0.7 % to +6.8 % of the
+measured values from 10 to 50 Td (standard errors 0.2 % to 1.2 %), mean energy 5.33 eV at
+10 Td and 5.81 eV at 30 Td (two-term 5.37 and 5.88); FSV ADM 0.013, FDM 0.007, GDM 0.015, all
+Excellent. The nightly CPU run (1000 electrons): 27603 ± 483 m/s at 30 Td (+1.9 %), 42133 ± 678 m/s
+at 50 Td (+2.3 %), mean energy 5.80 eV at 30 Td; 38 minutes on that machine. The table is in
+[physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
+
+Below 10 Td the swarm needs millions of field-solver steps to relax (its energy relaxation
+time is long and the null-collision test must stay near 0.1 per step at the highest collision
+frequency), so those fields are not run.
 
 ## Known limits
 

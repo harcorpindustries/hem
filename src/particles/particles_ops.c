@@ -1,7 +1,8 @@
 /*
  * Document operators of the particle module (src/doc): one undoable step that gives a region or
  * an object (a duct, a room, a hopper) a particle module with its options, and couples another
- * module's velocity (a flow's) into it for tracers to follow.
+ * module's velocity and density (a flow's) into it for tracers and droplets, and the droplets'
+ * drag back into the flow.
  */
 #include "particles/particles_ops.h"
 
@@ -91,6 +92,25 @@ static const char *region_for(cJSON *doc, const char *ent, const char *reg, cons
     return rname;
 }
 
+/* Couple `from` into `to`, replacing the coupling that fed `to` (by_from 0: an input of the
+ * module) or that sent `from` (by_from 1: an output of the module) before. */
+static void couple(cJSON *doc, const char *from, const char *to, const char *transfer,
+                   int by_from) {
+    cJSON *cps = list_of(doc, "couplings");
+    for (int i = cJSON_GetArraySize(cps) - 1; i >= 0; --i) {
+        const char *t = sget(cJSON_GetArrayItem(cps, i), by_from ? "from" : "to");
+        if (t && strcmp(t, by_from ? from : to) == 0) {
+            cJSON_DeleteItemFromArray(cps, i);
+        }
+    }
+    cJSON *c = cJSON_CreateObject();
+    cJSON_AddStringToObject(c, "from", from);
+    cJSON_AddStringToObject(c, "to", to);
+    cJSON_AddStringToObject(c, "kind", "direct");
+    cJSON_AddStringToObject(c, "transfer", transfer);
+    cJSON_AddItemToArray(cps, c);
+}
+
 static int exec_setup(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
     const char *ent = sget(p, "entity");
     const char *reg = sget(p, "region");
@@ -139,21 +159,24 @@ static int exec_setup(cJSON *doc, const cJSON *p, cJSON *result, char *err, size
     if (from && from[0]) {
         char to[160];
         snprintf(to, sizeof to, "%s.carrier_velocity", name);
-        cJSON *cps = list_of(doc, "couplings");
-        for (int i = cJSON_GetArraySize(cps) - 1; i >= 0; --i) {
-            const char *t = sget(cJSON_GetArrayItem(cps, i), "to");
-            if (t && strcmp(t, to) == 0) {
-                cJSON_DeleteItemFromArray(cps, i);
-            }
-        }
         /* a velocity is a state: interpolated */
-        cJSON *c = cJSON_CreateObject();
-        cJSON_AddStringToObject(c, "from", from);
-        cJSON_AddStringToObject(c, "to", to);
-        cJSON_AddStringToObject(c, "kind", "direct");
-        cJSON_AddStringToObject(c, "transfer", "trilinear");
-        cJSON_AddItemToArray(cps, c);
+        couple(doc, from, to, "trilinear", 0);
         cJSON_AddStringToObject(result, "coupling", to);
+    }
+    const char *dfrom = sget(p, "density_from");
+    if (dfrom && dfrom[0]) {
+        char to[160];
+        snprintf(to, sizeof to, "%s.carrier_density", name);
+        couple(doc, dfrom, to, "trilinear", 0);
+        cJSON_AddStringToObject(result, "density_coupling", to);
+    }
+    const char *fto = sget(p, "force_to");
+    if (fto && fto[0]) {
+        char fr[160];
+        snprintf(fr, sizeof fr, "%s.force_density", name);
+        /* a force density is per volume: its integral (the force) is kept */
+        couple(doc, fr, fto, "conservative", 1);
+        cJSON_AddStringToObject(result, "force_coupling", fto);
     }
     cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version", cJSON_CreateNumber(2));
     cJSON_AddStringToObject(result, "module", name);
@@ -166,8 +189,10 @@ static const HemOperator k_ops[] = {
      "Give an object (a region that follows its bounds, created with 'cell' when new) or an "
      "existing region a particle module, set its options (module.lagrangian: species, sources, "
      "boundaries, gravity, time_step, seed, device, ...; null removes one) and, with "
-     "carrier_from, couple another module's velocity (fluid.u) into it for tracers to follow. "
-     "Creates the module or updates the one of that name.",
+     "carrier_from, couple another module's velocity (fluid.u) into it for tracers to follow "
+     "and droplets to be dragged by; density_from couples a density (fluid.rho) for the "
+     "droplets' drag and buoyancy, force_to sends their drag back to a fluid "
+     "(fluid.force_density). Creates the module or updates the one of that name.",
      "op.lagrangian.setup", NULL, exec_setup},
 };
 

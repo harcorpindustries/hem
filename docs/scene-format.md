@@ -70,6 +70,7 @@ refuses (and writes nothing) when a name set through the C API is not UTF-8.
 | `species` | array | none | Charged particle species. See [species](#species). |
 | `particle_sources` | array | none | Particle beams and plasmas. See [particle_sources](#particle_sources). |
 | `particles` | object | defaults below | Particle settings. See [particles](#particles). |
+| `ids` | object | none | The document's id seed and counter for stable ids of design items. See [ids](#ids). |
 
 ## domain
 
@@ -606,8 +607,51 @@ particles may be (half a cell or more from a PEC wall, outside the PML).
 | `static_b` | vec3 | `0` | Uniform external B, T (for example, a focusing solenoid or a magnetron's field). Acts on the particles only. | Finite. |
 | `hold_voltage` | bool | `false` | Treat `static_e` as a voltage held by an ideal source between the end walls of its axis (the axis of its largest component): each step the source carries the mean particle current along that axis back, so the voltage across stays put. Without it the gap charges up like a capacitor as current crosses. For a diode between two PEC walls with periodic sides. | Needs `static_e`. |
 
+| `collisions` | object | none | Monte Carlo collisions ([Vahedi and Surendra 1995](standards.md#mcc)) of the particles with a uniform background gas: see [particles.collisions](#particlescollisions). | |
+
+### particles.collisions
+
+Charged particles collide with a background gas by the null-collision Monte Carlo method
+([Vahedi and Surendra 1995](standards.md#mcc)); the theory, the built-in argon data and the
+validation are in [physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `false` | Collisions on. The block may stay in the scene switched off. | |
+| `gas` | string | `"Ar"` | Name of the gas, for reports. | |
+| `pressure` | number | `133.322` (1 Torr) | Gas pressure, Pa; the density is p / (k T) (ideal gas). Give `density` instead to set the density directly. | 0 .. 10⁸. |
+| `density` | number | none | Gas atoms per m³; used when `pressure` is absent or 0. | 0 .. 10³⁰. |
+| `temperature` | number | `300` | Gas temperature, K: the speeds of the atoms the ions meet and the ions ionisation makes. | (0, 10⁵]. |
+| `mass_amu` | number | `39.948` | Mass of one gas atom, u (argon). | (0, 10⁴]. |
+| `seed` | number | `1` | Seed of the collisions' random numbers ([Philox](standards.md#philox), keyed by the particle and the step). | 0 .. 4294967295. |
+| `sets` | array | `[]` | One entry per colliding species (below). | At most 16, one per species. |
+
+Each entry of `sets`:
+
+| Key | Type | Required / default | Meaning | Constraints |
+| --- | --- | --- | --- | --- |
+| `species` | string | required | The colliding species. | A species name. |
+| `kind` | string | `"electron"` | `electron`: elastic (momentum transfer), excitation and ionisation. `ion`: isotropic elastic and charge exchange of an ion in its parent gas. | |
+| `cross_sections` | string | `"argon"` | `argon`: the built-in argon set from published analytic fits; `lxcat`: a file in the LXCat text format ([Pitchford et al. 2017](standards.md#lxcat)) that you supply (electrons only). HEM bundles no LXCat data: its terms do not allow redistribution. | |
+| `file` | string | required for `lxcat` | The LXCat file, relative to the scene's folder. Like a mesh file it must lie in that folder or below it (see [Security](#security)) and be a regular file of at most 16 MiB. | |
+| `target` | string | `""` | The file's target whose blocks are read (`"Ar"`); empty reads every ELASTIC, EFFECTIVE, EXCITATION and IONIZATION block. ATTACHMENT blocks are refused. | |
+| `elastic`, `excitation`, `ionisation` | bool | `true` | Electron processes on or off. | `kind` electron. |
+| `ion_species` | string | required when ionising | The species of the ions ionisation makes, next to the new electron. | Opposite charge × weight to the electrons' (one ion per electron keeps the pair neutral). |
+| `isotropic`, `charge_exchange` | bool | `true` | Ion processes on or off. | `kind` ion. |
+
+```json
+"species": [{ "name": "e", "preset": "electron", "weight": 1e4 },
+            { "name": "Ar+", "preset": "ion", "mass_amu": 39.948, "charge_state": 1,
+              "weight": 1e4 }],
+"particles": { "collisions": { "enabled": true, "gas": "Ar", "pressure": 13.3,
+  "temperature": 300, "mass_amu": 39.948, "seed": 1, "sets": [
+    { "species": "e", "kind": "electron", "cross_sections": "argon", "ion_species": "Ar+" },
+    { "species": "Ar+", "kind": "ion", "cross_sections": "argon" } ] } }
+```
+
 Results: `hem-cli run` writes `particles.csv` (totals over time and the charge each object
-collected), `collected.csv` and, with `--particle-dump N`, `particle_dump.csv`; the MCP tools
+collected; with collisions also their count, the ionisations, the heat given to the gas and the
+energy spent on excitation and ionisation), `collected.csv` and, with `--particle-dump N`, `particle_dump.csv`; the MCP tools
 `particles` and `particle_trace` give totals, energy histograms, phase space and trajectories
 (see [mcp.md](mcp.md)).
 
@@ -625,6 +669,22 @@ heating), and when the run needs more macro-particles than `max`.
 ],
 "particles": { "max": 2000000, "static_b": [0, 0, 0.05] }
 ```
+
+## ids
+
+Design items (sketches, their entities and constraints, datums, variables; docs/suite/cad.md)
+have a stable `id` beside their `name`: 16 lower-case hex digits that never change and are never
+reused, so a reference survives a rename. The document keeps what new ids are made from:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `seed` | string | 16 lower-case hex digits, drawn when the document got its first id. Two copies of a document edited apart keep apart through their own seeds. |
+| `next` | number | The counter of the next id, a whole number from 1 to 2^53. |
+
+Operators add and advance it; it is not edited by hand. A path segment (MCP `prop_get`,
+`prop_set`, operators) may name a list item by its id as well as by its name or index; a
+16-digit id made only of digits is an id, not an index. A document without design items has no
+`ids` and is written exactly as before.
 
 ## Version 2: world and material physics
 
@@ -732,7 +792,8 @@ acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `
 `analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
 docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
 `bodies`, `joints`, ...; docs/physics/rigid.md) and `lagrangian` (particles: `time_step`,
-`gravity`, `device`, `seed`, `max_particles`, `species`, `sources`, `boundaries`,
+`gravity`, `device`, `seed`, `max_particles`, `species` (method `tracer`, `ballistic` or
+`droplet`, `drag`), `sources`, `boundaries`, `carrier_density`, `carrier_viscosity`,
 `record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
@@ -845,6 +906,10 @@ anyone, so HEM reads it as data and nothing else:
   `open` and `project_open`) refuse them unless the call has `allow_outside_meshes: true`
   (also in the option set `op.project.open`). The MCP server's `--root` still bounds every
   path, allowed or not.
+- **Cross-section files follow the same rule.** The LXCat file of a collision set
+  (`particles.collisions`) must lie in the document's folder or below it and be a regular
+  file; outside it the scene does not open unless the person opening it allowed outside files
+  for that open. Its text is only parsed as numbers.
 - **Mesh files are regular files.** A device (`/dev/zero`, `NUL`), a pipe, a socket or a
   folder is never read as a mesh, wherever the path comes from; the file is opened without
   waiting on it and checked on the open handle. The size limits stay: 1 GiB for an STL file,

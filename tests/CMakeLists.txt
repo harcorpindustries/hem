@@ -171,6 +171,11 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
+# frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
+hem_test_exe(test_mcc unit/test_mcc.c)
+add_test(NAME unit.mcc COMMAND test_mcc)
+set_tests_properties(unit.mcc PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -209,14 +214,24 @@ add_test(NAME unit.frames COMMAND test_frames)
 hem_test_exe(test_world_options unit/test_world_options.c)
 target_link_libraries(test_world_options PRIVATE hem_cjson)
 add_test(NAME unit.world_options COMMAND test_world_options)
+hem_test_exe(test_doc_ids unit/test_doc_ids.c)
+target_link_libraries(test_doc_ids PRIVATE hem_cjson)
+add_test(NAME unit.doc_ids COMMAND test_doc_ids ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_doc unit/test_doc.c)
 target_link_libraries(test_doc PRIVATE hem_cjson)
 add_test(NAME unit.doc COMMAND test_doc)
+hem_test_exe(test_graph unit/test_graph.c)
+target_link_libraries(test_graph PRIVATE hem_cjson)
+add_test(NAME unit.graph COMMAND test_graph)
+hem_test_exe(test_cad_expr unit/test_cad_expr.c)
+add_test(NAME unit.cad_expr COMMAND test_cad_expr)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
 hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
 add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
+hem_test_exe(test_cad_curves unit/test_cad_curves.c)
+add_test(NAME unit.cad_curves COMMAND test_cad_curves)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -390,6 +405,12 @@ set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
+# the tools registry: the Tools tab's lists for every selection kind, and the one keymap
+hem_test_exe(test_tools unit/test_tools.c)
+target_link_libraries(test_tools PRIVATE hem_cjson)
+add_test(NAME unit.tools_context COMMAND test_tools context)
+add_test(NAME unit.keymap_clash COMMAND test_tools keymap)
+set_tests_properties(unit.tools_context unit.keymap_clash PROPERTIES LABELS "unit" TIMEOUT 120)
 hem_test_exe(test_operator_parity unit/test_operator_parity.c)
 target_link_libraries(test_operator_parity PRIVATE hem_mcp hem_cjson)
 add_test(NAME unit.operator_parity COMMAND test_operator_parity ${CMAKE_BINARY_DIR}/op-parity-out)
@@ -446,6 +467,7 @@ if(Python3_FOUND)
   set_tests_properties(unit.cli_particles PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
+target_link_libraries(test_history PRIVATE hem_cjson)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 # the app's log buffer: lines from several threads while the UI reads and clears
 hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)
@@ -498,13 +520,13 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
-                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
+                     unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree
-                     unit.a11y_json
+                     unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
-                     unit.parse_num
+                     unit.parse_num unit.cad_expr
                      PROPERTIES LABELS "unit")
 
 # hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint
@@ -554,6 +576,12 @@ add_test(NAME unit.cli_lagrangian_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --lagrangian colour=7)
 set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
+add_test(NAME unit.cli_droplets COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_spray.json --until 0.2
+         --lagrangian carrier_viscosity=1.0016e-3 --lg-device cpu)
+set_tests_properties(unit.cli_droplets PROPERTIES LABELS "unit" TIMEOUT 300
+                     PASS_REGULAR_EXPRESSION "drag on the carrier")
 # hem-cli world with flow: options from the command line, the probe and force series, the
 # report; a refused option
 add_test(NAME unit.cli_fluid COMMAND hem-cli world
@@ -606,6 +634,13 @@ add_test(NAME gpu.api COMMAND test_api ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINA
 set_tests_properties(gpu.api PROPERTIES LABELS "gpu" TIMEOUT 900)
 
 # ---------------------------------------------------------------- validation
+# electron swarm in argon with Monte Carlo collisions (6.2): the full set of fields nightly
+hem_test_exe(val_argon_swarm validation/val_argon_swarm.c)
+target_link_libraries(val_argon_swarm PRIVATE hem_validation hem_cjson)
+add_test(NAME validation.argon_swarm.cpu COMMAND val_argon_swarm)
+set_tests_properties(validation.argon_swarm.cpu PROPERTIES LABELS "nightly;validation"
+                     TIMEOUT 14400)
+
 hem_test_exe(val_cavity validation/val_cavity.c)
 add_test(NAME validation.cavity.cpu COMMAND val_cavity --cpu)
 set_tests_properties(validation.cavity.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
@@ -1515,6 +1550,14 @@ if(HEM_BUILD_APP)
                    --size 1600x900 --frame-profile)
   set_tests_properties(gui.frame_profile PROPERTIES PASS_REGULAR_EXPRESSION
                        "frame profile: +frame \\(start to start\\)")
+  # frames over 50 ms with the modal tick firing in every wait for events (as the macOS
+  # timer does in glfwPollEvents): the tick draws no frame of its own unless the loop is held
+  add_test(NAME gui.frame_profile_modal
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 2
+                   --size 1600x900 --frame-profile --modal-tick-probe)
+  set_tests_properties(gui.frame_profile_modal PROPERTIES PASS_REGULAR_EXPRESSION
+                       "perf run: 0 frames drawn by the modal tick" LABELS "gui" TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle gui.run_pacing gui.frame_profile PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
@@ -1543,6 +1586,13 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # menu items picked through the menus do what they say (View > Structures, 3D,
+    # Orthographic, Ground grid: their numbers once ran into the Open recent range)
+    add_test(NAME gui.menu_actions
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/menu_actions.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json)
+    set_tests_properties(gui.menu_actions PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/menu-actions-config")
     # the Slice slider dragged by the pointer on YZ, XZ and XY, in the slice and the 3D
     # view: it follows the pointer to the cell, the playback bar stays, and no plane drags
     # slower than XY (tests/gui/slice_drag_planes.py)
@@ -1613,6 +1663,12 @@ if(HEM_BUILD_APP)
 
     # the view tabs show their whole names: one row at the default size (1x and 2x), two rows
     # of four in a narrow view, never a shortened name (DESIGN.md, "Results views")
+    # nothing over the view but the content: no header or hint line at the view's top, the
+    # corner label at the bottom left, in the slice and 3D at 75, 100 and 200 %
+    add_test(NAME gui.view_clear
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/view_clear.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/view-clear)
+    set_tests_properties(gui.view_clear PROPERTIES LABELS "gui" TIMEOUT 900)
     add_test(NAME gui.view_tabs
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/view_tabs.py
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/view-tabs)

@@ -663,7 +663,7 @@ static void collide_cell(const Ctx *c, size_t q) {
     double F[3], u[3];
     for (int a = 0; a < 3; ++a) {
         const double b = m->grav ? -m->beta[mat] * theta * m->grav[(size_t)a * n + q] : 0.0;
-        F[a] = rho * (m->force[a] + wacc[a]) + b;
+        F[a] = rho * (m->force[a] + wacc[a]) + b + (m->fext ? m->fext[(size_t)a * n + q] : 0.0);
         u[a] = (j[a] + 0.5 * F[a]) / rho;
     }
     double feq[FL_QMAX], fneq[FL_QMAX];

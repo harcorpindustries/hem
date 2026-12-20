@@ -41,6 +41,10 @@ static const HemOption k_save[] = {
       "embed: mesh files go into the project, so it opens on any machine; reference: the "
       "project names their paths.",
       NULL),
+    P("history", HEM_OPT_BOOL, "", 0, 0, 0.0, NULL, NULL,
+      "Keep the undo history, so the project reopens with its undo steps (off: a shared "
+      "project holds no past edits). The app's default is Settings > Projects.",
+      NULL),
     P("level", HEM_OPT_INTEGER, "1", 1, 19, 3.0, NULL, NULL,
       "Zstandard compression level: higher is smaller and slower to save (any level opens "
       "equally fast).",

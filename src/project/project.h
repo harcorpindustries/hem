@@ -7,6 +7,7 @@
  *   settings.json   view and run settings (option set project.settings)
  *   layout.json     the workspace layout: panels and windows (option set project.layout)
  *   thumbnail.png   a small picture of the view (optional)
+ *   history.json    the undo history (optional, off by default: Save's `history`)
  *
  * and the manifest's "meta" object, read without opening any chunk (the welcome screen's
  * recent projects): the title, the run's state (new, running, paused, done, failed), how far
@@ -29,6 +30,7 @@ struct HemOptionSet;
 #define HEM_PROJECT_SETTINGS  "settings.json"
 #define HEM_PROJECT_LAYOUT    "layout.json"
 #define HEM_PROJECT_THUMBNAIL "thumbnail.png"
+#define HEM_PROJECT_HISTORY   "history.json"
 
 #define HEM_PROJECT_MAX_SCENE     ((uint64_t)64 << 20) /* bytes: as a scene file */
 #define HEM_PROJECT_MAX_THUMBNAIL ((uint64_t)4 << 20)
@@ -70,6 +72,7 @@ typedef struct HemProject {
     char *scene;              /* the scene document as JSON text (required) */
     struct cJSON *settings;   /* NULL: none */
     struct cJSON *layout;     /* NULL: none */
+    struct cJSON *history;    /* the undo history (hem_doc_history_save), or NULL: none */
     unsigned char *thumbnail; /* PNG, or NULL */
     size_t thumbnail_size;
     int reference_meshes; /* save: mesh files referred to by path, not embedded */
@@ -117,6 +120,9 @@ struct cJSON *hem_project_info_json(const HemProjectInfo *info);
  *  including the parts the sets keep free-form. 0, or -1 with the reason. */
 int hem_project_check_settings(const struct cJSON *settings, char *err, size_t err_size);
 int hem_project_check_layout(const struct cJSON *layout, char *err, size_t err_size);
+/** Check the outline of a saved undo history (version, position, steps); its steps are checked
+ *  against the scene when it is taken (hem_doc_history_load). 0, or -1 with the reason. */
+int hem_project_check_history(const struct cJSON *history, char *err, size_t err_size);
 
 /* ------------------------------------------------------------------ the run's state (run.c)
  *

@@ -188,11 +188,12 @@ enum {
     M_STRUCT_DEFORMED,
     M_STRUCT_MAG_AUTO,
     M_STRUCT_RANGE_AUTO,
-    M_ORTHO,     /* the 3D view: orthographic */
-    M_FRAME_SEL, /* ... frame the selection */
-    M_GRID3D,    /* ... the ground grid */
+    M_ORTHO,       /* the 3D view: orthographic */
+    M_FRAME_SEL,   /* ... frame the selection */
+    M_GRID3D,      /* ... the ground grid */
+    M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
-    M_RECENT0 = 100,
+    M_RECENT0 = 180,
     M_EXAMPLE0 = 200,
     M_ADD0 = 300,
     M_SPF0 = 400,
@@ -216,6 +217,9 @@ enum {
     M_TL_MARKER0 = 2000,   /* the timeline shows marker k (Go to marker) */
     M_LOOK0 = 2100         /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
 };
+/* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
+ * and the 3D view's items did nothing from the menus */
+_Static_assert(M_ACTIONS_END <= M_RECENT0, "menu actions overlap the Open recent range");
 
 enum {
     SUB_RECENT = 1,
@@ -719,9 +723,15 @@ static void menu_items(App *app, int menu, MList *l) {
         sep(l);
         add(l, MI_ACTION, M_QUIT, LABEL_QUIT, KEY_QUIT, 1, 0);
         break;
-    case MENU_EDIT:
-        add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
-        add(l, MI_ACTION, M_REDO, "Redo", KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
+    case MENU_EDIT: {
+        /* "Undo Add object plate": the step it takes, by name */
+        char undo_l[112], redo_l[112];
+        const char *ul = hem_history_undo_label(&app->hist),
+                   *rl = hem_history_redo_label(&app->hist);
+        snprintf(undo_l, sizeof undo_l, "Undo%s%s", ul ? " " : "", ul ? ul : "");
+        snprintf(redo_l, sizeof redo_l, "Redo%s%s", rl ? " " : "", rl ? rl : "");
+        add(l, MI_ACTION, M_UNDO, undo_l, MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
+        add(l, MI_ACTION, M_REDO, redo_l, KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
         add_selection_rows(app, l);
         sep(l);
@@ -731,6 +741,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
         add(l, MI_SUB, SUB_FIXES, "Fixes", "", scene && !locked && any_fix(app), 0);
         break;
+    }
     case MENU_INSERT: /* (the Scene panel's Insert button shows the same rows) */
         insert_items(app, l);
         break;
@@ -1728,6 +1739,38 @@ float hem_menu_bar_width(App *app) {
     return w;
 }
 
+/* The menu bar in the accessibility tree only (macOS, where the menus are in the system menu
+ * bar): a menu item per title, at no width, that opens and closes the menu in the window. */
+static void menu_bar_tree(App *app, struct nk_rect r, float h) {
+    struct nk_context *ctx = app->w->nk;
+    HemA11yNode *bar = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_BAR, "Menus", nk_rect(r.x, r.y, 0, r.h));
+    if (!bar) {
+        return;
+    }
+    hem_a11y_ui_enter(bar);
+    int open_at = -1;
+    for (int i = 0; i < N_MENUS; ++i) {
+        const struct nk_rect t = nk_rect(r.x, r.y + (r.h - h) * 0.5f, 0, h);
+        app->w->menu_title[i] = (HemRect){t.x, t.y, t.w, t.h}; /* where its menu opens */
+        const int open = app->w->menu_open == i + 1;
+        HemA11yNode *mi = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_ITEM, k_titles[i], t);
+        if (mi) {
+            mi->expanded = (signed char)open;
+            mi->actions = HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+            if (hem_a11y_ui_take(
+                    mi, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL)) {
+                open_at = open ? N_MENUS : i;
+            }
+        }
+    }
+    hem_a11y_ui_close();
+    if (open_at == N_MENUS) {
+        hem_menu_close(app);
+    } else if (open_at >= 0) {
+        hem_menu_open(app, open_at, 1);
+    }
+}
+
 void hem_menu_bar_draw(App *app, struct nk_rect r) {
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -1735,7 +1778,12 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
     const float h = S(HEM_UI_MENU_ROW);
     float x = r.x;
     if (app->native_menu) {
+        /* the titles are in the system menu bar; the window draws none and takes no pointer
+         * on them, but the tree keeps the same menu bar as elsewhere, so agents and tree
+         * readers find the same menus on every platform: a title used there opens its menu
+         * in the window, from the bar's place, as from the keyboard */
         app->w->menu_count = 0;
+        menu_bar_tree(app, r, h);
         return;
     }
     app->w->menu_count = N_MENUS;

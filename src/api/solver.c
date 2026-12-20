@@ -11,6 +11,7 @@
 #include "fdtd/fdtd_multi.h"
 #include "fdtd/nf2ff.h"
 #include "fdtd/pic.h"
+#include "pic/mcc_setup.h"
 #include "fdtd/photons.h"
 #include "fdtd/sparams.h"
 #include "gpu/gpu_context.h"
@@ -1000,25 +1001,30 @@ double hem_solver_far_field_freq(const HemSolver *sv, int freq_index) {
     return s->mon[s->ff_mon[0]].freq[freq_index];
 }
 
-int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]) {
-    if (!sv) {
-        return -1;
-    }
+/* The checks hem_solver_rcs and hem_solver_rcs_many share; the DFT data, or NULL (failed). */
+static const float *rcs_begin(HemSolver *sv, int freq_index, const void *out) {
     if (!out) {
-        return FAIL(sv, "no output buffer");
+        (void)FAIL(sv, "no output buffer");
+        return NULL;
     }
     const HemFdtdSetup *s = &sv->setup;
     if (!s->nf2ff) {
-        return FAIL(sv, "the scene has no far-field box");
+        (void)FAIL(sv, "the scene has no far-field box");
+        return NULL;
     }
     if (freq_index < 0 || (uint32_t)freq_index >= s->mon[s->ff_mon[0]].nfreq) {
-        return FAIL(sv, "no far-field frequency %d", freq_index);
+        (void)FAIL(sv, "no far-field frequency %d", freq_index);
+        return NULL;
     }
     const float *dft = dft_data(sv);
     if (!dft) {
-        return FAIL(sv, "DFT readback failed");
+        (void)FAIL(sv, "DFT readback failed");
     }
-    const int rc = hem_nf2ff_rcs(s, dft, (uint32_t)freq_index, theta, phi, out);
+    return dft;
+}
+
+static int rcs_end(HemSolver *sv, int freq_index, int rc) {
+    const HemFdtdSetup *s = &sv->setup;
     if (rc == -2) {
         return FAIL(sv,
                     "the plane wave has almost no energy at %.6g Hz (outside its spectrum): "
@@ -1029,6 +1035,35 @@ int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, doub
         return FAIL(sv, "far-field transform failed (it needs a plane-wave excitation)");
     }
     return 0;
+}
+
+int hem_solver_rcs_many(HemSolver *sv, int freq_index, size_t count, const double *theta,
+                        const double *phi, double *out) {
+    if (!sv) {
+        return -1;
+    }
+    if (count > 0 && (!theta || !phi)) {
+        return FAIL(sv, "no directions");
+    }
+    const float *dft = rcs_begin(sv, freq_index, out);
+    if (!dft) {
+        return -1;
+    }
+    return rcs_end(sv, freq_index,
+                   hem_nf2ff_rcs_many(&sv->setup, dft, (uint32_t)freq_index, count, theta, phi,
+                                      (double(*)[3])out));
+}
+
+int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]) {
+    if (!sv) {
+        return -1;
+    }
+    const float *dft = rcs_begin(sv, freq_index, out);
+    if (!dft) {
+        return -1;
+    }
+    return rcs_end(sv, freq_index,
+                   hem_nf2ff_rcs(&sv->setup, dft, (uint32_t)freq_index, theta, phi, out));
 }
 
 /* ------------------------------------------------------------------ ports */
@@ -1198,6 +1233,63 @@ static double field_energy(const HemFdtdSetup *s, const float *Ef, const float *
     return 0.5 * (we + wh) * dv;
 }
 
+/* The collision totals of either solver (zero without collisions). */
+static void collision_totals(HemSolver *sv, HemPicCollisions *c) {
+    memset(c, 0, sizeof *c);
+    const HemPic *p = solver_pic(sv);
+    if (p) {
+        *c = p->coll;
+    } else {
+        (void)hem_fdtd_gpu_pic_collisions(&sv->g, c);
+    }
+}
+
+static void add_collision_stats(HemSolver *sv, HemParticleStats *out) {
+    const MccSetup *m = sv->setup.pic ? sv->setup.pic->mcc : NULL;
+    if (!m) {
+        return;
+    }
+    HemPicCollisions c;
+    collision_totals(sv, &c);
+    for (int s = 0; s < m->nspecies && s < HEM_MAX_SPECIES; ++s) {
+        const MccSpecies *sp = m->sp[s];
+        for (int k = 0; sp && k < sp->nproc; ++k) {
+            out->collisions += c.count[s][k];
+            if (sp->proc[k].kind == MCC_IONISATION) {
+                out->ionisations += c.count[s][k];
+            }
+        }
+        out->gas_heat += c.heat[s];
+        out->inelastic_energy += c.inelastic[s];
+    }
+}
+
+int hem_solver_collision_counts(HemSolver *sv, int species, double *counts, int *kinds, int max) {
+    if (!sv || !has_particles(sv)) {
+        return sv ? FAIL(sv, "the scene has no particles") : -1;
+    }
+    const HemPicSetup *ps = sv->setup.pic;
+    if (!ps || species < 0 || species >= ps->nspecies) {
+        return FAIL(sv, "no species %d", species);
+    }
+    const MccSpecies *sp = ps->mcc ? ps->mcc->sp[species] : NULL;
+    if (!sp) {
+        return 0;
+    }
+    HemPicCollisions c;
+    collision_totals(sv, &c);
+    int n = 0;
+    for (int k = 0; k < sp->nproc && k < max; ++k, ++n) {
+        if (counts) {
+            counts[k] = c.count[species][k];
+        }
+        if (kinds) {
+            kinds[k] = (int)sp->proc[k].kind;
+        }
+    }
+    return n;
+}
+
 int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
     if (!out) {
         return sv ? FAIL(sv, "no output") : -1;
@@ -1215,6 +1307,7 @@ int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
         out->kinetic_energy = hem_pic_kinetic_energy(p);
         out->field_energy = field_energy(&sv->setup, sv->cpu.E, sv->cpu.H);
         out->escaped_charge = p->escaped;
+        add_collision_stats(sv, out);
         return 0;
     }
     HemPicGpuStats st;
@@ -1227,6 +1320,7 @@ int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
     out->dropped = st.dropped;
     out->kinetic_energy = st.kinetic_energy;
     out->escaped_charge = st.escaped_charge;
+    add_collision_stats(sv, out);
     /* summed on the GPU, as the kinetic energy: no field readback */
     if (hem_fdtd_gpu_field_energy(&sv->g, &out->field_energy) != 0) {
         return FAIL(sv, "GPU: %s", sv->g.error[0] ? sv->g.error : "field energy failed");

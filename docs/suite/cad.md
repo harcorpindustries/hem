@@ -109,6 +109,14 @@ What is missing for CAD:
   and gain no id until a design item first refers to one. Then the operator adds an `id` key to
   that item. Scenes without design data are therefore written exactly as before.
 
+Built (C0.3): `hem_doc_mint_id` and the `ids` section (`seed`, `next`), path segments by id
+(an id made only of digits is still an id), and `HemScene.design`, which keeps the design
+sections through the C structs (`src/scene/scene_design.c`). `unit.doc_ids` mints 100 000 ids
+from each of two seeds with no repeat between or within them, checks that undoing a mint
+restores the counter, that paths find items by id, name and index, that `ids` round-trips and is
+refused when malformed, and that all 15 example scenes are written with no new key and the same
+text twice.
+
 ### Persistent naming of generated topology
 
 Sketch entities are stored, so their ids are simply kept. Geometry that is *generated* (the
@@ -186,6 +194,34 @@ a selection, and `unit.operator_parity`. Turning capabilities on and off in a pr
 interface that hides what is off, land with the app's Tools tab and capabilities (with the
 owner's interface decisions), so no setting appears before both the app and MCP can change it.
 
+**The tools registry** (`src/doc/tools.h`, PLAN.md Phase 12g item 12g.6) is what the Tools tab,
+the command search and `op_list` build on, so the Sketcher (C1.7) and every later domain join
+the Tools tab with constant tables only:
+
+- **Selection kinds** (`HemSelectionKind`: id, capability, "one" and "many" words, a
+  `match(path, doc)` test). The core registers one kind per list of the scene (`object`,
+  `material`, `region`, `physics`, `source`, ...). A domain adds a table
+  (`hem_sketch_selection_kinds`: `sketch.line`, `sketch.arc`, ..., then `sketch`, the most
+  specific first) to the list in `tools.c`. `hem_selection_kind_id` gives a selection's kind
+  (`none`, a kind, or `mixed`) and `hem_selection_title` the first section's title ("1 face
+  selected").
+- **Which tools a kind gets**: `HemOperatorInfo.kinds`, space-separated kind ids (`none` for
+  nothing selected, `any` for any selection), used when the row has no `relevant` function;
+  `hem_operator_applies(op, kind)`. A domain adds its metadata table
+  (`hem_sketch_operator_info`) to the list in `capability.c`; fields are only ever appended, so
+  positional rows stay valid.
+- **The lists**: `hem_tools_for_selection` (the first section), `hem_tools_all` (All tools,
+  sorted by category title and title; `hem_tool_category_title`), `hem_tools_search` (every
+  listed tool, best match first, with `capability_off` set for those whose capability is off;
+  `hem_tool_off_hint` gives "Turn on Modelling to use this").
+- **The keymap**: `hem_key_normalise` (one written form, "Mod" for Cmd on macOS and Ctrl
+  elsewhere) and `hem_keymap_clashes` (operators' shortcuts and the app's fixed keys clash
+  when they share a key in an overlapping context).
+
+In the app, picking a tool shows its option set in the Tools tab with OK and Cancel (the
+default), unless the tool registers an app hook: an interactive tool (`HEM_OPF_MODAL`, such as
+drawing a line) gets `start`, `preview` and `cancel` calls and ends in one operator call.
+
 A tool's parameters are its operator's option set, so they open in the Tools tab of the left
 panel, drawn by the same inspector code as any other options, never in a dialog over the view.
 
@@ -242,6 +278,16 @@ That gives three things at once:
 The `.hem` project keeps the history in a chunk of its own (optional, off by default for
 sharing), so a project reopens with its undo steps and named versions.
 
+Built (C0.2): `HemDocHistory` in `src/doc/history.c` with the step record above (id, parent,
+label, time, site, calls, patches) kept as compact JSON text so the bytes counted are the bytes
+held; the byte budget with folding into the base snapshot (`unit.history`: never over budget,
+undo after folding restores exactly); the app's history on it, with labels from the operator
+or from what changed and Edit > Undo naming the step; MCP edits of the app's scene recorded in
+the app's history; the budget as a preference (Settings > Projects, `app_control` `history`,
+hem-mcp `--max-history`); the `.hem` chunk `history.json` (Save's `history`, off by default),
+taken on opening only when its steps lead exactly to the saved scene. Branches, named versions
+and merging come with Phase C14; nothing here sends anything over a network.
+
 ### The dependency graph (C0.4)
 
 `src/doc/graph.c` is one directed graph over document items, built from the document:
@@ -271,6 +317,14 @@ MCP and every operator with a functional form is available as a node. Implicit g
 field-valued socket type evaluated on the GPU; lattices, TPMS and topology optimisation are
 node types over fields. The graph evaluator lands in C0.4; node graphs as an editor later
 (Phase 12c "one node system").
+
+Built (C0.4, first part): `HemGraph` with topological order, named cycles, the dirty set and
+dependants, built from a scene document through the schema's reference and field options;
+`HemNodeGraph` with typed sockets, type-checked and cycle-checked links, and incremental
+evaluation (`number` and `add` as the first node kinds). `src/doc/entity.c` keeps its rules for
+now; `unit.graph` shows the graph finds exactly the same dependants, so the switch to the
+generic rule can be made without a change in behaviour. Expressions (C1.3) are the first
+client.
 
 ### Selection, snapping and precise input (C0.5)
 
@@ -324,10 +378,72 @@ voxelising. NURBS also get knot insertion, degree elevation, and conversion of e
 an exact rational form, so later surfaces and STEP ([ISO 10303](../standards.md#step)) export
 need one representation.
 
+Built (C1.2): `src/cad/nurbs.c` (2D and 3D NURBS: span and basis functions, derivatives of
+rational curves, knot insertion and removal, degree elevation through Bezier pieces, split,
+reversal, exact circular arcs) and `src/cad/curve2d.c` (the four curve kinds and every
+operation above). How each operation works:
+
+- **Intersections.** Two segments are decided with the exact predicates, so touching ends and
+  one-ulp misses come out right; collinear overlaps are reported as a stretch. A line or an arc
+  against an arc is solved in closed form, with a tangency counted once. Anything else is
+  found by subdividing Bezier pieces of the curves' rational forms (a piece lies inside its
+  control hull) and refining each candidate with damped Newton steps on the curves themselves;
+  near a tangency, where the curves stay within the tolerance over a stretch, the candidates
+  merge into one contact.
+- **Offsets.** Exact for lines and arcs (an arc's radius changes); for ellipses and NURBS, the
+  offset points are interpolated by a cubic B-spline (global interpolation with chord-length
+  parameters and averaged knots) with more points until the fit is within the tolerance at four
+  points between every pair of samples. Cusps where the offset distance exceeds the radius of
+  curvature are left for the trim operators (C1.6).
+- **Tessellation.** Arcs get the exact segment count for the chord tolerance; ellipses and
+  NURBS are subdivided until three interior points of each piece lie within the chord
+  tolerance and the tangent turns by at most the angle tolerance.
+
+`unit.cad_curves` checks The NURBS Book's Example 2.3, rational arcs on their circle within
+1e-15 relative, derivatives against central differences, unchanged curves after insertion,
+removal, elevation, split and reversal (within 1e-13), the ellipse perimeter with semi-axes 2
+and 1 (9.688448220547675) within 1e-12, closest points against dense sampling, intersections
+(crossing, touching, one ulp apart, parallel, overlapping, tangent, circle pairs, ellipse with
+line and circle, a spline with a line), offsets within tolerance and tessellation within its
+chord tolerance. `bench.cad`, same laptop: line with circle 2.7 million intersections per
+second, ellipse with circle 3 800 per second, an ellipse tessellated to 1 µm (4 097 points) 318
+times per second.
+
 Tolerances: the model's linear resolution is 1 nm (lengths are metres in binary64; HEM
 designs range from micrometres to kilometres, and 1 nm keeps 1 km parts within binary64's
 relative precision with ample margin); angular resolution 1e-12 rad. Both are document
 options, checked against the model's size.
+
+### Expressions and variables (C1.3)
+
+`src/cad/expr.c` evaluates what people and agents type into length and angle fields, and the
+document's variables. Built.
+
+- **Grammar**: `+ - * /`, unary minus, `^` (right-associative, binding tighter than unary
+  minus: `-2^2` is −4), parentheses, numbers with exponents (`1.5e3`), function calls and
+  names. A unit follows a number only (`25 mm`, `25mm`), with an optional whole power bound to
+  the unit (`2 mm^2` is 2 mm², while `(2 mm)^2` is 4 mm²).
+- **Units**: lengths nm, um (µm), mm, cm, m, km, in, ft; angles rad, deg (°). Results are in
+  SI units (metres, radians) with their dimension as powers of length and angle, so
+  `30 deg / 1 rad` is a number and `6 m^2 / 2 m` a length.
+- **Dimensions are checked** while evaluating, and errors give the 1-based byte position:
+  `1 m + 30 deg` gives "at 5: cannot add an angle to a length". A length can only be raised to
+  a whole power.
+- **Functions**: sin, cos, tan (of an angle, or of a number in radians); asin, acos, atan (to
+  an angle); atan2(y, x) (two values of one kind, to an angle); sqrt (even powers of length);
+  abs; min and max (values of one kind); floor, ceil and round (numbers only); the constant
+  `pi`.
+- **Refused**: division by zero, a function outside its domain, a negative number to a
+  fractional power, any result that is not finite, text over 4096 bytes, nesting deeper than
+  64 levels, names over 64 characters. The text is untrusted input and is fuzzed
+  (`fuzz_expr`).
+- **Variables**: a list of names and expressions, evaluated in dependency order through the
+  document's graph (C0.4). A cycle is refused and named along its edges
+  ("variables form a cycle: c -> b -> a -> c"); a variable that fails, or uses one that failed,
+  gets its own message and the others are still evaluated. Names are letters, digits and `_`,
+  not starting with a digit, and not `pi`.
+
+The `variables` section of the document and its operators come with C1.5.
 
 ### The Sketcher's data (C1.5, editing operators C1.6)
 
@@ -532,7 +648,7 @@ Tolerances are fixed here and never loosened. h is the voxel size, R a radius of
 | Strut lattice volume fraction | Cubic cell of size a, strut radius r: 3π(r/a)² − 8√2(r/a)³ (exact for r ≤ a/2) | Within 1e-3 at r/a = 0.1, a/h = 64; observed order at least 1.8 |
 | Triply periodic lattice volume fraction | Gyroid and Schwarz P networks at level 0: 0.5 by symmetry | Within 1e-3 at 32 voxels per cell |
 | Robustness | 10⁴ random overlapping primitives through every boolean | Every value finite; re-distancing criterion above holds |
-| Determinism | Two runs of every case | Bit-identical on the same backend; the CPU reference bit-identical on every CI platform |
+| Determinism | Two runs of every case | Every stored value bit-identical on the same backend (the order of bricks in memory may differ between runs, since slots are taken with an atomic counter); the CPU reference bit-identical on every CI platform |
 
 Each case is a test in `unit.field_kernel` (CPU) and `gpu.field_kernel` (software adapters),
 and its numbers are reported in the validation report (Phase 14) with the observed order where

@@ -6,6 +6,7 @@
 #include "mcp/internal.h"
 
 #include "doc/doc.h"
+#include "doc/tools.h"
 #include "schema/options.h"
 
 #include <stdio.h>
@@ -48,11 +49,40 @@ static int t_op_list(McpCall *c, const cJSON *args, McpResult *r) {
         if (sel) {
             cJSON_AddBoolToObject(o, "relevant", hem_operator_relevant(op, &selection, NULL));
         }
+        /* the selection kinds it applies to ("none": with nothing selected) */
+        cJSON *kinds = cJSON_AddArrayToObject(o, "applies_to");
+        if (hem_operator_applies(op, "none")) {
+            cJSON_AddItemToArray(kinds, cJSON_CreateString("none"));
+        }
+        for (int k = 0; k < hem_selection_kind_count(); ++k) {
+            const char *id = hem_selection_kind_at(k)->id;
+            if (hem_operator_applies(op, id)) {
+                cJSON_AddItemToArray(kinds, cJSON_CreateString(id));
+            }
+        }
         const HemOptionSet *set = hem_option_set_find(op->params);
         if (set) {
             cJSON_AddItemToObject(o, "params", hem_option_set_json_schema(set));
         }
         cJSON_AddItemToArray(arr, o);
+    }
+    if (sel) {
+        /* the Tools tab's first section for this selection */
+        char title[96];
+        hem_selection_title(&selection, NULL, title, sizeof title);
+        cJSON *s = cJSON_AddObjectToObject(r->data, "selection");
+        cJSON_AddStringToObject(s, "kind", hem_selection_kind_id(&selection, NULL));
+        cJSON_AddStringToObject(s, "title", title);
+    }
+    cJSON *kinds = cJSON_AddArrayToObject(r->data, "selection_kinds");
+    for (int i = 0; i < hem_selection_kind_count(); ++i) {
+        const HemSelectionKind *k = hem_selection_kind_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", k->id);
+        cJSON_AddStringToObject(o, "capability", k->capability);
+        cJSON_AddStringToObject(o, "one", k->one);
+        cJSON_AddStringToObject(o, "many", k->many);
+        cJSON_AddItemToArray(kinds, o);
     }
     cJSON *caps = cJSON_AddArrayToObject(r->data, "capabilities");
     for (int i = 0; i < hem_capability_count(); ++i) {
@@ -107,7 +137,7 @@ int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *l
     }
     cJSON *out = NULL;
     if (rc == 0) {
-        out = mcp_scene_commit(c->srv, cur, doc, before, label, id, r);
+        out = mcp_scene_commit(c->srv, cur, doc, before, label, calls, id, r);
         if (!out) {
             /* the loader refused the result: the stored scene is unchanged */
             char msg[sizeof r->error];
@@ -153,8 +183,22 @@ static int t_op_call(McpCall *c, const cJSON *args, McpResult *r) {
 
 static int t_batch(McpCall *c, const cJSON *args, McpResult *r) {
     const char *label = mcp_arg_str(args, "label");
-    return mcp_run_ops(c, scene_of(args), cJSON_GetObjectItemCaseSensitive(args, "calls"),
-                       label ? label : "batch", r);
+    const cJSON *calls = cJSON_GetObjectItemCaseSensitive(args, "calls");
+    char named[96] = "";
+    if (!label || !label[0]) {
+        /* the first call's undo label, and how many more: "Add line and 2 more" */
+        const cJSON *first = cJSON_GetArrayItem(calls, 0);
+        const HemOperator *op =
+            hem_operator_find(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "op")));
+        const int more = cJSON_GetArraySize(calls) - 1;
+        if (op && more > 0) {
+            snprintf(named, sizeof named, "%s and %d more", hem_operator_label(op), more);
+        } else {
+            snprintf(named, sizeof named, "%s", op ? hem_operator_label(op) : "Batch");
+        }
+        label = named;
+    }
+    return mcp_run_ops(c, scene_of(args), calls, label, r);
 }
 
 static int t_prop_get(McpCall *c, const cJSON *args, McpResult *r) {
@@ -285,10 +329,11 @@ const McpTool mcp_tools_doc[] = {
     {"op_list", "List operators",
      "Every operator that changes a scene (the same actions the app and scripts use), with a "
      "JSON Schema of its parameters, its project capability (Modelling, a physics, ...), "
-     "category, undo label and default shortcut, and the list of capabilities. With selection "
-     "(property paths, as prop_get takes), each operator also says whether it is relevant to "
-     "that selection, as the app's Tools tab lists them. Call one with op_call, several at once "
-     "with batch.",
+     "category, undo label, default shortcut and the selection kinds it applies to "
+     "(applies_to; 'none' is nothing selected), the list of capabilities and of selection kinds. "
+     "With selection (property paths, as prop_get takes), each operator also says whether it is "
+     "relevant to that selection, and 'selection' gives its kind and title, as the app's Tools "
+     "tab lists them. Call one with op_call, several at once with batch.",
      "{'type':'object','properties':{'selection':{'type':'array','items':{'type':'string'}}}}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_op_list},
     {"op_call", "Call operator",
@@ -330,7 +375,12 @@ const McpTool mcp_tools_doc[] = {
     {"redo", "Redo", "Redo steps undone before (a new edit drops them).",
      "{'type':'object','properties':{" SCENE_P ",'steps':{'type':'integer','minimum':1}}}",
      MCP_DESTRUCTIVE, t_redo},
-    {"history", "Undo history", "The steps of a scene's history and where it stands.",
+    {"history", "Undo history",
+     "The steps of a scene's history and where it stands: each step's label (what Edit > Undo "
+     "names), operator calls, site, time and size in bytes, the labels Undo and Redo would "
+     "take, the bytes held against the budget (hem-mcp --max-history; the app's Settings > "
+     "Projects) and how many old steps were folded away. One history for the app and MCP: on "
+     "the app's scene these are the app's own steps.",
      "{'type':'object','properties':{" SCENE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_history},
 };
 

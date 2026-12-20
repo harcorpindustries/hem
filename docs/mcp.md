@@ -81,6 +81,7 @@ an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the clien
 | `--http-max-conns N` | 256 | HTTP connections at once |
 | `--http-max-body BYTES` | 256 MiB | bytes of one HTTP request |
 | `--http-read-timeout-s S` | 60 | seconds before a stalled HTTP client is dropped |
+| `--max-history BYTES` | 256 MiB | bytes one scene's undo history may hold; past it the oldest steps are folded away |
 
 **Nothing is cut off.** Long answers come in pages with a cursor: `tools/list` (`nextCursor`),
 `world_field_read` (`next_cursor`: every value of a field, a page at a time; `max_values` asks
@@ -251,7 +252,7 @@ does not build it.
 
 | Argument | Meaning |
 | --- | --- |
-| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
+| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar: on macOS too, where the menus are in the system menu bar, with the same titles; one used through `app_ui_act` opens its menu in the window), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
 | `window` | A view window's `index` (from `window_list`); the main window when absent (or `"main"`) |
 | `filter` | `visible` (the default): what is on screen, as a tree. `all`: every node, as a tree (nodes outside their panel carry `offscreen`). `focused`: the focused control and the nodes above it, a list. `interactive`: every node that takes an action, a list. `changed_since`: the nodes changed after revision `since`, a list, with `removed` ids |
 | `since` | With `changed_since`: the `revision` of an earlier answer |
@@ -384,7 +385,7 @@ acoustics_auralise                       a listener's WAV (optionally a dry reco
 fluid_setup                              flow on an object or region (conjugate_with a heat module)
 fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
 rigid_report, rigid_series               bodies, joints, contacts, energy budget; a body's motion, paged
-lagrangian_setup                         particles on an object or region (carrier_from fluid.u)
+lagrangian_setup                         particles on an object or region (carrier_from, density_from, force_to)
 lagrangian_report, lagrangian_particles  counts, species, mass, energy; the particles held, paged
 lagrangian_frames                        the frames recorded for replay; one frame's sample, paged
 fluid_slice                              any flow quantity on a plane of cells, paged
@@ -420,7 +421,7 @@ as it was.
   `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
   lists `regions`, `physics`, `couplings`, `outputs` and `frames`, found by `name` or `index`
   (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
-  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
+  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields, and its `collisions` with a gas) is changed with
   `scene_patch`.
 - `options_schema` describes every option set of the one option schema: scene items and
   settings, materials and their physical groups, the world model (`world`, `environment`,
@@ -436,7 +437,22 @@ as it was.
   whether it is internal (generic edits agents use but the app's Tools tab does not list), and
   the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
   operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
-  operators. `op_call` records its undo step under the operator's label.
+  operators, and `selection` gives the selection's kind and the Tools tab's title for it ("1
+  object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
+  nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
+  ...; each domain adds its own). `op_call` records its undo step under the operator's label.
+- Undo history: every edit tool makes one step, `batch` one step for all its calls (labelled
+  `label`, else the first call's label and how many more: "Add line and 2 more"), and the
+  list tools a step named by what changed ("Add material copper"). `history` lists the steps
+  oldest first, each with its `label`, `id` and `parent` (the step it follows: the steps form
+  a tree, ready for branches later), `time` (seconds since 1970 UTC), `site` (`app` or
+  `mcp`), `ops` (the operators its calls ran) and `bytes`, and the history's `position`,
+  `undo_label`, `redo_label`, `bytes`, `budget_bytes` and `folded` (old steps folded away to
+  stay within the budget, `--max-history`). `undo` and `redo` answer the labels they took.
+  On the app's scene they are the app's own steps, the ones Edit > Undo names: an MCP edit of
+  the app's scene is a step of the app's history under its operator's label, and `undo`
+  undoes it there. `project_save` with `history` true keeps a scene's undo steps in the project
+  (off by default), and `project_open` takes them back when they lead to the saved scene.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -497,6 +513,10 @@ their input schemas come from `options_schema` too.
   that did not close left, and recovers or discards the copy the app offered at start (or
   the one at `path`). `app_control` takes the same as the actions `autosave` and
   `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- The app's undo history (app link only): `app_control` action `history` answers the steps
+  as `history` does, and sets Settings > Projects' `budget_bytes` (16 MiB to 4 GiB, 256 MiB by
+  default) and `save_with_project` (Save keeps the undo history; off by default); with `undo`
+  or `redo` it takes that many steps. The state reports `undo_label` and `redo_label`.
 - `project_recent` (app link) lists the app's recent projects and scenes as its welcome
   screen shows them: for a project its title, state, progress, whether its run and recording
   are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`
@@ -521,7 +541,7 @@ its GPU memory until `job_close`.
   included; `plane.origin_uv_m` and `cell_uv_m` give the coordinates.
 - `probes` gives signals and spectra with their strongest peaks (resonances).
 - `monitor` gives frequency-domain planes from DFT monitors.
-- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum.
+- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum. Every direction it is asked for, and the backscatter, are transformed in one batch (`hem_solver_rcs_many`), about 12 times faster on macOS and 1.6 times elsewhere than one at a time, with the same values.
 - `photons` shows light as particles on a photon detector (a monitor of type
   `photon_detector`): detection events drawn from the wave's energy flux at the detector's
   frequency, a histogram along the detector against the counts the flux predicts (with a
@@ -531,7 +551,9 @@ its GPU memory until `job_close`.
   quantum states of light.
 - `particles` reads the charged particles of a run job, while it runs or after: totals now
   and over time (count, injected, removed, kinetic and field energy, charge escaped through
-  the boundary), the charge each object collected and its current, an energy histogram in
+  the boundary), the collisions with a background gas (`collisions`: the gas, totals,
+  ionisations, heat given to the gas, energy spent on thresholds and counts per species and
+  process), the charge each object collected and its current, an energy histogram in
   eV, and a phase space (position along `phase_x` against `phase_p`: a momentum component
   gamma·v or the energy) as numbers and a density picture. `species`, `region_min` and
   `region_max` narrow the selection. The totals over time are recorded while the job runs,
@@ -684,7 +706,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   largest displacement, von Mises stress and yield ratio; waves: steps, time step, the fastest
   P and slowest S speed and the energy budget; statics: solves, conjugate-gradient iterations
   and residual and the energy bookkeeping; modes: each mode's frequency, participation factors,
-  effective masses and mass fractions), `struct_series` (a probe's velocity and displacement
+  effective masses and mass fractions, and `linear_solver`: `banded_cholesky` when `K + s M`
+  was factored once, `pcg` when its solves iterated, with `cg_iterations`), `struct_series` (a probe's velocity and displacement
   every step, a page at a time), `struct_slice` (displacement, velocity, a stress component,
   von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
   (the modes; `show` puts a mode's shape in the fields at once and sets the scene's
@@ -699,12 +722,19 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   centre of mass, orientation, velocities and energies sample by sample, a page at a time).
 - Particles (docs/physics/particles.md): `lagrangian_setup` gives an object or region a
   particle module in one undo step (the `lagrangian.setup` operator: `options` of
-  `module.lagrangian` with its `species`, `sources` and `boundaries`, and `carrier_from` a
-  flow's velocity such as `flow.u` for tracers to follow); every option is then edited with
+  `module.lagrangian` with its `species`, `sources` and `boundaries`, `carrier_from` a
+  flow's velocity such as `flow.u` for tracers to follow and droplets to be dragged by,
+  `density_from` a flow's density such as `flow.rho` for the droplets' drag and buoyancy, and
+  `force_to` a fluid's `force_density` input such as `flow.force_density` that the droplets'
+  drag acts back on); every option is then edited with
   `prop_set` (`physics/dust/species/0/density`, `physics/dust/sources/1/rate`). After
   `world_open` and `world_run`: `lagrangian_report` (device, time, steps, particles held,
   injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
-  per species its method, particle mass and counts), `lagrangian_particles` (id, species,
+  per species its method, particle mass and counts; droplet species add their drag law,
+  Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
+  with the carrier's density and viscosity, the last window's drag force on it and the drag
+  impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force),
+  `lagrangian_particles` (id, species,
   position and velocity of the particles held, a page at a time, optionally one species) and
   `lagrangian_frames` (the frames recorded for replay, and one frame's sample a page at a
   time). The app's view settings `particle_color` (`energy`, `species`, `id`) and
