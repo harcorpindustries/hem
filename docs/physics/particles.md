@@ -551,8 +551,8 @@ collapsing in a flume).
 | Case | Reference | Result (CPU, coarse grid of CI) | Tolerance |
 | --- | --- | --- | --- |
 | Elastic column, 32 cells high, on a fixed floor between slip walls (uniaxial strain), released under gravity | Fixed-free bar: period `4H/c`, `c = √(M/ρ)`, `M = λ + 2μ`; static sag of the centre of mass `ρ g H² / (3M)` | period +0.07 %, sag +2.40 % (64 cells, nightly: +0.03 %, +0.22 %) | period 1 %, sag 3 % |
-| Plane sand column collapse, `a = 0.5`, 32 cells across | [Lube et al. 2005](../standards.md#column-collapse): `(L − L0)/L0 = 1.2 a` below the regime change, `H/L0 = a` (the top stays) | run-out 0.674 (+12.3 %), height 0.499 (−0.2 %) | 25 % |
-| Plane sand column collapse, `a = 3`, 8 cells across | `(L − L0)/L0 = 1.9 a^(2/3)` above the regime change, `H/L0 = a^0.4` | run-out 4.003 (+1.3 %), height 1.308 (−15.7 %) | 25 % |
+| Plane sand column collapse, `a = 0.5`, pinned to 32 cells across | [Lube et al. 2005](../standards.md#column-collapse): `(L − L0)/L0 = 1.2 a` below the regime change, `H/L0 = a` (the top stays) | run-out 0.674 (+12.3 %), height 0.499 (−0.2 %); on this grid only (see the grid study) | 25 % |
+| Plane sand column collapse, `a = 3`, pinned to 8 cells across | `(L − L0)/L0 = 1.9 a^(2/3)` above the regime change, `H/L0 = a^0.4` | run-out 4.003 (+1.3 %), height 1.308 (−15.7 %); on this grid only (see the grid study) | 25 % |
 | Mass | Every point keeps its volume to the bit; none lost | exact | exact |
 | GPU against CPU | The CPU reference | elastic column: centre of mass within 9.3e-4 of the largest sag; sand (`a = 2`, 0.6 s): same points and mass, mean position difference 8.0e-6 m, largest 1.8e-5 m (cell 2.5e-2 m), same front | 1 % of the sag; a tenth of a cell, half a cell at the front |
 | Restart | The run that never stopped | bit for bit (CPU and GPU, side arrays included) | exact |
@@ -564,8 +564,12 @@ report the same exponents with other prefactors). The case: sand of 1600 kg/m³,
 friction 0.5, a column 0.1 m wide in a slab one cell thick between frictionless slip faces
 (plane flow), points two per cell along each axis, run until at rest.
 
-The run-out of a rate-independent Drucker–Prager continuum depends on the grid, so the case is
-defined on the grids above, and this grid study (same material, `E` 1 MPa unless noted) is part
+**The collapse validation is grid dependent.** The run-out of this rate-independent
+Drucker–Prager continuum depends on the grid: it changes by about 20 % per halving of the cell,
+and it has not converged on the grids tried. No single friction angle fits every aspect ratio.
+The two collapse tests are therefore pinned to the grids stated above (32 cells across at
+`a = 0.5`, 8 at `a = 3`); on other grids or at other aspect ratios the run-out can leave the
+25 % band. The tolerance is not widened for this. This grid study (same material, `E` 1 MPa unless noted) is part
 of its validation record ([ASME V&V 20-2009 (R2021)](../standards.md#vv-20): the numerical
 uncertainty is of the order of the change between grids, about 20 % per halving of the cell):
 
@@ -584,18 +588,21 @@ uncertainty is of the order of the change between grids, about 20 % per halving 
 
 So one friction angle reproduces the scaling laws within the band at the two stated aspect
 ratios and grids, not at every aspect ratio and grid: near `a = 1` and for very squat or very
-tall columns the run-out leaves the band, and refining the grid lengthens run-outs. A
-rate-dependent rheology (μ(I)) and a grid-independent regularisation are the known remedies
-(planned). `unit.mpm` runs the two cases, the elastic column on 32 cells and the rest on every
+tall columns the run-out leaves the band, and refining the grid lengthens run-outs. The fix is
+a rate-dependent friction, the μ(I) rheology ([Jop et al. 2006](../standards.md#mu-i-rheology)),
+with a grid-independent regularisation, as in its material point form (Dunatunga and Kamrin
+2015): PLAN.md item 6.7b. `unit.mpm` runs the two cases, the elastic column on 32 cells and the rest on every
 pull request; `unit.mpm_full` runs the elastic column on 64 cells nightly.
 
 ### Limits
 
 - Dense, explicit: the step follows the elastic wave, so stiff materials (steel, rock) need
   very small steps; soft, granular and snow-like materials suit it best.
-- Sand is cohesionless and rate independent (no μ(I) rheology); like every rate-independent
-  Drucker–Prager continuum its run-out depends on the grid (shear bands are a few cells wide),
-  so the validation states the cells it was run on.
+- Sand is cohesionless and rate independent (no μ(I) rheology,
+  [Jop et al. 2006](../standards.md#mu-i-rheology); planned as 6.7b). Like every
+  rate-independent Drucker–Prager continuum its run-out depends on the grid (about 20 % per
+  halving of the cell; shear bands are a few cells wide) and no single friction angle fits
+  every aspect ratio, so the collapse tests are pinned to the grids they state.
 - One grid per module, the region's; faces are the only obstacles (scene objects and coupling
   to the structures and rigid modules are planned), and there is no fracture or damage model.
 - Material points are kept a cell inside the region, so the walls stand one cell in from its

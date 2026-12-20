@@ -254,7 +254,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   static sag of a fixed-free bar; plane sand column collapse at aspect ratios 0.5 and 3
   against the run-out and height scaling laws of [Lube et al.
   2005](docs/standards.md#column-collapse) on stated grids, with the grid and aspect-ratio
-  study in docs/physics/particles.md; exact mass; GPU against CPU; restarts bit for bit.
+  study in docs/physics/particles.md (the run-out depends on the grid, about 20 % per halving,
+  and no single friction angle fits every aspect ratio, so the tests are pinned to their grids;
+  the μ(I) rheology ([Jop et al. 2006](docs/standards.md#mu-i-rheology)) is planned as PLAN.md
+  6.7b); exact mass; GPU against CPU; restarts bit for bit.
   Example `examples/world/particles_sand_column.json`; requirements REQ-PART-030 to
   REQ-PART-039; tests `unit.mpm`, `unit.mpm_full` (nightly), `gpu.lagrangian`,
   `unit.mcp_lagrangian`, `unit.cli_sand_column`.

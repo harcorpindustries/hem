@@ -531,6 +531,19 @@ Rules:
 - **Terms:** column collapse, granular column collapse, sand column collapse
 - **Cite as:** Lube et al. 2005
 
+<a id="mu-i-rheology"></a>
+
+### μ(I) rheology of dense granular flow
+
+- **Standard:** no formal standard. P. Jop, Y. Forterre and O. Pouliquen, "A constitutive law for dense granular flows", Nature 441, 727–730 (2006); S. Dunatunga and K. Kamrin, "Continuum modelling and simulation of granular flows through their many phases", J. Fluid Mech. 779, 483–513 (2015), for its use in the material point method.
+- **Edition:** 2006 and 2015 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A friction coefficient of flowing grains that rises with the inertial number I = γ̇ d / √(p / ρ) from a static value μs to a limit μ2, μ(I) = μs + (μ2 − μs) / (I0 / I + 1); it makes the flow rate dependent, which gives column-collapse run-outs that depend on the grid far less than a constant friction does.
+- **Terms:** μ(I) rheology, mu(I) rheology, inertial number
+- **Cite as:** Jop et al. 2006
+
 <a id="stokes-drag"></a>
 
 ### Stokes drag and drag correlations
