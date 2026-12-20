@@ -95,8 +95,12 @@ typedef struct HemPrefs {
     /* Settings > Projects: what Save keeps (op.project.save: run, recording,
      * recording_error_e, recording_error_h) */
     int save_run, save_recording;
-    int autosave_minutes; /* Settings > Projects: every so many minutes (0: off) */
-    int reference_meshes; /* Settings > Projects: mesh files referred to by path, not embedded */
+    int autosave_minutes;    /* Settings > Projects: every so many minutes (0: off) */
+    int reference_meshes;    /* Settings > Projects: mesh files referred to by path, not embedded */
+    int save_history;        /* Settings > Projects: Save keeps the undo history (op.project.save
+                                history; off by default, so a shared project holds no past edits) */
+    long long history_bytes; /* Settings > Projects: the undo history's memory budget, bytes
+                                (HEM_HISTORY_BYTES_MIN..MAX) */
     double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
     int side_tab; /* the left panel's tab: 0 Project, 1 Tools (DESIGN.md "One tool, not a
                      bundle", rule B) */
@@ -106,6 +110,11 @@ typedef struct HemPrefs {
     int n_hidden;
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
 } HemPrefs;
+
+/* the undo history's memory budget (Settings > Projects), bytes */
+#define HEM_HISTORY_BYTES_MIN     (16LL << 20)
+#define HEM_HISTORY_BYTES_MAX     (4096LL << 20)
+#define HEM_HISTORY_BYTES_DEFAULT (256LL << 20)
 
 /** The defaults, without reading the saved file (`read_only` is kept). */
 void hem_prefs_defaults(HemPrefs *p);

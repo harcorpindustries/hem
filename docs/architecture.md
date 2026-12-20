@@ -140,8 +140,17 @@ yet.
   are off marked "Turn on X to use this") and the one keymap's clash check (`unit.tools_context`,
   `unit.keymap_clash`). CI (`unit.operator_parity`) checks the registry is complete and that MCP
   `op_call` gives the same result as a direct call for every operator.
-- There is one history per document. The app, MCP and scripts all record steps in it, and
-  `batch` records several operators as one step.
+- There is one history per document, one type for the app and hem-mcp (`HemDocHistory`,
+  `src/doc/history.c`). Each step records its label, the operator calls that made it
+  (`[{op, params}]`, or none for an edit the app picked up from its editors), its site and
+  time, the step it follows (so steps form a tree, ready for branches and merges later), and
+  the redo and undo merge patches. `batch` records several operators as one step. The memory
+  is counted in bytes: past a budget (256 MiB by default: the app's Settings > Projects,
+  hem-mcp `--max-history`) the oldest steps fold into a base snapshot. MCP edits of the app's
+  scene are steps of the app's history, so Edit > Undo and MCP `undo` take the same steps.
+  The `.hem` chunk `history.json` keeps the steps when Save is asked to (off by default).
+  Measured on three examples (`unit.history`, 100 one-value steps): the old history held the
+  whole scene per step, 986 to 1586 bytes; a step now holds 238 bytes, its record included.
 
 ## Identity
 

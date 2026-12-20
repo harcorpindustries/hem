@@ -153,6 +153,7 @@ static cJSON *module_report(HemWorld *w, void *st, const char *name) {
             cJSON_AddNumberToObject(mo, "subspace_iterations", md->iterations);
             cJSON_AddBoolToObject(mo, "converged", md->converged);
             cJSON_AddNumberToObject(mo, "cg_iterations", (double)md->cg_iterations);
+            cJSON_AddStringToObject(mo, "linear_solver", md->direct ? "banded_cholesky" : "pcg");
         }
         if (cfg) {
             cJSON_AddNumberToObject(mo, "mode_shown", cfg->mode_shown);
