@@ -171,6 +171,11 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
+# frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
+hem_test_exe(test_mcc unit/test_mcc.c)
+add_test(NAME unit.mcc COMMAND test_mcc)
+set_tests_properties(unit.mcc PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)

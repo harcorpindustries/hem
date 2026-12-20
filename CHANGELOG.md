@@ -88,6 +88,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Examples `examples/world/particles_hopper.json` and
   `examples/world/particles_cavity_tracers.json`; requirements REQ-PART-001 to REQ-PART-004;
   tests `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian`, `unit.cli_lagrangian`.
+- The Monte Carlo collision engine for charged particles (PLAN.md 6.2, first part; not yet
+  wired into the particle-in-cell ([Birdsall and Langdon](docs/standards.md#pic)) solver): the null-collision method
+  ([Vahedi and Surendra 1995](docs/standards.md#mcc)) with electron elastic, excitation and
+  ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
+  reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
+  `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 

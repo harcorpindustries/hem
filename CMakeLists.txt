@@ -170,6 +170,7 @@ set(HEM_CORE_SOURCES
   src/particles/particles_core.c
   src/particles/particles_gpu.c
   src/particles/particles_module.c
+  src/pic/mcc.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
