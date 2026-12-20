@@ -251,7 +251,7 @@ does not build it.
 
 | Argument | Meaning |
 | --- | --- |
-| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
+| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar: on macOS too, where the menus are in the system menu bar, with the same titles; one used through `app_ui_act` opens its menu in the window), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
 | `window` | A view window's `index` (from `window_list`); the main window when absent (or `"main"`) |
 | `filter` | `visible` (the default): what is on screen, as a tree. `all`: every node, as a tree (nodes outside their panel carry `offscreen`). `focused`: the focused control and the nodes above it, a list. `interactive`: every node that takes an action, a list. `changed_since`: the nodes changed after revision `since`, a list, with `removed` ids |
 | `since` | With `changed_since`: the `revision` of an earlier answer |
