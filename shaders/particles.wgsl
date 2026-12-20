@@ -58,6 +58,7 @@ const H_MUF: u32 = 129u;
 const H_CRHO: u32 = 130u;
 const H_FACC: u32 = 131u;
 const H_IMP: u32 = 132u;
+const H_JPUB: u32 = 133u; // the impulse published last [3 ncell]
 
 const TRACER: u32 = 0u;
 const DROPLET: u32 = 2u;
@@ -270,6 +271,149 @@ fn cell_key(x: vec3<f32>) -> u32 {
     return cell.x + n.x * (cell.y + n.y * cell.z);
 }
 
+// ---------------------------------------------------------------- droplets
+
+// the carrier velocity at x plus the cell fluid's offset du, and the carrier density (w)
+fn drop_carrier(x: vec3<f32>, du: vec3<f32>) -> vec4<f32> {
+    var u = vec3<f32>(0.0, 0.0, 0.0);
+    if ((P.u1 & 1u) != 0u) {
+        u = sample(hdr(H_CARRIER), x);
+    }
+    u = u + du;
+    var rf = C[H_RHOF];
+    if ((P.u1 & 8u) != 0u) {
+        rf = sample1(hdr(H_CRHO), x);
+    }
+    return vec4<f32>(u, rf);
+}
+
+// gravity less buoyancy (xyz) and the relaxation time (w) of a droplet (drop_prep)
+fn drop_prep(sp: u32, u: vec3<f32>, v: vec3<f32>, rf: f32, g: vec3<f32>) -> vec4<f32> {
+    let r = u - v;
+    let r2 = r.x * r.x + r.y * r.y + r.z * r.z;
+    let re = rf * sqrt(r2) * C[H_DIAM + sp] / C[H_MUF];
+    let b = 1.0 - rf / C[H_RHOP + sp];
+    return vec4<f32>(b * g, C[H_TAUS + sp] / drag_factor(hdr(H_DRAG + sp), re));
+}
+
+fn one_minus_exp(h: f32, e: f32) -> f32 {
+    if (h < 0.1) {
+        return h * (1.0 - h * 0.5 * (1.0 - h * (1.0 / 3.0) * (1.0 - h * 0.25 *
+               (1.0 - h * 0.2 * (1.0 - h * (1.0 / 6.0))))));
+    }
+    return 1.0 - e;
+}
+
+fn phi1(x: f32) -> f32 {
+    if (x < 0.1) {
+        return 1.0 - x * 0.5 * (1.0 - x * (1.0 / 3.0) * (1.0 - x * 0.25 * (1.0 - x * 0.2)));
+    }
+    return (1.0 - exp(-x)) / x;
+}
+
+struct Drop {
+    x: vec3<f32>,
+    v: vec3<f32>,
+    imp: vec3<f32>,
+};
+
+// one droplet with the cell fluid's drift d(t) = ad t + cd (1 - e^-lambda t) (pt_droplet_coupled)
+fn droplet_coupled(sp: u32, x0: vec3<f32>, v0: vec3<f32>, u: vec3<f32>, rf: f32, g: vec3<f32>,
+                   ad: vec3<f32>, cd: vec3<f32>, lambda: f32) -> Drop {
+    let pr = drop_prep(sp, u, v0, rf, g);
+    let gb = pr.xyz;
+    let tau = pr.w;
+    let dt = P.ga.w;
+    let h = dt / tau;
+    let e = exp(-h);
+    let om = one_minus_exp(h, e);
+    let tom = tau * om;
+    let h1 = lambda * dt;
+    let mn = min(h, h1);
+    let q = h * exp(-mn) * phi1(abs(h - h1));
+    let kv = u + cd + tau * gb;
+    let d0 = v0 - kv;
+    let vx = ad * (dt - tom) - cd * q;
+    let vn = kv + d0 * e + vx;
+    var o: Drop;
+    o.x = x0 + dt * kv + d0 * tom + 0.5 * dt * vx;
+    o.imp = C[H_MASS + sp] * ((vn - v0) - gb * dt);
+    o.v = vn;
+    return o;
+}
+
+// Two-way coupling, one thread per cell: the cell's droplets (binned by the last sort) and its
+// fluid relax together exactly; the fluid takes minus their drag impulses (pt_cpu_exchange).
+// P.n: cells; vol = gb.w.
+@compute @workgroup_size(256)
+fn pt_exchange(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+               @builtin(local_invocation_index) li: u32) {
+    let cell = flat_id(wg, nw, li);
+    let ncell = hdr(H_NCELL);
+    if (cell >= ncell) {
+        return;
+    }
+    let r = hdr(H_RANGES);
+    let i0 = U[r + cell];
+    let i1 = U[r + cell + 1u];
+    if (i0 == i1) {
+        return;
+    }
+    var rc = C[H_RHOF];
+    if ((P.u1 & 8u) != 0u) {
+        rc = C[hdr(H_CRHO) + cell];
+    }
+    let mf = rc * P.gb.w;
+    let fa = hdr(H_FACC);
+    let jp = hdr(H_JPUB);
+    let du = vec3<f32>((C[jp + cell] + C[fa + cell]) / mf,
+                       (C[jp + ncell + cell] + C[fa + ncell + cell]) / mf,
+                       (C[jp + 2u * ncell + cell] + C[fa + 2u * ncell + cell]) / mf);
+    var mp = 0.0;
+    var bsum = 0.0;
+    var p = vec3<f32>(0.0, 0.0, 0.0);
+    var gs = vec3<f32>(0.0, 0.0, 0.0);
+    for (var i = i0; i < i1; i++) {
+        let sp = species_of(i);
+        if (hdr(H_METHOD + sp) != DROPLET) {
+            continue;
+        }
+        let x = get_x(i);
+        let v = get_v(i);
+        let ui = drop_carrier(x, du);
+        let pr = drop_prep(sp, ui.xyz, v, ui.w, gravity_at(x));
+        let m = C[H_MASS + sp];
+        mp = mp + m;
+        bsum = bsum + m / pr.w;
+        p = p + m * (v - ui.xyz);
+        gs = gs + m * pr.xyz;
+    }
+    if (!(mp > 0.0)) {
+        return;
+    }
+    let lambda = bsum * (1.0 / mp + 1.0 / mf);
+    let kappa = mp / (mp + mf);
+    let gm = gs / mp;
+    let ad = kappa * gm;
+    let cd = kappa * (p / mp - gm / lambda);
+    var sum = vec3<f32>(0.0, 0.0, 0.0);
+    for (var i = i0; i < i1; i++) {
+        let sp = species_of(i);
+        if (hdr(H_METHOD + sp) != DROPLET) {
+            continue;
+        }
+        let x = get_x(i);
+        let v = get_v(i);
+        let ui = drop_carrier(x, du);
+        let o = droplet_coupled(sp, x, v, ui.xyz, ui.w, gravity_at(x), ad, cd, lambda);
+        set_xv(i, o.x, o.v);
+        sum = sum + o.imp;
+    }
+    C[fa + cell] = C[fa + cell] - sum.x;
+    C[fa + ncell + cell] = C[fa + ncell + cell] - sum.y;
+    C[fa + 2u * ncell + cell] = C[fa + 2u * ncell + cell] - sum.z;
+}
+
 // One axis's faces: (x, v, 1 when removed)
 fn wall(x_in: f32, v_in: f32, L: f32, lo: u32, hi: u32) -> vec3<f32> {
     var x = x_in;
@@ -329,37 +473,16 @@ fn pt_push(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     let sp = species_of(i);
     var imp = vec3<f32>(0.0, 0.0, 0.0);
     let method = hdr(H_METHOD + sp);
-    if (method == DROPLET) {
+    if (method == DROPLET && (P.u1 & 16u) != 0u && i < U[hdr(H_RANGES) + ncell]) {
+        // moved by pt_exchange: only the faces
+    } else if (method == DROPLET) {
         // the exact exponential relaxation over the step (pt_droplet_step)
-        var u = vec3<f32>(0.0, 0.0, 0.0);
-        if ((P.u1 & 1u) != 0u) {
-            u = sample(hdr(H_CARRIER), x);
-        }
-        var rf = C[H_RHOF];
-        if ((P.u1 & 8u) != 0u) {
-            rf = sample1(hdr(H_CRHO), x);
-        }
-        let g = gravity_at(x);
-        let r = u - v;
-        let r2 = r.x * r.x + r.y * r.y + r.z * r.z;
-        let re = rf * sqrt(r2) * C[H_DIAM + sp] / C[H_MUF];
-        let tau = C[H_TAUS + sp] / drag_factor(hdr(H_DRAG + sp), re);
-        let b = 1.0 - rf / C[H_RHOP + sp];
-        let h = dt / tau;
-        let e = exp(-h);
-        var om = 1.0 - e;
-        if (h < 0.1) {
-            om = h * (1.0 - h * 0.5 * (1.0 - h * (1.0 / 3.0) * (1.0 - h * 0.25 *
-                 (1.0 - h * 0.2 * (1.0 - h * (1.0 / 6.0))))));
-        }
-        let tom = tau * om;
-        let gb = b * g;
-        let wv = u + tau * gb;
-        let d0 = v - wv;
-        let vn = wv + d0 * e;
-        x = x + dt * wv + d0 * tom;
-        imp = C[H_MASS + sp] * ((vn - v) - gb * dt);
-        v = vn;
+        let du = vec3<f32>(0.0, 0.0, 0.0);
+        let ui = drop_carrier(x, du);
+        let r = droplet_coupled(sp, x, v, ui.xyz, ui.w, gravity_at(x), du, du, 0.0);
+        x = r.x;
+        v = r.v;
+        imp = r.imp;
     } else if (method == TRACER) {
         if ((P.u1 & 1u) != 0u) {
             let u1 = sample(hdr(H_CARRIER), x);
