@@ -109,6 +109,14 @@ What is missing for CAD:
   and gain no id until a design item first refers to one. Then the operator adds an `id` key to
   that item. Scenes without design data are therefore written exactly as before.
 
+Built (C0.3): `hem_doc_mint_id` and the `ids` section (`seed`, `next`), path segments by id
+(an id made only of digits is still an id), and `HemScene.design`, which keeps the design
+sections through the C structs (`src/scene/scene_design.c`). `unit.doc_ids` mints 100 000 ids
+from each of two seeds with no repeat between or within them, checks that undoing a mint
+restores the counter, that paths find items by id, name and index, that `ids` round-trips and is
+refused when malformed, and that all 15 example scenes are written with no new key and the same
+text twice.
+
 ### Persistent naming of generated topology
 
 Sketch entities are stored, so their ids are simply kept. Geometry that is *generated* (the

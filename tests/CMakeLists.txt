@@ -211,6 +211,9 @@ add_test(NAME unit.frames COMMAND test_frames)
 hem_test_exe(test_world_options unit/test_world_options.c)
 target_link_libraries(test_world_options PRIVATE hem_cjson)
 add_test(NAME unit.world_options COMMAND test_world_options)
+hem_test_exe(test_doc_ids unit/test_doc_ids.c)
+target_link_libraries(test_doc_ids PRIVATE hem_cjson)
+add_test(NAME unit.doc_ids COMMAND test_doc_ids ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_doc unit/test_doc.c)
 target_link_libraries(test_doc PRIVATE hem_cjson)
 add_test(NAME unit.doc COMMAND test_doc)
@@ -513,7 +516,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree
-                     unit.a11y_json
+                     unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")
