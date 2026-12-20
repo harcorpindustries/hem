@@ -269,7 +269,9 @@ cross-sections ([Phelps, unpublished](standards.md#phelps-argon)) and Monte Carl
 Results (`--gpu --full`, Apple M3 Pro, December 2026): W within +0.7 % to +6.8 % of the
 measured values from 10 to 50 Td (standard errors 0.2 % to 1.2 %), mean energy 5.33 eV at
 10 Td and 5.81 eV at 30 Td (two-term 5.37 and 5.88); FSV ADM 0.013, FDM 0.007, GDM 0.015, all
-Excellent. The table is in [physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
+Excellent. The nightly CPU run (1000 electrons): 27603 ± 483 m/s at 30 Td (+1.9 %), 42133 ± 678 m/s
+at 50 Td (+2.3 %), mean energy 5.80 eV at 30 Td; 38 minutes on that machine. The table is in
+[physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
 
 Below 10 Td the swarm needs millions of field-solver steps to relax (its energy relaxation
 time is long and the null-collision test must stay near 0.1 per step at the highest collision

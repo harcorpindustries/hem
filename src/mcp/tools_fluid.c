@@ -123,6 +123,11 @@ static cJSON *module_report(void *st, const char *name) {
         cJSON_AddNumberToObject(cp, "total_energy_j", rep.energy_total);
         cJSON_AddItemToObject(cp, "momentum_kg_m_s", cJSON_CreateDoubleArray(rep.momentum, 3));
     }
+    cJSON_AddItemToObject(o, "momentum_kg_m_s", cJSON_CreateDoubleArray(rep.momentum, 3));
+    if (rep.external) {
+        /* a coupled force density (the drag of particles): its integral now */
+        cJSON_AddItemToObject(o, "coupled_force_n", cJSON_CreateDoubleArray(rep.external_force, 3));
+    }
     cJSON_AddStringToObject(o, "solver",
                             !cfg                                    ? "lbm"
                             : cfg->solver == FL_SOLVER_PROJECTION   ? "projection"
@@ -456,7 +461,8 @@ const McpTool mcp_tools_fluid[] = {
      "(density, viscosity), the flow (Reynolds number, fastest speed and Mach number, pressure "
      "range), heat (temperature range, heat into bodies), the mass and energy budgets, forces "
      "(now and mean, Cd, Cl, Strouhal number, reference area, length and velocity), flow rates "
-     "through planes, probes and scalars.",
+     "through planes, probes and scalars, the momentum of the fluid (kg m/s) and, when a "
+     "coupling feeds its force_density (the drag of particles), that force (N).",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_fluid_report},
     {"fluid_series", "Fluid series",

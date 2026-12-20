@@ -1199,6 +1199,12 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                  "dropped %ld; mass %.6g kg; kinetic %.6g J, potential %.6g J; %d frames",
                  name, rep.on_gpu ? "gpu" : "cpu", rep.time, rep.steps, rep.held, rep.injected,
                  rep.removed, rep.dropped, rep.mass, rep.kinetic, rep.potential, rep.frames);
+        if (rep.two_way) {
+            HEM_INFO("particles '%s': drag on the carrier %.6g %.6g %.6g N (last window), "
+                     "impulse so far %.6g %.6g %.6g N s",
+                     name, rep.carrier_force[0], rep.carrier_force[1], rep.carrier_force[2],
+                     rep.carrier_impulse[0], rep.carrier_impulse[1], rep.carrier_impulse[2]);
+        }
         if (!csv) {
             continue;
         }

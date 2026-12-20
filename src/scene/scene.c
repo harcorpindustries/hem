@@ -74,6 +74,7 @@ void hem_scene_free(HemScene *s) {
         free(s->particles);
     }
     hem_scene_world_free(s->world);
+    free(s->design);
     memset(s, 0, sizeof *s);
 }
 

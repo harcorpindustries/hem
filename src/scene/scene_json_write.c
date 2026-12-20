@@ -10,6 +10,7 @@
 
 #include "hem/scene.h"
 
+#include "scene/scene_design.h"
 #include "scene/scene_world.h"
 
 #include "io/text_safe.h"
@@ -474,6 +475,7 @@ static cJSON *build(const HemScene *s, const char *base) {
     }
     particles(root, s->particles, base);
     hem_scene_world_write(root, s);
+    hem_scene_design_write(root, s);
     return root;
 }
 

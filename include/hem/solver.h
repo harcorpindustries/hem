@@ -219,6 +219,12 @@ HEM_API double hem_solver_far_field_freq(const HemSolver *sv, int freq_index);
 /** Bistatic radar cross-section (m^2) towards (theta, phi) in radians, for the plane-wave
  *  excitation: out[0] total, out[1] theta-polarised, out[2] phi-polarised. */
 HEM_API int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]);
+/** The same for `count` directions at once (theta[i], phi[i] in radians), into out[3 i],
+ *  out[3 i + 1], out[3 i + 2]: the fields are weighted once and each face's sums run as
+ *  complex matrix products, much faster than `count` calls of hem_solver_rcs, and equal to
+ *  them to about 1e-13 relative. Needs 3 * count doubles. 0 directions is a no-op. */
+HEM_API int hem_solver_rcs_many(HemSolver *sv, int freq_index, size_t count, const double *theta,
+                                const double *phi, double *out);
 
 /* ------------------------------------------------------------------ ports */
 
