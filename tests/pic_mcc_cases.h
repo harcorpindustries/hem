@@ -250,7 +250,8 @@ static int mcc_u32_cmp(const void *a, const void *b) {
     return x < y ? -1 : x > y;
 }
 
-static inline long mcc_ids_case(HemBackend backend, int steps, uint32_t **out, long *made) {
+static inline long mcc_ids_case(HemBackend backend, int steps, double pressure, double t_ev,
+                                double density, uint32_t **out, long *made) {
     *out = NULL;
     *made = 0;
     char txt[2048];
@@ -263,12 +264,12 @@ static inline long mcc_ids_case(HemBackend backend, int steps, uint32_t **out, l
              "{\"name\":\"Ar+\",\"preset\":\"ion\",\"mass_amu\":39.948,\"charge_state\":1,"
              "\"weight\":0.016}],"
              "\"particle_sources\":[{\"type\":\"plasma\",\"species\":\"e\",\"box\":{\"min\":0,"
-             "\"max\":0.004},\"density\":1e9,\"temperature_ev\":40}],"
-             "\"particles\":{\"max\":200000,\"seed\":8,\"collisions\":{\"enabled\":true,"
-             "\"gas\":\"Ar\",\"pressure\":266.6,\"temperature\":300,\"mass_amu\":39.948,"
+             "\"max\":0.004},\"density\":%.17g,\"temperature_ev\":%.17g}],"
+             "\"particles\":{\"max\":400000,\"seed\":8,\"collisions\":{\"enabled\":true,"
+             "\"gas\":\"Ar\",\"pressure\":%.17g,\"temperature\":300,\"mass_amu\":39.948,"
              "\"seed\":4,\"sets\":[{\"species\":\"e\",\"kind\":\"electron\","
              "\"cross_sections\":\"argon\",\"ion_species\":\"Ar+\"}]}}}",
-             steps);
+             steps, density, t_ev, pressure);
     HemScene s;
     char err[512] = "";
     if (hem_scene_parse_json(txt, &s, err, sizeof err) != 0) {

@@ -118,7 +118,19 @@ static int make_inj(HemFdtdGpu *g, uint64_t vec4s) {
 /* ------------------------------------------------------------------ collisions with a gas */
 
 /* shaders/pic_mcc.wgsl: kernels, the state words read back and the heat scale */
-enum { MK_SNAPSHOT = 0, MK_COLLIDE, MK_SPAWN, MK_IDS, MK_COUNT };
+enum {
+    MK_SNAPSHOT = 0,
+    MK_COLLIDE,
+    MK_SPAWN,
+    MK_IDS,
+    MK_SORT_ARGS, /* the pairs' radix sort by parent id (shaders/pic_mcc.wgsl) */
+    MK_SORT_INIT,
+    MK_SORT_COUNT,
+    MK_SORT_SCAN,
+    MK_SORT_SCATTER,
+    MK_COUNT
+};
+#define SORT_PASSES           8 /* 4-bit digits of the 32-bit parent ids */
 #define MS_COUNT_OFF          4u
 #define MS_HEAT_OFF           260u
 #define MS_WORDS              (MS_HEAT_OFF + 4u * HEM_MAX_SPECIES)
@@ -133,8 +145,11 @@ typedef struct GpuMccParams {
 
 typedef struct HemPicMccGpu {
     WGPUBuffer params, tab, pend, state;
+    WGPUBuffer sort, blk, sargs;   /* the pairs' sort: indices, (digit, block) counts, size */
+    WGPUBuffer spass[SORT_PASSES]; /* each pass's shift and half */
     WGPUComputePipeline pipe[MK_COUNT];
     WGPUBindGroup bind[MK_COUNT];
+    WGPUBindGroup bcount[SORT_PASSES], bscatter[SORT_PASSES];
     int ionises;
     double threshold[HEM_MAX_SPECIES][MCC_MAX_PROCESSES]; /* eV of the inelastic processes */
     HemPicCollisions coll;                                /* totals of the batches read */
@@ -153,7 +168,18 @@ static void mcc_gpu_destroy(HemPicGpu *pg) {
             wgpuComputePipelineRelease(m->pipe[k]);
         }
     }
-    WGPUBuffer bufs[] = {m->params, m->tab, m->pend, m->state};
+    for (int p = 0; p < SORT_PASSES; ++p) {
+        if (m->bcount[p]) {
+            wgpuBindGroupRelease(m->bcount[p]);
+        }
+        if (m->bscatter[p]) {
+            wgpuBindGroupRelease(m->bscatter[p]);
+        }
+        if (m->spass[p]) {
+            wgpuBufferRelease(m->spass[p]);
+        }
+    }
+    WGPUBuffer bufs[] = {m->params, m->tab, m->pend, m->state, m->sort, m->blk, m->sargs};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
         if (bufs[i]) {
             wgpuBufferRelease(bufs[i]);
@@ -242,17 +268,33 @@ static int mcc_gpu_init(HemFdtdGpu *g) {
     m->tab = hem_fdtd_gpu_buffer(gpu, "mcc-tables", vec4s * 16u, st, tab);
     free(tab);
     m->pend = hem_fdtd_gpu_buffer(gpu, "mcc-pairs", pairs * 48u, st, NULL);
+    const uint64_t blocks = (pairs + 255u) / 256u;
+    if (hem_fdtd_gpu_check_size(g, "the pairs' sort", pairs * 8u) != 0) {
+        return -1;
+    }
+    m->sort = hem_fdtd_gpu_buffer(gpu, "mcc-sort", pairs * 8u, st, NULL);
+    m->blk = hem_fdtd_gpu_buffer(gpu, "mcc-sort-blocks", blocks * 64u, st, NULL);
+    m->sargs = hem_fdtd_gpu_buffer(gpu, "mcc-sort-args", 16u, st | WGPUBufferUsage_Indirect, NULL);
+    for (int pass = 0; pass < SORT_PASSES; ++pass) {
+        const uint32_t sp[4] = {4u * (uint32_t)pass, (uint32_t)pass & 1u, 0u, 0u};
+        m->spass[pass] =
+            hem_fdtd_gpu_buffer(gpu, "mcc-sort-pass", sizeof sp, WGPUBufferUsage_Uniform, sp);
+        if (!m->spass[pass]) {
+            return hem_fdtd_gpu_fail(g, "GPU buffer allocation failed (collisions)");
+        }
+    }
     m->state =
         hem_fdtd_gpu_buffer(gpu, "mcc-state", MS_WORDS * 4u, st | WGPUBufferUsage_CopySrc, NULL);
-    if (!m->params || !m->tab || !m->pend || !m->state) {
+    if (!m->params || !m->tab || !m->pend || !m->state || !m->sort || !m->blk || !m->sargs) {
         return hem_fdtd_gpu_fail(g, "GPU buffer allocation failed (collisions)");
     }
     WGPUShaderModule mod = hem_gpu_shader_module(gpu, "pic_mcc", hem_embed_pic_mcc_wgsl);
     if (!mod) {
         return hem_fdtd_gpu_fail(g, "the collision shader did not compile");
     }
-    static const char *const entry[MK_COUNT] = {"mcc_snapshot", "mcc_collide", "mcc_spawn",
-                                                "mcc_ids"};
+    static const char *const entry[MK_COUNT] = {
+        "mcc_snapshot",  "mcc_collide",    "mcc_spawn",     "mcc_ids",         "mcc_sort_args",
+        "mcc_sort_init", "mcc_sort_count", "mcc_sort_scan", "mcc_sort_scatter"};
     const HemGpuBindSpec b[] = {{0, m->params}, {1, pg->px},  {2, pg->pu},   {3, pg->state},
                                 {4, m->tab},    {5, m->pend}, {6, m->state}, {7, g->counter}};
     for (int k = 0; k < MK_COUNT; ++k) {
@@ -269,14 +311,31 @@ static int mcc_gpu_init(HemFdtdGpu *g) {
     wgpuShaderModuleRelease(mod);
     /* each kernel's layout holds only the bindings it uses */
     const HemGpuBindSpec bn[] = {{0, m->params}, {3, pg->state}, {6, m->state}};
-    const HemGpuBindSpec bp[] = {{0, m->params}, {1, pg->px},  {2, pg->pu},
-                                 {3, pg->state}, {5, m->pend}, {6, m->state}};
+    const HemGpuBindSpec bp[] = {{0, m->params}, {1, pg->px},   {2, pg->pu}, {3, pg->state},
+                                 {5, m->pend},   {6, m->state}, {8, m->sort}};
+    const HemGpuBindSpec ba[] = {{0, m->params}, {6, m->state}, {10, m->sargs}};
+    const HemGpuBindSpec bi[] = {{0, m->params}, {6, m->state}, {8, m->sort}};
+    const HemGpuBindSpec bs[] = {{0, m->params}, {6, m->state}, {9, m->blk}};
     m->bind[MK_SNAPSHOT] = hem_fdtd_gpu_bind(g, m->pipe[MK_SNAPSHOT], 0, bn, 3);
     m->bind[MK_COLLIDE] = hem_fdtd_gpu_bind(g, m->pipe[MK_COLLIDE], 0, b, 8);
-    m->bind[MK_SPAWN] = hem_fdtd_gpu_bind(g, m->pipe[MK_SPAWN], 0, bp, 6);
+    m->bind[MK_SPAWN] = hem_fdtd_gpu_bind(g, m->pipe[MK_SPAWN], 0, bp, 7);
+    m->bind[MK_SORT_ARGS] = hem_fdtd_gpu_bind(g, m->pipe[MK_SORT_ARGS], 0, ba, 3);
+    m->bind[MK_SORT_INIT] = hem_fdtd_gpu_bind(g, m->pipe[MK_SORT_INIT], 0, bi, 3);
+    m->bind[MK_SORT_SCAN] = hem_fdtd_gpu_bind(g, m->pipe[MK_SORT_SCAN], 0, bs, 3);
+    for (int pass = 0; pass < SORT_PASSES; ++pass) {
+        const HemGpuBindSpec bc[] = {{0, m->params}, {5, m->pend}, {6, m->state},
+                                     {8, m->sort},   {9, m->blk},  {11, m->spass[pass]}};
+        m->bcount[pass] = hem_fdtd_gpu_bind(g, m->pipe[MK_SORT_COUNT], 0, bc, 6);
+        m->bscatter[pass] = hem_fdtd_gpu_bind(g, m->pipe[MK_SORT_SCATTER], 0, bc, 6);
+        if (!m->bcount[pass] || !m->bscatter[pass]) {
+            return hem_fdtd_gpu_fail(g, "collision sort bind group %d failed", pass);
+        }
+    }
+
     m->bind[MK_IDS] = hem_fdtd_gpu_bind(g, m->pipe[MK_IDS], 0, bn, 3);
     for (int k = 0; k < MK_COUNT; ++k) {
-        if (!m->bind[k]) {
+        /* the sort's count and scatter bind per pass (bcount, bscatter) */
+        if (!m->bind[k] && k != MK_SORT_COUNT && k != MK_SORT_SCATTER) {
             return hem_fdtd_gpu_fail(g, "collision bind group %d failed", k);
         }
     }
@@ -293,7 +352,25 @@ static void mcc_gpu_encode(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
     wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_COLLIDE], 0, NULL);
     wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);
     if (m->ionises) {
-        /* at most one pair per particle: the same dispatch size covers the list */
+        /* the pairs sorted by parent id: eight stable passes of four bits */
+        wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SORT_ARGS]);
+        wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_SORT_ARGS], 0, NULL);
+        wgpuComputePassEncoderDispatchWorkgroups(pass, 1, 1, 1);
+        wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SORT_INIT]);
+        wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_SORT_INIT], 0, NULL);
+        wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, m->sargs, 0);
+        for (int p = 0; p < SORT_PASSES; ++p) {
+            wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SORT_COUNT]);
+            wgpuComputePassEncoderSetBindGroup(pass, 0, m->bcount[p], 0, NULL);
+            wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, m->sargs, 0);
+            wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SORT_SCAN]);
+            wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_SORT_SCAN], 0, NULL);
+            wgpuComputePassEncoderDispatchWorkgroups(pass, 1, 1, 1);
+            wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SORT_SCATTER]);
+            wgpuComputePassEncoderSetBindGroup(pass, 0, m->bscatter[p], 0, NULL);
+            wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, m->sargs, 0);
+        }
+        /* at most one pair per particle: the push's dispatch size covers the list */
         wgpuComputePassEncoderSetPipeline(pass, m->pipe[MK_SPAWN]);
         wgpuComputePassEncoderSetBindGroup(pass, 0, m->bind[MK_SPAWN], 0, NULL);
         wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);

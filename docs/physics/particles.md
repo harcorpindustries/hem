@@ -173,12 +173,13 @@ scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic
   the same on every run and on both devices (a plasma in loading order; particles added through
   the API when added; then each step the pairs ionisation makes, in the order of their
   parents' ids, electron then ion; the beams' particles; cathode emission cell by cell). On the
-  GPU the pairs' and the cathodes' ids come from a rank and a prefix sum over that order, so a
+  GPU the pairs' ids come from a stable radix sort of the pairs by parent id (eight passes of
+  four bits, cost proportional to the number of pairs) and the cathodes' from a prefix sum over
+  the cells, so a
   run repeats bit for bit whatever order the GPU's threads store and free particles in; the
   CPU's result does not depend on the thread count (the energy totals are summed per thread and
   may differ in the last bits); and the same particle has the same id and draws the same random
-  stream on both devices. Ranking the pairs costs a comparison per pair and listed pair each
-  step on the GPU. A particle that is not stored still takes its id. The counter allows
+  stream on both devices. A particle that is not stored still takes its id. The counter allows
   4,261,412,864 particles per run: a run that would make more stops with an error (no id is
   ever reused). On the GPU the id is the fourth word of the particle's momentum, kept as a
   normal float's bits; checkpoints saved before ids existed load with ids by slot (or by index
