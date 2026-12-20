@@ -251,7 +251,7 @@ does not build it.
 
 | Argument | Meaning |
 | --- | --- |
-| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
+| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar: on macOS too, where the menus are in the system menu bar, with the same titles; one used through `app_ui_act` opens its menu in the window), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
 | `window` | A view window's `index` (from `window_list`); the main window when absent (or `"main"`) |
 | `filter` | `visible` (the default): what is on screen, as a tree. `all`: every node, as a tree (nodes outside their panel carry `offscreen`). `focused`: the focused control and the nodes above it, a list. `interactive`: every node that takes an action, a list. `changed_since`: the nodes changed after revision `since`, a list, with `removed` ids |
 | `since` | With `changed_since`: the `revision` of an earlier answer |
@@ -430,6 +430,12 @@ as it was.
   and `options` with types, defaults, references and flags (`animatable`, `readonly`,
   `advanced`). It is the same description the app's editors and the scene loader use; `set`
   picks one by id. `world_schema` reads the same registry.
+- `op_list` lists every operator with its parameters' JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)), its project capability
+  (`core`, `modelling`, `physics.heat`, ...), category, undo label, default shortcut and
+  whether it is internal (generic edits agents use but the app's Tools tab does not list), and
+  the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
+  operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
+  operators. `op_call` records its undo step under the operator's label.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

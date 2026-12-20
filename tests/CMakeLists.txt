@@ -171,6 +171,11 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
+# frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
+hem_test_exe(test_mcc unit/test_mcc.c)
+add_test(NAME unit.mcc COMMAND test_mcc)
+set_tests_properties(unit.mcc PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -212,6 +217,8 @@ add_test(NAME unit.doc COMMAND test_doc)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
+add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -306,6 +313,10 @@ add_test(NAME bench.numerics COMMAND bench_numerics)
 add_test(NAME bench.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUBGROUPS=0
          $<TARGET_FILE:bench_numerics>)
 set_tests_properties(bench.numerics bench.numerics_workgroup PROPERTIES LABELS "bench" TIMEOUT 1800)
+# timings of the CAD kernel's exact predicates
+hem_test_exe(bench_cad bench/bench_cad.c)
+add_test(NAME bench.cad COMMAND bench_cad)
+set_tests_properties(bench.cad PROPERTIES LABELS "bench" TIMEOUT 600)
 # timings of the GPU solver (label "bench"; .github/workflows/bench.yml compares two refs)
 hem_test_exe(bench_gpu bench/bench_gpu.c)
 add_test(NAME bench.gpu COMMAND bench_gpu)
@@ -381,7 +392,10 @@ set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
-set_tests_properties(unit.mcp_doc PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_operator_parity unit/test_operator_parity.c)
+target_link_libraries(test_operator_parity PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.operator_parity COMMAND test_operator_parity ${CMAKE_BINARY_DIR}/op-parity-out)
+set_tests_properties(unit.mcp_doc unit.operator_parity PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_option_parity unit/test_option_parity.c ${CMAKE_SOURCE_DIR}/src/app/inspect.c)
 target_link_libraries(test_option_parity PRIVATE hem_mcp)
 add_test(NAME unit.option_parity COMMAND test_option_parity ${CMAKE_BINARY_DIR}/option-parity-out)
@@ -486,7 +500,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit
                      unit.a11y unit.a11y_tree
