@@ -42,6 +42,10 @@ The test approach is in [testing.md](testing.md).
 | REQ-PIC-001 | Particle-in-cell ([Birdsall and Langdon](standards.md#pic)) shall push charged particles in the fields and deposit their current back into the fields. | Shipped | T | `unit.pic`, `gpu.pic` |
 | REQ-PIC-002 | The CPU (threaded) and GPU particle backends shall give the same totals for the same scene. | Phase 6 | T | `unit.pic_backends`, `unit.pic_threads` |
 | REQ-PIC-003 | Photon detectors shall convert the field energy flux through them into photon counts. | Shipped | T | `unit.photons`, `gui.smoke_photons` |
+| REQ-PART-001 | The particle module shall move a ballistic particle under constant gravity on the exact parabola and a tracer in solid-body rotation with second-order accuracy in the step, within the tolerances stated in its tests, on the CPU and on the GPU. | Phase 6 (6.1) | T | `unit.lagrangian`, `gpu.lagrangian` |
+| REQ-PART-002 | The CPU and GPU particle backends shall sort the same keys into the same order bit for bit, make the same random numbers bit for bit, and give the same counts of particles injected, held, removed and dropped for the same scene. | Phase 6 (6.1) | T | `gpu.lagrangian` |
+| REQ-PART-003 | A particle run restarted from a checkpoint shall continue bit for bit as the run that never stopped, its recorded frames included, and a damaged checkpoint shall be refused without changing the run. | Phase 6 (6.1), Phase 1.8 | T | `unit.lagrangian`, `gpu.lagrangian` |
+| REQ-PART-004 | Every particle a module makes shall be accounted for: injected equals held plus removed plus dropped, and the deposited fields sum to the particles held. | Phase 6 (6.1) | T | `unit.lagrangian`, `unit.mcp_lagrangian` |
 
 ## Heat, acoustics, structures and thermodynamics
 

@@ -84,8 +84,8 @@ components.
 | `heat_source_density` | W/m³ | 1 | ISO 80000-5:2019 | `em.loss_density`, `particles.wall_heat`, `fluid.wall_heat`, `source.q` | `heat.source`, `relaxation.source` |
 | `energy_density` | J/m³ | 1 | [ISO 80000-4:2019](standards.md#mechanics-quantities) | `relaxation.u` | |
 | `displacement` | m | 3 | [ISO 80000-3:2019](standards.md#space-time-quantities) | `struct.u` | |
-| `velocity` | m/s | 3 | ISO 80000-3:2019 | `fluid.u`, `struct.v`, `rigid.velocity` | |
-| `acceleration` | m/s² | 3 | ISO 80000-3:2019 | the environment's `gravity` | `fluid.gravity`, `struct.gravity`, `rigid.gravity` |
+| `velocity` | m/s | 3 | ISO 80000-3:2019 | `fluid.u`, `struct.v`, `rigid.velocity`, `lagrangian.velocity` | `lagrangian.carrier_velocity` |
+| `acceleration` | m/s² | 3 | ISO 80000-3:2019 | the environment's `gravity` | `fluid.gravity`, `struct.gravity`, `rigid.gravity`, `lagrangian.gravity` |
 | `vorticity` | 1/s | 3 | ISO 80000-3:2019 | `fluid.vorticity` | |
 | `stress` | Pa | 6 (xx, yy, zz, yz, xz, xy) | ISO 80000-4:2019 | `struct.stress` | |
 | `equivalent_stress` | Pa | 1 | ISO 80000-4:2019 | `struct.von_mises` | |
@@ -110,6 +110,9 @@ components.
 | `amount_concentration` | mol/m³ | 1 | [ISO 80000-9:2019](standards.md#physical-chemistry-quantities) | a fluid scalar in mol/m³ | |
 | `mass_fraction` | 1 | 1 | ISO 80000-9:2019 | a fluid scalar in 1 | |
 | `passive_scalar` | any | 1 | HEM's own | any other fluid scalar | |
+| `number_density` | 1/m³ | 1 | ISO 80000-9:2019 | `lagrangian.number_density` | |
+| `mass_concentration` | kg/m³ | 1 | ISO 80000-9:2019 | `lagrangian.mass_density` (the particles' mass per volume) | |
+| `volume_fraction` | 1 | 1 | ISO 80000-9:2019 | `lagrangian.volume_fraction` | |
 
 Notes:
 
@@ -299,6 +302,7 @@ electromagnetic domain), physics entries and couplings. Available now:
 | `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), impedance and CPML ([Roden and Gedney 2000](standards.md#cpml)) boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |
 | `fluid` | publishes `u` (m/s), `p` (Pa, gauge), `rho` (kg/m³), `vorticity` (1/s), `lighthill` (Pa/m²); with heat `T` (K) and `wall_heat` (W/m³), and each scalar; needs `gravity` (environment) for buoyancy and `wall_temperature` (K) when a coupling feeds it | fluid flow by the lattice Boltzmann method (D3Q19 / D3Q27; BGK, TRT or regularised collisions; Smagorinsky and WALE turbulence): the scene's fluids and solid bodies on its grid, walls at their exact place, moving and spinning walls, inlets, outlets, symmetry, periodic faces and a log-law wall function; forces on bodies with drag, lift and Strouhal number, probes, flow rates, mass and energy budgets; heat (natural and forced convection, Boussinesq buoyancy with the environment's gravity, conjugate heat transfer with `heat`) and passive scalars with sources; the ambient gas from the environment (docs/physics/fluids.md) |
 | `struct` | publishes `u` (displacement, m), `v` (m/s), `stress` (Pa, 6 components), `von_mises` (Pa) | structural mechanics: elastic waves on the staggered velocity-stress grid ([Virieux 1986](standards.md#velocity-stress)), the scene's solids on its grid (void elsewhere: free surfaces), constant-Q attenuation from the materials' loss factors, free, fixed, symmetry and CPML faces, point forces, explosions, moment tensors, transducers and plane waves, receivers, an exact energy budget (docs/physics/structures.md) |
+| `lagrangian` | publishes `number_density` (1/m³), `mass_density` (kg/m³), `volume_fraction` (1) and `velocity` (m/s, the mass-weighted mean); needs `gravity` (environment) for ballistic species and `carrier_velocity` (m/s, 3 components) when a coupling feeds it (a flow's `u`) | particles ([particles](physics/particles.md)): species of tracers that follow the carrier velocity and ballistic point masses under gravity, from sources that fill a box or feed it at a rate, in one store sorted by cell every step (the same order on the CPU and the GPU), with absorbing, reflecting and periodic faces; frames recorded for replay; checkpoints bit for bit |
 | `rigid` | publishes `body_id` (1: which body covers each cell, 0: none) and `velocity` (m/s, the bodies' rigid velocity on their cells); needs `gravity` (environment) and `force_density` (N/m³, 3 components) when a coupling feeds it | rigid-body dynamics: scene objects as bodies with mass, centre of mass and inertia from their shape and density (analytic, or summed over the region's cells), fixed and kinematic bodies, a [velocity Verlet](standards.md#rattle) step with the rotation by the [DLM splitting](standards.md#rigid-splitting), ball and hinge joints held after every step, contacts against a ground plane and between spheres, boxes and cylinders with a [coefficient of restitution](standards.md#rigid-contact) and Coulomb friction, the coupled force density summed into each body's force and torque, per-body series and an energy budget (docs/physics/rigid.md) |
 
 Electromagnetics in a world is the time-harmonic form: it answers "how much power does this
