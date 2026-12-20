@@ -188,11 +188,12 @@ enum {
     M_STRUCT_DEFORMED,
     M_STRUCT_MAG_AUTO,
     M_STRUCT_RANGE_AUTO,
-    M_ORTHO,     /* the 3D view: orthographic */
-    M_FRAME_SEL, /* ... frame the selection */
-    M_GRID3D,    /* ... the ground grid */
+    M_ORTHO,       /* the 3D view: orthographic */
+    M_FRAME_SEL,   /* ... frame the selection */
+    M_GRID3D,      /* ... the ground grid */
+    M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
-    M_RECENT0 = 100,
+    M_RECENT0 = 180,
     M_EXAMPLE0 = 200,
     M_ADD0 = 300,
     M_SPF0 = 400,
@@ -216,6 +217,9 @@ enum {
     M_TL_MARKER0 = 2000,   /* the timeline shows marker k (Go to marker) */
     M_LOOK0 = 2100         /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
 };
+/* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
+ * and the 3D view's items did nothing from the menus */
+_Static_assert(M_ACTIONS_END <= M_RECENT0, "menu actions overlap the Open recent range");
 
 enum {
     SUB_RECENT = 1,
