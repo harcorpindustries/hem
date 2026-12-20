@@ -263,6 +263,8 @@ static inline void pt_loaded_case(const char *device, const char *solver, double
         }
         PtReport r;
         FlReport f;
+        memset(&r, 0, sizeof r);
+        memset(&f, 0, sizeof f);
         if (pt_module_report(ps, &r) != 0 || fl_module_report(fs, &f) != 0) {
             mv = INFINITY;
             break;

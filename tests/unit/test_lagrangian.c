@@ -812,8 +812,10 @@ static void test_spray_air(void) {
         CHECK(pt_run(w, 0.1, 0.01) == 0);
         PtReport r;
         FlReport f;
-        CHECK(pt_module_report(pt_state(w), &r) == 0 &&
-              fl_module_report(pt_fluid_state(w), &f) == 0);
+        memset(&r, 0, sizeof r);
+        memset(&f, 0, sizeof f);
+        CHECK(pt_module_report(pt_state(w), &r) == 0);
+        CHECK(fl_module_report(pt_fluid_state(w), &f) == 0);
         const double air = f.mass, mist = r.mass;
         /* the largest mass loading of a cell: the mist's mass density over the air's */
         const int fm = hem_world_find_field(w, "mist.mass_density");
