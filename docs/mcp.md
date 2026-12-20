@@ -523,7 +523,7 @@ its GPU memory until `job_close`.
   included; `plane.origin_uv_m` and `cell_uv_m` give the coordinates.
 - `probes` gives signals and spectra with their strongest peaks (resonances).
 - `monitor` gives frequency-domain planes from DFT monitors.
-- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum.
+- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum. Every direction it is asked for, and the backscatter, are transformed in one batch (`hem_solver_rcs_many`), about 12 times faster on macOS and 1.6 times elsewhere than one at a time, with the same values.
 - `photons` shows light as particles on a photon detector (a monitor of type
   `photon_detector`): detection events drawn from the wave's energy flux at the detector's
   frequency, a histogram along the detector against the counts the flux predicts (with a

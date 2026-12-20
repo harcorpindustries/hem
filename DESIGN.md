@@ -2796,6 +2796,10 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     colours 1 and 2.
   - A segmented frequency picker.
   - A side bar with peak, backscatter and forward values in mono.
+  - Computed after the run across frames, 10 ms a frame, with its progress shown: each cut's
+    91 directions in batches (`hem_nf2ff_rcs_many`), as many as the frame's 10 ms takes at the
+    last batch's pace, so the UI keeps its frame rate while the pattern fills in about a tenth
+    of the time one direction at a time took.
 - **S-parameters:**
   - **Run sweep** (primary) drives each port in turn and turns into **Cancel sweep**
     (danger) with a pulsing warn tag while it runs.
