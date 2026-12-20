@@ -747,6 +747,8 @@ static void test_lists(void) {
     HemScene s;
     char err[256] = "";
     CHECK(hem_scene_parse_json(k_base, &s, err, sizeof err) == 0);
+    /* the parity scene's sketch as the operators keep it: solved */
+    CHECK(hem_inspect_run(&s, "sketch.solve", NULL, NULL, err, sizeof err) == 0);
     for (int p = 0; p < HEM_PAGE_COUNT; ++p) {
         if (!hem_world_page(p)->is_list) {
             continue;

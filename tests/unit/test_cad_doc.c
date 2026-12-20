@@ -162,7 +162,7 @@ static void test_operators_undo(void) {
         CHECK(undo != NULL);
         cJSON *back = hem_json_merge(cJSON_Duplicate(doc, 1), undo);
         char *a = cJSON_PrintUnformatted(back), *b = cJSON_PrintUnformatted(before);
-        const int same = a && b && strcmp(a, b) == 0;
+        const int same = cJSON_Compare(back, before, 1); /* key order aside */
         if (!same) {
             fprintf(stderr, "  %s does not undo exactly\n", k_steps[i].op);
         }
@@ -429,7 +429,7 @@ static void test_loader(void) {
                    "\"sketches\":[{" ID1 ",\"name\":\"S\",\"entities\":[{" ID2
                    ",\"name\":\"P\",\"kind\":\"point\",\"at\":[0,0]}],\"constraints\":[{" ID3
                    ",\"name\":\"K\",\"kind\":\"horizontal\",\"of\":[\"0000000000000002\"]}]}]}",
-                   "constraint");
+                   "needs a line");
     expect_refused(HEAD "\"sketches\":[{" ID1 ",\"name\":\"S\",\"entities\":[{" ID2
                         ",\"name\":\"P\",\"kind\":\"point\",\"at\":[0,0]},{" ID3
                         ",\"name\":\"Q\",\"kind\":\"point\",\"at\":[1,0]}],\"constraints\":[{" ID4
