@@ -303,6 +303,7 @@ static void parity_one(McpServer *srv, Cap *c, const HemOperator *op, const char
     cJSON *p = cJSON_Parse(params);
     cJSON *res = cJSON_CreateObject();
     char err[512] = "";
+    char *orig = canonical(doc);
     const int direct = hem_operator_run(op, doc, p, res, err, sizeof err);
     char *want = direct == 0 ? canonical(doc) : NULL;
     /* through MCP: success or refusal must agree */
@@ -349,10 +350,13 @@ static void parity_one(McpServer *srv, Cap *c, const HemOperator *op, const char
         CHECK(got && want && strcmp(got, want) == 0);
         free(got);
         cJSON_Delete(g);
-        cJSON *u = call(srv, c, "undo", "{}", 1);
-        cJSON_Delete(u);
+        if (!orig || strcmp(orig, want) != 0) { /* a call that changed nothing left no step */
+            cJSON *u = call(srv, c, "undo", "{}", 1);
+            cJSON_Delete(u);
+        }
     }
     free(want);
+    free(orig);
     free(args);
     cJSON_Delete(p);
     cJSON_Delete(res);

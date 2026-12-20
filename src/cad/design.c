@@ -675,6 +675,18 @@ static int build_constraint(const cJSON *ents, const cJSON *k, int idx, const He
                 c.kind != HEM_SKC_VDISTANCE && c.value < 0.0) {
                 return derr(err, n, "%s: the value must not be negative", where);
             }
+        } else {
+            /* driven: it only measures; the check needs a sensible value until the solver
+             * writes the measured one */
+            const cJSON *ms = item(k, "measured");
+            char msg[300];
+            if (cJSON_IsNumber(ms) && ms->valuedouble > 0.0) {
+                c.value = ms->valuedouble;
+            } else if (!val || hem_design_eval(vars, val->valuestring, hem_design_con_qty(c.kind),
+                                               &c.value, msg, sizeof msg) != 0 ||
+                       !(c.value > 0.0)) {
+                c.value = c.kind == HEM_SKC_ANGLE ? 0.5 : 1.0;
+            }
         }
     } else {
         if (val || drv) {
