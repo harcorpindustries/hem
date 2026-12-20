@@ -414,6 +414,32 @@ Rules:
 - **Terms:** LXCat
 - **Cite as:** Pitchford et al. 2017
 
+<a id="phelps-argon"></a>
+
+### Argon cross-sections from analytic fits (Phelps)
+
+- **Standard:** no formal standard. A. V. Phelps, collision data compilation, JILA, University of Colorado (unpublished; formerly ftp://jila.colorado.edu/collision_data/): file `electronneutral/ELECTRON.TXT`, argon, "Analytic cross sections" (corrected 2002-04-27), the fits Qmel (elastic momentum transfer), Qex (total excitation, threshold 11.5 eV) and Qion (ionisation, threshold 15.8 eV); file `ionneutral/IONATOM.TXT`, "Argon ions elastic" (updated 2005-08-20), Qi = 21.6 / Erel^0.5 and Qb = 52 / Erel^0.08 / (1 + 0.08 / Erel) / (1 + Erel / 1000)^0.3 (10⁻²⁰ m², centre-of-mass energy in eV), revising A. V. Phelps, "The application of scattering cross sections to ion flux models in discharge sheaths", J. Appl. Phys. 76, 747–753 (1994), doi:10.1063/1.357820. Read from the web archive's copies of those files (2018 and 2010 captures).
+- **Edition:** files as corrected 2002 (electrons) and updated 2005 (ions)
+- **Status:** no formal standard; Phelps asks that unpublished material be cited as "A. V. Phelps, unpublished"; to be cross-checked against, or replaced by, the peer-reviewed A. V. Phelps and Z. Lj. Petrović, Plasma Sources Sci. Technol. 8, R21 (1999), doi:10.1088/0963-0252/8/3/201
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Analytic fits of the electron–argon elastic momentum-transfer, total excitation and ionisation cross-sections (the set Phelps used in two-term Boltzmann calculations whose ionisation coefficients are within 15 % of Kruithof's measurements from 30 to 300 Td) and of the Ar⁺–Ar isotropic and backward (charge-transfer) cross-sections; HEM tabulates them as its built-in argon set.
+- **Terms:** Phelps argon fits
+- **Cite as:** Phelps, unpublished (JILA compilation)
+
+<a id="argon-swarm"></a>
+
+### Electron swarm data in argon
+
+- **Standard:** no formal standard. Y. Nakamura and M. Kurachi, "Electron transport parameters in argon and its momentum transfer cross section", J. Phys. D 21, 718–723 (1988), doi:10.1088/0022-3727/21/5/008 (drift velocity at 300 K); J. Dutton, "A survey of electron swarm data", J. Phys. Chem. Ref. Data 4, 577–856 (1975), doi:10.1063/1.555525 (Tables 1.5 and 2.3); A. V. Phelps, unpublished tabulation `electronneutral/eletrans.txt` (two-term Boltzmann transport coefficients of the analytic argon set).
+- **Edition:** 1988 paper; 1975 survey
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured electron drift velocity in argon against the reduced field E/N (1 Td = 10⁻²¹ V m²), and the mean energy computed from the same analytic cross-sections, the references of HEM's argon swarm validation.
+- **Terms:** swarm data
+- **Cite as:** Nakamura and Kurachi 1988
+
 <a id="paschen"></a>
 
 ### Paschen's law and Townsend breakdown

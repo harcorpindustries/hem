@@ -1383,6 +1383,82 @@ static void edit_direction(App *app, const char *k, int *axis, int *direction) {
     *direction = nv % 2 ? -1 : 1;
 }
 
+/* Collisions with a background gas (particles.collisions): the gas, then one set per colliding
+ * species, each removable; electron and ion sets are added with sensible starting values. */
+static void edit_collisions(App *app, HemScene *sc) {
+    struct nk_context *ctx = app->w->nk;
+    HemParticles *pp = sc->particles;
+    subsection(app, "Collisions with a gas");
+    if (!pp->collisions) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        nk_bool on = 0;
+        if (hem_ui_toggle(ctx, "Collisions with a gas", &on, app->w->scale) && on) {
+            HemCollisions *c = hem_scene_collisions(sc);
+            if (c) {
+                c->enabled = 1;
+            }
+            app->scene_dirty = 1;
+        }
+        return;
+    }
+    HemCollisions *c = pp->collisions;
+    edit_options(app, hem_option_set_find("collisions"), c);
+    if (!c->enabled) {
+        return;
+    }
+    for (int k = 0; k < c->n_sets; ++k) {
+        char title[HEM_NAME_MAX + 32];
+        snprintf(title, sizeof title, "Collisions of %s", c->sets[k].species);
+        subsection(app, title);
+        edit_options(app, hem_option_set_find("collision_set"), &c->sets[k]);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        nk_spacing(ctx, 1);
+        if (hem_ui_button(ctx, "Remove set", HEM_ICON_MINUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->w->scale)) {
+            memmove(&c->sets[k], &c->sets[k + 1], (size_t)(c->n_sets - k - 1) * sizeof c->sets[0]);
+            --c->n_sets;
+            app->scene_dirty = 1;
+            break;
+        }
+    }
+    if (c->n_sets < HEM_MAX_COLLISION_SETS && pp->n_species > 0) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        for (int kind = 0; kind < 2; ++kind) {
+            if (!hem_ui_button(ctx, kind == 0 ? "Add electron set" : "Add ion set", HEM_ICON_PLUS,
+                               HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->w->scale)) {
+                continue;
+            }
+            /* the first species of the right sign without a set; ionisation makes the first
+             * positive species */
+            HemCollisionSet cs;
+            hem_collision_set_defaults(&cs, kind == 0 ? HEM_COLL_ELECTRON : HEM_COLL_ION);
+            int pick = -1, ion = -1;
+            for (int i = 0; i < pp->n_species; ++i) {
+                int used = 0;
+                for (int j = 0; j < c->n_sets; ++j) {
+                    used |= strcmp(c->sets[j].species, pp->species[i].name) == 0;
+                }
+                const int neg = pp->species[i].charge < 0.0;
+                if (!used && pick < 0 && (kind == 0 ? neg : !neg)) {
+                    pick = i;
+                }
+                if (!neg && ion < 0) {
+                    ion = i;
+                }
+            }
+            pick = pick >= 0 ? pick : 0;
+            snprintf(cs.species, sizeof cs.species, "%s", pp->species[pick].name);
+            if (ion >= 0) {
+                snprintf(cs.ion_species, sizeof cs.ion_species, "%s", pp->species[ion].name);
+            } else {
+                cs.ionisation = 0;
+            }
+            hem_scene_add_collision_set(sc, &cs);
+            app->scene_dirty = 1;
+        }
+    }
+}
+
 static void particle_properties(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemScene *sc = &app->sim.scene;
@@ -1407,6 +1483,7 @@ static void particle_properties(App *app) {
         }
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
         hem_ui_label_fit(ctx, "Static fields act on the particles only", HEM_COL_TEXT_DIM, s);
+        edit_collisions(app, sc);
     } else if (app->sel_kind == HEM_SEL_SPECIES && app->sel_index < pp->n_species) {
         HemSpecies *sp = &pp->species[app->sel_index];
         edit_name(app, "Name", sp->name, (int)sizeof sp->name);

@@ -631,6 +631,13 @@ add_test(NAME gpu.api COMMAND test_api ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINA
 set_tests_properties(gpu.api PROPERTIES LABELS "gpu" TIMEOUT 900)
 
 # ---------------------------------------------------------------- validation
+# electron swarm in argon with Monte Carlo collisions (6.2): the full set of fields nightly
+hem_test_exe(val_argon_swarm validation/val_argon_swarm.c)
+target_link_libraries(val_argon_swarm PRIVATE hem_validation hem_cjson)
+add_test(NAME validation.argon_swarm.cpu COMMAND val_argon_swarm)
+set_tests_properties(validation.argon_swarm.cpu PROPERTIES LABELS "nightly;validation"
+                     TIMEOUT 14400)
+
 hem_test_exe(val_cavity validation/val_cavity.c)
 add_test(NAME validation.cavity.cpu COMMAND val_cavity --cpu)
 set_tests_properties(validation.cavity.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)

@@ -2782,7 +2782,10 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   takes `particle_color` (`energy`, `species`, `id`) and `particle_frame` (-1 follows the
   latest) and lists `particle_modules` (name, frames, the frame shown, its time and
   particles) in its state; projects keep the colouring and the frame shown.
-- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage),
+- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage, and
+  "Collisions with a gas": the gas from the `collisions` option set, then one "Collisions of
+  [species]" group per set from `collision_set`, each with Remove set, and Add electron set /
+  Add ion set buttons that pick the first species of the right sign without a set),
   species (kind: electron, positron, proton or custom; charge in e; mass in kg; weight) and
   particle sources (type; species; a beam's disc, direction, energy, current and optional
   current waveform; a plasma's box, density, temperature and drift; a cathode's direction,

@@ -103,7 +103,8 @@ static void usage(void) {
            "  --fields-vti F   write the final E/H fields as a .vti snapshot\n"
            "  --particle-dump N  scenes with particles: also write the particles every N steps\n"
            "                   to particle_dump.csv (at most 100000 per dump, 10 million rows)\n"
-           "  (scenes with particles also get particles.csv and collected.csv in --out-dir)\n"
+           "  (scenes with particles also get particles.csv and collected.csv in --out-dir;\n"
+           "   with collisions with a gas, particles.csv has their totals too)\n"
            "  --dft-decimation N|auto  DFT monitors accumulate every N steps (1: every step;\n"
            "                   auto: from the sources' spectrum, the default)\n"
            "  --stop-at K      stop after step K (the scene keeps its length; with\n"
@@ -226,6 +227,7 @@ static void csv_name(FILE *f, const char *name) {
 typedef struct ParticleOut {
     FILE *series; /* particles.csv */
     FILE *dump;   /* particle_dump.csv, or NULL */
+    int coll;     /* the scene has collisions with a gas: their totals are columns too */
     long dump_every;
     long dump_rows;
     int nobj;
@@ -259,6 +261,10 @@ static int particle_out_open(ParticleOut *po, const char *out_dir, const HemScen
     fputs("step,time_s,count,injected,removed,dropped,kinetic_energy_j,field_energy_j,"
           "total_energy_j,escaped_charge_c",
           po->series);
+    po->coll = s->particles && s->particles->collisions && s->particles->collisions->enabled;
+    if (po->coll) {
+        fputs(",collisions,ionisations,gas_heat_j,inelastic_energy_j", po->series);
+    }
     for (int o = 0; o < po->nobj; ++o) {
         char col[96];
         snprintf(col, sizeof col, "collected_c:%s", s->shapes[o].name);
@@ -291,6 +297,10 @@ static void particle_out_row(ParticleOut *po, HemSolver *sv, const HemScene *s, 
     fprintf(po->series, "%ld,%.9e,%ld,%ld,%ld,%ld,%.9e,%.9e,%.9e,%.9e", step, (double)step * dt,
             st.count, st.injected, st.removed, st.dropped, st.kinetic_energy, st.field_energy,
             st.kinetic_energy + st.field_energy, st.escaped_charge);
+    if (po->coll) {
+        fprintf(po->series, ",%.0f,%.0f,%.9e,%.9e", st.collisions, st.ionisations, st.gas_heat,
+                st.inelastic_energy);
+    }
     for (int o = 0; o < po->nobj; ++o) {
         double q = 0.0;
         hem_solver_collected_charge(sv, o, &q);
