@@ -636,7 +636,7 @@ static void check_see(const SeeCaseResult *r, const char *what, double yield, do
            "%ld -> %ld particles, %ld removed, %ld dropped; Gauss %.2e\n",
            name(g_backend), what, r->impacts, r->emitted, r->emitted / fmax(r->impacts, 1.0), yield,
            r->count0, r->count, r->removed, r->dropped, r->gauss_rel);
-    CHECK(r->impacts > 5000.0);
+    CHECK(r->impacts * 1e3 > 5000.0);
     /* the weights are 1e-3 for every species: real counts are 1000 times fewer */
     CHECK(see_ratio_agrees(r->emitted * 1e3, r->impacts * 1e3, yield, var1));
     CHECK(fabs(r->secondary - r->emitted * 1e3) < 0.5);

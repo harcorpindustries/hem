@@ -115,7 +115,8 @@ static void test_count_and_energy(void) {
 
 static void test_rules(void) {
     const char *txt =
-        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.01,\"cell\":0.001},\"time\":{\"steps\":10},"
+        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.01,\"cell\":0.001},\"time\":{"
+        "\"steps\":10},"
         "\"materials\":[{\"name\":\"steel\",\"pec\":true}],"
         "\"objects\":[{\"name\":\"a\",\"type\":\"box\",\"material\":\"steel\",\"min\":0,"
         "\"max\":0.002},{\"name\":\"b\",\"type\":\"box\",\"material\":\"steel\","

@@ -173,13 +173,13 @@ int hem_pic_see_gpu_init(HemFdtdGpu *g, uint32_t jscale_bits) {
     }
     wgpuShaderModuleRelease(mod);
     /* each kernel's layout holds only the bindings it uses */
-    const HemGpuBindSpec bs[] = {{0, m->params}, {3, pg->state}, {7, m->state}};
+    const HemGpuBindSpec bs[] = {{3, pg->state}, {7, m->state}};
     const HemGpuBindSpec bt[] = {{0, m->params}, {1, pg->px}, {3, pg->state}, {6, m->sbuf}};
     const HemGpuBindSpec bc[] = {{0, m->params}, {1, pg->px},  {2, pg->pu},   {3, pg->state},
                                  {5, pg->pec},   {6, m->sbuf}, {7, m->state}, {8, g->counter}};
     const HemGpuBindSpec bp[] = {{0, m->params}, {1, pg->px},  {2, pg->pu},  {3, pg->state},
                                  {4, pg->pj},    {6, m->sbuf}, {7, m->state}};
-    m->bind[SK_SNAPSHOT] = hem_fdtd_gpu_bind(g, m->pipe[SK_SNAPSHOT], 0, bs, 3);
+    m->bind[SK_SNAPSHOT] = hem_fdtd_gpu_bind(g, m->pipe[SK_SNAPSHOT], 0, bs, 2);
     m->bind[SK_TAG] = hem_fdtd_gpu_bind(g, m->pipe[SK_TAG], 0, bt, 4);
     m->bind[SK_COLLECT] = hem_fdtd_gpu_bind(g, m->pipe[SK_COLLECT], 0, bc, 8);
     m->bind[SK_SPAWN] = hem_fdtd_gpu_bind(g, m->pipe[SK_SPAWN], 0, bp, 7);

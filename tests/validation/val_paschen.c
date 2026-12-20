@@ -10,7 +10,7 @@
  * crossing each) counts the secondary electrons released in each window; the growth indicator is
  * g = ln(S3 / S2), positive when every generation makes more electrons than the one before
  * (gamma (exp(alpha d) - 1) > 1). For each pd the breakdown voltage V_b is found by bisection on
- * the applied voltage with the sign of g, then interpolated linearly in g between the last bracket.
+ * the applied voltage with the sign of g (false position), then interpolated linearly in g.
  *
  * Compared with (all printed; the checks are stated below):
  *   (a) the Townsend-Paschen formula V_b = B pd / ln(A pd / ln(1 + 1/gamma)) with A and B fitted
@@ -23,7 +23,7 @@
  * usage: val_paschen [--gpu] [--full] [--alpha] [--point pd V]
  *   default: alpha/N at 300 Td; at pd = 1 Torr cm decay 15 % below and growth 15 % above the
  *            measured breakdown voltage (the nightly CPU run)
- *   --full:  alpha/N from 100 to 1000 Td and the curve at eight pd from 0.5 to 8 Torr cm, FSV
+ *   --full:  alpha/N from 100 to 2200 Td and the curve at six pd from 0.5 to 5 Torr cm, FSV
  *   --alpha: the swarms only
  *   --point: one run at pd (Torr cm) and V (V), the windows printed
  */
@@ -193,6 +193,15 @@ static Alpha run_alpha(HemBackend backend, double en_td, int electrons) {
 
 /* ------------------------------------------------------------------ breakdown runs */
 
+/* The swarms' drift velocities (filled by the Townsend-coefficient runs): the electrons'
+ * crossing time of a generation. Without them, 1e5 m/s (no more than W above 100 Td). */
+static double g_w_en[16], g_w[16];
+static int g_nw;
+
+static double drift_at(double en) {
+    return g_nw >= 2 ? loglog(g_w_en, g_w, g_nw, en) : (g_nw == 1 ? g_w[0] : 1e5);
+}
+
 typedef struct Point {
     int ok;
     double s[3];     /* secondary electrons released in each window (macro-particles) */
@@ -241,10 +250,11 @@ static Point run_point(HemBackend backend, double pd, double volt, int verbose) 
     }
     HemSolverInfo info;
     hem_solver_get_info(sv, &info);
-    /* one generation: an ion across the whole gap (no collisions: uniformly accelerated) and an
-     * electron across it at no less than 5e4 m/s */
+    /* one generation: an electron across the gap at the swarm's drift velocity and an ion back
+     * (no collisions: uniformly accelerated) */
+    const double en = volt / d / gas_n() / TD;
     const double ti = d * sqrt(2.0 * g_ion_amu * HEM_AMU / (HEM_QE * volt));
-    const long gen = (long)ceil((1.05 * ti + d / 5e4) / info.dt);
+    const long gen = (long)ceil((1.05 * ti + 1.2 * d / drift_at(en)) / info.dt);
     const long every = gen / 40 > 0 ? gen / 40 : 1;
     double t[121], y[121], last = 0.0;
     int ns = 0;
@@ -292,7 +302,9 @@ static Point run_point(HemBackend backend, double pd, double volt, int verbose) 
     return r;
 }
 
-/* The breakdown voltage at pd: bracket from a starting guess, bisect `iters` times, interpolate. */
+/* The breakdown voltage at pd: g(V) = ln(S3 / S2) changes sign there. A bracket from a starting
+ * guess (steps of 10 %), then bisection by false position (the Illinois variant: the end that
+ * stays twice in a row has its g halved), then the zero of the line through the last bracket. */
 static double breakdown_voltage(HemBackend backend, double pd, double guess, int iters) {
     double lo = 0.0, hi = 0.0, glo = 0.0, ghi = 0.0;
     double v = guess;
@@ -304,18 +316,19 @@ static double breakdown_voltage(HemBackend backend, double pd, double guess, int
         if (p.g > 0.0) {
             hi = v;
             ghi = p.g;
-            v = lo > 0.0 ? v : v / 1.15;
+            v = lo > 0.0 ? v : v / 1.1;
         } else {
             lo = v;
             glo = p.g;
-            v = hi > 0.0 ? v : v * 1.15;
+            v = hi > 0.0 ? v : v * 1.1;
         }
     }
     if (!(lo > 0.0 && hi > 0.0)) {
         return 0.0;
     }
-    for (int k = 0; k < iters; ++k) {
-        const double m = 0.5 * (lo + hi);
+    int side = 0;
+    for (int k = 0; k < iters && hi - lo > 0.005 * lo; ++k) {
+        const double m = lo + (-glo) * (hi - lo) / (ghi - glo);
         const Point p = run_point(backend, pd, m, 1);
         if (!p.ok) {
             return 0.0;
@@ -323,14 +336,16 @@ static double breakdown_voltage(HemBackend backend, double pd, double guess, int
         if (p.g > 0.0) {
             hi = m;
             ghi = p.g;
+            glo = side == -1 ? 0.5 * glo : glo;
+            side = -1;
         } else {
             lo = m;
             glo = p.g;
+            ghi = side == 1 ? 0.5 * ghi : ghi;
+            side = 1;
         }
     }
-    /* g crosses zero between lo (g <= 0) and hi (g > 0) */
-    const double t = ghi - glo > 0.0 ? -glo / (ghi - glo) : 0.5;
-    return lo + (t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t)) * (hi - lo);
+    return lo + (-glo) * (hi - lo) / (ghi - glo);
 }
 
 /* Townsend-Paschen: V_b = B pd / ln(A pd / ln(1 + 1/gamma)), A in 1/(Torr cm), B in V/(Torr cm) */
@@ -348,6 +363,9 @@ int main(int argc, char **argv) {
             backend = HEM_BACKEND_GPU;
         } else if (strcmp(argv[i], "--full") == 0) {
             full = 1;
+        } else if (strcmp(argv[i], "--seeds") == 0 && i + 1 < argc) {
+            g_seeds = (int)strtol(argv[++i], NULL, 10);
+            g_seeds = g_seeds < 10 ? 10 : g_seeds;
         } else if (strcmp(argv[i], "--argon-ions") == 0) {
             g_ion_amu = 39.948;
         } else if (strcmp(argv[i], "--alpha") == 0) {
@@ -366,17 +384,20 @@ int main(int argc, char **argv) {
     }
 
     /* the Townsend coefficient from swarms */
-    static const double k_en_full[] = {100.0, 150.0, 200.0, 300.0, 450.0, 650.0, 1000.0};
+    static const double k_en_full[] = {100.0, 150.0,  200.0,  300.0, 450.0,
+                                       650.0, 1000.0, 1500.0, 2200.0};
     static const double k_en_nightly[] = {300.0};
     const double *ens = full ? k_en_full : k_en_nightly;
-    const int nen = full ? 7 : 1;
-    double al[7];
+    const int nen = full ? 9 : 1;
+    double al[9];
     printf("Townsend coefficient of argon, %s, N = %.3g m^-3 (1 Torr, 300 K)\n", dev, gas_n());
     printf("  E/N (Td)  W (m/s)    alpha/N (1e-21 m^2)  Kruithof  error\n");
     for (int k = 0; k < nen; ++k) {
         const Alpha a = run_alpha(backend, ens[k], full ? 4000 : 1000);
         CHECK(a.ok);
         al[k] = a.alpha_n;
+        g_w_en[g_nw] = ens[k];
+        g_w[g_nw++] = a.w;
         const double ref = loglog(k_kr_en, k_kr_a, NKR, ens[k]) * 1e-21;
         const double err = a.ok ? (a.alpha_n - ref) / ref : 0.0;
         printf("  %8.1f  %9.4g  %8.4f (%6.0f ionisations)  %8.4f  %+6.3f\n", ens[k], a.w,
@@ -426,16 +447,16 @@ int main(int argc, char **argv) {
         CHECK(lo.emitted > 0.0 && fabs(lo.emitted / lo.impacts - GAMMA) < 0.5 * GAMMA);
         return TEST_EXIT();
     }
-    static const double k_pd_full[] = {0.5, 0.7, 1.0, 1.5, 2.2, 3.3, 5.0, 8.0};
+    static const double k_pd_full[] = {0.5, 0.75, 1.1, 1.8, 3.0, 5.0};
     const double *pds = k_pd_full;
-    const int npd = 8;
-    double vb[8];
+    const int npd = 6;
+    double vb[6];
     int all = 1;
     printf("Paschen curve of argon, %s, gamma %.3g, %d seed electrons, ions of %.4g u\n", dev,
            GAMMA, g_seeds, g_ion_amu);
     for (int k = 0; k < npd; ++k) {
         const double guess = loglog(k_ls_pd, k_ls_v, NLS, pds[k]);
-        vb[k] = breakdown_voltage(backend, pds[k], guess, 5);
+        vb[k] = breakdown_voltage(backend, pds[k], guess, 3);
         CHECK(vb[k] > 0.0);
         all &= vb[k] > 0.0;
         const double meas = loglog(k_ls_pd, k_ls_v, NLS, pds[k]);

@@ -81,7 +81,7 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
     const char *box = kind == 0 ? ""
                                 : ",\"objects\":[{\"name\":\"target\",\"type\":\"box\","
                                   "\"material\":\"pec\",\"min\":[-1,-1,-1],"
-                                  "\"max\":[1,1,0.002]}]";
+                                  "\"max\":[1,1,0.0025]}]";
     const char *rule =
         kind == 0   ? "\"surface\":\"z_min\",\"species\":\"ion\",\"yield\":\"constant\","
                       "\"gamma\":0.3,\"energy\":\"maxwellian\",\"emit_ev\":2"
@@ -91,7 +91,9 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
                       "\"yield_max\":1.5,\"energy_max_ev\":400,\"energy\":"
                       "\"maxwellian\",\"emit_ev\":2";
     /* the impacting species drifts towards -z at 1 keV (ions, 1 u) or 400 eV (electrons) */
-    const double z0 = kind == 0 ? 0.001 : 0.0022; /* the plasma's lower face */
+    /* the plasma's lower face; the box's surface lies half way between nodes, where the GPU's
+     * metal test (the metal fraction of the cell) and the CPU's exact shape test agree */
+    const double z0 = kind == 0 ? 0.001 : 0.0027;
     const double v =
         kind == 2 ? sqrt(2.0 * 400.0 * HEM_QE / HEM_ME) : sqrt(2.0 * 1000.0 * HEM_QE / HEM_AMU);
     snprintf(
@@ -166,11 +168,12 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
                 sum_c += u2 > 0.0 ? fabs(uz) / sqrt(u2) : 0.0;
                 ++r.electrons;
             }
-            /* Gauss's law at the nodes inside (z from 1, or above the box's surface, to nz - 2;
-             * x and y periodic): the metal holds the absorbed charge as surface charge */
+            /* Gauss's law at the nodes inside (z from 1 to nz - 2 beside the wall; from node 4
+             * above the box, whose surface at 2.5 cells leaves absorbed charge in the cut cell
+             * where the particles no longer count it; x and y periodic) */
             const int nx = in.nodes[0], ny = in.nodes[1], nz = in.nodes[2];
             double worst = 0.0, scale = 0.0;
-            for (int k = kind == 0 ? 1 : 3; ok && k + 1 < nz; ++k) {
+            for (int k = kind == 0 ? 1 : 4; ok && k + 1 < nz; ++k) {
                 for (int j = 0; j + 1 < ny; ++j) {
                     for (int i = 0; i + 1 < nx; ++i) {
                         const int im = i ? i - 1 : nx - 2, jm = j ? j - 1 : ny - 2;
@@ -202,6 +205,9 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
                 r.dropped = b.dropped;
             }
         }
+    }
+    if (!r.ok) {
+        fprintf(stderr, "emission case %d: %s\n", kind, hem_solver_error(sv));
     }
     free(pos);
     free(mom);
