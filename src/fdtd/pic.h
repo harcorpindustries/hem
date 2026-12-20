@@ -97,6 +97,9 @@ typedef struct HemPic {
     double *x;         /* [3 cap] position, grid units */
     double *u;         /* [3 cap] gamma v, m/s */
     uint8_t *sp;       /* [cap] species */
+    uint32_t *id;      /* [cap] permanent ids (fdtd/pic_id.h): they key the collisions'
+                        * random numbers */
+    uint64_t next_id;  /* particles made on the host so far: the next counter id */
     float *hold;       /* [3 cap] H^{n-1/2} at x^n */
     double *carry;     /* [nsrc] beams: fraction of a macro-particle not yet injected */
     double *ecarry;    /* [emit_cells] emitters: the same per cell */

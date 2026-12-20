@@ -1051,7 +1051,7 @@ fn conformal_h(@builtin(global_invocation_id) g: vec3<u32>,
 // ------------------------------------------------------------------ charged particles (PIC)
 // GPU port of src/fdtd/pic.c (see pic.h for the time staggering). Particles live in slots
 // [0, hw) of fixed-capacity arrays: px = (position in grid units, species; -1 = free slot),
-// pu = (gamma v in m/s, 0), ph = (H^{n-1/2} at the particle, 0). Freed slots go on a stack and
+// pu = (gamma v in m/s, permanent id as a normal float's bits: src/fdtd/pic_id.h), ph = (H^{n-1/2} at the particle, 0). Freed slots go on a stack and
 // are reused by injection, so there is no compaction pass. The current J is accumulated with
 // compare-and-swap float adds and applied to E right after update_e (E -= Cb J), which also
 // clears it for the next step.
@@ -1402,15 +1402,25 @@ fn pic_alloc() -> u32 {
     return atomicAdd(&pstate[PS_HW], 1u);
 }
 
-fn pic_store(x: vec3<f32>, s: f32, u: vec3<f32>) -> bool {
+fn pic_store(x: vec3<f32>, s: f32, u: vec3<f32>, id: f32) -> bool {
     let slot = pic_alloc();
     if (slot >= Q.misc.x) {
         atomicAdd(&pstate[PS_DROPPED], 1u);
         return false;
     }
     px[slot] = vec4<f32>(x, s);
-    pu[slot] = vec4<f32>(u, 0.0);
+    pu[slot] = vec4<f32>(u, id);
     return true;
+}
+
+// Particle ids (src/fdtd/pic_id.h): a derived id, and an id as a normal float's bits.
+fn pic_id_derive(tag: u32, a: u32, b: u32, c: u32) -> u32 {
+    let h = pic_hash(tag ^ pic_hash(a ^ pic_hash(b ^ pic_hash(c))));
+    return 1073741824u + h % (2130706432u - 1073741824u);
+}
+
+fn pic_id_enc(id: u32) -> f32 {
+    return bitcast<f32>((((id >> 23u) + 1u) << 23u) | (id & 0x7FFFFFu));
 }
 
 // Start of a step: settle what the previous step's allocations left (a high-water mark past
@@ -1475,7 +1485,8 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
     }
     let sp = Q.sp[s];
     let h = sp.w; // q dt / 2m
-    let um = pu[i].xyz + h * e;
+    let pu0 = pu[i];
+    let um = pu0.xyz + h * e;
     let gm = sqrt(1.0 + dot(um, um) / PIC_C2);
     let t = h * b / gm;
     let up = um + cross(um, t);
@@ -1522,7 +1533,7 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
         }
     }
     px[i] = vec4<f32>(xn, p.w);
-    pu[i] = vec4<f32>(u, 0.0);
+    pu[i] = vec4<f32>(u, pu0.w); // the id stays
 }
 
 // Particles made on the host (beams, particles added through the API). pinj[0] = (first step
@@ -1538,7 +1549,7 @@ fn pic_inject_entry(entry: u32, t: u32) {
     let k = head.y + 2u * (e.x + t);
     let a = pinj[k];
     let b = pinj[k + 1u];
-    pic_store(a.xyz, a.w, b.xyz);
+    pic_store(a.xyz, a.w, b.xyz, b.w); // b.w: the id the host gave it
 }
 
 @compute @workgroup_size(64)
@@ -1629,7 +1640,8 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
                 x = pic_set_f(x, t, x[t] - m);
             }
         }
-        if (pic_store(x, f32(s), u)) {
+        let id = pic_id_derive(0x454D4954u, step, cell, k); // "EMIT" (pic.c: emit)
+        if (pic_store(x, f32(s), u, pic_id_enc(id))) {
             atomicAdd(&pstate[PS_EMITTED], 1u);
             // the charge comes from one cell behind the plane (the cathode surface)
             let xb = pic_set_f(x, a, x[a] - f32(dir));

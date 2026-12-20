@@ -4,7 +4,8 @@
 // shaders/fdtd.wgsl (px, pu, pstate) between the push and the injection of each step:
 //   mcc_snapshot  one thread: the slots in use now (the high-water mark) and an empty pair list
 //   mcc_collide   one thread per slot below that mark: the collision test with Philox numbers
-//                 keyed by (slot, step) and the seed (src/pic/mcc_setup.h); ionisation writes
+//                 keyed by the particle's permanent id (pu.w, src/fdtd/pic_id.h), the step and
+//                 the seed (src/pic/mcc_setup.h), so a run repeats bit for bit; ionisation writes
 //                 the new electron and ion to the pair list instead of the store, so no thread
 //                 reads a slot another thread is filling
 //   mcc_spawn     one thread per listed pair: both particles stored with the free-stack
@@ -94,6 +95,27 @@ fn u01(x: u32) -> f32 {
 fn rand4(slot: u32, step: u32, block: u32) -> vec4<f32> {
     let w = philox(vec4<u32>(slot, step, block, 0u), vec2<u32>(M.misc.z, MCC_KEY));
     return vec4<f32>(u01(w.x), u01(w.y), u01(w.z), u01(w.w));
+}
+
+// Particle ids (src/fdtd/pic_id.h; the same functions as shaders/fdtd.wgsl)
+fn id_hash(v: u32) -> u32 {
+    let st = v * 747796405u + 2891336453u;
+    let w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+fn id_derive(tag: u32, a: u32, b: u32, c: u32) -> u32 {
+    let h = id_hash(tag ^ id_hash(a ^ id_hash(b ^ id_hash(c))));
+    return 1073741824u + h % (2130706432u - 1073741824u);
+}
+
+fn id_enc(id: u32) -> f32 {
+    return bitcast<f32>((((id >> 23u) + 1u) << 23u) | (id & 0x7FFFFFu));
+}
+
+fn id_dec(f: f32) -> u32 {
+    let b = bitcast<u32>(f);
+    return (((b >> 23u) - 1u) << 23u) | (b & 0x7FFFFFu);
 }
 
 fn tab_at(i: u32) -> f32 {
@@ -214,14 +236,16 @@ fn mcc_collide(@builtin(global_invocation_id) g: vec3<u32>,
         return;
     }
     let step = counter[0] - 1u;
-    let r0 = rand4(i, step, 0u);
+    let pu0 = pu[i];
+    let id = id_dec(pu0.w);
+    let r0 = rand4(id, step, 0u);
     if (!(r0.x < sp.x)) {
         return;
     }
-    let r1 = rand4(i, step, 1u);
-    let r2 = rand4(i, step, 2u);
+    let r1 = rand4(id, step, 1u);
+    let r2 = rand4(id, step, 2u);
     let m = sp.z;
-    let u = pu[i].xyz;
+    let u = pu0.xyz;
     let v = u / sqrt(1.0 + dot(u, u) / C2);
     var vg = vec3<f32>(0.0, 0.0, 0.0);
     if (spu.w != 0u) {
@@ -270,7 +294,7 @@ fn mcc_collide(@builtin(global_invocation_id) g: vec3<u32>,
             if (slot < M.misc.w) {
                 mpend[3u * slot] = vec4<f32>(p.xyz, p.w);
                 mpend[3u * slot + 1u] = vec4<f32>(to_u(vnew), f32(spu.z - 1u));
-                mpend[3u * slot + 2u] = vec4<f32>(to_u(vion), 0.0);
+                mpend[3u * slot + 2u] = vec4<f32>(to_u(vion), pu0.w); // the parent's id
             } else {
                 atomicAdd(&pstate[PS_DROPPED], 2u); // the pair list is full
             }
@@ -285,7 +309,7 @@ fn mcc_collide(@builtin(global_invocation_id) g: vec3<u32>,
         vn = vg;
         heat = 0.5 * m * (dot(v, v) - dot(vn, vn)) / QE;
     }
-    pu[i] = vec4<f32>(to_u(vn), 0.0);
+    pu[i] = vec4<f32>(to_u(vn), pu0.w);
     atomicAdd(&mstate[MS_COUNT + 16u * s + k], 1u);
     add_heat(s, heat);
 }
@@ -299,14 +323,14 @@ fn alloc_slot() -> u32 {
     return atomicAdd(&pstate[PS_HW], 1u);
 }
 
-fn store(x: vec3<f32>, s: f32, u: vec3<f32>) {
+fn store(x: vec3<f32>, s: f32, u: vec3<f32>, id: u32) {
     let slot = alloc_slot();
     if (slot >= M.misc.x) {
         atomicAdd(&pstate[PS_DROPPED], 1u);
         return;
     }
     px[slot] = vec4<f32>(x, s);
-    pu[slot] = vec4<f32>(u, 0.0);
+    pu[slot] = vec4<f32>(u, id_enc(id));
     atomicAdd(&pstate[PS_EMITTED], 1u);
 }
 
@@ -320,6 +344,9 @@ fn mcc_spawn(@builtin(global_invocation_id) g: vec3<u32>,
     let a = mpend[3u * t];
     let b = mpend[3u * t + 1u];
     let c = mpend[3u * t + 2u];
-    store(a.xyz, a.w, b.xyz); // the new electron, of the parent's species
-    store(a.xyz, b.w, c.xyz); // the ion
+    // ids derived from the parent's and the step (pic.c: hem_pic_collide), whatever slot
+    let parent = id_dec(c.w);
+    let step = counter[0] - 1u;
+    store(a.xyz, a.w, b.xyz, id_derive(0x50414952u, parent, step, 1u)); // the new electron
+    store(a.xyz, b.w, c.xyz, id_derive(0x50414952u, parent, step, 2u)); // the ion
 }

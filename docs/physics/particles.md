@@ -166,15 +166,21 @@ scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic
   `ν_max Δt` below about 0.1 (the rate is low by about `ν_max Δt / 2`, as `unit.mcc` shows):
   the step is the field solver's, so a denser gas needs smaller cells.
 - **Random numbers**: twelve per test, three Philox blocks
-  ([Salmon et al. 2011](../standards.md#philox)) with the counter (particle, step, block, 0) and
-  the key (seed, "MCC1"); the second and third blocks are made only for the about `P` of the
-  particles whose first number passes. The CPU keys by the particle's index in its store, which
-  the solver keeps in the same order for every thread count, so a CPU run is the same for any
-  number of threads (the energy totals are summed per thread and may differ in the last bits).
-  The GPU keys by the particle's slot: a run without particles entering or leaving repeats bit
-  for bit, but when particles are made or removed the GPU's free-slot order depends on thread
-  timing, so two GPU runs then draw different samples of the same distributions. CPU and GPU
-  results agree statistically (REQ-PIC-002, REQ-PIC-004).
+  ([Salmon et al. 2011](../standards.md#philox)) with the counter (id, step, block, 0) and the
+  key (seed, "MCC1"); the second and third blocks are made only for the about `P` of the
+  particles whose first number passes. The id is the particle's permanent id
+  (`src/fdtd/pic_id.h`): particles made on the host (a plasma, beams, particles added through
+  the API) count from 0 in the order they are made; particles made on the GPU or in parallel
+  (cathode emission, ionisation pairs) take an id hashed from where and when they are made, the
+  same on the CPU and the GPU. So a run repeats bit for bit on either device whatever order the
+  GPU's threads store and free particles in, the CPU's result does not depend on the thread
+  count (the energy totals are summed per thread and may differ in the last bits), and both
+  devices draw the same random stream for each particle (their results differ in rounding: the
+  GPU works in binary32). Derived ids are 31-bit hashes: two particles alive at once share one
+  with a probability of about n² / 2³² for n such particles, and then draw the same numbers,
+  which does not bias the statistics. On the GPU the id is the fourth word of the particle's
+  momentum, kept as a normal float's bits; checkpoints saved before ids existed load with ids
+  by slot (or by index on the CPU).
 - **Kinematics** (non-relativistic: `u = γ v` is turned into `v` and back): electron elastic
   scattering, isotropic, losing `2 (m / M)(1 − cos χ) E`; excitation loses its threshold;
   ionisation loses its threshold and shares the rest uniformly between the scattered and the

@@ -139,7 +139,47 @@ typedef struct MccIonResult {
     int kinds_e[16], kinds_i[16];
     int np_e, np_i;
     double ke0, ke1, fe0, fe1, heat, inelastic; /* J */
+    unsigned long long digest; /* of every particle (position, momentum, species), sorted */
 } MccIonResult;
+
+typedef struct MccRow {
+    float v[7];
+} MccRow;
+
+static int mcc_row_cmp(const void *a, const void *b) {
+    return memcmp(a, b, sizeof(MccRow));
+}
+
+/* FNV-1a of the particles sorted by their bytes: the same for two runs that hold the same
+ * particles, whatever slots they sit in. */
+static inline unsigned long long mcc_particle_digest(HemSolver *sv, long count) {
+    unsigned long long h = 1469598103934665603ull;
+    float *pos = (float *)malloc((size_t)(count + 1) * 3 * sizeof(float));
+    float *mom = (float *)malloc((size_t)(count + 1) * 3 * sizeof(float));
+    int *spc = (int *)malloc((size_t)(count + 1) * sizeof(int));
+    MccRow *rows = (MccRow *)calloc((size_t)(count + 1), sizeof(MccRow));
+    const long n =
+        pos && mom && spc && rows ? hem_solver_read_particles(sv, pos, mom, spc, count) : -1;
+    for (long i = 0; i < n; ++i) {
+        for (int a = 0; a < 3; ++a) {
+            rows[i].v[a] = pos[3 * i + a];
+            rows[i].v[3 + a] = mom[3 * i + a];
+        }
+        rows[i].v[6] = (float)spc[i];
+    }
+    if (n > 0) {
+        qsort(rows, (size_t)n, sizeof(MccRow), mcc_row_cmp);
+        const unsigned char *b = (const unsigned char *)rows;
+        for (size_t i = 0; i < (size_t)n * sizeof(MccRow); ++i) {
+            h = (h ^ b[i]) * 1099511628211ull;
+        }
+    }
+    free(pos);
+    free(mom);
+    free(spc);
+    free(rows);
+    return n >= 0 ? h : 0ull;
+}
 
 static inline MccIonResult mcc_ionisation_case(HemBackend backend, long max, int steps) {
     MccIonResult r;
@@ -195,6 +235,7 @@ static inline MccIonResult mcc_ionisation_case(HemBackend backend, long max, int
         r.inelastic = b.inelastic_energy;
         r.np_e = hem_solver_collision_counts(sv, 0, r.counts_e, r.kinds_e, 16);
         r.np_i = hem_solver_collision_counts(sv, 1, r.counts_i, r.kinds_i, 16);
+        r.digest = mcc_particle_digest(sv, b.count);
     }
     hem_solver_destroy(sv);
     hem_scene_free(&s);

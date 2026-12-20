@@ -155,6 +155,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Example `examples/world/particles_spray.json`; requirements REQ-PART-010 to REQ-PART-013;
   tests in `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian` and
   `unit.cli_droplets`.
+- Charged particles carry a permanent id (`src/fdtd/pic_id.h`, the momentum's fourth word on the
+  GPU): the collisions' random numbers are keyed by it, so a run with collisions repeats bit for
+  bit on the GPU even when particles are made and removed, and the CPU and the GPU draw the same
+  random stream for each particle. Runs without collisions are bit-identical to before (the
+  `pic_diode` reference workload's digest); checkpoints saved before load with ids by slot.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 

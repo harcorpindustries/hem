@@ -12,7 +12,8 @@
  *      frequency against E0 exp(-2 (m / M) nu t) and its energy budget; ionisation in argon
  *      with the count and energy budgets and a full store; on the GPU the totals against the
  *      CPU's (REQ-PIC-002 with collisions on: each process's count within 5 standard
- *      deviations of the difference of two Poisson counts)
+ *      deviations of the difference of two Poisson counts), and a second run equal to the
+ *      first bit for bit (random numbers keyed by the particles' permanent ids)
  * and, on the GPU, the speed of a one-million-particle plasma (reported, not checked).
  */
 #include "hem/hem.h"
@@ -605,6 +606,14 @@ static void test_collision_ionisation(void) {
     const MccIonResult r = mcc_ionisation_case(g_backend, 100000, 400);
     check_ionisation(&r, "ionisation");
     CHECK(r.dropped == 0);
+    /* a second run repeats the first bit for bit: random numbers keyed by the particles' ids,
+     * whatever slots the GPU stores new and removed particles in */
+    const MccIonResult again = mcc_ionisation_case(g_backend, 100000, 400);
+    const int same = again.ok && again.count == r.count && again.collisions == r.collisions &&
+                     again.digest == r.digest && r.digest != 0ull &&
+                     memcmp(&again.heat, &r.heat, sizeof r.heat) == 0;
+    printf("  [%s] ionisation run twice: %s\n", name(g_backend), same ? "the same" : "different");
+    CHECK(same);
     const MccIonResult f = mcc_ionisation_case(g_backend, 9000, 400);
     check_ionisation(&f, "ionisation, full store");
     CHECK(f.dropped > 0 && f.count <= 9000);
