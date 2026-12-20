@@ -371,6 +371,7 @@ world_status, world_fields,              energy budget, field registry, field va
 world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
 op_list, op_call, batch                  operators by name; several as one transaction
+capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
 entity_get                               an object with all its aspects
 undo, redo, history                      every edit tool makes one undo step
@@ -452,6 +453,14 @@ as it was.
   the app's scene is a step of the app's history under its operator's label, and `undo`
   undoes it there. `project_save` with `history` true keeps a scene's undo steps in the project
   (off by default), and `project_open` takes them back when they lead to the saved scene.
+- Project capabilities (DESIGN.md "One tool, not a bundle", rule A; docs/scene-format.md
+  `capabilities`): `capabilities_get` lists each capability with `on` and `used` (the scene's
+  contents use it) and whether the scene names its set (`chosen`). `op_call` with
+  `project.capability.set` `{capability, on}` turns one on or off in one undo step, as the app's
+  File > Capabilities does. While a scene names its set, every operator of a capability that is
+  off is refused with its name ("Heat is turned off in this project: turn it on to use
+  heat.setup"); turn it on first, in the same `batch` if you like. A scene that names no set
+  follows its contents and refuses nothing, as before.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

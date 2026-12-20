@@ -190,7 +190,8 @@ def run_screens(c, exe, out, size, expect_scale=None, platform=None, env_extra=N
         for f in (lay_path, shot):
             if os.path.exists(f):
                 os.remove(f)
-        args = [exe] + extra + ["--smoke-test", "24", "--smoke-steps", "2",
+        # every capability on, so every view has its tab (the checks below want all eight)
+        args = [exe] + extra + ["--capabilities", "all", "--smoke-test", "24", "--smoke-steps", "2",
                                 "--size", "%dx%d" % tuple(size),
                                 "--layout-out", lay_path, "--screenshot", shot]
         print("$ " + " ".join(args), flush=True)

@@ -87,6 +87,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   top, with Cmd/Ctrl from the back, left and bottom; Alt+5 (keypad 5) perspective or
   orthographic; Home frame all; Shift+F (keypad .) frame the selection. View > Look from,
   Orthographic, Frame selected and Ground grid have them too.
+- Implicit geometry, first part (PLAN.md Phase C1.8, docs/suite/cad.md): signed distance
+  fields in `src/cad/sdf.c`: spheres, boxes, cylinders, tori, closed sketch profiles (with
+  holes) extruded or revolved, and sharp or smooth union, intersection and subtraction, with
+  each simulation cell's volume fraction for filling grids. Tested against closed forms and
+  analytic volumes (`unit.cad_sdf`), timed by `bench.cad`.
 - [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
   `show_slice`, and the state has `view.camera`.
 - The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
@@ -128,6 +133,23 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   energy (speed), species or particle; Display > Particles follows the latest frame or steps
   through the recorded ones, the legend lists each module's frame, and the agent link takes
   `particle_color` `id` and `particle_frame`.
+- Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
+  bundle"): a project shows only what it uses. Each project has a set of capabilities
+  (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
+  Content), kept in the scene (`capabilities`, docs/scene-format.md) and in `.hem` projects.
+  File > Capabilities turns one on or off in one undo step; nothing is deleted. While one is
+  off, its view tabs (Far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and
+  S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) with Electromagnetics, Photons with Particles,
+  Sound, Flow, Structures), scene-tree groups, menu items, Insert rows and shortcut hints are
+  gone; the command search (Cmd/Ctrl+K) still lists its commands, dimmed, with "Turn on Fluids
+  to use this", and choosing one turns it on and runs it. Existing scenes and projects open
+  with the capabilities their contents use, so nothing disappears. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `capabilities_get`,
+  `op_call project.capability.set`, operators of a capability that is off refused with its
+  name, and `app_control` `search` (the command search, with `run`); the app's state lists the
+  capabilities and `view.available`. `hem --capabilities all|none|ID,...` sets them at the
+  start, and `--view` turns its view's capability on. `unit.capabilities`,
+  `gui.capabilities_mcp`, `gui.capability_off`, `gui.search_disabled_tool`.
 - The shared GPU numerics scan part of their integer scratch in place
   (`hem_gpu_num_scan_scratch`), which the particles' radix sort is built on.
 - Examples `examples/world/particles_hopper.json` and
@@ -175,6 +197,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Example `examples/world/particles_spray.json`; requirements REQ-PART-010 to REQ-PART-013;
   tests in `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian` and
   `unit.cli_droplets`.
+- Charged particles carry a permanent id, unique for the run (`src/fdtd/pic_id.h`; the
+  momentum's fourth word on the GPU), handed out by one counter in the same order on every run
+  and on both devices; `hem_solver_read_particle_ids` reads them. The collisions' random
+  numbers are keyed by it, so a run with collisions repeats bit for bit on the GPU even when
+  particles are made and removed, and the CPU and the GPU give the same particles the same ids
+  and random streams. A run that would make more than 4,261,412,864 particles stops with an
+  error. Runs without collisions are bit-identical to before (the new `pic_diode` reference
+  workload's digest); checkpoints saved before load with ids by slot.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 - Measurement uncertainty after the GUM ([JCGM 100:2008 (GUM)](docs/standards.md#gum)) and
@@ -275,6 +305,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
   frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
   profile lists the tick's frames.
+- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
+  and the other menu items numbered past 100, did nothing when picked from the menus or the
+  command search: their numbers ran into the Open recent range. The ranges now start above
+  them, and a build-time check keeps them apart (`gui.menu_actions`).
 - Opening a modal structures scene held the app for a minute or more: the module finds the
   modes when it is set up, and each of the subspace iteration's ([Bathe and Wilson 1972](docs/standards.md#subspace-iteration)) solves with `K + s M` ran
   conjugate gradients, thousands of iterations on a thin plate. The app's Structures example
@@ -301,10 +335,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   dropped out when the frame was shown at another scale. Each column now reaches where the
   trace left the column before (still every sample's least and greatest kept), so the trace
   is one unbroken stroke of column bars at every width and scale (`unit.plot_cols`).
-- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
-  and the other menu items numbered past 100, did nothing when picked from the menus or the
-  command search: their numbers ran into the Open recent range. The ranges now start above
-  them, and a build-time check keeps them apart (`gui.menu_actions`).
 - The Focus on the working area button could vanish from the end of the playback bar, leaving
   the divider before empty space: with Recorded plane shown (another plane of a paused run)
   and everything else fitting, the row had one control more than the 12 it was laid out for,
@@ -327,6 +357,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `prefs.txt` keeps the panels' states from before the mode, and leaving the mode opens the
   panels when every one was hidden (which also mends a `prefs.txt` already written so).
   Opening a project while in the mode now takes the project's panels as they are saved.
+- `gui.live_resize` failed on a Mac whose test window was covered by other windows ("no frame
+  reached the screen"). It was not a resize bug: macOS refuses the drawables of a window it
+  cannot see, so a covered window presented nothing and the test had nothing to check (on CI
+  and on an uncovered 120 Hz Retina display it passes). The resize run's window now floats
+  above others, as the frame profile's does; with an opaque window over the screen it
+  presents 61 frames, where before it presented none. The layout file (`--layout-out`) says
+  whether the window floats, and the test checks it; a failure says how many drawables were
+  refused.
 - Cmd/Ctrl shortcuts (Cmd/Ctrl+Shift+F, Cmd/Ctrl+K, ...), the function keys (F1, Shift+F10,
   F11) and the Menu key did nothing while the pointer rested over a panel, the view or a
   button (on macOS too: the system menu bar hands its shortcuts to the same handler), so
@@ -364,6 +402,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - docs/scene-format.md and docs/hem-format.md have a "Security" section: no executable
   content, digests give integrity but not authenticity (projects are not signed or
   encrypted), the mesh-path rule, and what a shared project carries.
+- Developer verification after [NISTIR 8397 (2021)](docs/standards.md#nistir-8397):
+  docs/secure-development.md maps each of its eleven techniques to the workflows and tests
+  that do it. Its two real gaps are closed: a written threat model (docs/threat-model.md:
+  assets, trust boundaries for the file parsers, the MCP server, the agent link, document
+  paths and the build, threats and mitigations with their code and tests, and the plan for
+  plug-ins), and a committed-secrets scan in CI (`tools/check_secrets.py`, the `secrets` job:
+  private keys, fixed-shape tokens, passwords in URLs and random-looking values assigned to
+  secret-like names, over every tracked file on every change and over the history on pushes
+  to `main`). It found no secret in the tree or the history.
+- docs/ai-risk.md maps the MCP server and the app's agent link to the NIST AI Risk Management
+  Framework ([NIST AI 100-1 (AI RMF 1.0)](docs/standards.md#ai-rmf)) and its Generative AI
+  Profile ([NIST AI 600-1 (2024)](docs/standards.md#genai-profile)): what agents can change,
+  capability gates, limits, locking, undo, the log, confirmations, and the gaps (no read-only
+  mode, no persistent audit record, overwrites not confirmed by HEM itself). HEM trains no
+  model, so [NIST SP 800-218A (2024)](docs/standards.md#ssdf-ai) does not apply.
 
 ## [1.12.0] - 2026-12-19
 

@@ -190,9 +190,17 @@ anything a row leaves out takes a default:
 
 Built (C0.1): the metadata table and accessors, the capability registry, `hem_operator_run_ctx`
 (capability gating and the usage hook), `op_list` with capabilities, metadata and relevance to
-a selection, and `unit.operator_parity`. Turning capabilities on and off in a project, and the
-interface that hides what is off, land with the app's Tools tab and capabilities (with the
-owner's interface decisions), so no setting appears before both the app and MCP can change it.
+a selection, and `unit.operator_parity`.
+
+Built (PLAN.md 12g.1 to 12g.3): the project's capabilities in the document (the `capabilities`
+design section, docs/scene-format.md; `hem_capabilities_get`, `_used`, `_set`), the operator
+`project.capability.set` (core, so it is never refused), the app's File > Capabilities and the
+interface that hides what is off, MCP `capabilities_get`, and the gate: while a document
+names its set, `op_call`, `batch`, every MCP tool built on them and the app refuse an
+operator of a capability that is off (`hem_capabilities_context`). A document that names no set
+has what its contents use and refuses nothing, as before. The Sketcher's operators belong to
+`modelling`, which its sections (`sketches`, `datums`, `variables`) turn on in a document that
+names no set.
 
 **The tools registry** (`src/doc/tools.h`, PLAN.md Phase 12g item 12g.6) is what the Tools tab,
 the command search and `op_list` build on, so the Sketcher (C1.7) and every later domain join
@@ -675,6 +683,21 @@ C15.25–C15.44): power stages, filters and board layouts on the exact geometry 
 C5, analogue cells on the mask geometry of Phase C5d, and heat sinks, absorbers, metasurfaces,
 compliant mechanisms and reactor channels on this kernel. A generator in one domain can feed one
 in another (PLAN.md Phase 13b).
+
+Built (C1.8, CPU part): `src/cad/sdf.c`. Fields are small trees of nodes: sphere, box,
+cylinder and torus; a closed 2D profile (loops of sketch curves, holes by the even-odd rule)
+extruded or revolved; and union, intersection and subtraction, sharp or smooth. Profile
+distances come from the curves' exact closest points; inside or outside from the even-odd rule
+on a polygon of the profile within its tolerance, each edge's side decided by the exact
+predicates. `hem_sdf_fill` gives each simulation cell its volume fraction (cells the field is
+far from by their centre, the others from s³ samples). `unit.cad_sdf` checks the primitives
+against closed forms (1e-15), an extruded square against the box field and a revolved
+rectangle against the cylinder field (1e-12 at 2 000 random points each), a D-shaped profile
+with a square hole (signs and distances exact), the bounds of sharp and smooth booleans, and
+volumes: a unit sphere on 48³ cells within 1e-4 of 4π/3 (measured 2.6e-5) and the extruded D
+with its hole within 5e-4 of π/2 − 0.04 (measured 1.4e-4). `bench.cad`: 10.8 million cells
+per second for a sphere on 64³ cells with 4³ samples in boundary cells. The GPU version, tested
+against this one, and field nodes in the dependency graph follow with C1.5.
 
 ## Files and migration
 

@@ -1347,7 +1347,12 @@ principles 1 and 6 and the component sections.
 ## One tool, not a bundle
 
 **Status: approved direction (owner decision, 2026-12-19); being built (PLAN.md Phase 12g).**
-Built here: rule B's corner label for the slice (its header and hint line no longer sit at the
+Built so far: rules A.1 to A.3 and A.5 for what exists today (the capabilities are in the
+document; a capability that is off leaves no view tab, scene-tree group, menu item, Insert row
+or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
+this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
+too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
+with one operator). Also built: rule B's corner label for the slice (its header and hint line no longer sit at the
 view's top; `gui.view_clear`). These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
@@ -1666,7 +1671,11 @@ squeezed. This holds for the main window and every view window, on every platfor
 does. It checks that every frame presented has the framebuffer's size, that no frame is
 drawn inside another, that a callback inside a frame is refused, and that the solver did not
 step. It also checks that the last frame's layout equals a fresh launch's at that size
-(`hem --resize-test`, `--layout-out`).
+(`hem --resize-test`, `--layout-out`). The test's window floats above other windows, as `--frame-profile`'s
+does: macOS refuses the drawables of a window it cannot see (reported as occluded), so a
+window covered by others presents nothing and there would be nothing to check. If no frame
+reaches the screen even so (the window on another Space, the screen locked, the display
+asleep), the test fails and says how many drawables were refused.
 
 ### Frames during system loops (`src/platform/modal_tick.c`)
 
@@ -1811,7 +1820,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
@@ -1826,6 +1835,15 @@ Each item has a number in `src/app/menu.c`: the actions count up from 1, and the
 at run time (Open recent, Examples, Insert, ...) start at fixed ranges above them; a check at
 build time stops the actions from reaching the first range, where a picked item would run as
 something else.
+
+**Capabilities in the menus** ("One tool, not a bundle", rule A.1): each item that belongs to a
+capability (the views and exports of a physics, the Insert rows of sources, measurements and
+charged particles, the Display menu's field component, PML and particles) is left out while
+that capability is off, and so is a caption left with nothing under it. The command search
+(Find a command…) still lists those items, after the ones that can run, dimmed, with "Turn on
+Fluids to use this" in place of the shortcut; choosing one turns the capability on (one undo
+step) and runs the item. Screen readers get each search row as a button named by its path,
+described by that hint.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
@@ -2804,10 +2822,14 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 - **View switch:** a segmented control in the viewport's top-left corner (every view: the
   top-right corner stays free, for the 3D view's gizmo) switches between
   **Slice**, **3D**, **Far field**, **S-parameters**, **Photons**, **Sound**, **Flow** and
-  **Structures** (`src/app/results.c`). Its names are never shortened: each segment is as
-  wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so the eight take one
+  **Structures** (`src/app/results.c`), each only while its capability is on ("One tool,
+  not a bundle", rule A.1: Slice and 3D always; Far field and S-parameters with
+  Electromagnetics, Photons with Particles, Sound with Acoustics, Flow with Fluids,
+  Structures with Structures). A view whose capability is turned off goes back to the Slice;
+  asking for it (`--view`, the command search) turns its capability on. Its names are never shortened: each segment is as
+  wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so all eight take one
   row (about 520 px at 1x) while the view has room for them. In a narrower view the switch
-  wraps into two rows of four (Slice to S-parameters, then Photons to Structures), 56 px
+  wraps into two rows (all eight: four and four, Slice to S-parameters, then Photons to Structures), 56 px
   high, as the S-parameter legend wraps; the indicator slides between the rows, and the
   overlays under it (the agent card, the slice) move down with it. The other views replace the field slice and keep the same rounded card
   behind them.

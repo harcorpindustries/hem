@@ -196,6 +196,7 @@ set(HEM_CORE_SOURCES
   src/doc/tools.c
   src/doc/ops.c
   src/cad/predicates.c
+  src/cad/sdf.c
   src/cad/nurbs.c
   src/cad/curve2d.c
   src/project/project.c
@@ -357,6 +358,7 @@ if(HEM_BUILD_APP)
     src/app/backdrop.c
     src/app/brand.c
     src/app/brand_fit.c
+    src/app/capabilities.c
     src/app/commands.c
     src/app/edit.c
     src/app/frame_prof.c

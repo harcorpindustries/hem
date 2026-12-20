@@ -3,6 +3,7 @@
 #define HEM_APP_APP_H
 
 #include "app/backdrop.h"
+#include "doc/doc.h"
 #include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
@@ -227,7 +228,12 @@ typedef struct App {
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */
     int request_fix;       /* checks item + 1 whose fix to apply, 0 = none */
 
-    HemHistory hist;        /* undo / redo, saved and applied states */
+    HemHistory hist; /* undo / redo, saved and applied states */
+    /* the project's capabilities (DESIGN.md "One tool, not a bundle", rule A): what is off
+     * leaves no trace; refreshed from the scene as last tracked (hem_app_caps_refresh) */
+    HemCapabilitySet caps;
+    char *caps_src; /* the scene text they were worked out from (NULL: no scene) */
+    int caps_ready;
     char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
     int request_undo, request_redo;
     int confirm_open;       /* "Save changes?" dialog is up */
@@ -510,15 +516,26 @@ typedef struct HemCommand {
     int checked;    /* a setting that is on, or the current choice */
     char path[160]; /* "View > Panels > Log" style path (with the menu's names) */
     char key[24];   /* its shortcut, or "" */
+    /* hem_menu_commands_all: the capability it belongs to when that is off in the project
+     * ("physics.fluid"), else "" */
+    char off[32];
 } HemCommand;
 
-/** Every command of every menu and submenu, in menu order (`max` at most). */
+/** Every command of every menu and submenu, in menu order (`max` at most): what the menus show,
+ *  so nothing of a capability that is off. */
 int hem_menu_commands(App *app, HemCommand *out, int max);
+/** The same with the commands of capabilities that are off as well, each with `off` set (the
+ *  command search lists them dimmed: "Turn on Fluids to use this"). */
+int hem_menu_commands_all(App *app, HemCommand *out, int max);
+/** Run a command of a capability that is off: turn the capability on (one undo step), then run
+ *  it as its menu would. 0, or -1 (a notice says why). */
+int hem_menu_run_off(App *app, const HemCommand *cmd);
 /** Run a command (as picking it from its menu would). */
 void hem_menu_run(App *app, const HemCommand *cmd);
 /** The Insert menu's rows for the Scene panel's Insert list: `labels[i]` with `kinds[i]` a
- *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption. Returns the count. */
-int hem_menu_insert_rows(const char **labels, int *kinds, int max);
+ *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption; only the rows of
+ *  capabilities that are on. Returns the count. */
+int hem_menu_insert_rows(const App *app, const char **labels, int *kinds, int max);
 /** macOS: put the menus in the system menu bar (and take their titles out of the top bar).
  *  Returns 1 when done (app->native_menu); elsewhere 0, and the menus stay in the window. */
 int hem_menu_native_install(App *app);
@@ -738,6 +755,24 @@ const char *hem_confirm_question(const App *app);
 /** Show a short message over the viewport for a few seconds; warnings and errors from the
  *  log show up here too. `color` is a palette colour. */
 void hem_app_notice(App *app, unsigned color, const char *fmt, ...);
+
+/* ------------------------------------------------------------------ capabilities (capabilities.c)
+ */
+
+/** Work the project's capabilities out again if the scene changed since (cheap otherwise). */
+void hem_app_caps_refresh(App *app);
+/** 1 when capability `id` is on in the open project ("core": always). */
+int hem_app_cap_on(const App *app, const char *id);
+/** Turn a capability on or off through the operator project.capability.set: one undo step,
+ *  the same as MCP. A view of a capability turned off goes back to the Slice. 0, or -1 with a
+ *  message. */
+int hem_app_set_capability(App *app, const char *id, int on, char *err, size_t err_size);
+/** The capability a view mode belongs to (0 Slice, 1 Far field, ... 7 Structures). */
+const char *hem_view_mode_capability(int mode);
+/** The capability an Insert row (a HemAddKind, -1 a mesh) belongs to. */
+const char *hem_add_kind_capability(int kind);
+/** A view mode that is on: `mode` itself, or the Slice. */
+int hem_app_view_allowed(const App *app, int mode);
 
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);

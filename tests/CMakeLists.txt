@@ -227,6 +227,8 @@ target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
 hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
 add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
+hem_test_exe(test_cad_sdf unit/test_cad_sdf.c)
+add_test(NAME unit.cad_sdf COMMAND test_cad_sdf)
 hem_test_exe(test_cad_curves unit/test_cad_curves.c)
 add_test(NAME unit.cad_curves COMMAND test_cad_curves)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
@@ -402,6 +404,13 @@ set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
+# project capabilities in the document: what each example uses, off and on byte for byte,
+# loader, writer and .hem round trips, undo, and operators refused while their capability is off
+hem_test_exe(test_capabilities unit/test_capabilities.c)
+target_link_libraries(test_capabilities PRIVATE hem_cjson)
+add_test(NAME unit.capabilities COMMAND test_capabilities ${CMAKE_SOURCE_DIR}/examples
+                                        ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(unit.capabilities PROPERTIES LABELS "unit" TIMEOUT 120)
 # the tools registry: the Tools tab's lists for every selection kind, and the one keymap
 hem_test_exe(test_tools unit/test_tools.c)
 target_link_libraries(test_tools PRIVATE hem_cjson)
@@ -520,7 +529,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
-                     unit.a11y unit.a11y_tree
+                     unit.a11y unit.a11y_tree unit.cad_sdf
                      unit.a11y_json unit.doc_ids
                      unit.colormap_cvd
                      unit.parse_num unit.cad_expr
@@ -1583,6 +1592,21 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
+    # capability in the UI tree or the menus, and the command search turning one on
+    foreach(mode mcp off search)
+      set(name gui.capabilities_mcp)
+      if(mode STREQUAL "off")
+        set(name gui.capability_off)
+      elseif(mode STREQUAL "search")
+        set(name gui.search_disabled_tool)
+      endif()
+      add_test(NAME ${name}
+               COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/capabilities.py
+                       $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples ${mode})
+      set_tests_properties(${name} PROPERTIES LABELS "gui" TIMEOUT 600
+                           ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/capabilities-config-${mode};HEM_SHOT_DIR=${CMAKE_BINARY_DIR}")
+    endforeach()
     # menu items picked through the menus do what they say (View > Structures, 3D,
     # Orthographic, Ground grid: their numbers once ran into the Open recent range)
     add_test(NAME gui.menu_actions

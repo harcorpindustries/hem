@@ -139,7 +139,47 @@ typedef struct MccIonResult {
     int kinds_e[16], kinds_i[16];
     int np_e, np_i;
     double ke0, ke1, fe0, fe1, heat, inelastic; /* J */
+    unsigned long long digest; /* of every particle (position, momentum, species), sorted */
 } MccIonResult;
+
+typedef struct MccRow {
+    float v[7];
+} MccRow;
+
+static int mcc_row_cmp(const void *a, const void *b) {
+    return memcmp(a, b, sizeof(MccRow));
+}
+
+/* FNV-1a of the particles sorted by their bytes: the same for two runs that hold the same
+ * particles, whatever slots they sit in. */
+static inline unsigned long long mcc_particle_digest(HemSolver *sv, long count) {
+    unsigned long long h = 1469598103934665603ull;
+    float *pos = (float *)malloc((size_t)(count + 1) * 3 * sizeof(float));
+    float *mom = (float *)malloc((size_t)(count + 1) * 3 * sizeof(float));
+    int *spc = (int *)malloc((size_t)(count + 1) * sizeof(int));
+    MccRow *rows = (MccRow *)calloc((size_t)(count + 1), sizeof(MccRow));
+    const long n =
+        pos && mom && spc && rows ? hem_solver_read_particles(sv, pos, mom, spc, count) : -1;
+    for (long i = 0; i < n; ++i) {
+        for (int a = 0; a < 3; ++a) {
+            rows[i].v[a] = pos[3 * i + a];
+            rows[i].v[3 + a] = mom[3 * i + a];
+        }
+        rows[i].v[6] = (float)spc[i];
+    }
+    if (n > 0) {
+        qsort(rows, (size_t)n, sizeof(MccRow), mcc_row_cmp);
+        const unsigned char *b = (const unsigned char *)rows;
+        for (size_t i = 0; i < (size_t)n * sizeof(MccRow); ++i) {
+            h = (h ^ b[i]) * 1099511628211ull;
+        }
+    }
+    free(pos);
+    free(mom);
+    free(spc);
+    free(rows);
+    return n >= 0 ? h : 0ull;
+}
 
 static inline MccIonResult mcc_ionisation_case(HemBackend backend, long max, int steps) {
     MccIonResult r;
@@ -195,10 +235,75 @@ static inline MccIonResult mcc_ionisation_case(HemBackend backend, long max, int
         r.inelastic = b.inelastic_energy;
         r.np_e = hem_solver_collision_counts(sv, 0, r.counts_e, r.kinds_e, 16);
         r.np_i = hem_solver_collision_counts(sv, 1, r.counts_i, r.kinds_i, 16);
+        r.digest = mcc_particle_digest(sv, b.count);
     }
     hem_solver_destroy(sv);
     hem_scene_free(&s);
     return r;
+}
+
+/* ---- ids through many particles made and removed: ionisation in argon between two PEC walls
+ * that absorb the particles reaching them. The ids (sorted, caller frees) and their count. */
+
+static int mcc_u32_cmp(const void *a, const void *b) {
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+static inline long mcc_ids_case(HemBackend backend, int steps, double pressure, double t_ev,
+                                double density, uint32_t **out, long *made) {
+    *out = NULL;
+    *made = 0;
+    char txt[2048];
+    snprintf(txt, sizeof txt,
+             "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.004,\"cell\":0.001},"
+             "\"time\":{\"steps\":%d},\"boundaries\":{\"x-\":\"periodic\",\"x+\":"
+             "\"periodic\",\"y-\":\"periodic\",\"y+\":\"periodic\",\"z-\":\"pec\","
+             "\"z+\":\"pec\"},"
+             "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":0.016},"
+             "{\"name\":\"Ar+\",\"preset\":\"ion\",\"mass_amu\":39.948,\"charge_state\":1,"
+             "\"weight\":0.016}],"
+             "\"particle_sources\":[{\"type\":\"plasma\",\"species\":\"e\",\"box\":{\"min\":0,"
+             "\"max\":0.004},\"density\":%.17g,\"temperature_ev\":%.17g}],"
+             "\"particles\":{\"max\":400000,\"seed\":8,\"collisions\":{\"enabled\":true,"
+             "\"gas\":\"Ar\",\"pressure\":%.17g,\"temperature\":300,\"mass_amu\":39.948,"
+             "\"seed\":4,\"sets\":[{\"species\":\"e\",\"kind\":\"electron\","
+             "\"cross_sections\":\"argon\",\"ion_species\":\"Ar+\"}]}}}",
+             steps, density, t_ev, pressure);
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(txt, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "ids: %s\n", err);
+        return -1;
+    }
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    opt.backend = backend;
+    HemSolver *sv = hem_solver_create(&s, &opt, err, sizeof err);
+    if (!sv) {
+        fprintf(stderr, "ids: %s\n", err);
+        hem_scene_free(&s);
+        return -1;
+    }
+    long n = -1;
+    HemParticleStats st;
+    if (hem_solver_step(sv, steps) >= 0 && hem_solver_particle_stats(sv, &st) == 0) {
+        uint32_t *ids = (uint32_t *)malloc((size_t)(st.count + 1) * sizeof(uint32_t));
+        n = ids ? hem_solver_read_particle_ids(sv, ids, st.count) : -1;
+        if (n >= 0) {
+            qsort(ids, (size_t)n, sizeof *ids, mcc_u32_cmp);
+            *out = ids;
+            *made = st.injected;
+            if (st.removed == 0) {
+                fprintf(stderr, "ids: nothing was removed\n");
+            }
+        } else {
+            free(ids);
+        }
+    }
+    hem_solver_destroy(sv);
+    hem_scene_free(&s);
+    return n;
 }
 
 /* Two Poisson counts agree when they differ by less than 5 standard deviations of the

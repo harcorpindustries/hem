@@ -289,6 +289,17 @@ static const HemOption k_op_entity[] = {
     OPT("new_name", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, NULL, NULL,
         "entity.rename: the new name."),
 };
+/* the capability registry's ids (src/doc/capability.c; unit.capabilities checks they agree) */
+#define CAPABILITIES                                                                               \
+    "core|modelling|electronics|drawings|project|physics.em|physics.particles|physics.heat|"       \
+    "physics.acoustics|physics.fluid|physics.structures|world|generate|content"
+static const HemOption k_op_capability[] = {
+    OPT("capability", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL, CAPABILITIES,
+        "The capability: modelling, electronics, drawings, project (management), physics.em, "
+        "physics.heat, ..., world, generate, content."),
+    OPT("on", HEM_OPT_BOOL, "", 0, 1, 0, 1, 0.0, NULL, NULL,
+        "true turns it on, false off (off hides it in the app; nothing is deleted)."),
+};
 static const HemOption k_op_physics[] = {
     OPT("material", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "The material."),
     OPT("set", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
@@ -456,6 +467,8 @@ static const HemOptionSet k_sets[] = {
       N(k_op_entity), 0),
     S("op.material.physics", "Material physics", "operator",
       "Parameters of the material.physics operator.", k_op_physics, N(k_op_physics), 0),
+    S("op.project.capability", "Capability", "operator",
+      "Parameters of the project.capability.set operator.", k_op_capability, N(k_op_capability), 1),
     S("object", "Object placement", "objects[]",
       "Version 2 keys of an object (its electromagnetic keys are in docs/scene-format.md).",
       k_object, N(k_object), 0),
