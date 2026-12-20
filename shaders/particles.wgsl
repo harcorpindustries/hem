@@ -1078,24 +1078,41 @@ fn pt_mpm_stress(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
     }
 }
 
-fn face_friction(v: ptr<function, vec3<f32>>, a: u32, vn: f32, mu: f32) {
-    if (mu <= 0.0) {
-        return;
+// One face f (0 xmin, 1 xmax, 2 ymin, ...) on a node's velocity given as (normal, tangential,
+// tangential) when the node is near it: sticky, slip or separate with Coulomb friction
+// (node_faces of particles_mpm.c)
+fn node_face(u: vec3<f32>, near: bool, f: u32) -> vec3<f32> {
+    if (!near) {
+        return u;
     }
-    let i0 = (a + 1u) % 3u;
-    let i1 = (a + 2u) % 3u;
-    let t0 = (*v)[i0];
-    let t1 = (*v)[i1];
-    let t = sqrt(t0 * t0 + t1 * t1);
-    let drop = mu * abs(vn);
-    if (t <= drop) {
-        (*v)[i0] = 0.0;
-        (*v)[i1] = 0.0;
-    } else {
-        let k = 1.0 - drop / t;
-        (*v)[i0] = t0 * k;
-        (*v)[i1] = t1 * k;
+    let ty = (P.u0 >> (12u + 2u * f)) & 3u;
+    if (ty == 2u) {
+        return vec3<f32>(0.0, 0.0, 0.0);
     }
+    let vn = u.x;
+    var into = vn > 0.0;
+    if ((f & 1u) == 0u) {
+        into = vn < 0.0;
+    }
+    if (!(ty == 1u || into)) {
+        return u;
+    }
+    var t0 = u.y;
+    var t1 = u.z;
+    let mu = C[H_FRIC + f];
+    if (into && mu > 0.0) {
+        let t = sqrt(t0 * t0 + t1 * t1);
+        let drop = mu * abs(vn);
+        if (t <= drop) {
+            t0 = 0.0;
+            t1 = 0.0;
+        } else {
+            let k = 1.0 - drop / t;
+            t0 = t0 * k;
+            t1 = t1 * k;
+        }
+    }
+    return vec3<f32>(0.0, t0, t1);
 }
 
 // Node gather and grid update: each node sums its particles from the 27 cells around it in
@@ -1145,13 +1162,14 @@ fn pt_mpm_grid(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
                     let m = mat_of(sp, 3u) * A[26u * c + i];
                     mass = mass + wt * m;
                     let v = get_v(i);
-                    for (var r = 0u; r < 3u; r++) {
-                        let q0 = B[(3u * r) * c + i];
-                        let q1 = B[(3u * r + 1u) * c + i];
-                        let q2 = B[(3u * r + 2u) * c + i];
-                        let qd = q0 * dp.x + q1 * dp.y + q2 * dp.z;
-                        mom[r] = mom[r] + wt * (m * v[r] + qd);
-                    }
+                    // the rows of Q times dp, written out (no indexed writes: the D3D compiler
+                    // cannot unroll this loop)
+                    let qd = vec3<f32>(B[i] * dp.x + B[c + i] * dp.y + B[2u * c + i] * dp.z,
+                                       B[3u * c + i] * dp.x + B[4u * c + i] * dp.y +
+                                           B[5u * c + i] * dp.z,
+                                       B[6u * c + i] * dp.x + B[7u * c + i] * dp.y +
+                                           B[8u * c + i] * dp.z);
+                    mom = mom + wt * (m * v + qd);
                 }
             }
         }
@@ -1165,35 +1183,20 @@ fn pt_mpm_grid(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
         }
         let dt = P.ga.w;
         v = vec3<f32>(mom.x / mass + dt * gv.x, mom.y / mass + dt * gv.y, mom.z / mass + dt * gv.z);
-        let n3 = vec3<u32>(nx, ny, nz);
-        for (var a = 0u; a < 3u; a++) {
-            for (var side = 0u; side < 2u; side++) {
-                var near = g[a] + 2u >= n3[a];
-                if (side == 0u) {
-                    near = g[a] < 2u;
-                }
-                if (!near) {
-                    continue;
-                }
-                let f = 2u * a + side;
-                let ty = (P.u0 >> (12u + 2u * f)) & 3u;
-                let vn = v[a];
-                var into = vn > 0.0;
-                if (side == 0u) {
-                    into = vn < 0.0;
-                }
-                if (ty == 2u) {
-                    v = vec3<f32>(0.0, 0.0, 0.0);
-                    continue;
-                }
-                if (ty == 1u || into) {
-                    v[a] = 0.0;
-                    if (into) {
-                        face_friction(&v, a, vn, C[H_FRIC + f]);
-                    }
-                }
-            }
-        }
+        // the faces in the CPU's order (x low, x high, y low, ...), each on (normal,
+        // tangential, tangential) = the axis and the two after it
+        var w = node_face(vec3<f32>(v.x, v.y, v.z), g.x < 2u, 0u);
+        v = vec3<f32>(w.x, w.y, w.z);
+        w = node_face(vec3<f32>(v.x, v.y, v.z), g.x + 2u >= nx, 1u);
+        v = vec3<f32>(w.x, w.y, w.z);
+        w = node_face(vec3<f32>(v.y, v.z, v.x), g.y < 2u, 2u);
+        v = vec3<f32>(w.z, w.x, w.y);
+        w = node_face(vec3<f32>(v.y, v.z, v.x), g.y + 2u >= ny, 3u);
+        v = vec3<f32>(w.z, w.x, w.y);
+        w = node_face(vec3<f32>(v.z, v.x, v.y), g.z < 2u, 4u);
+        v = vec3<f32>(w.y, w.z, w.x);
+        w = node_face(vec3<f32>(v.z, v.x, v.y), g.z + 2u >= nz, 5u);
+        v = vec3<f32>(w.y, w.z, w.x);
     }
     let o = hdr(H_GRID);
     C[o + node] = v.x;
@@ -1215,10 +1218,9 @@ fn mpm_particle(i: u32, x: vec3<f32>) -> Moved {
     let sy = spline(x.y, P.ga.y);
     let sz = spline(x.z, P.ga.z);
     var nv = vec3<f32>(0.0, 0.0, 0.0);
-    var Bm: array<f32, 9>;
-    for (var k = 0u; k < 9u; k++) {
-        Bm[k] = 0.0;
-    }
+    var b0 = vec3<f32>(0.0, 0.0, 0.0);
+    var b1 = vec3<f32>(0.0, 0.0, 0.0);
+    var b2 = vec3<f32>(0.0, 0.0, 0.0);
     for (var kz = 0; kz < 3; kz++) {
         for (var ky = 0; ky < 3; ky++) {
             for (var kx = 0; kx < 3; kx++) {
@@ -1233,26 +1235,23 @@ fn mpm_particle(i: u32, x: vec3<f32>) -> Moved {
                 let wt = pick(sx.w, kx) * pick(sy.w, ky) * pick(sz.w, kz);
                 let dp = vec3<f32>(pick(sx.off, kx) * P.ga.x, pick(sy.off, ky) * P.ga.y,
                                    pick(sz.off, kz) * P.ga.z);
-                for (var r = 0u; r < 3u; r++) {
-                    let wv = wt * C[go + r * nc + node];
-                    nv[r] = nv[r] + wv;
-                    for (var cc = 0u; cc < 3u; cc++) {
-                        Bm[3u * r + cc] = Bm[3u * r + cc] + wv * dp[cc];
-                    }
-                }
+                let wv = wt * vec3<f32>(C[go + node], C[go + nc + node], C[go + 2u * nc + node]);
+                nv = nv + wv;
+                b0 = b0 + wv.x * dp;
+                b1 = b1 + wv.y * dp;
+                b2 = b2 + wv.z * dp;
             }
         }
     }
     let dt = P.ga.w;
     let h = P.ga.xyz;
-    var Cm: array<f32, 9>;
-    var M: array<f32, 9>;
-    for (var r = 0u; r < 3u; r++) {
-        for (var cc = 0u; cc < 3u; cc++) {
-            Cm[3u * r + cc] = Bm[3u * r + cc] * (4.0 / (h[cc] * h[cc]));
-            M[3u * r + cc] = select(0.0, 1.0, r == cc) + dt * Cm[3u * r + cc];
-        }
-    }
+    let kc = vec3<f32>(4.0 / (h.x * h.x), 4.0 / (h.y * h.y), 4.0 / (h.z * h.z));
+    let c0 = b0 * kc;
+    let c1 = b1 * kc;
+    let c2 = b2 * kc;
+    var Cm = array<f32, 9>(c0.x, c0.y, c0.z, c1.x, c1.y, c1.z, c2.x, c2.y, c2.z);
+    var M = array<f32, 9>(1.0 + dt * c0.x, dt * c0.y, dt * c0.z, dt * c1.x, 1.0 + dt * c1.y,
+                          dt * c1.z, dt * c2.x, dt * c2.y, 1.0 + dt * c2.z);
     let sp = species_of(i);
     let Fn = mul3(M, aux_f(i));
     let pr = mpm_plastic(sp, Fn, A[27u * c + i], A[28u * c + i]);
