@@ -155,7 +155,12 @@ static void test_operators_undo(void) {
         cJSON_ArrayForEach(sk, cJSON_GetObjectItemCaseSensitive(doc, "sketches")) {
             CHECK(cJSON_GetObjectItemCaseSensitive(sk, "solve") != NULL);
         }
-        /* its undo patch gives back the document exactly */
+        /* its undo patch gives back the document exactly (a call that changed nothing, such
+         * as solving a solved sketch again, makes no step) */
+        if (cJSON_Compare(before, doc, 1)) {
+            cJSON_Delete(before);
+            continue;
+        }
         CHECK(hem_doc_history_record(h, k_steps[i].op, before, doc) == 0);
         const char *label = NULL;
         const cJSON *undo = hem_doc_history_undo_patch(h, &label);
