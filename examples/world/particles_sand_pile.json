@@ -18,12 +18,16 @@
           "rolling_friction": 0.1 } ],
       "sources": [
         { "name": "funnel", "species": "sand", "min": [0.028875, 0.028875, 0.026], "max": [0.028875, 0.028875, 0.026],
-          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 },
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "velocity_spread": [0.05, 0.05, 0],
+          "size_spread": 0.05 },
         { "name": "funnel", "species": "sand", "min": [0.028875, 0.031125, 0.026], "max": [0.028875, 0.031125, 0.026],
-          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 },
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "velocity_spread": [0.05, 0.05, 0],
+          "size_spread": 0.05 },
         { "name": "funnel", "species": "sand", "min": [0.031125, 0.028875, 0.026], "max": [0.031125, 0.028875, 0.026],
-          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 },
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "velocity_spread": [0.05, 0.05, 0],
+          "size_spread": 0.05 },
         { "name": "funnel", "species": "sand", "min": [0.031125, 0.031125, 0.026], "max": [0.031125, 0.031125, 0.026],
-          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "size_spread": 0.05 } ] }
+          "rate": 250, "stop": 2, "velocity": [0, 0, -0.7], "velocity_spread": [0.05, 0.05, 0],
+          "size_spread": 0.05 } ] }
   ]
 }

@@ -287,14 +287,14 @@ static void test_grains(McpServer *srv, Cap *c) {
     cJSON_Delete(resp);
     call0(srv, c, "lagrangian_setup",
           "{\"scene\":\"bench\",\"region\":\"box\",\"name\":\"sand\",\"options\":{"
-          "\"device\":\"cpu\",\"gravity\":\"standard\",\"time_step\":0.001,"
+          "\"device\":\"cpu\",\"gravity\":\"standard\",\"time_step\":0.004,"
           "\"ground\":\"disc\",\"ground_height\":0.002,\"ground_center\":[0.01,0.01,0],"
           "\"ground_radius\":0.008,"
           "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","
           "\"density\":2650,\"diameter\":0.002,\"youngs_modulus\":1e6}],"
-          "\"sources\":[{\"species\":\"g\",\"min\":[0.01,0.01,0.008],"
-          "\"max\":[0.01,0.01,0.008],\"rate\":1000,\"stop\":0.05,\"size_spread\":0.1,"
-          "\"velocity\":[0,0,-2.5],\"velocity_spread\":[0.05,0.05,0]}]}}",
+          "\"sources\":[{\"species\":\"g\",\"min\":[0.01,0.01,0.016],"
+          "\"max\":[0.01,0.01,0.016],\"rate\":250,\"size_spread\":0.1,"
+          "\"velocity\":[0,0,-0.7],\"velocity_spread\":[0.05,0.05,0]}]}}",
           1);
     call0(srv, c, "prop_set",
           "{\"scene\":\"bench\",\"path\":\"physics/sand/species/0/rolling_friction\","

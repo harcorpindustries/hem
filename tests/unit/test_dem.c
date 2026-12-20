@@ -368,11 +368,13 @@ static double pile(double rd, int k, double pour, double settle_t, long *held, d
     size_t at = 0;
     for (int a = 0; a < k; ++a) {
         for (int b = 0; b < k; ++b) {
-            const double x = c + 1.25 * d * (a - 0.5 * (k - 1)), y = c + 1.25 * d * (b - 0.5 * (k - 1));
+            const double x = c + 1.25 * d * (a - 0.5 * (k - 1)),
+                         y = c + 1.25 * d * (b - 0.5 * (k - 1));
             at += (size_t)snprintf(src + at, sizeof src - at,
                                    "%s{\"species\":\"bead\",\"min\":[%.17g,%.17g,%.17g],"
                                    "\"max\":[%.17g,%.17g,%.17g],\"rate\":250,\"stop\":%.17g,"
-                                   "\"velocity\":[0,0,-0.7],\"size_spread\":0.05}",
+                                   "\"velocity\":[0,0,-0.7],\"velocity_spread\":[0.05,0.05,0],"
+                                   "\"size_spread\":0.05}",
                                    at ? "," : "", x, y, zg + hf, x, y, zg + hf, pour);
         }
     }
@@ -417,8 +419,8 @@ static double pile(double rd, int k, double pour, double settle_t, long *held, d
         *dt_sub = rep.dem_dt;
         printf("  pile on a disc of %.0f d: %ld of %ld grains, H %.4g m, %ld sub-steps of %.3g "
                "s, coordination %.3f, largest overlap %.4f d, kinetic %.3g J\n",
-               rd, *held, rep.injected, hmax, rep.dem_substeps, rep.dem_dt,
-               rep.dem_coordination, rep.dem_max_overlap, rep.kinetic);
+               rd, *held, rep.injected, hmax, rep.dem_substeps, rep.dem_dt, rep.dem_coordination,
+               rep.dem_max_overlap, rep.kinetic);
     }
     hem_world_destroy(w);
     return angle;
