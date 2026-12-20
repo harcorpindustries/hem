@@ -354,7 +354,8 @@ void hem_volume_update(HemVolume *v, HemSim *sim, const HemSliceSettings *st,
 
 void hem_volume_encode(HemVolume *v, WGPUCommandEncoder enc, WGPUTextureView color,
                        WGPUTextureView depth_ms, uint32_t w, uint32_t h, const float inv_vp[16],
-                       const double eye[3], const HemVolumeSettings *vs, int interacting) {
+                       const double eye[3], int ortho, const HemVolumeSettings *vs,
+                       int interacting) {
     if (!v->valid || !vs || vs->mode == HEM_VOLUME_OFF || !color || !depth_ms || w < 2 || h < 2) {
         return;
     }
@@ -392,6 +393,7 @@ void hem_volume_encode(HemVolume *v, WGPUCommandEncoder enc, WGPUTextureView col
     memcpy(P.inv_vp, inv_vp, sizeof P.inv_vp);
     for (int a = 0; a < 3; ++a) {
         P.eye[a] = (float)eye[a];
+        P.eye[3] = ortho ? 1.0f : 0.0f; /* shaders/volume.wgsl: parallel rays */
         P.box_min[a] = (float)v->box_min[a];
         P.box_max[a] = (float)v->box_max[a];
         P.dim[a] = (float)v->map.dim[a];

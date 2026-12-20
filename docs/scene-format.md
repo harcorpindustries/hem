@@ -70,6 +70,7 @@ refuses (and writes nothing) when a name set through the C API is not UTF-8.
 | `species` | array | none | Charged particle species. See [species](#species). |
 | `particle_sources` | array | none | Particle beams and plasmas. See [particle_sources](#particle_sources). |
 | `particles` | object | defaults below | Particle settings. See [particles](#particles). |
+| `ids` | object | none | The document's id seed and counter for stable ids of design items. See [ids](#ids). |
 
 ## domain
 
@@ -451,7 +452,9 @@ How it works:
   of bandwidth around the frequency (with the DFT convention `E(f) = sum E(t) e^(-j 2 pi f t)
   dt`).
 - Photons are drawn with probability proportional to `|S_n| dA`, each at a uniform position
-  inside its cell, from a seeded generator that gives the same events on every platform.
+  inside its cell, from a seeded generator that gives the same events on every platform and
+  for any number of CPU threads (photon `i` always takes draws `3i + 1` to `3i + 3` of one
+  sequence; see [numerics](numerics.md#photon-detectors-sampling-and-export)).
 - The energy through the detector divided by the photon energy `h f` gives the number of
   photons per hertz that the simulated wave carries.
 
@@ -624,6 +627,22 @@ heating), and when the run needs more macro-particles than `max`.
 "particles": { "max": 2000000, "static_b": [0, 0, 0.05] }
 ```
 
+## ids
+
+Design items (sketches, their entities and constraints, datums, variables; docs/suite/cad.md)
+have a stable `id` beside their `name`: 16 lower-case hex digits that never change and are never
+reused, so a reference survives a rename. The document keeps what new ids are made from:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `seed` | string | 16 lower-case hex digits, drawn when the document got its first id. Two copies of a document edited apart keep apart through their own seeds. |
+| `next` | number | The counter of the next id, a whole number from 1 to 2^53. |
+
+Operators add and advance it; it is not edited by hand. A path segment (MCP `prop_get`,
+`prop_set`, operators) may name a list item by its id as well as by its name or index; a
+16-digit id made only of digits is an id, not an index. A document without design items has no
+`ids` and is written exactly as before.
+
 ## Version 2: world and material physics
 
 Version 2 keeps every version 1 key and adds what the world engine needs (docs/world.md):
@@ -729,7 +748,10 @@ acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `
 `forces`, `probes`, `planes`, ...; docs/physics/fluids.md) and `struct` (structural mechanics:
 `analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
 docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
-`bodies`, `joints`, ...; docs/physics/rigid.md). `world_schema` (MCP) lists
+`bodies`, `joints`, ...; docs/physics/rigid.md) and `lagrangian` (particles: `time_step`,
+`gravity`, `device`, `seed`, `max_particles`, `species` (method `tracer`, `ballistic` or
+`droplet`, `drag`), `sources`, `boundaries`, `carrier_density`, `carrier_viscosity`,
+`record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
 ### couplings

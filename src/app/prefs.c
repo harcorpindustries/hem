@@ -100,6 +100,7 @@ void hem_prefs_defaults(HemPrefs *p) {
     p->glass_transparency = 1.0f;
     p->refraction_bend = 1;
     p->welcome_motion = 1;
+    p->grid3d = 1;
     p->screen_reader = 1;
     p->save_run = 1;
     p->save_recording = 1;
@@ -140,6 +141,8 @@ void hem_prefs_load(HemPrefs *p) {
                    pref_mode(line, "increase_contrast", &p->increase_contrast) ||
                    pref_mode(line, "reduce_motion", &p->reduce_motion)) {
             continue;
+        } else if (strncmp(line, "grid3d=", 7) == 0) {
+            p->grid3d = line[7] == '1';
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
         } else if (strncmp(line, "save_run=", 9) == 0) {
@@ -220,6 +223,7 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "show_start=%d\n", p->show_start ? 1 : 0);
     fprintf(f, "screen_reader=%d\n", p->screen_reader ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
+    fprintf(f, "grid3d=%d\n", p->grid3d ? 1 : 0);
     fprintf(f, "ui_size=%d\n", hem_ui_size_clamp(p->ui_size));
     fprintf(f, "ui_comfortable=%d\n", p->ui_comfortable ? 1 : 0);
     fprintf(f, "reduce_transparency=%s\n", hem_pref_mode_name(p->reduce_transparency));

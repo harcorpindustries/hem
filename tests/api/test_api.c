@@ -188,6 +188,27 @@ static float *run_scene(const HemScene *scene, HemBackend backend, const char *o
         rcs[f] = out[0];
     }
     CHECK(hem_solver_rcs(sv, 2, 0.0, 0.0, out) == -1);
+    /* the batch: the same values as one direction at a time, to rounding */
+    {
+        enum { ND = 7 };
+        double th[ND], ph[ND], many[3 * ND];
+        for (int q = 0; q < ND; ++q) {
+            th[q] = 3.14159265358979323846 * q / (ND - 1);
+            ph[q] = 0.5 * q;
+        }
+        CHECK(hem_solver_rcs_many(sv, 1, ND, th, ph, many) == 0);
+        for (int q = 0; q < ND; ++q) {
+            CHECK(hem_solver_rcs(sv, 1, th[q], ph[q], out) == 0);
+            for (int c = 0; c < 3; ++c) {
+                /* to rounding of the total: a polarisation can be ~0 in a symmetry plane */
+                CHECK(fabs(many[3 * q + c] - out[c]) <= 1e-9 * out[0]);
+            }
+        }
+        CHECK(hem_solver_rcs_many(sv, 1, 0, NULL, NULL, many) == 0);
+        CHECK(hem_solver_rcs_many(sv, 2, ND, th, ph, many) == -1);
+        CHECK(hem_solver_rcs_many(sv, 1, ND, th, ph, NULL) == -1);
+        CHECK(hem_solver_rcs_many(sv, 1, ND, NULL, ph, many) == -1);
+    }
 
     /* files */
     char path[1024];

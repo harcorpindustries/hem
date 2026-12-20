@@ -8,6 +8,7 @@
 #include "acoustics/acoustics_ops.h"
 #include "fluid/fluid_ops.h"
 #include "heat/heat_ops.h"
+#include "particles/particles_ops.h"
 #include "struct/struct_ops.h"
 
 #include "schema/options.h"
@@ -387,9 +388,9 @@ static const HemOperator k_ops[] = {
 #define N_GENERIC ((int)(sizeof k_ops / sizeof k_ops[0]))
 
 typedef const HemOperator *(*OpTable)(int *count);
-static const OpTable k_tables[] = {hem_entity_operators, hem_heat_operators,
+static const OpTable k_tables[] = {hem_entity_operators,    hem_heat_operators,
                                    hem_acoustics_operators, hem_fluid_operators,
-                                   hem_struct_operators};
+                                   hem_struct_operators,    hem_lagrangian_operators};
 #define N_TABLES ((int)(sizeof k_tables / sizeof k_tables[0]))
 
 int hem_operator_count(void) {
@@ -433,8 +434,20 @@ const HemOperator *hem_operator_find(const char *name) {
 
 int hem_operator_run(const HemOperator *op, cJSON *doc, const cJSON *params, cJSON *result,
                      char *err, size_t n) {
+    return hem_operator_run_ctx(op, doc, params, result, NULL, err, n);
+}
+
+int hem_operator_run_ctx(const HemOperator *op, cJSON *doc, const cJSON *params, cJSON *result,
+                         const HemOpContext *ctx, char *err, size_t n) {
     if (!op || !cJSON_IsObject(doc)) {
         return oerr(err, n, "no operator or document");
+    }
+    const char *capability = hem_operator_capability(op);
+    if (ctx && ctx->capability_on && !ctx->capability_on(capability, ctx->user)) {
+        const HemCapability *cap = hem_capability_find(capability);
+        const char *title = cap ? cap->title : capability;
+        return oerr(err, n, "%s is turned off in this project: turn it on to use %s", title,
+                    op->name);
     }
     const cJSON *p = params;
     cJSON *empty = NULL;
@@ -464,5 +477,8 @@ int hem_operator_run(const HemOperator *op, cJSON *doc, const cJSON *params, cJS
         cJSON_Delete(work);
     }
     cJSON_Delete(empty);
+    if (rc == 0 && ctx && ctx->used) {
+        ctx->used(op->name, ctx->user);
+    }
     return rc;
 }

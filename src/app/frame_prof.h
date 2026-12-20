@@ -36,6 +36,7 @@ typedef enum HemProfSection {
     HEM_PROF_WINDOWS,    /* view windows */
     HEM_PROF_AGENT,      /* the agent link */
     HEM_PROF_PACED,      /* a paced turn that only steps (not a drawn frame) */
+    HEM_PROF_MODAL,      /* a frame the modal tick drew while the loop was held */
     HEM_PROF_COUNT
 } HemProfSection;
 
@@ -47,7 +48,8 @@ void hem_prof_begin(HemProfSection s);
 void hem_prof_end(HemProfSection s);
 /** Start counting (after start-up); earlier sections are dropped. */
 void hem_prof_reset(void);
-/** Log the sections as ms per drawn frame (and paced turns as ms per turn). */
+/** Log the sections as ms per drawn frame (paced turns and modal tick frames as ms per
+ *  turn or frame of their own). */
 void hem_prof_report(void);
 
 #endif

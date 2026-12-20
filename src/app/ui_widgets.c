@@ -724,6 +724,72 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
                            c);
         }
         break;
+    case HEM_ICON_CUBE:
+    case HEM_ICON_VOLUME: {
+        /* on a 22-unit square, units of s / 14 (the shapes of DESIGN.md's mock-up) */
+        const float u = s / HEM_UI_ICON_UNITS;
+        const float hx[12] = {cx - 7 * u, cy - 4 * u, cx, cy - 7 * u, cx + 7 * u, cy - 4 * u,
+                              cx + 7 * u, cy + 4 * u, cx, cy + 7 * u, cx - 7 * u, cy + 4 * u};
+        if (icon == HEM_ICON_VOLUME) {
+            struct nk_color f = c;
+            f.a = (nk_byte)(f.a * HEM_UI_ICON_FILL_A);
+            nk_fill_polygon(cv, hx, 6, f);
+            nk_stroke_polygon(cv, hx, 6, lw, c);
+        } else {
+            nk_stroke_polygon(cv, hx, 6, lw, c);
+            const float in[6] = {cx - 7 * u, cy - 4 * u, cx, cy - u, cx + 7 * u, cy - 4 * u};
+            nk_stroke_polyline(cv, in, 3, lw, c);
+            nk_stroke_line(cv, cx, cy - u, cx, cy + 7 * u, lw, c);
+        }
+        break;
+    }
+    case HEM_ICON_ORTHO: {
+        const float u = s / HEM_UI_ICON_UNITS;
+        nk_stroke_rect(cv, nk_rect(cx - 7 * u, cy - 7 * u, 14 * u, 14 * u), HEM_UI_ICON_CORNER * u,
+                       lw, c);
+        nk_stroke_line(cv, cx - 7 * u, cy, cx + 7 * u, cy, lw, c);
+        nk_stroke_line(cv, cx, cy - 7 * u, cx, cy + 7 * u, lw, c);
+        break;
+    }
+    case HEM_ICON_FRAME_ALL:
+    case HEM_ICON_FRAME_SEL: {
+        const float u = s / HEM_UI_ICON_UNITS, o = 8 * u, k = 5 * u;
+        for (int i = 0; i < 4; ++i) {
+            const float sx = (i & 1) ? 1.0f : -1.0f, sy = (i & 2) ? 1.0f : -1.0f;
+            const float x = cx + sx * o, y = cy + sy * o;
+            nk_stroke_line(cv, x, y, x - sx * k, y, lw, c);
+            nk_stroke_line(cv, x, y, x, y - sy * k, lw, c);
+        }
+        if (icon == HEM_ICON_FRAME_ALL) {
+            nk_stroke_rect(cv, nk_rect(cx - 3.5f * u, cy - 3.5f * u, 7 * u, 7 * u),
+                           HEM_UI_ICON_CORNER * u, lw, c);
+        } else {
+            nk_stroke_circle(cv, nk_rect(cx - 3.5f * u, cy - 3.5f * u, 7 * u, 7 * u), lw, c);
+        }
+        break;
+    }
+    case HEM_ICON_XRAY: {
+        const float u = s / HEM_UI_ICON_UNITS;
+        float pts[2 * 32];
+        for (int k = 0; k < 8; ++k) { /* a dashed ring: eight dashes */
+            const float a0 = (float)k * 0.785398f;
+            const int n = icon_arc(cx, cy, 7 * u, a0, a0 + 0.42f, pts, 32);
+            nk_stroke_polyline(cv, pts, n, lw, c);
+        }
+        nk_stroke_circle(cv, nk_rect(cx - 3 * u, cy - 3 * u, 6 * u, 6 * u), lw, c);
+        break;
+    }
+    case HEM_ICON_SLICE: {
+        const float u = s / HEM_UI_ICON_UNITS;
+        const float d[8] = {cx - 8 * u, cy + 2 * u, cx, cy - 2 * u,
+                            cx + 8 * u, cy + 2 * u, cx, cy + 6 * u};
+        nk_stroke_polygon(cv, d, 4, lw, c);
+        for (int k = 0; k < 3; ++k) { /* the dashed stem above it */
+            const float y0 = cy - 8 * u + (float)k * 2 * u;
+            nk_stroke_line(cv, cx, y0, cx, y0 + u, lw, c);
+        }
+        break;
+    }
     case HEM_ICON_NONE:
         break;
     }
@@ -749,6 +815,91 @@ int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const
     int pressed = 0;
     if (ak) {
         ak->actions |= HEM_A11Y_ACT_CLICK;
+        pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+    }
+    return (hover && hem_ui_clicked(ctx, r)) || keyed || pressed;
+}
+
+int hem_ui_slider_cells(struct nk_context *ctx, const char *id, int *v, int lo, int hi, int *active,
+                        float scale) {
+    static unsigned drag_key; /* the slider being dragged (window and id), 0 none */
+    struct nk_rect b;
+    if (active) {
+        *active = 0;
+    }
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID || hi < lo) {
+        return 0;
+    }
+    unsigned key = hash_str(2166136261u, id);
+    if (ctx->current) {
+        key = hash_str(key, ctx->current->name_string);
+    }
+    key = key ? key : 1u;
+    const struct nk_style_slider *st = &ctx->style.slider;
+    const struct nk_input *in = &ctx->input;
+    const float cur = st->cursor_size.x;
+    const float travel = b.w - cur > 1.0f ? b.w - cur : 1.0f;
+    const int down = nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
+    if (drag_key == 0u && down && nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, b, 1)) {
+        drag_key = key; /* a press on the track or the knob */
+    }
+    if (drag_key == key && !down) {
+        drag_key = 0u;
+    }
+    const int dragging = drag_key == key;
+    const int old = *v;
+    float t;
+    if (dragging) {
+        t = (in->mouse.pos.x - b.x - 0.5f * cur) / travel;
+        t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+        const int n = (int)lroundf((float)lo + t * (float)(hi - lo));
+        *v = n < lo ? lo : (n > hi ? hi : n);
+    } else {
+        t = hi > lo ? (float)(*v - lo) / (float)(hi - lo) : 0.0f;
+    }
+    if (active) {
+        *active = dragging;
+    }
+    /* the track, filled to the knob, and the knob, as nk_draw_slider draws them */
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const int hover = dragging || nk_input_is_mouse_hovering_rect(in, b);
+    const float cx = b.x + 0.5f * cur + t * travel, cy = b.y + 0.5f * b.h;
+    const float bh = st->bar_height;
+    nk_fill_rect(cv, nk_rect(b.x, cy - 0.5f * bh, b.w, bh), st->rounding,
+                 hover ? st->bar_hover : st->bar_normal);
+    nk_fill_rect(cv, nk_rect(b.x, cy - 0.5f * bh, cx - b.x, bh), st->rounding, st->bar_filled);
+    const struct nk_style_item *ki =
+        dragging ? &st->cursor_active : (hover ? &st->cursor_hover : &st->cursor_normal);
+    hem_vec_fill_circle(cv, nk_rect(cx - 0.5f * cur, cy - 0.5f * cur, cur, cur), ki->data.color);
+    (void)scale;
+    return *v != old;
+}
+
+int hem_ui_nav_button(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *name,
+                      const char *tooltip, int toggled, int on, float scale) {
+    const struct nk_input *in = &ctx->input;
+    const int hover = nk_input_is_mouse_hovering_rect(in, r);
+    const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
+    const int lit = toggled >= 0 ? toggled != 0 : on;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const float rad = hem_theme_radius(HEM_UI_R_SM) * scale;
+    if (lit) {
+        nk_fill_rect(cv, r, rad, hem_nk(HEM_COL_PRIMARY, 255));
+    } else if (hover) {
+        nk_fill_rect(cv, r, rad, hem_nk(down ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+    }
+    draw_icon(cv, icon, r.x + r.w * 0.5f, r.y + r.h * 0.5f, HEM_UI_NAV_ICON * scale,
+              hem_nk(lit ? HEM_COL_ON_PRIMARY : (hover ? HEM_COL_TITLE : HEM_COL_TEXT), 255),
+              scale);
+    if (hover && !down) {
+        nk_tooltip(ctx, tooltip ? tooltip : name);
+    }
+    const int keyed = hem_ui_focus_widget(ctx, r, rad, scale);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, name, r);
+    int pressed = 0;
+    if (ak) {
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        ak->toggled = (signed char)(toggled < 0 ? -1 : toggled != 0);
         pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
     }
     return (hover && hem_ui_clicked(ctx, r)) || keyed || pressed;
