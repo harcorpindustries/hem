@@ -62,6 +62,80 @@ The same arithmetic runs on the CPU (`src/world/transfer.c`) and on the GPU
 (`hem_gpu_num_transfer`, `shaders/numerics/linalg.wgsl`). The host works out the mapping in
 double precision, so regions far from the origin transfer as accurately as regions near it.
 
+## Field catalogue
+
+Every field a built-in module publishes or needs carries one **quantity** from one catalogue
+(`src/world/quantities.c`), so the output of any module is described exactly like the input of
+any other. A quantity has a name, a canonical SI unit, a number of components and the standard
+that defines it ([ISO 80000-1:2022](standards.md#iso-80000-1) and its parts). A module may keep
+its own short field name (`heat.T`); the registry reports the quantity beside it
+(`hem_world_field_quantity`, MCP ([MCP 2026-07-28](standards.md#mcp)) `world_fields` and
+`field_catalogue`), and a coupling end or a field read may use the quantity's name instead:
+`heat.temperature` is `heat.T`, `em.heat_source_density` is `em.loss_density`. In a coupling,
+the `from` end resolves among published fields and the `to` end among needed ones, so
+`fluid.temperature` is the flow's `T` as a source and its `wall_temperature` as a destination.
+The tests (`unit.field_catalogue`) build worlds with every optional field of every module
+switched on and check that each field has its quantity, with the same unit dimensions and
+components.
+
+| Quantity | Unit | Components | Standard | Published by | Needed by |
+| --- | --- | --- | --- | --- | --- |
+| `temperature` | K | 1 | [ISO 80000-5:2019](standards.md#thermodynamic-quantities) | `heat.T`, `fluid.T` | `em.temperature`, `acoustics.temperature`, `fluid.wall_temperature`, `struct.temperature` |
+| `heat_source_density` | W/m³ | 1 | ISO 80000-5:2019 | `em.loss_density`, `particles.wall_heat`, `fluid.wall_heat`, `source.q` | `heat.source`, `relaxation.source` |
+| `energy_density` | J/m³ | 1 | [ISO 80000-4:2019](standards.md#mechanics-quantities) | `relaxation.u` | |
+| `displacement` | m | 3 | [ISO 80000-3:2019](standards.md#space-time-quantities) | `struct.u` | |
+| `velocity` | m/s | 3 | ISO 80000-3:2019 | `fluid.u`, `struct.v`, `rigid.velocity`, `lagrangian.velocity` | `lagrangian.carrier_velocity` |
+| `acceleration` | m/s² | 3 | ISO 80000-3:2019 | the environment's `gravity` | `fluid.gravity`, `struct.gravity`, `rigid.gravity`, `lagrangian.gravity` |
+| `vorticity` | 1/s | 3 | ISO 80000-3:2019 | `fluid.vorticity` | |
+| `stress` | Pa | 6 (xx, yy, zz, yz, xz, xy) | ISO 80000-4:2019 | `struct.stress` | |
+| `equivalent_stress` | Pa | 1 | ISO 80000-4:2019 | `struct.von_mises` | |
+| `yield_utilisation` | 1 | 1 | ISO 80000-4:2019 | `struct.yield_ratio` | |
+| `force_density` | N/m³ | 3 | ISO 80000-4:2019 | | `rigid.force_density` |
+| `pressure` | Pa | 1 | ISO 80000-4:2019 | `fluid.p` (gauge), the environment | |
+| `density` | kg/m³ | 1 | ISO 80000-4:2019 | `fluid.rho`, the environment | |
+| `mach_number` | 1 | 1 | [ISO 80000-11:2019](standards.md#characteristic-numbers) | `fluid.mach` | |
+| `aeroacoustic_source` | Pa/m² | 1 | Lighthill's source term (docs/physics/fluids.md) | `fluid.lighthill` | |
+| `body_index` | 1 | 1 | HEM's own | `rigid.body_id` | |
+| `sound_pressure` | Pa | 1 | [ISO 80000-8:2020](standards.md#acoustic-quantities) | `acoustics.p` | |
+| `sound_particle_velocity` | m/s | 3 | ISO 80000-8:2020 | `acoustics.v` | |
+| `sound_pressure_rms` | Pa | 1 | ISO 80000-8:2020 | `acoustics.p_rms` | |
+| `sound_pressure_level` | 1 (dB re 20 µPa) | 1 | ISO 80000-8:2020 | `acoustics.spl` | |
+| `electric_field` | V/m | 3 | [IEC 80000-6:2022](standards.md#em-quantities) | (transient modules, to come) | |
+| `electric_field_rms` | V/m | 3 | IEC 80000-6:2022 | `em.e_rms` | |
+| `magnetic_field_strength` | A/m | 3 | IEC 80000-6:2022 | (transient modules, to come) | |
+| `magnetic_flux_density` | T | 3 | IEC 80000-6:2022 | the environment's `magnetic_field` | |
+| `current_density` | A/m² | 3 | IEC 80000-6:2022 | (transient modules, to come) | |
+| `current_density_rms` | A/m² | 3 | IEC 80000-6:2022 | `em.j_rms` | |
+| `irradiance` | W/m² | 1 | [ISO 80000-7:2019](standards.md#radiation-quantities) | the environment | |
+| `amount_concentration` | mol/m³ | 1 | [ISO 80000-9:2019](standards.md#physical-chemistry-quantities) | a fluid scalar in mol/m³ | |
+| `mass_fraction` | 1 | 1 | ISO 80000-9:2019 | a fluid scalar in 1 | |
+| `passive_scalar` | any | 1 | HEM's own | any other fluid scalar | |
+| `number_density` | 1/m³ | 1 | ISO 80000-9:2019 | `lagrangian.number_density` | |
+| `mass_concentration` | kg/m³ | 1 | ISO 80000-9:2019 | `lagrangian.mass_density` (the particles' mass per volume) | |
+| `volume_fraction` | 1 | 1 | ISO 80000-9:2019 | `lagrangian.volume_fraction` | |
+
+Notes:
+
+- `heat_source_density` is the one power density: couplings that carry it count the energy
+  they move (see "Energy bookkeeping") and move it conservatively.
+- `em.e_rms` is the root-mean-square of each component of the time-harmonic electric field,
+  `sqrt(<E_c²>)`, the cycle mean of `E_c²` over the four Yee edges of that component around each
+  cell; `em.j_rms` is `σ_eff e_rms` with the effective conductivity `σ + ω ε0 ε''` of the
+  material at the cell's centre, the current that dissipates the loss. The microwave-slab test
+  (`unit.heat_em`) checks `e_rms` in front of a lossy slab against the standing wave of the
+  transfer-matrix solution within 3 % of the incident RMS field (with the reflection plane fitted
+  within 1.5 cells of the slab's face: where the staircased face sits, and the phase the
+  numerical dispersion adds over the round trip through the slab; CI finds 1.1 mm at 1 mm cells,
+  with the field within 2.8 %), and, in every cell inside the
+  slab away from its faces, `Σ j_rms² / σ` against the loss density within 1e-5 (the two are
+  the same sum there; at the faces the loss goes only to the lossy cells, as the loss density
+  has always done).
+- The magnetic field and the instantaneous fields of transient electromagnetics have names in
+  the catalogue already; no world module publishes them yet (the time-harmonic module averages
+  `E²` only).
+- A plugin module outside the built-in kinds has no ports: its fields have no quantity and are
+  coupled by their own names, with units checked as before.
+
 ## Time: windows, sub-steps and couplings
 
 The world advances in synchronisation **windows** (`hem_world_step(w, dt)`). In each window every
@@ -172,7 +246,7 @@ electromagnetic domain), physics entries and couplings. Available now:
 | --- | --- | --- |
 | `source` | publishes `q` (W/m³) | uniform `power_density`, optionally modulated: `P (1 + m sin 2πft)`; its emitted energy is integrated exactly |
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
-| `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') \|E\|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
+| `em` | publishes `loss_density` (W/m³), `e_rms` (V/m) and `j_rms` (A/m²); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') \|E\|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
 | `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
 | `particles` | publishes `wall_heat` (W/m³) | the scene's charged particles (beams, plasmas, emitters) and fields on the FDTD solver (particle-in-cell ([Birdsall and Langdon](standards.md#pic))): it runs for `settle_time`, then sums the kinetic energy the particles carry into metal (objects and PEC walls) over `average_time` and publishes that rate, held steady, on the cells next to where they went in (cells inside objects first), so every joule lands in the metal hit |
 | `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), impedance and CPML ([Roden and Gedney 2000](standards.md#cpml)) boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |

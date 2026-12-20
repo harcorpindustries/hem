@@ -119,7 +119,7 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 
 ### 1.2 Field registry
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001, REQ-WLD-005.
 
 - Every quantity is a named, typed field: `name`, unit, location (centre/face/edge/node), component count, owner module, GPU buffer, optional CPU mirror.
 - Examples: `em.E`, `em.H`, `em.loss_density` (W/m³), `heat.T` (K), `fluid.u` (m/s), `fluid.p` (Pa), `fluid.rho`, `struct.u` (displacement), `species.Y[k]`.

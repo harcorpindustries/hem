@@ -139,6 +139,32 @@ Rules:
 - **Terms:** permittivity
 - **Cite as:** IEC 80000-6:2022
 
+<a id="physical-chemistry-quantities"></a>
+
+### Physical chemistry quantities
+
+- **Standard:** ISO 80000-9, *Quantities and units—Part 9: Physical chemistry and molecular physics*
+- **Edition:** ISO 80000-9:2019 (Edition 2) with Amd 1:2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Names, symbols and units for amount of substance, amount-of-substance concentration, mass fraction and mole fraction of the species in a mixture.
+- **Terms:** amount-of-substance concentration
+- **Cite as:** ISO 80000-9:2019
+
+<a id="characteristic-numbers"></a>
+
+### Characteristic numbers
+
+- **Standard:** ISO 80000-11, *Quantities and units—Part 11: Characteristic numbers*
+- **Edition:** ISO 80000-11:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Dimensionless numbers of transport phenomena, such as the Reynolds, Mach, Biot and Knudsen numbers, with their definitions.
+- **Terms:** Biot number, Knudsen number
+- **Cite as:** ISO 80000-11:2019
+
 <a id="radiation-quantities"></a>
 
 ### Light and radiation quantities

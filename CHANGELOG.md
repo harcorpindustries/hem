@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Field catalogue (docs/world.md, "Field catalogue"): every field a module publishes or needs
+  names one quantity (temperature, heat source density, displacement, velocity, stress,
+  pressure, density, electric field, current density, species concentration and the rest),
+  with its SI unit ([SI Brochure 9th ed.](docs/standards.md#si-units)), components and defining
+  standard ([ISO 80000-1:2022](docs/standards.md#iso-80000-1)), so any module's output is described like
+  any other's input. Coupling ends and field reads may use the quantity's name
+  (`heat.temperature` for `heat.T`); the registry reports each field's quantity
+  (`hem_world_field_quantity`, MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `world_fields`),
+  and the MCP tool `field_catalogue` lists
+  the quantities and every module kind's ports.
+- The time-harmonic electromagnetic module also publishes the RMS electric field `e_rms` (V/m)
+  and the RMS loss current density `j_rms` (A/m²), checked against the transfer-matrix
+  standing wave in front of a lossy slab within 3 % of the incident field.
 - `examples/world/particles_spray_air.json`: a dense mist sprayed into a small chamber of air,
   two-way coupled, on the lattice Boltzmann and projection solvers (smoke tests
   `unit.cli_spray_air_lbm`, `unit.cli_spray_air_projection`); docs/physics/particles.md gives what

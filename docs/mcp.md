@@ -370,6 +370,7 @@ world_open, world_step, world_run,       build and run a world from a scene's ve
 world_status, world_fields,              energy budget, field registry, field values
 world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
+field_catalogue                          the quantities modules exchange and every kind's ports
 op_list, op_call, batch                  operators by name; several as one transaction
 capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
@@ -636,10 +637,16 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   `world.end_time`) with progress and cancellation. `world_status` gives each module's energy
   (stored, received, emitted, lost) and steps, each coupling's energy sent and received and
   Picard iterations, and the balance `received - lost - (stored - stored at open)`.
-  `world_fields` lists the registry with minimum, maximum and mean; `world_field_read` returns
+  `world_fields` lists the registry with each field's catalogue quantity and its minimum,
+  maximum and mean; `world_field_read` returns
   one component at the sample nearest a point, or its values thinned to `max_values`.
   `world_checkpoint` saves or loads the whole state (a mismatched or damaged file changes
   nothing). `world_close` frees it.
+- `field_catalogue` lists the quantities modules exchange (docs/world.md, "Field catalogue"):
+  each one's SI unit, components, defining standard and transfer, which fields publish and need
+  it, and every module kind's ports with the condition under which the module declares them;
+  `quantity` or `kind` narrows it. Coupling ends, `world_field_read` and outputs may name a
+  field by its quantity (`heat.temperature` for `heat.T`).
 - `world_frames` lists the frame tree and carries a point or vector between two frames at a
   time; `world_environment` gives gravity, magnetic field, pressure, temperature, density and
   irradiance ([ISO 80000-7:2019](standards.md#radiation-quantities)) at a point of a frame, as modules see them. Frames, regions and objects in frames,
