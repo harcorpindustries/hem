@@ -2406,6 +2406,149 @@ Planned uses in Part C and Phase 13 of PLAN.md; HEM does not implement these yet
 - **Terms:** —
 - **Cite as:** Bendsøe and Sigmund 2003
 
+<a id="iso-astm-52900"></a>
+
+### Additive manufacturing terminology
+
+- **Standard:** ISO/ASTM 52900, *Additive manufacturing—General principles—Fundamentals and vocabulary*
+- **Edition:** ISO/ASTM 52900:2021 (Edition 2)
+- **Status:** current (reviewed and confirmed 2025)
+- **Last checked:** 2026-12-20
+- **Clause:** Clause 3 (terms and definitions)
+- **Definition:** The vocabulary of additive manufacturing: the seven process categories (powder bed fusion, directed energy deposition, material extrusion and the others), build orientation, layer, support and related terms; HEM's manufacturing text uses its terms (Phases C3 and C15).
+- **Terms:** —
+- **Cite as:** ISO/ASTM 52900:2021
+
+<a id="iso-13314"></a>
+
+### Compression test for porous and cellular metals
+
+- **Standard:** ISO 13314, *Mechanical testing of metals—Ductility testing—Compression test for porous and cellular metals*
+- **Edition:** ISO 13314:2011 (Edition 1)
+- **Status:** current (reviewed and confirmed 2022)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Quasi-static compression of porous and cellular metal specimens (porosity of 50 % or more) to measure plateau stress, first maximum compressive strength and energy absorption; HEM compares its lattice results with data measured this way (Phase C15).
+- **Terms:** —
+- **Cite as:** ISO 13314:2011
+
+<a id="am-bench"></a>
+
+### Additive manufacturing benchmark measurements
+
+- **Standard:** no formal standard. L. Levine et al., "Outcomes and conclusions from the 2018 AM-Bench measurements, challenge problems, modeling submissions, and conference", Integrating Materials and Manufacturing Innovation 9, 1–15 (2020), doi:10.1007/s40192-019-00164-1; the measurement data published by NIST
+- **Edition:** 2018 benchmark set
+- **Status:** no formal standard (published benchmark)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured part distortion, residual stress and melt-pool data from laser powder bed fusion builds, published as challenge problems for model validation; HEM validates its print distortion prediction against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Levine et al. 2020
+
+<a id="tpms"></a>
+
+### Triply periodic minimal surfaces
+
+- **Standard:** no formal standard. A. H. Schoen, *Infinite periodic minimal surfaces without self-intersections*, NASA Technical Note TN D-5541 (1970)
+- **Edition:** 1970
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Surfaces of zero mean curvature that repeat in three directions (the gyroid, Schwarz P and D surfaces and others), used as sheet and network lattices; HEM approximates them by level sets of trigonometric functions (Phase C15).
+- **Terms:** —
+- **Cite as:** Schoen 1970
+
+<a id="aperiodic-tilings"></a>
+
+### Aperiodic tilings and quasicrystals
+
+- **Standard:** no formal standard. N. G. de Bruijn, "Algebraic theory of Penrose's non-periodic tilings of the plane", Indagationes Mathematicae 84(1), 39–66 (1981); D. Smith, J. S. Myers, C. S. Kaplan and C. Goodman-Strauss, "An aperiodic monotile", Combinatorial Theory 4(1), 6 (2024); D. Shechtman, I. Blech, D. Gratias and J. W. Cahn, "Metallic phase with long-range orientational order and no translational symmetry", Phys. Rev. Lett. 53, 1951–1953 (1984)
+- **Edition:** 1981, 2024, 1984
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Tilings that cover the plane with no translational period (Penrose tilings by the pentagrid and cut-and-project methods, single-tile aperiodic sets) and their three-dimensional quasi-crystalline counterparts; HEM generates them as patterns and lattices (Phase C15).
+- **Terms:** —
+- **Cite as:** de Bruijn 1981; Smith et al. 2024; Shechtman et al. 1984
+
+<a id="rotation-minimising-frames"></a>
+
+### Rotation-minimising frames
+
+- **Standard:** no formal standard. W. Wang, B. Jüttler, D. Zheng and Y. Liu, "Computation of rotation minimizing frames", ACM Trans. Graph. 27(1), 2 (2008), doi:10.1145/1330511.1330513
+- **Edition:** 2008
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Moving frames along a curve that do not twist about the tangent, computed by the double-reflection method; HEM uses them for sweeps along splines (Phase C15).
+- **Terms:** —
+- **Cite as:** Wang et al. 2008
+
+<a id="level-sets"></a>
+
+### Level sets and narrow-band signed distance fields
+
+- **Standard:** no formal standard. S. Osher and R. Fedkiw, *Level Set Methods and Dynamic Implicit Surfaces*, Springer (2003), doi:10.1007/b98879; D. Adalsteinsson and J. A. Sethian, "A fast level set method for propagating interfaces", J. Comput. Phys. 118(2), 269–277 (1995)
+- **Edition:** 2003, 1995
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A surface held as the zero level of a signed distance function, stored and updated only in a thin band of cells around the surface; the basis of HEM's field geometry kernel (Phase C15).
+- **Terms:** —
+- **Cite as:** Osher and Fedkiw 2003; Adalsteinsson and Sethian 1995
+
+<a id="fast-sweeping"></a>
+
+### Fast sweeping for distance fields
+
+- **Standard:** no formal standard. H. Zhao, "A fast sweeping method for eikonal equations", Math. Comp. 74(250), 603–627 (2005), doi:10.1090/S0025-5718-04-01678-3
+- **Edition:** 2005
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Solving the eikonal equation |∇d| = 1 by Gauss–Seidel sweeps in alternating directions, used to restore a true distance field after an operation; HEM's re-distancing step (Phase C15).
+- **Terms:** —
+- **Cite as:** Zhao 2005
+
+<a id="isosurface-extraction"></a>
+
+### Isosurface extraction
+
+- **Standard:** no formal standard. W. E. Lorensen and H. E. Cline, "Marching cubes: a high resolution 3D surface construction algorithm", Computer Graphics 21(4), 163–169 (1987); T. Ju, F. Losasso, S. Schaefer and J. Warren, "Dual contouring of Hermite data", ACM Trans. Graph. 21(3), 339–346 (2002)
+- **Edition:** 1987, 2002
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Building a triangle mesh of a field's zero level from its samples, with sharp edges and corners kept when the field's gradients are used; HEM's mesh output and the first step of field to B-rep conversion (Phase C15).
+- **Terms:** —
+- **Cite as:** Lorensen and Cline 1987; Ju et al. 2002
+
+<a id="homogenisation"></a>
+
+### Homogenisation of periodic structures
+
+- **Standard:** no formal standard. A. Bensoussan, J.-L. Lions and G. Papanicolaou, *Asymptotic Analysis for Periodic Structures*, North-Holland (1978); B. Hassani and E. Hinton, "A review of homogenization and topology optimization I", Computers & Structures 69(6), 707–717 (1998)
+- **Edition:** 1978, 1998
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Effective properties of a periodic material (stiffness, conductivity, permeability) computed from unit-cell problems with periodic boundary conditions; HEM computes lattice properties this way (Phase C15).
+- **Terms:** —
+- **Cite as:** Bensoussan et al. 1978; Hassani and Hinton 1998
+
+<a id="cellular-solids"></a>
+
+### Cellular solids
+
+- **Standard:** no formal standard. L. J. Gibson and M. F. Ashby, *Cellular Solids: Structure and Properties*, 2nd ed., Cambridge University Press (1997), doi:10.1017/CBO9781139878326
+- **Edition:** 2nd ed. (1997)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Scaling laws for the stiffness and strength of foams and lattices with relative density (bending- and stretching-dominated structures); HEM checks its lattice results against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Gibson and Ashby 1997
+
 ## Electronics design, manufacturing and EMC
 
 Planned uses in Phases C4, C5, C5b and C5c of PLAN.md; HEM does not implement these yet.
@@ -2787,6 +2930,110 @@ Planned uses in Phases C4, C5, C5b and C5c of PLAN.md; HEM does not implement th
 - **Terms:** —
 - **Cite as:** IEC 61000-4
 
+<a id="power-electronics"></a>
+
+### Power converter design
+
+- **Standard:** no formal standard. R. W. Erickson and D. Maksimović, *Fundamentals of Power Electronics*, 3rd ed., Springer (2020), doi:10.1007/978-3-030-43881-4
+- **Edition:** 3rd edition (2020)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Steady-state and small-signal analysis and design of switched-mode converters (buck, boost, buck-boost, isolated topologies), their magnetics and control; HEM's power-stage generator uses its design equations (Phase C15).
+- **Terms:** —
+- **Cite as:** Erickson and Maksimović 2020
+
+<a id="microwave-engineering"></a>
+
+### Microwave circuit design
+
+- **Standard:** no formal standard. D. M. Pozar, *Microwave Engineering*, 4th ed., Wiley (2012)
+- **Edition:** 4th edition (2012)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** Chapters 5 (impedance matching and tuning, including the Bode–Fano criterion) and 8 (microwave filters)
+- **Definition:** Impedance matching networks, multi-section transformers and tapers, and filter synthesis from low-pass prototypes; HEM's filter and matching-network generators follow its procedures (Phase C15).
+- **Terms:** —
+- **Cite as:** Pozar 2012
+
+<a id="klopfenstein-taper"></a>
+
+### Optimum transmission-line taper
+
+- **Standard:** no formal standard. R. W. Klopfenstein, "A transmission line taper of improved design", Proceedings of the IRE 44(1), 31–35 (1956), doi:10.1109/JRPROC.1956.274847
+- **Edition:** 1956
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The impedance taper with the lowest reflection in its pass band for a given length; HEM uses it as the reference for optimised tapers (Phase C15).
+- **Terms:** —
+- **Cite as:** Klopfenstein 1956
+
+<a id="em-inverse-design"></a>
+
+### Electromagnetic inverse design
+
+- **Standard:** no formal standard. C. M. Lalau-Keraly, S. Bhargava, O. D. Miller and E. Yablonovitch, "Adjoint shape optimization applied to electromagnetic design", Optics Express 21(18), 21693–21701 (2013), doi:10.1364/OE.21.021693; S. Molesky, Z. Lin, A. Y. Piggott, W. Jin, J. Vučković and A. W. Rodriguez, "Inverse design in nanophotonics", Nature Photonics 12, 659–670 (2018), doi:10.1038/s41566-018-0246-9
+- **Edition:** 2013, 2018
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Gradient-based design of electromagnetic and photonic devices with the adjoint method, which gives the derivative of an objective with respect to every design parameter from two field solves; HEM plans it on its adjoint FDTD (Phases 13 and C15).
+- **Terms:** —
+- **Cite as:** Lalau-Keraly et al. 2013; Molesky et al. 2018
+
+<a id="metamaterials"></a>
+
+### Metamaterials and metasurfaces
+
+- **Standard:** no formal standard. D. R. Smith, W. J. Padilla, D. C. Vier, S. C. Nemat-Nasser and S. Schultz, "Composite medium with simultaneously negative permeability and permittivity", Phys. Rev. Lett. 84(18), 4184–4187 (2000), doi:10.1103/PhysRevLett.84.4184; N. Yu, P. Genevet, M. A. Kats, F. Aieta, J.-P. Tetienne, F. Capasso and Z. Gaburro, "Light propagation with phase discontinuities: generalized laws of reflection and refraction", Science 334(6054), 333–337 (2011), doi:10.1126/science.1210713
+- **Edition:** 2000, 2011
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Structured materials whose sub-wavelength cells give effective properties not found in their constituents, and thin layers of such cells that shape a wave's phase; HEM plans generators for both (Phase C15).
+- **Terms:** —
+- **Cite as:** Smith et al. 2000; Yu et al. 2011
+
+<a id="frequency-selective-surfaces"></a>
+
+### Frequency-selective surfaces
+
+- **Standard:** no formal standard. B. A. Munk, *Frequency Selective Surfaces: Theory and Design*, Wiley (2000), doi:10.1002/0471723770
+- **Edition:** 2000
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Periodic arrays of conducting elements or apertures that pass or reflect bands of frequencies; HEM plans their generation and unit-cell analysis (Phase C15).
+- **Terms:** —
+- **Cite as:** Munk 2000
+
+<a id="ebg"></a>
+
+### Electromagnetic band-gap surfaces
+
+- **Standard:** no formal standard. D. Sievenpiper, L. Zhang, R. F. J. Broas, N. G. Alexópolous and E. Yablonovitch, "High-impedance electromagnetic surfaces with a forbidden frequency band", IEEE Transactions on Microwave Theory and Techniques 47(11), 2059–2074 (1999), doi:10.1109/22.798001
+- **Edition:** 1999
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Periodic textured surfaces (the mushroom structure) with a band of frequencies in which surface waves do not propagate, used to isolate antennas and suppress noise between planes; HEM plans their generation (Phase C15).
+- **Terms:** —
+- **Cite as:** Sievenpiper et al. 1999
+
+<a id="aperiodic-arrays"></a>
+
+### Random and aperiodic antenna arrays
+
+- **Standard:** no formal standard. Y. T. Lo, "A mathematical theory of antenna arrays with randomly spaced elements", IEEE Transactions on Antennas and Propagation 12(3), 257–268 (1964), doi:10.1109/TAP.1964.1138220; V. Pierro, V. Galdi, G. Castaldi, I. M. Pinto and L. B. Felsen, "Radiation properties of planar antenna arrays based on certain categories of aperiodic tilings", IEEE Transactions on Antennas and Propagation 53(2), 635–644 (2005)
+- **Edition:** 1964, 2005
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Arrays whose elements are not on a periodic lattice, which avoid the grating lobes of periodic arrays at large element spacing at the cost of a raised average side-lobe level; HEM plans their generation (Phase C15).
+- **Terms:** —
+- **Cite as:** Lo 1964; Pierro et al. 2005
+
 ## Integrated circuits and multiscale device simulation
 
 Planned uses in Phase C5d of PLAN.md; HEM does not implement these yet.
@@ -3154,6 +3401,177 @@ Planned uses in Phase C5d of PLAN.md; HEM does not implement these yet.
 - **Definition:** The proposal that quantum systems are simulated efficiently by computers built from quantum parts; HEM plans an optional, networked quantum-computer backend for selected calculations (Phases C5d and 15).
 - **Terms:** —
 - **Cite as:** Feynman 1982
+
+<a id="mos-matching"></a>
+
+### Transistor matching
+
+- **Standard:** no formal standard. M. J. M. Pelgrom, A. C. J. Duinmaijer and A. P. G. Welbers, "Matching properties of MOS transistors", IEEE Journal of Solid-State Circuits 24(5), 1433–1440 (1989), doi:10.1109/JSSC.1989.572629
+- **Edition:** 1989
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The mismatch between nominally identical transistors falls with the square root of their area; HEM checks generated analogue cells against it (Phase C15).
+- **Terms:** —
+- **Cite as:** Pelgrom et al. 1989
+
+## Cross-domain design, systems and lifecycle
+
+<a id="model-reduction"></a>
+
+### Projection-based model reduction
+
+- **Standard:** no formal standard. P. Benner, S. Gugercin and K. Willcox, "A survey of projection-based model reduction methods for parametric dynamical systems", SIAM Review 57(4), 483–531 (2015), doi:10.1137/130932715
+- **Edition:** 2015
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Small models projected from large simulations that stay accurate over a range of parameters, with error estimates; HEM plans reduced models with stated error bounds (Phase 13b).
+- **Terms:** —
+- **Cite as:** Benner et al. 2015
+
+<a id="fmi"></a>
+
+### Functional Mock-up Interface
+
+- **Standard:** Modelica Association Project FMI, *Functional Mock-up Interface for Model Exchange, Co-Simulation and Scheduled Execution*
+- **Edition:** FMI 3.0.2 (2024-11-27)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** An open standard for exchanging dynamic models as packaged units with a C interface and a model description, for model exchange, co-simulation and scheduled execution; HEM plans import and export (Phase 13b).
+- **Terms:** —
+- **Cite as:** FMI 3.0.2
+
+<a id="modelica"></a>
+
+### Modelica language
+
+- **Standard:** Modelica Association, *Modelica Language Specification*
+- **Edition:** Version 3.7 (2026-05)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** An open, equation-based, object-oriented language for modelling physical and control systems; HEM plans to read system models written in it (Phase 13b).
+- **Terms:** —
+- **Cite as:** Modelica 3.7
+
+<a id="iso-14040"></a>
+
+### Life cycle assessment: principles and framework
+
+- **Standard:** ISO 14040, *Environmental management—Life cycle assessment—Principles and framework*
+- **Edition:** ISO 14040:2006 (Edition 2) with Amd 1:2020
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The phases of a life-cycle assessment (goal and scope, inventory analysis, impact assessment, interpretation) and their principles; HEM's lifecycle studies follow it (Phase 13b).
+- **Terms:** —
+- **Cite as:** ISO 14040:2006
+
+<a id="iso-14044"></a>
+
+### Life cycle assessment: requirements and guidelines
+
+- **Standard:** ISO 14044, *Environmental management—Life cycle assessment—Requirements and guidelines*
+- **Edition:** ISO 14044:2006 (Edition 1) with Amd 1:2017 and Amd 2:2020
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The requirements of each life-cycle assessment phase: functional unit, system boundary, data quality, allocation, impact categories, critical review; HEM records these for every lifecycle study (Phase 13b).
+- **Terms:** —
+- **Cite as:** ISO 14044:2006
+
+<a id="digital-twin"></a>
+
+### Digital twins
+
+- **Standard:** ISO/IEC 30173, *Digital twin—Concepts and terminology*; ISO 23247-1, *Automation systems and integration—Digital twin framework for manufacturing—Part 1: Overview and general principles*
+- **Edition:** ISO/IEC 30173:2023 (Edition 1); ISO 23247-1:2021 (Edition 1)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A digital model of a real thing kept in step with it by measured data; the terms and, for manufacturing, the reference framework; HEM's digital twins use these terms (Phase 13b).
+- **Terms:** —
+- **Cite as:** ISO/IEC 30173:2023; ISO 23247-1:2021
+
+<a id="fatigue-damage"></a>
+
+### Cumulative fatigue damage
+
+- **Standard:** no formal standard. M. A. Miner, "Cumulative damage in fatigue", Journal of Applied Mechanics 12(3), A159–A164 (1945)
+- **Edition:** 1945
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The linear damage rule: a part fails when the sum over load levels of cycles applied divided by cycles to failure reaches one; HEM's fatigue estimates use it (Phase 13b).
+- **Terms:** —
+- **Cite as:** Miner 1945
+
+<a id="heat-transfer-textbook"></a>
+
+### Heat transfer fundamentals
+
+- **Standard:** no formal standard. T. L. Bergman, A. S. Lavine, F. P. Incropera and D. P. DeWitt, *Fundamentals of Heat and Mass Transfer*, 8th ed., Wiley (2017)
+- **Edition:** 8th edition (2017)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** Chapter 3 (extended surfaces: fin solutions and efficiency)
+- **Definition:** Analytic conduction and convection results, including the temperature and heat rate of fins; HEM checks its heat-sink generator against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Bergman et al. 2017
+
+<a id="ducts-and-mufflers"></a>
+
+### Duct acoustics and mufflers
+
+- **Standard:** no formal standard. M. L. Munjal, *Acoustics of Ducts and Mufflers*, 2nd ed., Wiley (2014)
+- **Edition:** 2nd edition (2014)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Plane-wave theory of ducts, expansion chambers, resonators and perforated elements, with transmission loss; HEM checks its muffler and absorber generators against it (Phase C15).
+- **Terms:** —
+- **Cite as:** Munjal 2014
+
+<a id="compliant-mechanisms"></a>
+
+### Compliant mechanism design
+
+- **Standard:** no formal standard. O. Sigmund, "On the design of compliant mechanisms using topology optimization", Mechanics of Structures and Machines 25(4), 493–524 (1997), doi:10.1080/08905459708945415
+- **Edition:** 1997
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Mechanisms that move by elastic deformation instead of joints, designed by topology optimisation, with the force-inverter benchmark; HEM uses that benchmark (Phase C15).
+- **Terms:** —
+- **Cite as:** Sigmund 1997
+
+<a id="crash-structures"></a>
+
+### Crushing of thin-walled tubes
+
+- **Standard:** no formal standard. T. Wierzbicki and W. Abramowicz, "On the crushing mechanics of thin-walled structures", Journal of Applied Mechanics 50(4a), 727–734 (1983), doi:10.1115/1.3167137
+- **Edition:** 1983
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The mean crushing force of thin-walled tubes from a folding mechanism; HEM checks its crash-structure generator against it (Phase C15).
+- **Terms:** —
+- **Cite as:** Wierzbicki and Abramowicz 1983
+
+<a id="reaction-engineering"></a>
+
+### Chemical reaction engineering
+
+- **Standard:** no formal standard. O. Levenspiel, *Chemical Reaction Engineering*, 3rd ed., Wiley (1999)
+- **Edition:** 3rd edition (1999)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ideal reactors (batch, plug flow, mixed flow), conversion and residence time; HEM checks its reactor generators against the analytic results (Phase C15).
+- **Terms:** —
+- **Cite as:** Levenspiel 1999
 
 ## Release, requirements, identity and integration
 

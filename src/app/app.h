@@ -191,6 +191,7 @@ typedef struct App {
     int show_particles;       /* draw them on the slice and in 3D */
     int particle_color;       /* HemParticleColor */
     int particle_slab;        /* slice: cells across the slab shown around the plane (0 all) */
+    int particle_frame;       /* particle modules: the recorded frame shown (-1: the latest) */
     int scene_dirty;          /* in-memory scene edited since the grid was last built */
 
     HemPrefs prefs;                /* recent files, start screen setting */

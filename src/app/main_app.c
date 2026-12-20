@@ -17,6 +17,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "particles/particles.h"
 #include "app/welcome_bg.h"
 #include "app/windows.h"
 #include "fdtd/fdtd_tune.h"
@@ -584,6 +585,7 @@ static void init_view_settings(App *app) {
     app->w->view.effects = 0;
     app->show_particles = 1;
     app->particle_color = HEM_PART_COLOR_ENERGY;
+    app->particle_frame = -1;
     app->particle_slab = 2;
     app->w->zoom = 1.0f;
     app->w->pan_x = app->w->pan_y = 0.0f;
@@ -4576,7 +4578,27 @@ static char *agent_state(App *app) {
     }
     cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
     cJSON_AddStringToObject(v, "particle_color",
-                            app->particle_color == HEM_PART_COLOR_SPECIES ? "species" : "energy");
+                            app->particle_color == HEM_PART_COLOR_SPECIES ? "species"
+                            : app->particle_color == HEM_PART_COLOR_ID    ? "id"
+                                                                          : "energy");
+    cJSON_AddNumberToObject(v, "particle_frame", app->particle_frame);
+    {
+        /* the particle modules and the frame each shows (docs/physics/particles.md) */
+        cJSON *pm = cJSON_AddArrayToObject(v, "particle_modules");
+        for (int i = 0; i < hem_particles_module_count(app); ++i) {
+            const char *name = NULL;
+            void *st = hem_particles_module_at(app, i, &name);
+            const int k = hem_particles_frame_shown(app, st);
+            const PtFrame *fr = pt_module_frame(st, k);
+            cJSON *pmo = cJSON_CreateObject();
+            cJSON_AddStringToObject(pmo, "name", name);
+            cJSON_AddNumberToObject(pmo, "frames", pt_module_frame_count(st));
+            cJSON_AddNumberToObject(pmo, "frame_shown", k);
+            cJSON_AddNumberToObject(pmo, "time", fr ? fr->time : 0.0);
+            cJSON_AddNumberToObject(pmo, "held", fr ? (double)fr->held : 0.0);
+            cJSON_AddItemToArray(pm, pmo);
+        }
+    }
     cJSON_AddNumberToObject(v, "particle_slab", app->particle_slab);
     {
         static const char *const vmodes[4] = {"off", "cloud", "iso", "both"};
@@ -5502,8 +5524,14 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const char *pc =
             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "particle_color"));
         if (pc) {
-            app->particle_color =
-                strcmp(pc, "species") == 0 ? HEM_PART_COLOR_SPECIES : HEM_PART_COLOR_ENERGY;
+            app->particle_color = strcmp(pc, "species") == 0 ? HEM_PART_COLOR_SPECIES
+                                  : strcmp(pc, "id") == 0    ? HEM_PART_COLOR_ID
+                                                             : HEM_PART_COLOR_ENERGY;
+        }
+        const cJSON *pfr = cJSON_GetObjectItemCaseSensitive(req, "particle_frame");
+        if (cJSON_IsNumber(pfr)) {
+            const double fr = pfr->valuedouble;
+            app->particle_frame = !(fr >= 0.0) ? -1 : (fr > 1e9 ? 1000000000 : (int)fr);
         }
         const cJSON *slab = cJSON_GetObjectItemCaseSensitive(req, "particle_slab");
         if (cJSON_IsNumber(slab)) {
