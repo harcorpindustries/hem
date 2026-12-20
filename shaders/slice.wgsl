@@ -22,6 +22,7 @@ struct SliceParams {
     log_db: f32,     // > 0: logarithmic scale with this dynamic range in dB
     nsrc: u32,       // sources projected onto the plane (<= 4)
     excl: u32,       // auto-range exclusion half-width around sources, in cells
+    mat_fmt: u32,    // the solver's material layout (fdtd.wgsl): bits per index | log2 nodes << 8
     src: array<vec4<u32>, 2>, // (u0, v0, u1, v1), (u2, v2, u3, v3)
 };
 
@@ -36,6 +37,17 @@ const BG: vec3<f32> = vec3<f32>(0.027, 0.035, 0.039);
 const GREEN: vec3<f32> = vec3<f32>(0.357, 1.0, 0.561);
 const AMBER: vec3<f32> = vec3<f32>(1.0, 0.690, 0.0);
 const CYAN: vec3<f32> = vec3<f32>(0.0, 0.85, 1.0);
+
+// node c's x-component material index, as fdtd.wgsl mat_e_at
+fn mat_x(c: u32) -> u32 {
+    let bits = P.mat_fmt & 0xFFu;
+    let lg = P.mat_fmt >> 8u;
+    let w = mat_e[c >> lg];
+    if (bits == 8u) {
+        return w & 0xFFu;
+    }
+    return (w >> ((c & ((1u << lg) - 1u)) * (3u * bits))) & ((1u << bits) - 1u);
+}
 
 fn ijk(u: u32, v: u32) -> vec3<u32> {
     if (P.axis == 0u) {
@@ -225,7 +237,7 @@ fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
     // the outlines at screen resolution; otherwise the outline goes into the cell itself
     var alpha = 1.0;
     if ((P.flags & 1u) != 0u) {
-        let m = mat_e[c] & 0xFFu;
+        let m = mat_x(c);
         if (m == 1u) {
             col = mix(col, vec3<f32>(0.16, 0.21, 0.18), 0.85);
         } else if (m != 0u) {
@@ -236,10 +248,10 @@ fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
         } else {
             var edge = false;
             if (u + 1u < P.w) {
-                edge = edge || ((mat_e[lin(ijk(u + 1u, v))] & 0xFFu) != m);
+                edge = edge || (mat_x(lin(ijk(u + 1u, v))) != m);
             }
             if (v + 1u < P.h) {
-                edge = edge || ((mat_e[lin(ijk(u, v + 1u))] & 0xFFu) != m);
+                edge = edge || (mat_x(lin(ijk(u, v + 1u))) != m);
             }
             if (edge) {
                 col = mix(col, GREEN, 0.75);
