@@ -170,6 +170,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
+  and the other menu items numbered past 100, did nothing when picked from the menus or the
+  command search: their numbers ran into the Open recent range. The ranges now start above
+  them, and a build-time check keeps them apart.
 - View > Full screen could make the app hang on macOS: it used a monitor mode that switched
   the display's video mode (a display reconfiguration, seconds long, and a Retina display
   dropped to a 1x mode). On macOS full screen is now the system's own, as the window's

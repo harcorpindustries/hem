@@ -165,7 +165,7 @@ def present(t, cap):
     found = []
     for n in walk(t):
         nm = n.get("name", "")
-        if nm in s.get("tabs", []) and n.get("role") in ("radio button", "tab", "button"):
+        if nm in s.get("tabs", []) and n.get("role") in ("radio_button", "tab", "button"):
             found.append(nm)
         for w in s.get("rows", []):
             if w in nm or nm.startswith(w):

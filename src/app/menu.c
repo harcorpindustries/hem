@@ -195,8 +195,9 @@ enum {
     M_FRAME_SEL,   /* ... frame the selection */
     M_GRID3D,      /* ... the ground grid */
     M_LAYOUT_SAVE, /* Layout > Save current layout */
+    M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
-    M_RECENT0 = 100,
+    M_RECENT0 = 180,
     M_EXAMPLE0 = 200,
     M_ADD0 = 300,
     M_SPF0 = 400,
@@ -225,6 +226,9 @@ enum {
     M_ULAYOUT0 = 3700,     /* Layout: the person's layout k */
     M_ULAYOUT_RM0 = 3800   /* Layout > Remove: the person's layout k */
 };
+/* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
+ * and the 3D view's items did nothing from the menus */
+_Static_assert(M_ACTIONS_END <= M_RECENT0, "menu actions overlap the Open recent range");
 
 enum {
     SUB_RECENT = 1,
