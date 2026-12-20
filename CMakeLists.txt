@@ -51,6 +51,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/acoustics.wgsl
   shaders/lbm.wgsl
   shaders/struct.wgsl
+  shaders/particles.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
   data/materials/library.json
@@ -164,6 +165,11 @@ set(HEM_CORE_SOURCES
   src/rigid/rigid_setup.c
   src/rigid/rigid_dyn.c
   src/rigid/rigid_module.c
+  src/particles/particles_options.c
+  src/particles/particles_ops.c
+  src/particles/particles_core.c
+  src/particles/particles_gpu.c
+  src/particles/particles_module.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -178,9 +184,11 @@ set(HEM_CORE_SOURCES
   src/world/frames.c
   src/world/quantities.c
   src/world/budget.c
+  src/doc/capability.c
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
+  src/cad/predicates.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
@@ -191,6 +199,11 @@ set(HEM_CORE_SOURCES
 
 # the CPU solver runs its loops on a thread pool
 find_package(Threads REQUIRED)
+
+# the exact predicates' error bounds and two-product assume no fused multiply-add
+if(NOT MSVC)
+  set_source_files_properties(src/cad/predicates.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 
 # static archive used by the app, the CLI and the tests
 add_library(hem_core STATIC ${HEM_CORE_SOURCES})
@@ -282,6 +295,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_fluid.c
   src/mcp/tools_struct.c
   src/mcp/tools_rigid.c
+  src/mcp/tools_lagrangian.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
   src/mcp/tools_validation.c
