@@ -21,6 +21,7 @@
 /* collisions with the gas: the pairs ionisation makes in one part of the threaded test */
 typedef struct HemPicPair {
     long parent;
+    uint32_t parent_id;
     double v_new[3], v_ion[3]; /* m/s */
 } HemPicPair;
 
@@ -513,10 +514,24 @@ static int push_back(HemPic *p, int species, const double g[3], const double u[3
     return 0;
 }
 
-/* A particle made on the host: the next id of the counter (taken even when the store is full,
- * so the CPU and the GPU's host store count alike). */
+/* A new particle: the next id of the counter (fdtd/pic_id.h), taken even when the store is
+ * full, so the CPU and the GPU count alike. */
+static int take_id(HemPic *p, uint32_t *id) {
+    if (p->next_id >= HEM_PIC_ID_LIMIT) {
+        p->ids_exhausted = 1; /* the solver stops the run (no id is ever reused) */
+        return -1;
+    }
+    *id = (uint32_t)p->next_id++;
+    return 0;
+}
+
 static int push_new(HemPic *p, int species, const double g[3], const double u[3]) {
-    return push_back(p, species, g, u, hem_pic_id_counter(p->next_id++));
+    uint32_t id;
+    if (take_id(p, &id) != 0) {
+        p->dropped++;
+        return -1;
+    }
+    return push_back(p, species, g, u, id);
 }
 
 static void remove_at(HemPic *p, long i) {
@@ -809,7 +824,7 @@ int hem_pic_state_set(HemPic *p, const HemState *st, const char *prefix, char *e
             memcpy(p->id, hem_state_find(st, prefix, "ids")->data, 4 * n);
         } else {
             for (size_t i = 0; i < n; ++i) {
-                p->id[i] = hem_pic_id_counter(i);
+                p->id[i] = (uint32_t)i;
             }
         }
     }
@@ -926,7 +941,7 @@ static void to_wall(const HemPicSetup *ps, float *J, const double xn[3], double 
  * the normal field at the cathode surface. The charge comes from one cell behind the plane (the
  * cathode surface): its current is deposited as a one-cell move onto the plane, which leaves
  * the opposite charge on the cathode. */
-static void emit(HemPic *p, const float *E, float *J, uint32_t step) {
+static void emit(HemPic *p, const float *E, float *J) {
     const HemPicSetup *ps = p->ps;
     for (int e = 0; e < ps->nemit; ++e) {
         const HemPicEmitter *em = &ps->emit[e];
@@ -949,9 +964,13 @@ static void emit(HemPic *p, const float *E, float *J, uint32_t step) {
                     }
                 }
                 u[a] = em->dir * em->u0;
-                /* the id the GPU gives the same particle (pic_emit) */
-                const uint32_t id = hem_pic_id_derive(HEM_PIC_ID_EMIT, step,
-                                                      (uint32_t)(em->off + cell), (uint32_t)k);
+                /* ids in cell and release order, as the GPU (pic_emit_scan), also for a
+                 * particle that lands in metal */
+                uint32_t id;
+                if (take_id(p, &id) != 0) {
+                    p->dropped++;
+                    continue;
+                }
                 if (absorbed(ps, g) == -1 && push_back(p, em->species, g, u, id) == 0) {
                     double gb[3] = {g[0], g[1], g[2]};
                     gb[a] -= em->dir;
@@ -1244,6 +1263,11 @@ static int advance_threaded(HemPic *p, const float *E, const float *H, float *J)
  * pairs ionisation makes added afterwards in particle order, so the store's order and the
  * random numbers (keyed by index and step) do not depend on the thread count */
 
+static int pair_cmp(const void *a, const void *b) {
+    const uint32_t x = ((const HemPicPair *)a)->parent_id, y = ((const HemPicPair *)b)->parent_id;
+    return x < y ? -1 : x > y;
+}
+
 typedef struct CollideWork {
     HemPic *p;
     uint32_t step;
@@ -1335,7 +1359,9 @@ void hem_pic_collide(HemPic *p, uint32_t step) {
     }
     CollideWork w = {p, step};
     hem_pool_run(pool, collide_part, &w);
-    /* totals and pairs in part order: the same for every thread count of this run */
+    /* totals in part order; the pairs in the order of their parents' ids (fdtd/pic_id.h), the
+     * GPU's order, so both devices give the new particles the same ids */
+    long npairs = 0;
     for (int t = 0; t < parts; ++t) {
         const HemPicCollPart *cp = &p->cpart[t];
         for (int s = 0; s < ps->nspecies; ++s) {
@@ -1345,18 +1371,38 @@ void hem_pic_collide(HemPic *p, uint32_t step) {
             p->coll.heat[s] += cp->sum.heat[s];
             p->coll.inelastic[s] += cp->sum.inelastic[s];
         }
-        for (long k = 0; k < cp->n; ++k) {
-            const HemPicPair *pr = &cp->pairs[k];
-            const int s = p->sp[pr->parent];
-            double x[3], un[3], ui[3];
-            memcpy(x, &p->x[3 * pr->parent], sizeof x); /* push_back may move the arrays */
-            velocity_to_u(pr->v_new, un);
-            velocity_to_u(pr->v_ion, ui);
-            const uint32_t pid = p->id[pr->parent];
-            (void)push_back(p, s, x, un, hem_pic_id_derive(HEM_PIC_ID_PAIR, pid, w.step, 1u));
-            (void)push_back(p, m->ion_of[s], x, ui,
-                            hem_pic_id_derive(HEM_PIC_ID_PAIR, pid, w.step, 2u));
+        npairs += cp->n;
+    }
+    if (npairs == 0) {
+        return;
+    }
+    /* gather into part 0's list (it has room for its own; grow it for the rest) */
+    HemPicCollPart *all = &p->cpart[0];
+    if (all->cap < npairs) {
+        HemPicPair *np = (HemPicPair *)realloc(all->pairs, (size_t)npairs * sizeof *np);
+        if (!np) {
+            return; /* out of memory: no pairs this step */
         }
+        all->pairs = np;
+        all->cap = npairs;
+    }
+    for (int t = 1; t < parts; ++t) {
+        memcpy(&all->pairs[all->n], p->cpart[t].pairs, (size_t)p->cpart[t].n * sizeof *all->pairs);
+        all->n += p->cpart[t].n;
+    }
+    for (long k = 0; k < all->n; ++k) {
+        all->pairs[k].parent_id = p->id[all->pairs[k].parent];
+    }
+    qsort(all->pairs, (size_t)all->n, sizeof *all->pairs, pair_cmp);
+    for (long k = 0; k < all->n; ++k) {
+        const HemPicPair *pr = &all->pairs[k];
+        const int s = p->sp[pr->parent];
+        double x[3], un[3], ui[3];
+        memcpy(x, &p->x[3 * pr->parent], sizeof x); /* push_back may move the arrays */
+        velocity_to_u(pr->v_new, un);
+        velocity_to_u(pr->v_ion, ui);
+        (void)push_new(p, s, x, un);
+        (void)push_new(p, m->ion_of[s], x, ui);
     }
 }
 
@@ -1366,7 +1412,7 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
     if (advance_threaded(p, E, H, J) == 0) {
         hem_pic_collide(p, step);
         inject_beams(p, step);
-        emit(p, E, J, step);
+        emit(p, E, J);
         hold_voltage(ps, J);
         return;
     }
@@ -1417,7 +1463,7 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
     }
     hem_pic_collide(p, step);
     inject_beams(p, step);
-    emit(p, E, J, step);
+    emit(p, E, J);
     hold_voltage(ps, J);
 }
 

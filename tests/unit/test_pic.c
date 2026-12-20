@@ -582,22 +582,24 @@ static void test_solver_api(void) {
  * number), derived ids lie in their own range, a plasma's particles count from 0, compaction
  * keeps each particle's id, and a run saved before ids existed loads with ids by index. */
 static void test_particle_ids(void) {
-    const uint32_t samples[] = {
-        0u, 1u, 0x7FFFFFu, 0x800000u, HEM_PIC_ID_DERIVED, HEM_PIC_ID_LIMIT - 1u};
+    const uint32_t samples[] = {0u,
+                                1u,
+                                0x7FFFFFu,
+                                0x800000u,
+                                HEM_PIC_ID_HALF - 1u,
+                                HEM_PIC_ID_HALF,
+                                (uint32_t)(HEM_PIC_ID_LIMIT - 1u)};
     for (size_t i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
         const float f = hem_pic_id_float(samples[i]);
-        CHECK(isnormal(f) && f > 0.0f);
+        CHECK(isnormal(f));
         CHECK(hem_pic_id_of_float(f) == samples[i]);
     }
-    uint32_t lo = 0xFFFFFFFFu, hi = 0u;
-    for (uint32_t k = 0; k < 100000u; ++k) {
-        const uint32_t d = hem_pic_id_derive(HEM_PIC_ID_PAIR, k, 7u, 1u);
-        lo = d < lo ? d : lo;
-        hi = d > hi ? d : hi;
+    /* every id below the limit has its own bits (spot checks across the range) */
+    int distinct = 1;
+    for (uint64_t id = 0; id + 1 < HEM_PIC_ID_LIMIT; id += 104729u) {
+        distinct &= hem_pic_id_enc((uint32_t)id) != hem_pic_id_enc((uint32_t)id + 1u);
     }
-    CHECK(lo >= HEM_PIC_ID_DERIVED && hi < HEM_PIC_ID_LIMIT);
-    /* the GPU's hash (fdtd.wgsl pic_hash) on a known input */
-    CHECK(hem_pic_hash(0u) == hem_pic_hash(0u) && hem_pic_hash(1u) != hem_pic_hash(2u));
+    CHECK(distinct);
 
     const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.004,\"cell\":0.001},"
                       "\"time\":{\"steps\":10},\"boundaries\":{\"x-\":\"periodic\",\"x+\":"

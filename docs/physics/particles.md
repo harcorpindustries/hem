@@ -169,18 +169,20 @@ scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic
   ([Salmon et al. 2011](../standards.md#philox)) with the counter (id, step, block, 0) and the
   key (seed, "MCC1"); the second and third blocks are made only for the about `P` of the
   particles whose first number passes. The id is the particle's permanent id
-  (`src/fdtd/pic_id.h`): particles made on the host (a plasma, beams, particles added through
-  the API) count from 0 in the order they are made; particles made on the GPU or in parallel
-  (cathode emission, ionisation pairs) take an id hashed from where and when they are made, the
-  same on the CPU and the GPU. So a run repeats bit for bit on either device whatever order the
-  GPU's threads store and free particles in, the CPU's result does not depend on the thread
-  count (the energy totals are summed per thread and may differ in the last bits), and both
-  devices draw the same random stream for each particle (their results differ in rounding: the
-  GPU works in binary32). Derived ids are 31-bit hashes: two particles alive at once share one
-  with a probability of about n² / 2³² for n such particles, and then draw the same numbers,
-  which does not bias the statistics. On the GPU the id is the fourth word of the particle's
-  momentum, kept as a normal float's bits; checkpoints saved before ids existed load with ids
-  by slot (or by index on the CPU).
+  (`src/fdtd/pic_id.h`), unique for the run: every id comes from one counter in an order that is
+  the same on every run and on both devices (a plasma in loading order; particles added through
+  the API when added; then each step the pairs ionisation makes, in the order of their
+  parents' ids, electron then ion; the beams' particles; cathode emission cell by cell). On the
+  GPU the pairs' and the cathodes' ids come from a rank and a prefix sum over that order, so a
+  run repeats bit for bit whatever order the GPU's threads store and free particles in; the
+  CPU's result does not depend on the thread count (the energy totals are summed per thread and
+  may differ in the last bits); and the same particle has the same id and draws the same random
+  stream on both devices. Ranking the pairs costs a comparison per pair and listed pair each
+  step on the GPU. A particle that is not stored still takes its id. The counter allows
+  4,261,412,864 particles per run: a run that would make more stops with an error (no id is
+  ever reused). On the GPU the id is the fourth word of the particle's momentum, kept as a
+  normal float's bits; checkpoints saved before ids existed load with ids by slot (or by index
+  on the CPU).
 - **Kinematics** (non-relativistic: `u = γ v` is turned into `v` and back): electron elastic
   scattering, isotropic, losing `2 (m / M)(1 − cos χ) E`; excitation loses its threshold;
   ionisation loses its threshold and shares the rest uniformly between the scattered and the

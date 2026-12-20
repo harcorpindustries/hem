@@ -1,25 +1,28 @@
 /*
- * Permanent particle ids of the particle-in-cell solver: every macro-particle carries a 31-bit
- * id that never changes while it lives, on the CPU (HemPic.id) and on the GPU (the fourth word
- * of its momentum, pu.w, shaders/fdtd.wgsl). The ids key the random numbers of the collisions
- * with the gas (pic/mcc_setup.h), so a run repeats bit for bit on the GPU whatever order the
- * threads store new particles in, and the CPU and the GPU draw the same random streams for the
- * same particle.
+ * Permanent particle ids of the particle-in-cell solver: every macro-particle carries an id that
+ * never changes while it lives, on the CPU (HemPic.id) and on the GPU (the fourth word of its
+ * momentum, pu.w, shaders/fdtd.wgsl). The ids key the random numbers of the collisions with the
+ * gas (pic/mcc_setup.h), so a run repeats bit for bit on the GPU whatever order its threads store
+ * new particles in, and the CPU and the GPU draw the same random stream for the same particle.
  *
- *   - particles made on the host (a plasma at the start, beams, particles added through the
- *     API) take the next value of a counter, below 2^30, in the order they are made (the same
- *     order on both devices);
- *   - particles made on the GPU or in parallel (cathode emission, the pairs ionisation makes)
- *     take an id derived from where and when they are made: a hash of a tag, the step and two
- *     more numbers, between 2^30 and HEM_PIC_ID_LIMIT. Two particles alive at once share a
- *     derived id with a probability of about n^2 / 2^32 for n such particles; they then draw the
- *     same numbers, which is harmless for the statistics.
+ * Every id comes from one counter, in an order that is the same on every run and on both
+ * devices, so no two particles ever share one:
+ *   - a plasma at the start: in the order it is loaded;
+ *   - particles added through the API: when they are added (before the next step);
+ *   - each step, after the push: the pairs ionisation makes, in the order of their parents' ids
+ *     (electron then ion: ids next + 2 r and next + 2 r + 1 for the r-th smallest parent id);
+ *     then the beams' particles of the step, in the order the host makes them; then cathode
+ *     emission, cell by cell in the emitters' order and in release order within a cell.
+ * A particle that is not stored (the store is full, or an emitted particle lands in metal on the
+ * CPU) still takes its id. The counter is 64-bit on the host; a run that would make more than
+ * HEM_PIC_ID_LIMIT particles stops with an error instead of reusing ids.
  *
  * On the GPU the id is kept in a float word as a normal number (exponent 1 to 254, no zero,
  * subnormal, infinity or NaN), so loads and stores keep its bits on every GPU:
- *   bits = ((id >> 23) + 1) << 23 | (id & 0x7FFFFF), for id < HEM_PIC_ID_LIMIT = 254 * 2^23.
- * shaders/fdtd.wgsl and shaders/pic_mcc.wgsl have the same functions (pic_id_enc,
- * pic_id_dec, pic_id_derive); unit.pic checks them against these.
+ *   bits = sign << 31 | ((r >> 23) + 1) << 23 | (r & 0x7FFFFF), with sign = id >= H and
+ *   r = id mod H, H = 254 * 2^23; for id < HEM_PIC_ID_LIMIT = 2 H = 4,261,412,864.
+ * shaders/fdtd.wgsl (pic_id_enc) and shaders/pic_mcc.wgsl (id_enc, id_dec) have the same
+ * functions; unit.pic checks these.
  */
 #ifndef HEM_FDTD_PIC_ID_H
 #define HEM_FDTD_PIC_ID_H
@@ -27,36 +30,18 @@
 #include <stdint.h>
 #include <string.h>
 
-#define HEM_PIC_ID_LIMIT   (254u << 23)
-#define HEM_PIC_ID_DERIVED (1u << 30)
-
-/* tags of derived ids */
-#define HEM_PIC_ID_EMIT 0x454D4954u /* "EMIT" */
-#define HEM_PIC_ID_PAIR 0x50414952u /* "PAIR" */
-
-/* The PCG output hash of fdtd.wgsl (pic_hash). */
-static inline uint32_t hem_pic_hash(uint32_t v) {
-    const uint32_t st = v * 747796405u + 2891336453u;
-    const uint32_t w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
-    return (w >> 22u) ^ w;
-}
-
-static inline uint32_t hem_pic_id_derive(uint32_t tag, uint32_t a, uint32_t b, uint32_t c) {
-    const uint32_t h = hem_pic_hash(tag ^ hem_pic_hash(a ^ hem_pic_hash(b ^ hem_pic_hash(c))));
-    return HEM_PIC_ID_DERIVED + h % (HEM_PIC_ID_LIMIT - HEM_PIC_ID_DERIVED);
-}
-
-/* The counter's id: below 2^30, wrapping after 2^30 particles. */
-static inline uint32_t hem_pic_id_counter(uint64_t n) {
-    return (uint32_t)(n & (HEM_PIC_ID_DERIVED - 1u));
-}
+#define HEM_PIC_ID_HALF  (254u << 23)
+#define HEM_PIC_ID_LIMIT ((uint64_t)HEM_PIC_ID_HALF * 2u)
 
 static inline uint32_t hem_pic_id_enc(uint32_t id) {
-    return (((id >> 23) + 1u) << 23) | (id & 0x7FFFFFu);
+    const uint32_t sign = id >= HEM_PIC_ID_HALF ? 0x80000000u : 0u;
+    const uint32_t r = id >= HEM_PIC_ID_HALF ? id - HEM_PIC_ID_HALF : id;
+    return sign | (((r >> 23) + 1u) << 23) | (r & 0x7FFFFFu);
 }
 
 static inline uint32_t hem_pic_id_dec(uint32_t bits) {
-    return (((bits >> 23) - 1u) << 23) | (bits & 0x7FFFFFu);
+    const uint32_t r = ((((bits >> 23) & 0xFFu) - 1u) << 23) | (bits & 0x7FFFFFu);
+    return (bits & 0x80000000u) ? r + HEM_PIC_ID_HALF : r;
 }
 
 static inline float hem_pic_id_float(uint32_t id) {

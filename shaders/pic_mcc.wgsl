@@ -9,7 +9,10 @@
 //                 the new electron and ion to the pair list instead of the store, so no thread
 //                 reads a slot another thread is filling
 //   mcc_spawn     one thread per listed pair: both particles stored with the free-stack
-//                 protocol of pic_alloc / pic_store in shaders/fdtd.wgsl
+//                 protocol of pic_alloc / pic_store in shaders/fdtd.wgsl, with the next ids of
+//                 the counter in the order of the parents' ids (the CPU's order): the pair whose
+//                 parent has the r-th smallest id takes ids next + 2 r and next + 2 r + 1
+//   mcc_ids       one thread: the counter moves on by two ids per pair
 // Counts per species and process and the heat given to the gas (64-bit fixed point, positive
 // and negative parts apart) are summed with integer atomics and read back after each batch.
 
@@ -47,6 +50,7 @@ const PS_HW: u32 = 0u;
 const PS_FREE: u32 = 1u;
 const PS_DROPPED: u32 = 3u;
 const PS_EMITTED: u32 = 4u;
+const PS_NEXT_ID: u32 = 7u;
 // mstate words
 const MS_HW: u32 = 0u;      // slots in use when the collisions started
 const MS_PAIRS: u32 = 1u;   // pairs listed
@@ -97,25 +101,19 @@ fn rand4(slot: u32, step: u32, block: u32) -> vec4<f32> {
     return vec4<f32>(u01(w.x), u01(w.y), u01(w.z), u01(w.w));
 }
 
-// Particle ids (src/fdtd/pic_id.h; the same functions as shaders/fdtd.wgsl)
-fn id_hash(v: u32) -> u32 {
-    let st = v * 747796405u + 2891336453u;
-    let w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
-    return (w >> 22u) ^ w;
-}
-
-fn id_derive(tag: u32, a: u32, b: u32, c: u32) -> u32 {
-    let h = id_hash(tag ^ id_hash(a ^ id_hash(b ^ id_hash(c))));
-    return 1073741824u + h % (2130706432u - 1073741824u);
-}
+// Particle ids as a normal float's bits (src/fdtd/pic_id.h; pic_id_enc in shaders/fdtd.wgsl)
+const ID_HALF: u32 = 2130706432u; // 254 * 2^23
 
 fn id_enc(id: u32) -> f32 {
-    return bitcast<f32>((((id >> 23u) + 1u) << 23u) | (id & 0x7FFFFFu));
+    let sign = select(0u, 0x80000000u, id >= ID_HALF);
+    let r = select(id, id - ID_HALF, id >= ID_HALF);
+    return bitcast<f32>(sign | (((r >> 23u) + 1u) << 23u) | (r & 0x7FFFFFu));
 }
 
 fn id_dec(f: f32) -> u32 {
     let b = bitcast<u32>(f);
-    return (((b >> 23u) - 1u) << 23u) | (b & 0x7FFFFFu);
+    let r = ((((b >> 23u) & 0xFFu) - 1u) << 23u) | (b & 0x7FFFFFu);
+    return select(r, r + ID_HALF, (b & 0x80000000u) != 0u);
 }
 
 fn tab_at(i: u32) -> f32 {
@@ -334,19 +332,33 @@ fn store(x: vec3<f32>, s: f32, u: vec3<f32>, id: u32) {
     atomicAdd(&pstate[PS_EMITTED], 1u);
 }
 
+fn listed_pairs() -> u32 {
+    return min(atomicLoad(&mstate[MS_PAIRS]), M.misc.w);
+}
+
 @compute @workgroup_size(64)
 fn mcc_spawn(@builtin(global_invocation_id) g: vec3<u32>,
              @builtin(num_workgroups) nw: vec3<u32>) {
     let t = flat_index(g, nw);
-    if (t >= min(atomicLoad(&mstate[MS_PAIRS]), M.misc.w)) {
+    let n = listed_pairs();
+    if (t >= n) {
         return;
     }
     let a = mpend[3u * t];
     let b = mpend[3u * t + 1u];
     let c = mpend[3u * t + 2u];
-    // ids derived from the parent's and the step (pic.c: hem_pic_collide), whatever slot
+    // rank of this pair's parent among the parents' ids (all different)
     let parent = id_dec(c.w);
-    let step = counter[0] - 1u;
-    store(a.xyz, a.w, b.xyz, id_derive(0x50414952u, parent, step, 1u)); // the new electron
-    store(a.xyz, b.w, c.xyz, id_derive(0x50414952u, parent, step, 2u)); // the ion
+    var r = 0u;
+    for (var j = 0u; j < n; j = j + 1u) {
+        r = r + select(0u, 1u, id_dec(mpend[3u * j + 2u].w) < parent);
+    }
+    let first = atomicLoad(&pstate[PS_NEXT_ID]) + 2u * r;
+    store(a.xyz, a.w, b.xyz, first);      // the new electron, of the parent's species
+    store(a.xyz, b.w, c.xyz, first + 1u); // the ion
+}
+
+@compute @workgroup_size(1)
+fn mcc_ids() {
+    atomicAdd(&pstate[PS_NEXT_ID], 2u * listed_pairs());
 }

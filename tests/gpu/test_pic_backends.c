@@ -634,6 +634,34 @@ static void test_collision_ionisation(void) {
     }
 }
 
+/* 8c. Ids through many particles made (ionisation) and removed (absorbing walls): every live
+ * id is unique, and the GPU holds exactly the CPU's ids. */
+static void test_particle_ids(void) {
+    uint32_t *ids = NULL;
+    long made = 0;
+    const long n = mcc_ids_case(g_backend, 300, &ids, &made);
+    CHECK(n > 0 && made > 0);
+    long dup = 0;
+    for (long i = 1; i < n; ++i) {
+        dup += ids[i] == ids[i - 1];
+    }
+    printf("  [%s] ids: %ld live particles after %ld were made, %ld duplicate ids\n",
+           name(g_backend), n, made, dup);
+    CHECK(dup == 0);
+    if (g_backend == HEM_BACKEND_GPU && n > 0) {
+        uint32_t *cpu = NULL;
+        long cmade = 0;
+        const long m = mcc_ids_case(HEM_BACKEND_CPU, 300, &cpu, &cmade);
+        const int same =
+            m == n && cmade == made && cpu && memcmp(cpu, ids, (size_t)n * sizeof *ids) == 0;
+        printf("  [gpu] ids against the CPU's: %s (%ld and %ld live)\n",
+               same ? "the same" : "different", n, m);
+        CHECK(same);
+        free(cpu);
+    }
+    free(ids);
+}
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--gpu") == 0) {
@@ -651,6 +679,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_wall_heat);
     RUN_TEST(test_collision_cooling);
     RUN_TEST(test_collision_ionisation);
+    RUN_TEST(test_particle_ids);
     if (g_backend == HEM_BACKEND_CPU) {
         RUN_TEST(test_emission_format);
     } else {

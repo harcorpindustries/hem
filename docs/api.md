@@ -134,9 +134,11 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `hem_solver_collision_counts` the collisions of one species per process,
   `hem_solver_collected_charge` the charge each object absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
   `hem_solver_add_particles` places particles by hand. Each particle keeps a permanent id
-  for its life (counted for particles made on the host, derived from where and when for those
-  the solver makes), which keys the collisions' random numbers: a run repeats bit for bit on
-  either backend, and checkpoints keep the ids (older checkpoints load with ids by slot).
+  for its life, unique for the run and the same on both backends, which keys the collisions'
+  random numbers: a run repeats bit for bit on either backend, and checkpoints keep the ids
+  (older checkpoints load with ids by slot). `hem_solver_read_particle_ids` reads them in the
+  order of `hem_solver_read_particles`. A run that would make more than 4,261,412,864
+  particles stops with an error rather than reuse ids.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
 - **Tiled field updates.** `HemSolverOptions.gpu_tiling` (0 = `HEM_GPU_TILING`, default
