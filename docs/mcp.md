@@ -435,7 +435,10 @@ as it was.
   whether it is internal (generic edits agents use but the app's Tools tab does not list), and
   the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
   operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
-  operators. `op_call` records its undo step under the operator's label.
+  operators, and `selection` gives the selection's kind and the Tools tab's title for it ("1
+  object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
+  nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
+  ...; each domain adds its own). `op_call` records its undo step under the operator's label.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -520,7 +523,7 @@ its GPU memory until `job_close`.
   included; `plane.origin_uv_m` and `cell_uv_m` give the coordinates.
 - `probes` gives signals and spectra with their strongest peaks (resonances).
 - `monitor` gives frequency-domain planes from DFT monitors.
-- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum.
+- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum. Every direction it is asked for, and the backscatter, are transformed in one batch (`hem_solver_rcs_many`), about 12 times faster on macOS and 1.6 times elsewhere than one at a time, with the same values.
 - `photons` shows light as particles on a photon detector (a monitor of type
   `photon_detector`): detection events drawn from the wave's energy flux at the detector's
   frequency, a histogram along the detector against the counts the flux predicts (with a
