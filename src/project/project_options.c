@@ -95,6 +95,10 @@ static const HemOption k_camera[] = {
     P("pitch", HEM_OPT_NUMBER, "rad", -2.0, 2.0, 0.0, NULL, NULL, "Tilt of the 3D view.", NULL),
     P("distance", HEM_OPT_NUMBER, "m", 0.0, BIG, 1.0, NULL, NULL,
       "Distance of the 3D camera from its target.", NULL),
+    P("projection", HEM_OPT_ENUM, "", 0, 0, 0.0, "perspective", "perspective|orthographic",
+      "The 3D view's projection (orthographic keeps the perspective view's height at the "
+      "target).",
+      NULL),
 };
 
 static const HemOption k_volume[] = {

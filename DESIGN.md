@@ -313,6 +313,9 @@ the screen's full resolution (HiDPI included), while material boundaries are dra
 lines one screen pixel wide exactly on the cell edges, so they stay crisp at any zoom (the
 material index travels in the texture's alpha). Off, every cell is a flat block with its
 outline drawn into it. The 3D view's slice is always interpolated.
+The slice and the timeline recording read the solver's material indices in its packed
+layout (docs/numerics.md "Material indices on the GPU"); a recording keeps the plane's
+indices unpacked, so recorded and live slices show the same materials.
 
 Linear magnitudes get a 0.6 gamma. The optional log scale maps a fixed dB dynamic range
 onto the ramp instead. The colour bar in the corner of the field view is drawn with the same
@@ -356,6 +359,10 @@ and no rims, recorded in the token map as `hem-kept` (b). It holds at three leve
 - the lint: `tests/lint/radius_cap.py` (`unit.radius_cap`, and the format job) fails a
   radius token above 8, or a radius written as a number above 8 in `src/app`, and checks the
   renderer and the glass still apply the cap.
+
+The 3D view's navigation gizmo is not a component: its circles are marks the 3D view draws
+in its own picture (like its markers), exact at any size, outside the UI renderer and its
+cap (see "3D view navigation").
 
 The steps are Harc's. Sliders and scrollbars use 3 px. Toggle tracks, toggle knobs and status
 dots are fully round (pills and circles), which is allowed because they are smaller than the
@@ -525,8 +532,8 @@ Alignment rules:
 - **Text never overflows.** A label that doesn't fit ends in an ellipsis and shows the
   whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
   key–value values all do this.
-- **Overlays share edges.** The field header, the 3D toolbar and the view tabs share the
-  top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
+- **Overlays share edges.** The view tabs, the field header and the top of the 3D view's
+  navigation gizmo share the top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
 ```text
@@ -569,13 +576,23 @@ navigation, the selection pill and the corner label over the view ("One tool, no
   the log to a 36 px row with its latest line); the strip's chevron opens it again. View >
   Scene panel, Simulation panel and Log (Cmd/Ctrl+1, 2, 3) hide or show them; the
   viewport takes the room.
-- **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button left
-  of the view tabs) hides every panel but the top bar; the same again brings back the
+- **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button at the
+  right end of the timeline bar, after **Live**) hides every panel but the top bar; the same again brings back the
   layout as it was (and opens the panels when every one was hidden before, so leaving the
   mode always shows them). It lasts for the session: `prefs.txt`, whenever it is saved in
   the mode, keeps the panels' states from before it, never the hidden ones. Showing or
   hiding a panel by hand, Reset layout or opening a project ends the mode where it is. **Full screen** (View menu, F11, Ctrl+Cmd+F
-  on macOS) puts the window on the whole monitor and back. View > Reset layout restores
+  on macOS, MCP `layout` `fullscreen`) puts the window on the whole monitor and back. On
+  macOS it is the system's own full screen, the same as the window's green button: the
+  window moves to a Space of its own with the system's animation and the display keeps its
+  mode ([platform HIG](docs/standards.md#platform-hig), going full screen); the View menu's
+  tick follows the window's state, also when the green button changed it. Elsewhere the
+  window takes the monitor it is on at that monitor's current video mode, so no mode change
+  happens. (Until 1.13.0 macOS used the monitor mode too: it switched the display's video
+  mode, a reconfiguration of the displays that stalled the app for seconds, long enough to
+  look hung, and left a Retina display at a 1x mode.) `gui.fullscreen_slice`, `_3d` enter
+  and leave it three times, the last time in focus mode, and fail if a change does not come
+  within 10 s or frames stop. View > Reset layout restores
   every size and state.
 - **Display scale:** every size is multiplied by the display scale: the framebuffer to
   window ratio on macOS (Retina), the monitor content scale on Windows and X11 (where the
@@ -606,16 +623,13 @@ navigation, the selection pill and the corner label over the view ("One tool, no
 - **Plots** shrink before anything else is clipped (minimum height 64 px). The probe legend
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
-- **Viewport overlays** keep clear of the view tabs in the top-right corner: the field
-  header sits beside them while it fits, else under them (with a shorter hint line); the 3D
-  toolbar moves under them when both don't fit on one row; the agent card opens under them.
-  The 3D toolbar is responsive and never wider than the view (its window is clipped to it):
-  when the whole row doesn't fit, Fit and X, Y, Z move into a More menu (three dots; a glass
-  popover of ordinary buttons, so Tab and screen readers reach them; MCP is unchanged), and
-  when that doesn't fit either the X-ray and Slice switches drop their words, which stay their
-  accessible names and become their tooltips. The accessibility walk fails if a control's
-  rectangle runs out of its own area (header, columns, log, toolbar, timeline, view) or into
-  another (`a11y_check_regions`; `gui.a11y_3d_*` at narrow windows and 75 % to 200 %).
+- **Viewport overlays** keep clear of the view tabs at the top left, in every view: the
+  field header sits right of them while it fits, else under them (with a shorter hint line);
+  the top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
+  "3D view navigation"); the agent card opens under the tabs' row at the right. The
+  accessibility walk fails if a control's rectangle runs out of its own area (header,
+  columns, log, the 3D view's column, timeline, view) or into another
+  (`a11y_check_regions`; `gui.a11y_3d_*` at narrow windows and 75 % to 200 %).
   The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
   lines when the slice reaches up beside them. The pointer readout goes below right of the
   pointer, else below left, above right or above left: the first place wholly inside the
@@ -809,7 +823,8 @@ panel. Sizes are logical px.
 
 Glass goes on containers only: menus and submenus, context menus, sheets and dialogs,
 popovers (combo lists, tooltips, notices) and the panels over the viewport (the view tabs,
-the 3D view's bar, tour captions) and the panels that float over the view (below). A glass
+the 3D view's navigation column and its Volume popover, tour captions; not the navigation
+gizmo, which is drawn bare on the view) and the panels that float over the view (below). A glass
 surface has four layers, from the back:
 
 1. the backdrop, blurred (and bent just inside the edge, where the bend is allowed);
@@ -835,9 +850,9 @@ Motion), so the text never drops under 4.5:1. `unit.contrast` proves the tint ov
 backdrop from black to white (a coloured backdrop whose brightest channel is the same is
 darker). Harc's lens setting (60 %, 6 px) isn't used. CI
 takes screenshots of glass over the bright running field (`smoke_glass_field`), over the 3D
-view (`smoke_glass_3d`), over dark chrome (`smoke_glass_dark`), and of the 3D view's bar
-over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the whole bar is one glass panel, its
-switches on solid patches.
+view (`smoke_glass_3d`), over dark chrome (`smoke_glass_dark`), and of the 3D view's
+navigation column over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the column is one
+glass panel.
 
 **Panels over the view.** The view (the slice, the 3D view, the other tabs' backdrop) is drawn
 over the whole window (`r_canvas`), and the header (logo, status, clock; on macOS the system
@@ -855,7 +870,7 @@ inside the glass, so its thin traces keep at least 6.27:1 whatever is behind the
 (`unit.contrast`, `test_glass_panels`, which also proves label-2 on panel glass over grey
 backdrops from black to white). Glass Off, Increase Contrast and Reduce Transparency draw every
 panel and the header solid again. `smoke_3d_toolbar_zoomed` shows the zoomed 3D view under
-the header, the toolbar and the panels. Collapsed columns float as glass strips; in a compact window the columns
+the header, the navigation column and the panels. Collapsed columns float as glass strips; in a compact window the columns
 close to them as before.
 
 **Cost.** Blurring the panels every frame is the largest glass area HEM draws. Measured the way
@@ -1795,7 +1810,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 
@@ -1897,6 +1912,13 @@ is the system's; the theme above applies to everything in the window.
   the system's key, moves to the menu bar).
 - `HEM_INWINDOW_MENU=1` keeps the menus in the window on macOS (debugging, and screenshots
   that match the other systems); so does `--menu`.
+- The accessibility tree (screen readers through it, and agents through `app_ui_tree`) has
+  the same **Menus** menu bar as on the other systems: a menu item per title, File to Help,
+  at no width at the top bar's place, since nothing is drawn there. Used from the tree, a
+  title opens its menu in the window, below the top bar, as Alt or F10 would elsewhere, with
+  the same rows (Settings and Quit in File, About in Help, as the model has them); its rows
+  run as from the system menu bar. So the tree, and every agent and test that reads it, sees
+  the same menus on every platform.
 
 ### Sheets (`src/app/sheets.c`)
 
@@ -2109,6 +2131,17 @@ cathodes their direction).
   label-2 chevron (`hem_ui_combo_chevron`), not Nuklear's triangle.
 - **Sliders:** a 4 px bar that fills in accent, with a 14 px title-colour knob that turns
   white on hover and accent while dragged.
+- **The Slice slider** (Display, `hem_ui_slider_cells`): a press anywhere on it takes the knob
+  there; while it is dragged the knob follows the pointer exactly and the plane is the cell
+  nearest to it (rounded), so the plane never trails the pointer by a cell, and on release the
+  knob settles on that cell. (Nuklear's own slider moves only by whole steps once the pointer
+  is a step's width from the knob's centre, so its knob trailed the pointer by up to a cell
+  and fell further behind on planes with more cells: the XZ and YZ planes of the demo, 141,
+  against XY's 81.) While it is dragged during a run the recording keeps to its plane (the
+  playback bar stays, offering Recorded plane) and starts again on the plane reached when the
+  slider is let go. `gui.slice_drag_planes_slice` and `_3d` drag it by a scripted pointer on
+  each plane and fail if it leaves the pointer's cell, the bar goes, or a plane drags slower
+  than XY.
 
 ### Property editors
 
@@ -2392,7 +2425,7 @@ layout, preferences and which objects are hidden in the 3D view.
 up to 600 frames spread over the run, at most 256 MiB of GPU memory) so a run can be
 replayed and scrubbed. The solver only runs forward; the timeline replays what was recorded.
 Rebuilding the grid, resetting, or moving the plane while the solver runs starts a new
-recording. Looking at another plane of a paused or finished run keeps it: the bar comes back
+recording (a drag of the Slice slider starts it once, when it is let go). Looking at another plane of a paused or finished run keeps it: the bar comes back
 with the recording when the view returns to its plane.
 
 - **Bar:** one 40 px row of glass (a panel over the viewport, no shadow) along the bottom of
@@ -2413,7 +2446,14 @@ with the recording when the view returns to its plane.
   right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
   menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
   right a **Live** status tag (white, pulsing while the solver runs) or, while replaying, a
-  **Live** button that returns to the current fields. The row is padded 8 px. When it is too
+  **Live** button that returns to the current fields; 16 px, a 1 px divider, 16 px, and the
+  **Focus on the working area** button (maximise; restore while in the mode), the row's last,
+  drawn whenever the bar is: the row has room for 16 controls (it holds 13 at most, with
+  Recorded plane), and `gui.timeline_button_*` check the button lies inside the bar on the
+  recorded plane, another plane, replaying and in and out of focus mode, at 900 to 2560 px
+  wide and 1x to 2x, in the slice and the 3D view.
+  Views without the bar reach the mode from View > Focus on the working area and
+  Cmd/Ctrl+Shift+F. The row is padded 8 px. When it is too
   narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing
   overlaps.
 - **Everywhere a run is shown:** the bar is on screen whenever there is a recording, in the
@@ -2510,7 +2550,9 @@ right after a load or a fix.
   boundary", not "CPML").
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
-  and a very soft edge falloff.
+  and a very soft edge falloff. The 3D view has the card plain, with no dot grid: a grid fixed
+  to the screen behind a moving scene read as part of it, and the view has its own ground
+  grid on the floor ("3D view navigation"). The slice and the other views keep the dots.
 - **Overlays:**
   - Slice outline and axis ticks: accent at reduced alpha.
   - TF/SF box and source markers: warn. A source marker pulses while it is radiating.
@@ -2536,7 +2578,8 @@ right after a load or a fix.
 ### 3D view
 
 `src/app/view3d.c`, `shaders/view3d.wgsl`. Rendered offscreen with 4× MSAA and depth, then
-composited (premultiplied) over the backdrop card, so the dot grid shows through.
+composited (premultiplied) over the backdrop card, plain here (no dot grid; the ground grid
+takes its place).
 
 - **Shading:** two-sided head-light diffuse with a soft rim. No specular, shadows or
   gradients.
@@ -2552,10 +2595,9 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
   part of the scene's mesh, built again only when the scene changes, and have no names, so
   thousands of them cost one draw call and no UI vertices.
 - **Field slice:** the live slice texture is drawn in place at 85 % opacity.
-- **Toolbar:** at the top left, with toggles for **X-ray** (30 % fills, no depth) and
-  **Slice**, the **volume** button (112 px; reads Volume off / Cloud / Isosurface /
-  Cloud + iso and cycles them, primary while on), a **Fit** button, and **X / Y / Z**
-  buttons that look along each axis. A dim one-line hint sits at the bottom left.
+- **Navigation:** the gizmo and the column under it at the top right, the corner label at
+  the bottom left and the ground grid (see "3D view navigation" below). There is no toolbar
+  row: the old Fit and X / Y / Z buttons are the column's **Frame all** and the gizmo.
 - **Input:**
   - Drag (or two-finger scroll) to orbit; Shift or Option/Alt + drag, Shift + two fingers,
     or right- or middle-drag to pan; pinch, the wheel or Cmd/Ctrl + scroll to zoom; a
@@ -2563,6 +2605,87 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
   - A click (under 4 px of travel) selects the object, source or probe under the pointer
     by ray casting against the exact shapes. STL meshes are tested per triangle, and thin
     wires and sheets get a 7 px tolerance. Clicking empty space clears the selection.
+
+### 3D view navigation
+
+`src/app/cam3d.c` (the camera as plain maths, `unit.cam3d`), `src/app/view3d.c`, the
+`view3d_overlay` part of `src/app/panels.c`. The approved design (option A of the 3D view
+review): the view's corner keeps the controls that turn and frame the camera, the way
+modelling tools do, and nothing sits over the scene's top edge but the tabs.
+
+- **Axes.** Right-handed coordinates with Z up ([ISO 80000-2:2019](docs/standards.md#iso-80000-2)), the
+  colours of the axes `HEM_COL_AXIS_X` (red), `_Y` (green), `_Z` (blue), always with a
+  letter or a name beside the colour ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). The six
+  views: **Right** from +X (Y to the right), **Left** from −X, **Back** from +Y (X to the
+  left), **Front** from −Y (X to the right), **Top** from +Z (X right, Y up), **Bottom** from
+  −Z (X right, Y down); Z is up in the four side views. The mock-up named +Y "front"; that
+  would make the frame left-handed with X to the right and Z up, so front is −Y here.
+- **Gizmo** (top right, 12 px down like the tabs): a 132 px square at 1x, scaled with the
+  interface size, as large as the room right of the tabs allows and never under 100 px (the
+  tabs keep that room, wrapping to two rows sooner in 3D). Drawn bare on the view, with no
+  disc or glass behind it: three axis lines (3 px) from its centre to the filled **+X**,
+  **+Y**, **+Z** circles (15 px radius) with their letter in near-black, and the hollow
+  **−X**, **−Y**, **−Z** circles (12 px radius, a 2.5 px rim in the axis colour over a 14 %
+  fill). It turns with the camera; the circles are drawn back to front, so the nearer is on
+  top, and a letter is left out where a nearer circle covers its own. Every line and circle
+  has a 1.5 px near-black halo at 75 %, so it keeps 3:1 against the bright field or a white
+  object behind it ([WCAG 2.2](docs/standards.md#wcag) 1.4.11). The circles are exact at any
+  size because the 3D view draws them, as part of its picture, after its image
+  (`hem_view3d_mark_*`, `fs_mark` in `shaders/view3d.wgsl`); the letters are the app's text
+  on top. The UI renderer's 8 px radius cap ("Corner radii") still holds for every component:
+  these are marks in the view, like its markers and the far-field sphere, not components.
+  - Under the pointer or the keyboard ring a circle grows by 3 px and gets a white ring; a
+    negative one fills near-black and shows its name (−X). The tooltip reads "Look from −X
+    (left)"; the accessible name "Look from minus X (left)".
+  - A click looks along that axis from that side; a click on the side already looked from
+    (the circle in the middle) looks from the opposite side. A drag anywhere on the gizmo
+    orbits like a drag on the view; while it is dragged a faint disc (22 %) shows the area.
+  - The camera eases there in 0.28 s (smoothstep, the short way round), at once under the
+    system's reduce motion (or Settings > Appearance > Reduce motion).
+- **Column** (under the gizmo, 12 px below it, one glass panel with 6 px padding): icon
+  buttons of 40 px (WCAG 2.5.8: at least 24 px), the camera's group, a 1 px divider, then the
+  display's: **Orthographic / Perspective** (a box in perspective while perspective, a square
+  with a cross, on the white primary fill, while orthographic; named "Orthographic (now
+  perspective)" or "Perspective (now orthographic)"), **Frame all** (the domain, from the
+  same direction), **Frame selected** (the object, source or probe selected; a notice when
+  nothing is), then **X-ray** and **Slice** (toggle buttons, pressed state for screen
+  readers, the white fill while on) and **Volume** (on while a volume shows; it opens a glass
+  popover left of it with Off, Cloud, Isosurfaces, Cloud + isosurfaces, the current one
+  primary, closed by a choice or a click elsewhere; B still cycles them). Each has a tooltip
+  with its key. In a short view the buttons shrink to 28 px; when even that does not fit
+  above the bottom band, the column becomes two columns of three with the divider between.
+  It never reaches the timeline or the volume's colour bar and its title.
+- **Order.** Tab goes from the view tabs to the gizmo's circles in a fixed order (+X, −X, +Y,
+  −Y, +Z, −Z, whatever their depth), then the column top to bottom, then the timeline
+  ([WCAG 2.2](docs/standards.md#wcag) 2.4.3); Space or Enter acts.
+- **Projection.** Orthographic keeps the perspective view's height at the target, so
+  switching keeps the scene's size; its rays are parallel, so picking, the slice, the volume's
+  ray marching (rays start on the near plane, `shaders/volume.wgsl`), the shading's view
+  direction and the far-field and TF/SF boxes all follow it. The eye stays outside the scene
+  at any zoom. Top and bottom are exact (pitch ±90°): the camera keeps no roll there.
+- **Corner label** (bottom left, above the timeline): the view, " · ", then Perspective or Orthographic,
+  the view one of the six names or "User view" off them ("Top · Orthographic"), and under it,
+  dim, the grid's spacing ("Grid 10 mm").
+- **Ground grid:** lines on the XY plane at the domain's floor (z = the domain's lowest z),
+  so it lies under the scene and never cuts through it; 40 spacings each way about the point
+  under the camera's target, snapped to the spacing; the spacing is the 1-2-5 step that keeps
+  lines at least 24 px apart at the target (`hem_grid_spacing`), shown in the corner label;
+  every tenth line brighter (34 % against 16 %), all fading out towards the edge; the X axis
+  (y = 0) red and the Y axis (x = 0) green where they cross it. View > Ground grid, Alt+G,
+  MCP `grid`; kept in `prefs.txt` (`grid3d`).
+- **Keys** (they show the 3D view): the axis views as on a numeric keypad, 1 front, 3 right,
+  7 top, with Cmd/Ctrl the opposite side (back, left, bottom), 5 perspective or
+  orthographic, from the keypad or with Alt (Option) on the number row, since plain 1, 2, 3
+  pick the slice's plane; Home or F frames everything, Shift+F (or the keypad's decimal
+  point) the selection. View > Look from, Orthographic, Frame selected and Ground grid have
+  them too, and MCP `app_control` `view` takes `look_from`, `projection`, `frame` and `grid`
+  (docs/mcp.md).
+- **Tests:** `unit.cam3d` (both signs of every axis view and their screen axes, the
+  projections against the picking rays, the gizmo's layout and hit test, the grid's steps);
+  `gui.gizmo_*` (a scripted pointer clicks the ends, the flip, a drag and Orthographic at 1x,
+  narrow, 200 % and 2x); `gui.smoke_3d_top_ortho`, `gui.smoke_3d_narrow`,
+  `gui.smoke_3d_2x`, `gui.smoke_3d_volume_menu` (screenshots); `gui.a11y_3d_*` (the walk
+  over the gizmo and the column); `gui.agent_view3d` (MCP).
 
 ### Volume
 
@@ -2623,6 +2746,20 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   Particles, Kinetic energy, Field energy, and Current into each of the first six metal
   objects (from the collected charge between the last two reads). A warn line says how
   many were dropped when the store is full.
+- **Colour by particle:** one of the species colours per particle (its id), so single
+  particles can be followed through a replay.
+- **Particle modules** (the `lagrangian` world module, docs/physics/particles.md): the 3D
+  view draws them with the same crosses and colours as charged particles: one renderer for
+  every source, up to 40,000 crosses in all (each source thinned evenly), 0.6 of the smallest
+  cell. They come from the frame each module recorded last (frames are taken every
+  `record_interval`, by default at every window), or from an earlier frame: Display >
+  Particles has **Follow the latest frame**, **Earlier frame** and **Later frame** (stepping
+  past the last frame follows the latest again); colour by energy is the speed on the energy
+  ramp, from zero to the frame's fastest. The legend gets one dim line per module (at most
+  three) above the ramp: "dust: 4,000 at 1.2 s (frame 25 of 40, latest)". The agent link
+  takes `particle_color` (`energy`, `species`, `id`) and `particle_frame` (-1 follows the
+  latest) and lists `particle_modules` (name, frames, the frame shown, its time and
+  particles) in its state; projects keep the colouring and the frame shown.
 - **Editors:** Particle settings (most particles, seed, static E and B, hold voltage),
   species (kind: electron, positron, proton or custom; charge in e; mass in kg; weight) and
   particle sources (type; species; a beam's disc, direction, energy, current and optional
@@ -2631,14 +2768,15 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 
 ### Results views
 
-- **View switch:** a segmented control in the viewport's top-right corner switches between
+- **View switch:** a segmented control in the viewport's top-left corner (every view: the
+  top-right corner stays free, for the 3D view's gizmo) switches between
   **Slice**, **3D**, **Far field**, **S-parameters**, **Photons**, **Sound**, **Flow** and
   **Structures** (`src/app/results.c`). Its names are never shortened: each segment is as
   wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so the eight take one
   row (about 520 px at 1x) while the view has room for them. In a narrower view the switch
   wraps into two rows of four (Slice to S-parameters, then Photons to Structures), 56 px
   high, as the S-parameter legend wraps; the indicator slides between the rows, and the
-  overlays beside the switch (the focus button, the field header, the 3D toolbar) keep to its
+  overlays beside the switch (the field header) keep to its
   first row while the ones under it (the agent card, the header in a narrow view, the slice)
   move down with it. The other views replace the field slice and keep the same rounded card
   behind them.
@@ -2966,7 +3104,13 @@ changed (a drag in progress, a text field with the cursor) keeps every key.
 | R | Reset fields (asks first once the solver has run) |
 | 1 / 2 / 3 | Slice plane X / Y / Z |
 | [ / ] | Previous / next slice |
-| F | Fit view (reset zoom and pan; in 3D, reframe the domain) |
+| F | Fit view (reset zoom and pan; in 3D, frame the domain from the same direction) |
+| Alt+1 / 3 / 7, keypad 1 / 3 / 7 | 3D: look from the front (−Y), right (+X), top (+Z) |
+| Cmd/Ctrl+Alt+1 / 3 / 7, Cmd/Ctrl+keypad | 3D: look from the back (+Y), left (−X), bottom (−Z) |
+| Alt+5, keypad 5 | 3D: perspective or orthographic |
+| Home | 3D: frame all |
+| Shift+F, keypad . | 3D: frame the selection |
+| Alt+G | 3D: the ground grid on or off |
 | V | Switch between the slice and the 3D view |
 | B | 3D volume: off, cloud, isosurface, both (opens the 3D view) |
 | Wheel, pinch, Cmd/Ctrl+scroll | Zoom about the pointer |

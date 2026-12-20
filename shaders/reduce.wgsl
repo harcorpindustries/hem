@@ -35,8 +35,21 @@ fn ldrE(i: u32) -> f32 {
 fn ldrH(i: u32) -> f32 {
     return f32(rH[i]) * (1.0 / H_STORE);
 }
+// the solver's material indices (fdtd.wgsl mat_e_at): MAT_BITS bits per index, 2^MAT_LOG2
+// nodes per word, set by gpu_reduce.c as for the solver
+const MAT_BITS: u32 = 8u; // @mat-bits
+const MAT_LOG2: u32 = 0u; // @mat-log2
 @group(0) @binding(7) var<storage, read> rmat_e: array<u32>;
 @group(0) @binding(8) var<storage, read> rmat_h: array<u32>;
+
+fn rmat_unpack(w: u32, c: u32) -> u32 {
+    if (MAT_BITS == 8u) {
+        return w;
+    }
+    let f = w >> ((c & ((1u << MAT_LOG2) - 1u)) * (3u * MAT_BITS));
+    let k = (1u << MAT_BITS) - 1u;
+    return (f & k) | (((f >> MAT_BITS) & k) << 8u) | (((f >> (2u * MAT_BITS)) & k) << 16u);
+}
 @group(0) @binding(9) var<storage, read> rcoef: array<vec4<f32>>;
 
 var<workgroup> acc: array<f32, 256>;
@@ -123,8 +136,8 @@ fn reduce_field(@builtin(global_invocation_id) g: vec3<u32>, r: RedIn,
     let c = g.x + g.y * nw.x * 256u;
     var v = 0.0;
     if (c < R.n) {
-        let me = rmat_e[c];
-        let mh = rmat_h[c];
+        let me = rmat_unpack(rmat_e[c >> MAT_LOG2], c);
+        let mh = rmat_unpack(rmat_h[c >> MAT_LOG2], c);
         for (var a = 0u; a < 3u; a = a + 1u) {
             let ce = rcoef[(me >> (8u * a)) & 0xFFu];
             let ch = rcoef[(mh >> (8u * a)) & 0xFFu];

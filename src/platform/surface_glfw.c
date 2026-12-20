@@ -133,6 +133,49 @@ static id metal_layer(GLFWwindow *window) {
 }
 #endif
 
+int hem_glfw_toggle_native_fullscreen(GLFWwindow *window) {
+#if defined(__APPLE__)
+    typedef unsigned long (*MsgSendRetUL)(id, SEL);
+    typedef void (*MsgSendUL)(id, SEL, unsigned long);
+    typedef void (*MsgSendObj)(id, SEL, id);
+    id ns_window = window ? glfwGetCocoaWindow(window) : NULL;
+    if (!ns_window) {
+        return 0;
+    }
+    /* NSWindowCollectionBehaviorFullScreenPrimary: the window may take a Space of its own */
+    const unsigned long primary = 1ul << 7;
+    const unsigned long cb =
+        ((MsgSendRetUL)objc_msgSend)(ns_window, sel_registerName("collectionBehavior"));
+    if (!(cb & primary)) {
+        ((MsgSendUL)objc_msgSend)(ns_window, sel_registerName("setCollectionBehavior:"),
+                                  cb | primary);
+    }
+    ((MsgSendObj)objc_msgSend)(ns_window, sel_registerName("toggleFullScreen:"), (id)NULL);
+    return 1;
+#else
+    (void)window;
+    return 0;
+#endif
+}
+
+int hem_glfw_native_fullscreen(GLFWwindow *window) {
+#if defined(__APPLE__)
+    typedef unsigned long (*MsgSendRetUL)(id, SEL);
+    id ns_window = window ? glfwGetCocoaWindow(window) : NULL;
+    if (!ns_window) {
+        return 0;
+    }
+    /* NSWindowStyleMaskFullScreen */
+    return (((MsgSendRetUL)objc_msgSend)(ns_window, sel_registerName("styleMask")) & (1ul << 14)) !=
+                   0
+               ? 1
+               : 0;
+#else
+    (void)window;
+    return -1;
+#endif
+}
+
 int hem_glfw_in_live_resize(GLFWwindow *window) {
 #if defined(__APPLE__)
     typedef BOOL (*MsgSendRetBool)(id, SEL);

@@ -154,8 +154,20 @@ the particle count, energies and escaped charge. In the 3D view, the view action
 field as a volume: `volume` (`off`, `cloud`, `iso` or `both`), `volume_threshold` (0 to 1 on
 the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1),
 `iso_level_db` and `iso_level2_db` (isosurfaces in dB below the colour range; 0 turns the
-second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
-then shows it, and the state reports the settings and the volume's range.
+second off), `volume_quality` (`low`, `medium` or `high`), `xray` and `show_slice`.
+`app_screenshot` then shows it, and the state reports the settings and the volume's range.
+
+The view action also moves the 3D view's camera as the navigation gizmo and its column do
+(DESIGN.md, "3D view navigation"; right-handed axes with Z up, [ISO 80000-2:2019](standards.md#iso-80000-2)):
+`look_from` (`+x`, `-x`, `+y`, `-y`, `+z` or `-z`: look along that axis from that side, the
+Right, Left, Back, Front, Top or Bottom view; always that side, the gizmo's flip on a second
+click is the app's), `projection` (`perspective` or `orthographic`), `frame` (`all`, the
+domain from the same direction, or `selected`, the selection, refused when nothing is
+selected) and `grid` (the ground grid on the XY plane at the domain's floor). Each shows the
+3D view. The state's `view.camera` reports `projection`, `look_from` (null in a user view),
+`view_name` (as the corner label), `yaw_deg`, `pitch_deg`, `distance`, `target`, `moving`
+(an eased move still under way: wait for false before a screenshot), `grid` and
+`grid_spacing` (metres).
 
 The view action's `colormap`, like the `colormap` argument of the picture tools, is `auto`
 (viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)) for magnitudes, the cyan–amber diverging map for signed components), `viridis`,
@@ -239,7 +251,7 @@ does not build it.
 
 | Argument | Meaning |
 | --- | --- |
-| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
+| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar: on macOS too, where the menus are in the system menu bar, with the same titles; one used through `app_ui_act` opens its menu in the window), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
 | `window` | A view window's `index` (from `window_list`); the main window when absent (or `"main"`) |
 | `filter` | `visible` (the default): what is on screen, as a tree. `all`: every node, as a tree (nodes outside their panel carry `offscreen`). `focused`: the focused control and the nodes above it, a list. `interactive`: every node that takes an action, a list. `changed_since`: the nodes changed after revision `since`, a list, with `removed` ids |
 | `since` | With `changed_since`: the `revision` of an earlier answer |
@@ -371,6 +383,9 @@ acoustics_auralise                       a listener's WAV (optionally a dry reco
 fluid_setup                              flow on an object or region (conjugate_with a heat module)
 fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
 rigid_report, rigid_series               bodies, joints, contacts, energy budget; a body's motion, paged
+lagrangian_setup                         particles on an object or region (carrier_from fluid.u)
+lagrangian_report, lagrangian_particles  counts, species, mass, energy; the particles held, paged
+lagrangian_frames                        the frames recorded for replay; one frame's sample, paged
 fluid_slice                              any flow quantity on a plane of cells, paged
 struct_setup                             structures on an object or region (temperature_from heat.T)
 struct_report, struct_series             displacement, stress, energy, solver, modes; probe series, paged
@@ -415,6 +430,12 @@ as it was.
   and `options` with types, defaults, references and flags (`animatable`, `readonly`,
   `advanced`). It is the same description the app's editors and the scene loader use; `set`
   picks one by id. `world_schema` reads the same registry.
+- `op_list` lists every operator with its parameters' JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)), its project capability
+  (`core`, `modelling`, `physics.heat`, ...), category, undo label, default shortcut and
+  whether it is internal (generic edits agents use but the app's Tools tab does not list), and
+  the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
+  operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
+  operators. `op_call` records its undo step under the operator's label.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -669,6 +690,18 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   momentum, and each body's mass, principal moments, position, orientation, velocities,
   energies and coupled force and torque, and each joint) and `rigid_series` (a body's time,
   centre of mass, orientation, velocities and energies sample by sample, a page at a time).
+- Particles (docs/physics/particles.md): `lagrangian_setup` gives an object or region a
+  particle module in one undo step (the `lagrangian.setup` operator: `options` of
+  `module.lagrangian` with its `species`, `sources` and `boundaries`, and `carrier_from` a
+  flow's velocity such as `flow.u` for tracers to follow); every option is then edited with
+  `prop_set` (`physics/dust/species/0/density`, `physics/dust/sources/1/rate`). After
+  `world_open` and `world_run`: `lagrangian_report` (device, time, steps, particles held,
+  injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
+  per species its method, particle mass and counts), `lagrangian_particles` (id, species,
+  position and velocity of the particles held, a page at a time, optionally one species) and
+  `lagrangian_frames` (the frames recorded for replay, and one frame's sample a page at a
+  time). The app's view settings `particle_color` (`energy`, `species`, `id`) and
+  `particle_frame` (-1 the latest) go through `app_control`.
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
   IAPWS-IF97 ([IAPWS R7-97(2012)](standards.md#iapws-if97)), ISO 3382, IEC 61260-1; V&V terms as in
