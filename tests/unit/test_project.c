@@ -16,6 +16,7 @@
 #include "io/hemfile.h"
 #include "mcp/mcp.h"
 #include "platform/thread.h"
+#include "doc/doc.h"
 #include "project/project.h"
 #include "project/recorder.h"
 #include "schema/options.h"
@@ -669,6 +670,78 @@ static void test_mcp(void) {
     CHECK(d && cJSON_IsTrue(cJSON_GetObjectItem(d, "verified")));
     CHECK(d && cJSON_GetArraySize(cJSON_GetObjectItem(d, "chunks")) >= 1);
     cJSON_Delete(r);
+
+    /* one history: steps named by their operators, a batch one step, kept in the project when
+     * asked and taken back on opening */
+    {
+        const HemOperator *ps = hem_operator_find("property.set");
+        r = call(srv, &c, "op_call",
+                 "{\"scene\":\"plate\",\"op\":\"property.set\",\"params\":{\"path\":"
+                 "\"time/steps\",\"value\":50}}",
+                 1, &d);
+        const cJSON *h = cJSON_GetObjectItem(d, "history");
+        CHECK(h && ps &&
+              strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(h, "undo_label")),
+                     hem_operator_label(ps)) == 0);
+        cJSON_Delete(r);
+        r = call(srv, &c, "batch",
+                 "{\"scene\":\"plate\",\"calls\":[{\"op\":\"property.set\",\"params\":{"
+                 "\"path\":\"time/steps\",\"value\":60}},{\"op\":\"property.set\",\"params\":"
+                 "{\"path\":\"name\",\"value\":\"Plate2\"}}]}",
+                 1, &d);
+        h = cJSON_GetObjectItem(d, "history");
+        char want[128];
+        snprintf(want, sizeof want, "%s and 1 more", ps ? hem_operator_label(ps) : "");
+        CHECK(h && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(h, "undo_label")), want) == 0);
+        const cJSON *steps = cJSON_GetObjectItem(h, "steps");
+        const cJSON *last = cJSON_GetArrayItem(steps, cJSON_GetArraySize(steps) - 1);
+        CHECK(cJSON_GetArraySize(steps) == 2 &&
+              cJSON_GetArraySize(cJSON_GetObjectItem(last, "ops")) == 2);
+        cJSON_Delete(r);
+        r = call(srv, &c, "item_add",
+                 "{\"scene\":\"plate\",\"list\":\"probes\",\"item\":{\"name\":\"q2\","
+                 "\"position\":[0.008,0.01,0.01],\"component\":\"Ez\"}}",
+                 1, &d);
+        cJSON_Delete(r);
+        r = call(srv, &c, "history", "{\"scene\":\"plate\"}", 1, &d);
+        h = cJSON_GetObjectItem(d, "history");
+        CHECK(h && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(h, "undo_label")),
+                          "Add probe q2") == 0);
+        CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(h, "steps")) == 3);
+        CHECK(cJSON_GetObjectItem(h, "bytes")->valuedouble > 0 &&
+              cJSON_GetObjectItem(h, "budget_bytes")->valuedouble == 256.0 * 1048576.0);
+        cJSON_Delete(r);
+        char hpath[1024];
+        path_in(hpath, sizeof hpath, "test_project_history.hem");
+        snprintf(args, sizeof args, "{\"scene\":\"plate\",\"path\":\"%s\",\"history\":true}",
+                 hpath);
+        r = call(srv, &c, "project_save", args, 1, &d);
+        cJSON_Delete(r);
+        snprintf(args, sizeof args, "{\"path\":\"%s\",\"id\":\"withhist\"}", hpath);
+        r = call(srv, &c, "project_open", args, 1, &d);
+        CHECK(d && cJSON_GetObjectItem(d, "history_steps") &&
+              cJSON_GetObjectItem(d, "history_steps")->valueint == 3);
+        cJSON_Delete(r);
+        r = call(srv, &c, "undo", "{\"scene\":\"withhist\",\"steps\":2}", 1, &d);
+        const cJSON *undone = cJSON_GetObjectItem(d, "undone");
+        CHECK(cJSON_GetArraySize(undone) == 2 &&
+              strcmp(cJSON_GetArrayItem(undone, 0)->valuestring, "Add probe q2") == 0 &&
+              strcmp(cJSON_GetArrayItem(undone, 1)->valuestring, want) == 0);
+        cJSON_Delete(r);
+        r = call(srv, &c, "prop_get", "{\"scene\":\"withhist\",\"path\":\"time/steps\"}", 1, &d);
+        CHECK(d && cJSON_GetObjectItem(d, "value")->valuedouble == 50.0); /* restored exactly */
+        cJSON_Delete(r);
+        /* without history (the default) the project holds none */
+        snprintf(args, sizeof args, "{\"scene\":\"plate\",\"path\":\"%s\"}", hpath);
+        r = call(srv, &c, "project_save", args, 1, &d);
+        cJSON_Delete(r);
+        snprintf(args, sizeof args, "{\"path\":\"%s\",\"id\":\"nohist\"}", hpath);
+        r = call(srv, &c, "project_open", args, 1, &d);
+        CHECK(d && !cJSON_GetObjectItem(d, "history_steps"));
+        cJSON_Delete(r);
+        r = call(srv, &c, "undo", "{\"scene\":\"nohist\"}", 0, &d);
+        cJSON_Delete(r);
+    }
 
     /* settings and layout of a project opened through MCP survive its project_save */
     char app_path[1024];
