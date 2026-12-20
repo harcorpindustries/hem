@@ -193,6 +193,7 @@ enum {
     M_FRAME_SEL,   /* ... frame the selection */
     M_GRID3D,      /* ... the ground grid */
     M_CAPS_PAGE,   /* File > Project capabilities…: the project home's Capabilities page */
+    M_NEW_PROJECT, /* File > New project…: "What are you making?" */
     M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
     M_RECENT0 = 180,
@@ -828,6 +829,7 @@ static void menu_items_raw(App *app, int menu, MList *l) {
     switch (menu) {
     case MENU_FILE:
         add(l, MI_ACTION, M_NEW, "New scene", MOD "N", 1, 0);
+        add(l, MI_ACTION, M_NEW_PROJECT, "New project" ELLIPSIS, "", 1, 0);
         add(l, MI_ACTION, M_OPEN, "Open" ELLIPSIS, MOD "O", 1, 0);
         add(l, MI_SUB, SUB_RECENT, "Open recent", "", app->prefs.n_recent > 0, 0);
         add(l, MI_SUB, SUB_EXAMPLES, "Examples", "", 1, 0);
@@ -1607,6 +1609,10 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_FRAME_SEL:
         hem_app_frame3d(app, 1);
+        break;
+    case M_NEW_PROJECT:
+        app->new_choice = 0;
+        hem_sheet_open(app, HEM_SHEET_NEW_PROJECT);
         break;
     case M_CAPS_PAGE:
         app->caps_page_open = 1;

@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
+- File > New project…: "What are you making?" (PLAN.md Phase 12g item 12g.4; DESIGN.md "One
+  tool, not a bundle", rule A.6): an empty scene, or a kind of project (antenna, electronics
+  cooling, flow, structure, room acoustics, particle beam, product design), each with the
+  capabilities it turns on named; Create opens an empty project with exactly those on. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `app_control` `new_project` with `template`.
+  `hem --sheet new_project`. `gui.new_project`, `gui.smoke_new_project`.
 - The Capabilities page (PLAN.md Phase 12g item 12g.4; mock-up **Capabilities**): File >
   Project capabilities… opens a page over the working area with every capability as a switch
   and its one line (and "Used by this project."), Apply a template (antenna, electronics

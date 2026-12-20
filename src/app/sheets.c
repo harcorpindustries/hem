@@ -285,6 +285,101 @@ static void about_sheet(App *app) {
     nk_layout_space_end(ctx);
 }
 
+/* File > New project (DESIGN.md "One tool, not a bundle", rule A.6): "What are you making?"
+ * One row per kind of project (an empty scene, then each template with the capabilities it
+ * turns on, in words), Create and Cancel. The answer sets the capabilities, which the
+ * Capabilities page changes at any time later. */
+static void new_project_sheet(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    const int n = 1 + hem_project_template_count();
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *sf = hem_theme_font_small() ? hem_theme_font_small() : f;
+    const float row = S(HEM_UI_ROW) + sf->height;
+    const struct nk_rect c =
+        hem_sheet_card(app, S(HEM_UI_PATH_W),
+                       S(HEM_UI_SHEET_PAD) * 3 + S(HEM_UI_ROW_TITLE) + row * (float)n +
+                           S(HEM_UI_BUTTON_LG_H) + S(HEM_UI_S6));
+    const float top = hem_sheet_title(app, c, "What are you making?");
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
+    float y = top + S(HEM_UI_S3);
+    if (app->new_choice < 0 || app->new_choice >= n) {
+        app->new_choice = 0;
+    }
+    for (int i = 0; i < n; ++i) {
+        const HemProjectTemplate *t = i ? hem_project_template_at(i - 1) : NULL;
+        char title[96], line[256];
+        snprintf(title, sizeof title, "%s", t ? t->title : "Empty scene");
+        if (t) { /* what it turns on, by the capabilities' names */
+            size_t len = 0;
+            line[0] = '\0';
+            for (int k = 1; k < hem_capability_count(); ++k) {
+                const char *id = hem_capability_at(k)->id;
+                const size_t m = strlen(id);
+                int on = 0;
+                for (const char *at = strstr(t->capabilities, id); at; at = strstr(at + 1, id)) {
+                    on |= (at == t->capabilities || at[-1] == ' ') && (at[m] == ' ' || !at[m]);
+                }
+                if (on && len + 40 < sizeof line) {
+                    len += (size_t)snprintf(line + len, sizeof line - len, "%s%s", len ? ", " : "",
+                                            hem_capability_at(k)->title);
+                }
+            }
+        } else {
+            snprintf(line, sizeof line, "The capabilities follow what you add");
+        }
+        const struct nk_rect r = nk_rect(c.x + S(HEM_UI_S4), y, c.w - S(HEM_UI_S8), row);
+        const int chosen = i == app->new_choice;
+        if (chosen) {
+            nk_fill_rect(cv, r, ring_r, hem_nk(HEM_COL_PRESSED, 255));
+        }
+        hem_ui_fit_text(f, title, sizeof title, r.w - S(HEM_UI_S4));
+        hem_ui_fit_text(sf, line, sizeof line, r.w - S(HEM_UI_S4));
+        hem_ui_text_bottom(cv, f, r.x + S(HEM_UI_S2), r.y + S(HEM_UI_S1) + f->height, title,
+                           chosen ? HEM_COL_TITLE : HEM_COL_TEXT);
+        hem_ui_text_bottom(cv, sf, r.x + S(HEM_UI_S2), r.y + r.h - S(HEM_UI_S1), line,
+                           chosen ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
+        int pick = hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, ring_r, app->w->scale);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_RADIO, title, r);
+        if (ak) {
+            snprintf(ak->description, sizeof ak->description, "%s", line);
+            ak->toggled = (signed char)chosen;
+            ak->selected = (unsigned char)chosen;
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pick |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        if (pick) {
+            app->new_choice = i;
+        }
+        y += row;
+    }
+    const float bh = S(HEM_UI_BUTTON_LG_H), by = c.y + c.h - S(HEM_UI_SHEET_PAD) - bh,
+                bw = S(HEM_UI_SHEET_BUTTON_W);
+    int hit = -1;
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(HEM_UI_S6) - bw, by, bw, bh));
+    if (hem_ui_button(ctx, "Create", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
+        hit = 0;
+    }
+    nk_layout_space_push(ctx,
+                         nk_rect(c.x + c.w - S(HEM_UI_S6) - 2 * bw - S(HEM_UI_S2), by, bw, bh));
+    if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
+        hit = 1;
+    }
+    nk_layout_space_end(ctx);
+    if (hit == 0) {
+        const HemProjectTemplate *t =
+            app->new_choice > 0 ? hem_project_template_at(app->new_choice - 1) : NULL;
+        snprintf(app->new_template, sizeof app->new_template, "%s", t ? t->id : "");
+        app->sheet = HEM_SHEET_NONE;
+        app->request_new = 1; /* asks to save the open scene first, as New scene does */
+    } else if (hit == 1) {
+        app->sheet = HEM_SHEET_NONE;
+    }
+}
+
 static void path_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     const int open = app->sheet == HEM_SHEET_OPEN_PATH;
@@ -1122,6 +1217,9 @@ void hem_sheet_frame(App *app) {
             break;
         case HEM_SHEET_SETTINGS:
             settings_sheet(app);
+            break;
+        case HEM_SHEET_NEW_PROJECT:
+            new_project_sheet(app);
             break;
         case HEM_SHEET_VALIDATION:
             hem_validation_sheet(app);

@@ -1108,6 +1108,12 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
+  # File > New project: the question with its kinds of project
+  add_test(NAME gui.smoke_new_project
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet new_project
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_new_project.png)
+  set_tests_properties(gui.smoke_new_project PROPERTIES LABELS "gui" TIMEOUT 300
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_palette_search
            COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
@@ -1569,9 +1575,11 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search home)
+    foreach(mode mcp off search home new)
       set(name gui.capabilities_mcp)
-      if(mode STREQUAL "home")
+      if(mode STREQUAL "new")
+        set(name gui.new_project)
+      elseif(mode STREQUAL "home")
         set(name gui.capabilities_page)
       elseif(mode STREQUAL "off")
         set(name gui.capability_off)
