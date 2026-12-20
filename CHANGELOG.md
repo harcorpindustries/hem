@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- `hem_solver_rcs_many` in the C API: the radar cross-section ([IEEE Std 686-2024](docs/standards.md#rcs)) in many directions at once,
+  equal to `hem_solver_rcs` per direction to about 1e-13 relative and much faster
+  (`unit.api`).
 - 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of
   the 3D view, drawn bare on the view: the X, Y and Z axes turning with the camera to filled
   +X, +Y, +Z circles with their letters and hollow −X, −Y, −Z circles, the nearer on top, each
@@ -116,17 +119,34 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
   reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
   `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
+- Droplets and aerosols (PLAN.md Phase 6.4; docs/physics/particles.md): the `lagrangian`
+  module's method `droplet`, an inertial sphere dragged towards the carrier velocity with
+  Stokes or Schiller–Naumann drag ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag); species `drag`), gravity and
+  buoyancy; the carrier's density and viscosity from `carrier_density` and
+  `carrier_viscosity` (dry air by default, [NIST SRD](docs/standards.md#nist-data)) or a coupled `carrier_density` field (a
+  flow's `rho`). An exact exponential integrator, stable for any relaxation time against the
+  step, on the CPU and the GPU. Two-way coupling: the module publishes `force_density`
+  (N/m³), each window's drag summed per cell in the sorted order, and the fluid's lattice
+  Boltzmann and projection solvers take it through a coupling into the new
+  `fluid.force_density` input, so droplets and fluid together keep their momentum.
+- `lagrangian.setup` and MCP `lagrangian_setup` take `density_from` and `force_to`;
+  `lagrangian_report` gives droplet species their drag law, relaxation time and settling
+  velocity, and the carrier's drag force and impulse; `fluid_report` gives the fluid's
+  momentum and the coupled force; `hem-cli world` prints the drag force and impulse.
+- Example `examples/world/particles_spray.json`; requirements REQ-PART-010 to REQ-PART-013;
+  tests in `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian` and
+  `unit.cli_droplets`.
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 
 ### Changed
 
-- Nothing over the view but the content (PLAN.md Phase 12g item 12g.7; DESIGN.md "One tool,
-  not a bundle", rule B): the slice's header (plane, position, field, range) and its hint line
-  no longer sit at the view's top; the plane, field, range and zoom are the corner label at the
-  bottom left, as in the 3D view, and the gestures are in Help > Keyboard shortcuts and the
-  command search (Navigate). The layout checks (`--layout-out`) list the texts drawn over the
-  view; `gui.view_clear` checks them in the slice and the 3D view at 75, 100 and 200 %.
+- The far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) transform runs in batches in the app and over [MCP 2026-07-28](docs/standards.md#mcp) (`hem_nf2ff_rcs_many`,
+  complex matrix products, Accelerate on macOS): the app's far-field view batches each cut
+  within its 10 ms a frame, and the MCP `far_field` tool's points and backscatter are one
+  batch. Apple M3 Pro, the view's 1456 directions on an 85³ box: 1.36 s to 0.12 s with
+  Accelerate, 0.85 s with the portable loop (1.6x). The values are the same (the view's dBsm
+  floats identical, `unit.nf2ff`).
 - The view tabs moved to the top left of the view, in every view; the top-right corner stays
   free (in 3D for the gizmo). The field header sits right of them, the results views' titles
   too.
@@ -150,6 +170,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `fdtd_large` runs 4.9 % faster and `fdtd_demo` 3.1 % (medians of alternated runs; the other
   cases within their noise), and a 31.9 M-node run's peak memory fell from 1700 MB to 1350 MB
   (docs/numerics.md "Material indices on the GPU").
+- Nothing over the view but the content (PLAN.md Phase 12g item 12g.7; DESIGN.md "One tool,
+  not a bundle", rule B): the slice's header (plane, position, field, range) and its hint line
+  no longer sit at the view's top; the plane, field, range and zoom are the corner label at the
+  bottom left, as in the 3D view, and the gestures are in Help > Keyboard shortcuts and the
+  command search (Navigate). The layout checks (`--layout-out`) list the texts drawn over the
+  view; `gui.view_clear` checks them in the slice and the 3D view at 75, 100 and 200 %.
 - Photon detectors are faster on the CPU, with the same results: for the same seed the
   events, histogram counts and CSV ([RFC 4180](docs/standards.md#csv)) bytes are those of
   1.12. Sampling uses a guide table and splits large requests over the CPU's threads in fixed
@@ -162,6 +188,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- A run with frames over 50 ms got a second frame drawn after each of them on macOS, so slow
+  frames got slower under load: the tick that keeps a run going while a menu of the menu bar
+  is open (DESIGN.md, "Frames during system loops") counted the time since the loop last
+  started a frame, which a slow frame alone passes, and on macOS it fires in every wait for
+  events. It now acts only once the loop has been inside one wait for 50 ms. Test:
+  `gui.frame_profile_modal` (`hem --perf-run 2 --frame-profile --modal-tick-probe`: every
+  frame over 50 ms, the tick fired in every wait; 0 frames drawn by it), and the frame
+  profile lists the tick's frames.
 - On macOS the app's accessibility tree had no menu bar, since the menus are in the system
   menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
   unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,
