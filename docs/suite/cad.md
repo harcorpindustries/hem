@@ -150,7 +150,7 @@ that are explicit nodes in the graph, never hidden copies:
 | Mesh (triangles) | today (STL); C6 | Embedded or referenced, as in `.hem` today |
 | Curves: lines, arcs, conics, NURBS ([Piegl and Tiller 1997](../standards.md#nurbs)) | C1 | Sketches; later 3D curves |
 | B-rep (solids, shells, faces, loops, edges, vertices) | C1 stage 2, C2 | Exact, with persistent names |
-| Implicit fields (signed distance and other scalar fields) | C1 stage 1 (SDF), later | Field-driven modelling, lattices, TPMS; evaluated on the GPU |
+| Implicit fields (signed distance and other scalar fields) | C1 stage 1 (SDF), C15 | Field-driven modelling, lattices, TPMS; the sparse field geometry kernel on the GPU (below) |
 | Voxels | today (simulation grids) | The world's grids already voxelise shapes |
 
 Simulation modules keep reading shapes through the scene loader as today. A CAD body becomes
@@ -551,7 +551,145 @@ benchmark in `tests/bench/`.
 PLAN.md's stage 1 also lists mesh and signed-distance geometry. C1.8 adds the SDF primitives
 and smooth booleans as field nodes (CPU reference and GPU), so sketches can be extruded into
 fields before exact B-rep arrives in stage 2, and the simulation grid can be filled from a
-field with the existing voxeliser.
+field with the existing voxeliser. The sparse GPU field geometry kernel of Phase C15 (below)
+evaluates the same node trees, with this CPU code as its reference.
+
+## The field geometry kernel (Phase C15)
+
+Owner decision, 2026-12-20: HEM builds **computational engineering models** (reusable models
+that take requirements and inputs, generate geometry, run physics and manufacturing checks, and
+regenerate when an input changes) on a **field geometry kernel**. The pull-request breakdown,
+items C15.1–C15.24 with acceptance tests, is in PLAN.md under Phase C15. This section is the
+kernel's design.
+
+### Why a field kernel
+
+Exact B-rep booleans, offsets and fillets fail on hard cases (tangent faces, coincident edges,
+offsets larger than a curvature radius, thousands of overlapping bodies), and a generated part
+such as a lattice-cored heat exchanger has millions of such cases. A signed distance field held
+on a grid has no such cases: a boolean is a minimum or maximum per sample, an offset is a
+subtraction, a shell is an absolute value. Every operation is pointwise or a local stencil on a
+fixed grid, with no topological case analysis, so complexity costs only memory and time, never
+a failure. The kernel keeps a **deliberately small set of operations** and composes everything
+else from them. Exact faces, where a part needs them, come from the hybrid kernel (C15.16),
+which converts the result to B-rep afterwards.
+
+What the kernel cannot do is resolve detail smaller than its grid: a wall thinner than about
+two voxels is lost or merged. That is a resolution limit, not a failure, and the kernel states
+it: every field reports its smallest resolved feature (2 h, with h the voxel size), the
+manufacturing checks (C15.10) flag any model input that asks for less, and nothing is coarsened
+silently. A field that would exceed its memory budget is refused with the number of bricks it
+needs.
+
+### Data layout
+
+The surface is stored as a narrow band ([Osher and Fedkiw 2003; Adalsteinsson and Sethian
+1995](../standards.md#level-sets)): distances only near the zero level, signs elsewhere.
+
+| Piece | Layout | Why |
+| --- | --- | --- |
+| Brick | 8 × 8 × 8 voxels, one binary32 ([IEEE 754-2019](../standards.md#ieee-754)) distance per voxel (2 KiB), in metres, clamped to ± w·h with w the band half-width (3 by default, a field option) | 512 voxels match a GPU workgroup; the same brick serves the sparse simulation regions of Phase 9 |
+| Brick table | Integer brick coordinates (three 32-bit integers) to a slot, in an open-addressing hash table on the GPU, 32-bit slot indices | Constant-time lookup from any shader; 32-bit indices per the precision policy |
+| Brick pool | Slots in a few large storage buffers, grown in fixed chunks; free slots on a list | No per-brick allocation; stable slot numbers within an evaluation |
+| Sign map | One bit per brick-sized tile outside the band: inside or outside | Point queries far from the surface still know which side they are on |
+| Channels | Extra per-voxel arrays in the same slots: scalar (binary32), vector (three binary32), material id (32-bit, packed as in Phase 12f item 14) | Fields that drive modulation, grading and infill live beside the geometry (C15.8) |
+| Placement | A field origin and voxel size in binary64 on the CPU; voxel positions on the GPU are integer index × h relative to that origin | The floating origin of Phase 1.1b: binary32 never holds large absolute coordinates |
+
+### Operations
+
+| Operation | Definition | Notes |
+| --- | --- | --- |
+| Evaluate | A C1.8 node tree (primitives, profiles, sweeps, lattices, formulas) sampled into the bricks its dilated bounds reach | Candidate bricks come from each node's bounds, so cost follows the surface area, not the volume |
+| Union, intersection, subtraction | min(a, b), max(a, b), max(a, −b) per voxel | Exact per sample; smooth versions with a radius k never go above the sharp result (as in C1.8) |
+| Offset | d − δ, then re-banding | Bricks are added where the band moves outward and freed where it moves inward |
+| Shell | \|d\| − t/2 | Wall thickness t centred on the surface; one-sided shells by offsetting first |
+| Fillet and smooth blend | Smooth union with radius k; concave fillets of radius r by offsetting out by r and back in by r (closing), convex rounds the other way (opening) | Always defined, whatever the geometry |
+| Re-distance | Fast sweeping ([Zhao 2005](../standards.md#fast-sweeping)) inside the band, so \|∇d\| = 1 again after operations that break it | Run after offsets, smooth operations and deformation |
+| Sample | Trilinear (default) or tricubic interpolation of distance and channels; the gradient by central differences | The query used by sweeps, modulation, physics coupling and checks |
+| Fill | Each simulation cell's volume fraction, deciding far cells by sign and sampling cut cells, as `hem_sdf_fill` of C1.8 does | Feeds the existing voxeliser and cut cells of every physics module |
+| Extract | Watertight mesh with sharp features ([Lorensen and Cline 1987; Ju et al. 2002](../standards.md#isosurface-extraction)); layer contours for slice stacks | Mesh export, display, 3MF, powder-bed slices (C15.10) |
+| Transform | Rigid placement by resampling into a new brick set | Patterns and assemblies of generated parts |
+
+Lattices (C15.3) are node trees whose leaves are beams, nodes and periodic functions; a beam
+lattice is voxelised **node by node**: each brick looks up only the beams and nodes whose
+capsules reach it in a spatial index built on the CPU, so a lattice of a million beams costs
+what its occupied bricks cost. Triply periodic minimal surfaces ([Schoen 1970](../standards.md#tpms))
+are level sets of trigonometric formulas, sampled directly.
+
+### Precision
+
+The kernel follows PLAN.md's precision strategy (Phase 1.9): 32-bit floats and 32-bit indices
+are the default.
+
+- Distances are binary32 and never larger than w·h in the band, so their rounding error is at
+  most 2⁻²⁴·w·h, far below the interpolation error of the grid.
+- Positions are integer brick and voxel indices times h from a binary64 origin, so no binary32
+  value ever holds an absolute coordinate.
+- The CPU reference (C1.8, pull request #289) is binary64, compiled without floating-point
+  contraction, and is bit-identical on every platform.
+- No 16-bit storage by default. A 16-bit distance mode may be offered later only as an explicit
+  opt-in, and only if a test shows every validation case below still holds within its
+  tolerance.
+
+### GPU and CPU split
+
+| On the CPU | On the GPU |
+| --- | --- |
+| Node trees, parameters, units and the dependency graph (C0.4) | Evaluate, booleans, offsets, shells, blends, re-distancing |
+| Exact predicates (C1.1), curves (C1.2), B-rep and the hybrid kernel (C15.16) | Sampling, cell volume fractions, mesh and slice extraction |
+| Brick-set planning from bounds, spatial indices for lattices | Lattices, triply periodic surfaces, overhang and wall-thickness analysis |
+| The binary64 reference of every GPU operation, on small grids | Channels and resampling of simulation results |
+| File input and output, provenance and hashes | Field derivatives for differentiable geometry (C15.15) |
+
+Every GPU kernel writes each voxel from exactly one invocation and reduces in a fixed tree
+order, with no floating-point atomics in results, so the same inputs on the same backend give
+bit-identical fields (C15.22). Every GPU operation is tested against the CPU reference on small
+grids on the CI software adapters.
+
+### Validation cases
+
+Tolerances are fixed here and never loosened. h is the voxel size, R a radius of curvature.
+
+| Case | Reference | Tolerance |
+| --- | --- | --- |
+| Primitive evaluation | Closed-form distances in binary64 (CPU reference) | GPU within 4 binary32 units in the last place of the exact value at every voxel |
+| Sharp booleans | min and max of the operand fields | Bit for bit at every voxel |
+| Smooth booleans | Sharp result | Never above the sharp union; within k/4 of it (as C1.8) |
+| Surface position after booleans and offsets (sphere minus box, sphere offset by δ, box offset by δ against the analytic rounded box) | Analytic surfaces | Interpolated zero level within 0.05 h where R ≥ 8 h |
+| Re-distancing | \|∇d\| = 1 | Within 1e-2 everywhere in the band; the zero level moves less than 0.01 h |
+| Shell thickness | Set thickness t | Within 0.05 h where R ≥ 8 h |
+| Volume against voxel size | Sphere, 4πR³/3, at R/h = 8, 16 and 32 | Relative error at most 1e-3 at R/h = 16; observed order at least 1.8 ([Celik et al. 2008](../standards.md#gci)) |
+| Area against voxel size | Sphere, 4πR², from the extracted mesh | Relative error at most 2e-3 at R/h = 16; observed order at least 1.8 |
+| Strut lattice volume fraction | Cubic cell of size a, strut radius r: 3π(r/a)² − 8√2(r/a)³ (exact for r ≤ a/2) | Within 1e-3 at r/a = 0.1, a/h = 64; observed order at least 1.8 |
+| Triply periodic lattice volume fraction | Gyroid and Schwarz P networks at level 0: 0.5 by symmetry | Within 1e-3 at 32 voxels per cell |
+| Robustness | 10⁴ random overlapping primitives through every boolean | Every value finite; re-distancing criterion above holds |
+| Determinism | Two runs of every case | Bit-identical on the same backend; the CPU reference bit-identical on every CI platform |
+
+Each case is a test in `unit.field_kernel` (CPU) and `gpu.field_kernel` (software adapters),
+and its numbers are reported in the validation report (Phase 14) with the observed order where
+there is a refinement study ([ASME V&V 20-2009 (R2021)](../standards.md#vv-20)).
+
+### Engineering models on the kernel
+
+An engineering model (C15.1) is a custom feature type (C0.6) with an input set (requirements
+and parameters with units), an output set (bodies, fields, measured values, check results) and
+a body that is a node graph (later a script). Its outputs feed the physics modules through
+**Fill**, the manufacturing checks through **Sample** and **Extract**, the optimisers through
+the field derivatives, and exact CAD through the hybrid kernel. It is called alike from the
+inspector, the CLI and MCP, runs headless in batches, and records its provenance in the `.hem`
+project. Every kernel operation, node, option, result, check and report is an operator or an
+option of the same registry and schema as the app, so MCP reaches all of it by generated parity
+(checked in CI), including headless batches, physics-in-the-loop iterations, gradients,
+homogenised properties, print compensation, requirement links, rationale and model libraries.
+The full list, including physics in the loop, lattice homogenisation, print distortion
+compensation, requirements links and model libraries, is in PLAN.md, Phase C15.
+
+Engineering models are not only for volumetric parts. The same model types are the generators
+of every other domain (PLAN.md Phase C15, "Engineering models in every domain", items
+C15.25–C15.44): power stages, filters and board layouts on the exact geometry of Phases C1 and
+C5, analogue cells on the mask geometry of Phase C5d, and heat sinks, absorbers, metasurfaces,
+compliant mechanisms and reactor channels on this kernel. A generator in one domain can feed one
+in another (PLAN.md Phase 13b).
 
 ## Files and migration
 
@@ -638,6 +776,8 @@ does the same through the UI tree, as a screen reader would, at 1x, 2x and in th
 - **C3, C3b**: assemblies, drawings to the drawing standards (ISO 128 and ISO 129-1
   ([ISO 128-1:2020, ISO 129-1:2018](../standards.md#technical-drawings))), manufacturing.
 - **C14**: branches, merges and real-time collaboration on the operation-based history.
+- **C15**: computational engineering models on the field geometry kernel (above), items
+  C15.1–C15.24 in PLAN.md.
 
 ## Standards and references
 
@@ -649,6 +789,12 @@ does the same through the UI tree, as a screen reader would, at 1x, 2x and in th
 | Nonlinear least squares | [Levenberg 1944, Marquardt 1963, Moré 1978](../standards.md#levenberg-marquardt) |
 | Persistent naming | [Kripac 1997](../standards.md#persistent-naming) |
 | Replicated editing | [Shapiro et al. 2011](../standards.md#crdt) |
+| Level sets and narrow bands | [Osher and Fedkiw 2003; Adalsteinsson and Sethian 1995](../standards.md#level-sets) |
+| Re-distancing | [Zhao 2005](../standards.md#fast-sweeping) |
+| Isosurface extraction | [Lorensen and Cline 1987; Ju et al. 2002](../standards.md#isosurface-extraction) |
+| Triply periodic minimal surfaces | [Schoen 1970](../standards.md#tpms) |
+| Verification and validation | [ASME V&V 20-2009 (R2021)](../standards.md#vv-20), [Celik et al. 2008](../standards.md#gci) |
+| Additive manufacturing (C15) | [ISO/ASTM 52900:2021](../standards.md#iso-astm-52900), [ISO/ASTM 52910:2018](../standards.md#iso-astm-52910), [ISO/ASTM 52911](../standards.md#iso-astm-52911), [3MF Core 1.4.0](../standards.md#3mf) |
 | CAD exchange (later) | [ISO 10303](../standards.md#step) |
 | Technical drawings (later) | [ISO 128-1:2020, ISO 129-1:2018](../standards.md#technical-drawings) |
 | Units and right-handed axes | [SI Brochure 9th ed.](../standards.md#si-units), [ISO 80000-2:2019](../standards.md#iso-80000-2) |

@@ -10,6 +10,7 @@
 #include "cad/sketch_ops.h"
 #include "fluid/fluid_ops.h"
 #include "heat/heat_ops.h"
+#include "particles/particles_ops.h"
 #include "struct/struct_ops.h"
 
 #include "schema/options.h"
@@ -391,7 +392,8 @@ static const HemOperator k_ops[] = {
 typedef const HemOperator *(*OpTable)(int *count);
 static const OpTable k_tables[] = {hem_entity_operators,    hem_heat_operators,
                                    hem_acoustics_operators, hem_fluid_operators,
-                                   hem_struct_operators,    hem_sketch_operators};
+                                   hem_struct_operators,    hem_lagrangian_operators,
+                                   hem_sketch_operators};
 #define N_TABLES ((int)(sizeof k_tables / sizeof k_tables[0]))
 
 int hem_operator_count(void) {
