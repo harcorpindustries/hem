@@ -193,7 +193,8 @@ static void test_combine_and_depth(void) {
         worst = fmax(worst, fabs(hem_sdf_program_eval(&d, x) - hem_sdf_eval(&sh, x)));
     }
     CHECK(worst <= 1e-12);
-    CHECK(hem_sdf_program_combine(HEM_SDFOP_SPHERE, &a, &b, 0, 0, &c, err, sizeof err) == -1);
+    HemSdfProgram bad;
+    CHECK(hem_sdf_program_combine(HEM_SDFOP_SPHERE, &a, &b, 0, 0, &bad, err, sizeof err) == -1);
     hem_sdf_program_free(&a);
     hem_sdf_program_free(&b);
     hem_sdf_program_free(&c);
