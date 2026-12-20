@@ -240,7 +240,7 @@ try:
     menus = whole("menu")
     titles = [n.get("name") for n in menus.get("children", []) if n.get("role") == "menu_item"]
     check(menus.get("role") == "menu_bar" and titles == [
-        "File", "Edit", "Insert", "Simulation", "View", "Display", "Agent", "Help"],
+        "File", "Edit", "Insert", "Simulation", "View", "Layout", "Display", "Agent", "Help"],
         "the menu bar in the tree has every menu: %s" % titles)
     file_menu = find(menus, lambda n: n.get("role") == "menu_item" and n.get("name") == "File")
     check(file_menu is not None, "the File menu is in the tree")
