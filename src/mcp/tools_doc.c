@@ -244,7 +244,8 @@ static int t_batch(McpCall *c, const cJSON *args, McpResult *r) {
         } else {
             snprintf(named, sizeof named, "%s", op ? hem_operator_label(op) : "Batch");
         }
-        label = named;
+        /* a single custom feature is named by its title (mcp_run_ops finds it in the scene) */
+        label = op || more > 0 ? named : NULL;
     }
     return mcp_run_ops(c, scene_of(args), calls, label, r);
 }
