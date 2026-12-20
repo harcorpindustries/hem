@@ -1387,6 +1387,9 @@ void hem_pic_collide(HemPic *p, uint32_t step) {
         all->cap = npairs;
     }
     for (int t = 1; t < parts; ++t) {
+        if (p->cpart[t].n == 0) {
+            continue; /* a part with no pairs may have no buffer */
+        }
         memcpy(&all->pairs[all->n], p->cpart[t].pairs, (size_t)p->cpart[t].n * sizeof *all->pairs);
         all->n += p->cpart[t].n;
     }
