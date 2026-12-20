@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sketches as curves on their planes. Tests `gui.sketcher` and `gui.agent_sketcher_*`.
 - Tests: `unit.cad_doc` (every operator undoes exactly, a batch is one step, a variable change
   solves only the sketches that use it, the loader's refusals, versions, examples, `.hem` round
-  trip, MCP), and the design sets and operators in `unit.option_parity` and
+  trip, [MCP 2026-07-28](docs/standards.md#mcp)), and the design sets and operators in `unit.option_parity` and
   `unit.operator_parity`; requirements REQ-CAD-001 to REQ-CAD-006.
 
 - 3D view navigation (DESIGN.md, "3D view navigation"): a navigation gizmo at the top right of

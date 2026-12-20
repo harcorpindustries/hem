@@ -122,8 +122,8 @@ static int text_field(App *app, const char *lbl, const char *help, const char *k
     const int mine = strcmp(d->edit_key, key) == 0;
     snprintf(buf, sizeof buf, "%s", mine ? d->edit_buf : (value ? value : ""));
     hem_ui_focus_edit(ctx);
-    const nk_flags f =
-        hem_ui_edit(ctx, NK_EDIT_FIELD | NK_EDIT_SIG_ENTER, buf, (int)sizeof buf, lbl, 1);
+    const nk_flags f = hem_ui_edit(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, buf,
+                                   (int)sizeof buf, lbl, 1);
     int done = 0;
     if (f & NK_EDIT_ACTIVE) {
         snprintf(d->edit_key, sizeof d->edit_key, "%s", key);
@@ -288,7 +288,8 @@ int hem_design_selection_paths(const App *app, char paths[][96], int max) {
     } else if (it && l == 2 && app->design.n_picks > 0 && sget(it, "id") &&
                strcmp(app->design.sketch, sget(it, "id")) == 0) {
         for (int k = 0; k < app->design.n_picks && n < max; ++k) {
-            snprintf(paths[n++], 96, "sketches/%s/entities/%s", sget(it, "id"),
+            const char *sid = sget(it, "id");
+            snprintf(paths[n++], 96, "sketches/%s/entities/%s", sid ? sid : "",
                      app->design.picks[k]);
         }
     } else if (it && l == 2 && app->design.constraint[0]) {

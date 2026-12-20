@@ -682,8 +682,9 @@ static int build_constraint(const cJSON *ents, const cJSON *k, int idx, const He
             char msg[300];
             if (cJSON_IsNumber(ms) && ms->valuedouble > 0.0) {
                 c.value = ms->valuedouble;
-            } else if (!val || hem_design_eval(vars, val->valuestring, hem_design_con_qty(c.kind),
-                                               &c.value, msg, sizeof msg) != 0 ||
+            } else if (!val ||
+                       hem_design_eval(vars, val->valuestring, hem_design_con_qty(c.kind), &c.value,
+                                       msg, sizeof msg) != 0 ||
                        !(c.value > 0.0)) {
                 c.value = c.kind == HEM_SKC_ANGLE ? 0.5 : 1.0;
             }
