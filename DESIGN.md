@@ -2722,7 +2722,6 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
 - Every row, field and button is in the Tab order, named for screen readers and at least
   24 × 24 px (`gui.a11y`).
 
-
 ### Volume
 
 `src/app/volume.c`, `shaders/volume.wgsl`, helpers in `src/io/volume_map.c`. The 3D view can

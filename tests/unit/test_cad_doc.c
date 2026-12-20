@@ -27,7 +27,11 @@
 #include "project/project.h"
 
 #include <cJSON.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <dirent.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -519,17 +523,36 @@ static void test_versions(const char *examples) {
     free(c1);
     cJSON_Delete(doc);
     /* every example: written with its version, no design key, the same text twice */
+    char names[64][256];
+    int nn = 0;
+#if defined(_WIN32)
+    char pattern[1024];
+    snprintf(pattern, sizeof pattern, "%s\\*.json", examples);
+    WIN32_FIND_DATAA fd;
+    HANDLE hf = FindFirstFileA(pattern, &fd);
+    if (hf != INVALID_HANDLE_VALUE) {
+        do {
+            snprintf(names[nn++], sizeof names[0], "%s", fd.cFileName);
+        } while (nn < 64 && FindNextFileA(hf, &fd));
+        FindClose(hf);
+    }
+#else
     DIR *d = opendir(examples);
-    CHECK(d != NULL);
-    int count = 0;
     struct dirent *e;
-    while (d && (e = readdir(d)) != NULL) {
+    while (d && nn < 64 && (e = readdir(d)) != NULL) {
         const size_t len = strlen(e->d_name);
-        if (len < 6 || strcmp(e->d_name + len - 5, ".json") != 0) {
-            continue;
+        if (len >= 6 && strcmp(e->d_name + len - 5, ".json") == 0) {
+            snprintf(names[nn++], sizeof names[0], "%s", e->d_name);
         }
+    }
+    if (d) {
+        closedir(d);
+    }
+#endif
+    int count = 0;
+    for (int k = 0; k < nn; ++k) {
         char path[1024];
-        snprintf(path, sizeof path, "%s/%s", examples, e->d_name);
+        snprintf(path, sizeof path, "%s/%s", examples, names[k]);
         char *text = NULL;
         if (file_text(path, &text) != 0) {
             continue;
@@ -556,9 +579,6 @@ static void test_versions(const char *examples) {
         }
         cJSON_Delete(orig);
         free(text);
-    }
-    if (d) {
-        closedir(d);
     }
     printf("  %d examples written as before\n", count);
     CHECK(count >= 10);
