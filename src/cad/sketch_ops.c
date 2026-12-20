@@ -969,7 +969,9 @@ static int exec_constrain(cJSON *doc, const cJSON *p, cJSON *result, char *err, 
             }
             cJSON_AddItemToObject(c, "at", cJSON_CreateDoubleArray(xy, 2));
         } else {
-            const cJSON *pt = hem_design_find(entities(sk), ord[0]);
+            const cJSON *first = cJSON_GetArrayItem(of, 0); /* ord points into freed ids */
+            const cJSON *pt =
+                hem_design_find(entities(sk), cJSON_IsString(first) ? first->valuestring : NULL);
             if (coords(pget(pt, "at"), xy) == 0) {
                 cJSON_AddItemToObject(c, "at", cJSON_CreateDoubleArray(xy, 2));
             }
