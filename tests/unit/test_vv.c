@@ -6,7 +6,8 @@
  *   - GCI (Celik et al. 2008): a solution phi = phi0 + C h^p on three grids gives back p, the
  *     extrapolated value phi0 and GCI = 1.25 e_a / (r^p - 1), for equal and unequal ratios;
  *     oscillatory convergence is detected; the order against an exact value
- *   - checks of each kind; the report (Markdown, HTML, JSON) of the quick cases
+ *   - checks of each kind; a V&V 20 comparison's u_val (root sum square) and U_val = 2 u_val;
+ *     the report (Markdown, HTML, JSON) of the quick cases
  */
 #include "hem_test.h"
 
@@ -111,6 +112,11 @@ static void test_checks(void) {
     const double x[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
     CHECK(vv_series(r, "s", "x", "y", x, x, x, 12, 1) != NULL);
     CHECK(r->series[0].fsv_result.ok && r->series[0].fsv_result.gdm == 0.0);
+    /* V&V 20 comparison: u_val is the root sum square of the standard uncertainties (the GUM's
+     * combined standard uncertainty), U_val = k u_val with k = 2 (NIST TN 1297) */
+    const VvValidation *v = vv_validation(r, "q", "K", 1.5, 1.0, 0.3, 0.4, 1.2, "t");
+    CHECK(v && fabs(v->E - 0.5) < 1e-15 && fabs(v->u_val - 1.3) < 1e-12);
+    CHECK(v && v->k == 2.0 && fabs(v->U_val - 2.6) < 1e-12);
     vv_result_free(r);
     free(r);
 }

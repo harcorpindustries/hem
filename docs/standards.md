@@ -598,6 +598,32 @@ Rules:
 - **Terms:** —
 - **Cite as:** NASA-STD-7009B
 
+<a id="gum"></a>
+
+### Expression of uncertainty in measurement (GUM)
+
+- **Standard:** JCGM 100:2008, *Evaluation of measurement data — Guide to the expression of uncertainty in measurement* (GUM 1995 with minor corrections), Joint Committee for Guides in Metrology, published by the BIPM, doi:10.59161/JCGM100-2008E
+- **Edition:** JCGM 100:2008 (September 2008)
+- **Status:** current (the BIPM's publications page, read 2026-12-20, lists no replacement; it lists JCGM GUM-1:2023, the introduction to the GUM series, and JCGM 100:2008/Amd.1:2026, *Nonlinearity in measurement models*, which HEM has not yet reviewed)
+- **Last checked:** 2026-12-20
+- **Clause:** 2.3 (terms), 4.2 (Type A evaluation), 4.3 (Type B evaluation), 5.1 (combined standard uncertainty, uncorrelated inputs), 6 (expanded uncertainty), 7 (reporting)
+- **Definition:** A standard uncertainty is an uncertainty written as a standard deviation, evaluated by statistics (Type A) or by other means (Type B); the combined standard uncertainty is their root sum square through the sensitivity coefficients; the expanded uncertainty U = k u_c defines an interval with a stated coverage. docs/validation.md ("Measurement uncertainty") applies it to every u in V&V 20's u_val.
+- **Terms:** standard uncertainty, combined standard uncertainty, expanded uncertainty, coverage factor, GUM
+- **Cite as:** JCGM 100:2008 (GUM)
+
+<a id="nist-tn-1297"></a>
+
+### NIST guidelines for expressing uncertainty
+
+- **Standard:** B. N. Taylor and C. E. Kuyatt, *Guidelines for Evaluating and Expressing the Uncertainty of NIST Measurement Results*, NIST Technical Note 1297, doi:10.6028/NIST.TN.1297
+- **Edition:** 1994 Edition (dated September 1994 in NIST's record; supersedes the January 1993 edition)
+- **Status:** current (NIST's TN 1297 pages, read 2026-12-20, show no later edition)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 2 to 6 (components, Type A and Type B evaluation, combined and expanded uncertainty), 7 (reporting); the NIST policy of coverage factor k = 2
+- **Definition:** NIST's statement of the GUM for its own results: report the expanded uncertainty U = k u_c with k = 2 unless stated otherwise, list the components and say how each was evaluated.
+- **Terms:** TN 1297
+- **Cite as:** NIST TN 1297 (1994)
+
 ## Thermodynamic properties
 
 <a id="iapws-if97"></a>
