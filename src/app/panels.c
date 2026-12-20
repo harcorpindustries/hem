@@ -2893,9 +2893,30 @@ static int rects_overlap(struct nk_rect a, struct nk_rect b) {
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+/* The texts drawn over the view this frame, for the layout checks (--layout-out): nothing but
+ * the content, the corner label and the colour bar's (gui.view_clear). */
+#define VIEW_TEXTS_MAX 64
+static char g_view_text[VIEW_TEXTS_MAX][96];
+static struct nk_rect g_view_text_r[VIEW_TEXTS_MAX];
+static int g_view_texts;
+
+int hem_view_texts(const char **texts, struct nk_rect *rects, int max) {
+    int n = 0;
+    for (; n < g_view_texts && n < max; ++n) {
+        texts[n] = g_view_text[n];
+        rects[n] = g_view_text_r[n];
+    }
+    return n;
+}
+
 static void overlay_text(struct nk_command_buffer *cv, const struct nk_user_font *f, float x,
                          float y, const char *t, unsigned hex, unsigned char a) {
     int len = (int)strlen(t);
+    if (g_view_texts < VIEW_TEXTS_MAX) {
+        snprintf(g_view_text[g_view_texts], sizeof g_view_text[0], "%s", t);
+        g_view_text_r[g_view_texts++] =
+            nk_rect(x, y, f->width(f->userdata, f->height, t, len), f->height);
+    }
     float tw = f->width(f->userdata, f->height, t, len);
     nk_draw_text(cv, nk_rect(x, y, tw + 2, f->height), t, len, f, hem_nk(HEM_COL_NONE, 0),
                  hem_nk(hex, a));
@@ -3141,6 +3162,8 @@ static float view_colour_bar_y(App *app, float cbh) {
     return app->w->narrow_bottom ? bb - block : bb - 0.5f * S(HEM_UI_S10) - 0.5f * block;
 }
 
+static float view_timeline_top(App *app);
+
 static void viewport_overlay(App *app) {
     struct nk_context *ctx = app->w->nk;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
@@ -3267,64 +3290,45 @@ static void viewport_overlay(App *app) {
             SliceMarkers markers;
             slice_markers(app, cv, &markers);
 
-            /* header line */
-            char pos[32], rng[48];
+            /* the corner label (DESIGN.md "One tool, not a bundle", rule B): the plane and the
+             * field at the bottom left, over the timeline, as the 3D view's; nothing at the
+             * view's top but its tabs. The navigation keys are in the command search and the
+             * Keyboard shortcuts sheet, not over the view. */
+            char pos[32], rng[48], l1[96], l2[96];
             hem_format_length(g->origin[app->w->view.axis] +
                                   app->w->view.index * d[app->w->view.axis],
                               pos, sizeof pos);
             hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3, 0, rng,
                           sizeof rng);
-            snprintf(buf, sizeof buf,
-                     "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%s",
+            snprintf(l1, sizeof l1, "%s plane  \xc2\xb7  %c = %s",
                      app->w->view.axis == 0 ? "YZ" : (app->w->view.axis == 1 ? "XZ" : "XY"),
-                     "xyz"[app->w->view.axis], pos, k_comp_items[app->w->view.component], rng);
-            /* header right of the view tabs (top left): its first line centred on their row
-             * while it fits beside them, else under them at the left; the dim hint line only
-             * when it fits too */
-            const HemRect tabs = hem_results_tabs_rect(app);
-            const float head_x = tabs.x + tabs.w + S(HEM_UI_S4);
-            const float beside = v.x + v.w - S(HEM_UI_INSET) - head_x;
-            const float head_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
-            const int below = app->w->narrow_head || head_w > beside;
-            const float hx = below ? v.x + S(HEM_UI_INSET) : head_x;
-            const float hy =
-                below ? tabs.y + tabs.h + S(HEM_UI_GAP)
-                      : tabs.y + (S(HEM_UI_VIEW_TABS_H) - f->height) * 0.5f; /* the first row */
-            const float room = below ? v.w - 2 * S(HEM_UI_INSET) : beside;
-            if (head_w <= room) {
-                overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
-            } else { /* very narrow: drop the position and range */
-                snprintf(buf, sizeof buf, "%s plane  \xc2\xb7  %s",
-                         app->w->view.axis == 0 ? "YZ" : (app->w->view.axis == 1 ? "XZ" : "XY"),
-                         k_comp_items[app->w->view.component]);
-                overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
-            }
-            snprintf(buf, sizeof buf,
-                     "Zoom %.2fx   \xc2\xb7   %s, [ ] slice, 1/2/3 plane, Space to run",
-                     (double)app->w->zoom,
-                     app->prefs.scroll_zoom ? "scroll to zoom, drag to pan"
-                                            : "drag or two-finger scroll to pan, pinch to zoom");
-            if (f->width(f->userdata, f->height, buf, (int)strlen(buf)) > room) {
-                snprintf(buf, sizeof buf, "Zoom %.2fx", (double)app->w->zoom);
-            }
-            overlay_text(cv, f, hx, hy + f->height + S(HEM_UI_NUDGE), buf, HEM_COL_TEXT_DIM, 255);
+                     "xyz"[app->w->view.axis], pos);
+            snprintf(l2, sizeof l2, "%s  \xc2\xb7  \xc2\xb1%s  \xc2\xb7  Zoom %.2fx",
+                     k_comp_items[app->w->view.component], rng, (double)app->w->zoom);
             {
-                const float hint_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
-                const float head_right = hx + (head_w > hint_w ? head_w : hint_w);
-                const float head_bottom = hy + 2.0f * f->height + S(HEM_UI_NUDGE);
-                const float lx = r.x + S(HEM_UI_S2);
-                float ly = r.y + S(HEM_UI_S1);
-                if (lx < head_right && ly < head_bottom) {
-                    ly = head_bottom + S(HEM_UI_S1);
-                }
-                labels[1] = nk_rect(lx, ly, text_width(f, v_label), f->height);
-                labels[2] = nk_rect(hx, hy, head_right - hx, head_bottom - hy);
-                /* the vertical length where it clears the header, the horizontal one where it
-                 * clears both: on a slice too small for them the ticks stay, the words go */
-                if (rects_overlap(labels[1], labels[2])) {
-                    labels[1] = nk_rect(lx, ly, 0, 0);
+                const float lh = f->height + S(HEM_UI_NUDGE);
+                const float bottom = view_timeline_top(app) - S(HEM_UI_GAP);
+                const float lx = v.x + S(HEM_UI_INSET), ly = bottom - 2 * lh;
+                const float lw = fmaxf(text_width(f, l1), text_width(f, l2));
+                labels[2] = nk_rect(lx, ly, lw, 2 * lh);
+                if (ly > v.y + S(HEM_UI_INSET_Y) && lw <= v.w - 2 * S(HEM_UI_INSET)) {
+                    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, l1,
+                                    nk_rect(lx, ly, text_width(f, l1), f->height));
+                    overlay_text(cv, f, lx, ly, l1, HEM_COL_TITLE, 255);
+                    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, l2,
+                                    nk_rect(lx, ly + lh, text_width(f, l2), f->height));
+                    overlay_text(cv, f, lx, ly + lh, l2, HEM_COL_TEXT_DIM, 255);
                 } else {
-                    overlay_text(cv, f, lx, ly, v_label, HEM_COL_TEXT_DIM, 255);
+                    labels[2] = nk_rect(lx, ly, 0, 0);
+                }
+                /* the vertical length at the slice's top left; the words go where they would
+                 * cover the corner label */
+                const float vx = r.x + S(HEM_UI_S2), vy = r.y + S(HEM_UI_S1);
+                labels[1] = nk_rect(vx, vy, text_width(f, v_label), f->height);
+                if (rects_overlap(labels[1], labels[2])) {
+                    labels[1] = nk_rect(vx, vy, 0, 0);
+                } else {
+                    overlay_text(cv, f, vx, vy, v_label, HEM_COL_TEXT_DIM, 255);
                 }
                 if (rects_overlap(labels[0], labels[1]) || rects_overlap(labels[0], labels[2])) {
                     labels[0] = nk_rect(labels[0].x, labels[0].y, 0, 0); /* not drawn */
@@ -4629,6 +4633,7 @@ static int welcome_page_glass(App *app) {
 
 static void build_panels(App *app) {
     const HemLayout *L = app->w->layout;
+    g_view_texts = 0; /* the texts over the view, counted again this frame */
     if (app->start_open) {
         const int glass = welcome_page_glass(app); /* leaves the page's background hidden */
         if (glass) {

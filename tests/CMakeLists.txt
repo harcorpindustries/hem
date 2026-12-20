@@ -1627,6 +1627,12 @@ if(HEM_BUILD_APP)
 
     # the view tabs show their whole names: one row at the default size (1x and 2x), two rows
     # of four in a narrow view, never a shortened name (DESIGN.md, "Results views")
+    # nothing over the view but the content: no header or hint line at the view's top, the
+    # corner label at the bottom left, in the slice and 3D at 75, 100 and 200 %
+    add_test(NAME gui.view_clear
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/view_clear.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/view-clear)
+    set_tests_properties(gui.view_clear PROPERTIES LABELS "gui" TIMEOUT 900)
     add_test(NAME gui.view_tabs
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/view_tabs.py
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/view-tabs)

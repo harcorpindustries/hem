@@ -700,6 +700,9 @@ int hem_results_tabs_rows(const App *app);
  *  checks, --layout-out); returns how many (8), or 0 before the font is there. */
 int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[8]);
 void hem_results_view(App *app);
+/** The texts drawn over the main window's view in its last frame, with where (the layout
+ *  checks: gui.view_clear). Returns how many (at most `max`). */
+int hem_view_texts(const char **texts, struct nk_rect *rects, int max);
 
 /** Default slice placement for the loaded scene (plane through the first source). */
 void hem_app_default_view(App *app);
