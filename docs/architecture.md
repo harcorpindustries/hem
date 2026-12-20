@@ -130,7 +130,12 @@ yet.
   capability and category follow the name's first part: `heat.setup` belongs to
   `physics.heat`) have no row. `hem_operator_run_ctx` refuses an operator whose capability the
   caller has turned off and tells a usage hook about each operator that ran, so the app can
-  keep Recent tools. CI (`unit.operator_parity`) checks the registry is complete and that MCP
+  keep Recent tools. The tools registry (`src/doc/tools.h`) builds on it: selection kinds
+  (what a selected path is; each domain registers a constant table), the operators each kind
+  gets (an operator names its kinds in `HemOperatorInfo.kinds`), the Tools tab's lists (for
+  the selection, all tools by category, the command search with the tools of capabilities that
+  are off marked "Turn on X to use this") and the one keymap's clash check (`unit.tools_context`,
+  `unit.keymap_clash`). CI (`unit.operator_parity`) checks the registry is complete and that MCP
   `op_call` gives the same result as a direct call for every operator.
 - There is one history per document. The app, MCP and scripts all record steps in it, and
   `batch` records several operators as one step.

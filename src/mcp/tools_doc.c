@@ -7,6 +7,7 @@
 
 #include "doc/doc.h"
 #include "doc/feature.h"
+#include "doc/tools.h"
 #include "schema/options.h"
 
 #include <stdio.h>
@@ -87,6 +88,17 @@ static int t_op_list(McpCall *c, const cJSON *args, McpResult *r) {
         if (sel) {
             cJSON_AddBoolToObject(o, "relevant", hem_operator_relevant(op, &selection, NULL));
         }
+        /* the selection kinds it applies to ("none": with nothing selected) */
+        cJSON *kinds = cJSON_AddArrayToObject(o, "applies_to");
+        if (hem_operator_applies(op, "none")) {
+            cJSON_AddItemToArray(kinds, cJSON_CreateString("none"));
+        }
+        for (int k = 0; k < hem_selection_kind_count(); ++k) {
+            const char *id = hem_selection_kind_at(k)->id;
+            if (hem_operator_applies(op, id)) {
+                cJSON_AddItemToArray(kinds, cJSON_CreateString(id));
+            }
+        }
         const HemOptionSet *set = hem_option_set_find(op->params);
         if (set) {
             cJSON_AddItemToObject(o, "params", hem_option_set_json_schema(set));
@@ -94,6 +106,24 @@ static int t_op_list(McpCall *c, const cJSON *args, McpResult *r) {
         cJSON_AddItemToArray(arr, o);
     }
     list_features(c, args, arr, sel ? &selection : NULL);
+    if (sel) {
+        /* the Tools tab's first section for this selection */
+        char title[96];
+        hem_selection_title(&selection, NULL, title, sizeof title);
+        cJSON *s = cJSON_AddObjectToObject(r->data, "selection");
+        cJSON_AddStringToObject(s, "kind", hem_selection_kind_id(&selection, NULL));
+        cJSON_AddStringToObject(s, "title", title);
+    }
+    cJSON *kinds = cJSON_AddArrayToObject(r->data, "selection_kinds");
+    for (int i = 0; i < hem_selection_kind_count(); ++i) {
+        const HemSelectionKind *k = hem_selection_kind_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", k->id);
+        cJSON_AddStringToObject(o, "capability", k->capability);
+        cJSON_AddStringToObject(o, "one", k->one);
+        cJSON_AddStringToObject(o, "many", k->many);
+        cJSON_AddItemToArray(kinds, o);
+    }
     cJSON *caps = cJSON_AddArrayToObject(r->data, "capabilities");
     for (int i = 0; i < hem_capability_count(); ++i) {
         const HemCapability *cap = hem_capability_at(i);
@@ -333,12 +363,14 @@ const McpTool mcp_tools_doc[] = {
     {"op_list", "List operators",
      "Every operator that changes a scene (the same actions the app and scripts use), with a "
      "JSON Schema of its parameters, its project capability (Modelling, a physics, ...), "
-     "category, undo label and default shortcut, and the list of capabilities. With selection "
-     "(property paths, as prop_get takes), each operator also says whether it is relevant to "
-     "that selection, as the app's Tools tab lists them. Call one with op_call, several at once "
-     "with batch. The custom features a scene defines (its feature_types: operators with their "
-     "own parameters and a node-graph body) are listed too, with custom true and their scene "
-     "(scene: which one; default the most recent).",
+     "category, undo label, default shortcut and the selection kinds it applies to "
+     "(applies_to; 'none' is nothing selected), the list of capabilities and of selection kinds. "
+     "With selection (property paths, as prop_get takes), each operator also says whether it is "
+     "relevant to that selection, and 'selection' gives its kind and title, as the app's Tools "
+     "tab lists them. Call one with op_call, several at once with batch. The custom features a "
+     "scene defines (its feature_types: operators with their own parameters and a node-graph "
+     "body) are listed too, with custom true and their scene (scene: which one; default the most "
+     "recent).",
      "{'type':'object','properties':{"
      "'scene':{'type':'string','description':'Scene id whose "
      "custom features to list (default: the most recent)'},"

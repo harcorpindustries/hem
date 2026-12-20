@@ -4,6 +4,7 @@
  * (HemOpContext), kept with the project.
  */
 #include "doc/doc.h"
+#include "doc/tools.h"
 
 #include "schema/options.h"
 
@@ -46,20 +47,66 @@ const HemCapability *hem_capability_find(const char *id) {
     return NULL;
 }
 
-/* Metadata of the operators that need more than the defaults. Domains add rows here (or, as
- * they grow, tables of their own joined below). */
+/* Metadata of the operators that need more than the defaults. Domains add rows here, or, as
+ * they grow, a table of their own in k_info_tables below. */
 static const HemOperatorInfo k_info[] = {
-    {"scene.patch", NULL, NULL, NULL, "Patch scene", HEM_OPF_INTERNAL, NULL},
-    {"property.set", NULL, NULL, NULL, "Set property", 0, NULL},
-    {"entity.remove", NULL, NULL, NULL, "Remove object", 0, NULL},
-    {"entity.rename", NULL, NULL, NULL, "Rename object", 0, NULL},
+    {"scene.patch", NULL, NULL, NULL, "Patch scene", HEM_OPF_INTERNAL, NULL, NULL},
+    {"property.set", NULL, NULL, NULL, "Set property", 0, NULL, "any"},
+    {"property.unset", NULL, NULL, NULL, "Unset property", 0, NULL, "any"},
+    {"item.update", NULL, NULL, NULL, NULL, 0, NULL, "any"},
+    {"item.remove", NULL, NULL, NULL, NULL, 0, NULL, "any"},
+    {"item.duplicate", NULL, NULL, NULL, NULL, 0, NULL, "any"},
+    {"material.physics", NULL, NULL, NULL, NULL, 0, NULL, "material"},
+    {"entity.physics.attach", NULL, NULL, NULL, NULL, 0, NULL, "object"},
+    {"entity.physics.detach", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
+    {"entity.remove", NULL, NULL, NULL, "Remove object", 0, NULL, "object"},
+    {"entity.rename", NULL, NULL, NULL, "Rename object", 0, NULL, "object"},
+    {"heat.setup", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
+    {"acoustics.setup", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
+    {"fluid.setup", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
+    {"struct.setup", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
 };
 
+static const HemOperatorInfo *core_info(int *count) {
+    *count = (int)(sizeof k_info / sizeof k_info[0]);
+    return k_info;
+}
+
+/* Every domain's metadata table (the Sketcher adds hem_sketch_operator_info here). */
+typedef const HemOperatorInfo *(*InfoTable)(int *count);
+static const InfoTable k_info_tables[] = {core_info};
+
 const HemOperatorInfo *hem_operator_info(const HemOperator *op) {
-    for (size_t i = 0; op && i < sizeof k_info / sizeof k_info[0]; ++i) {
-        if (strcmp(k_info[i].name, op->name) == 0) {
-            return &k_info[i];
+    for (size_t t = 0; op && t < sizeof k_info_tables / sizeof k_info_tables[0]; ++t) {
+        int n = 0;
+        const HemOperatorInfo *rows = k_info_tables[t](&n);
+        for (int i = 0; i < n; ++i) {
+            if (strcmp(rows[i].name, op->name) == 0) {
+                return &rows[i];
+            }
         }
+    }
+    return NULL;
+}
+
+int hem_operator_info_count(void) {
+    int total = 0;
+    for (size_t t = 0; t < sizeof k_info_tables / sizeof k_info_tables[0]; ++t) {
+        int n = 0;
+        k_info_tables[t](&n);
+        total += n;
+    }
+    return total;
+}
+
+const HemOperatorInfo *hem_operator_info_at(int index) {
+    for (size_t t = 0; index >= 0 && t < sizeof k_info_tables / sizeof k_info_tables[0]; ++t) {
+        int n = 0;
+        const HemOperatorInfo *rows = k_info_tables[t](&n);
+        if (index < n) {
+            return &rows[index];
+        }
+        index -= n;
     }
     return NULL;
 }
@@ -157,8 +204,20 @@ int hem_operator_relevant(const HemOperator *op, const HemSelection *sel, const 
     if (in && in->relevant) {
         return in->relevant(sel, doc);
     }
+    if (in && in->kinds) {
+        const char *kind = hem_selection_kind_id(sel, doc);
+        if (strcmp(kind, "mixed") != 0) {
+            return hem_operator_applies(op, kind);
+        }
+        /* paths of several kinds: relevant when it applies to each of them */
+        for (int i = 0; i < sel->count; ++i) {
+            const HemSelectionKind *k = hem_selection_kind_of(sel->paths[i], doc);
+            if (!k || !hem_operator_applies(op, k->id)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
     const int selected = sel && sel->count > 0;
-    const HemOptionSet *set = hem_option_set_find(op->params);
-    const int targets = set && (hem_option_find(set, "entity") || hem_option_find(set, "path"));
-    return targets ? selected : !selected;
+    return hem_operator_applies(op, selected ? "any" : "none");
 }

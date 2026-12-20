@@ -171,6 +171,7 @@ set(HEM_CORE_SOURCES
   src/particles/particles_core.c
   src/particles/particles_gpu.c
   src/particles/particles_module.c
+  src/pic/mcc.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -188,6 +189,7 @@ set(HEM_CORE_SOURCES
   src/doc/graph.c
   src/doc/entity.c
   src/doc/feature.c
+  src/doc/tools.c
   src/doc/ops.c
   src/cad/predicates.c
   src/project/project.c
