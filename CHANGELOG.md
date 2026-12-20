@@ -20,23 +20,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   Frame selected, then X-ray, Slice and Volume (a popover with the volume's four modes). Every
   one is named for screen readers, at least 24 px, in Tab order after the gizmo's circles,
   with a tooltip giving its key.
+- CAD kernel, first piece (PLAN.md Phase C1.1, docs/suite/cad.md): exact geometric
+  predicates `orient2d`, `orient3d`, `incircle` and `insphere` (`src/cad/predicates.c`). A
+  floating-point filter with a proven error bound decides almost every call; near-degenerate
+  inputs are decided exactly with floating-point expansions
+  ([Shewchuk 1997](docs/standards.md#robust-predicates)), so collinear, coplanar, cocircular
+  and cospherical points give exactly zero and a point one ulp off gives the right side.
+  Checked against an independent big-integer evaluation (`unit.cad_predicates`); timed by
+  `bench.cad`.
 - An orthographic projection for the 3D view: picking, the slice, the volume's ray marching,
   the shading and the boxes all work in it; saved in projects (`camera.projection`).
-- Frame selected: the object, source or probe selected fills the 3D view.
-- A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
-  green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
-  the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
-- A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
-  Orthographic", "User view · Perspective") and the grid's spacing.
-- Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
-  now has a project capability (Core, Modelling, Electronics, Drawings, Project management,
-  each physics, World, Generate, Content), a category, an undo label, a default shortcut,
-  flags and a rule for when it is relevant to the selection. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` returns them, the list of
-  capabilities, and, given a `selection`, which operators are relevant to it (as the app's
-  Tools tab will list them); `op_call` records its undo step under the operator's label. The
-  core can refuse operators of a capability that is turned off and count each operator run for
-  Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
-  same result through MCP as when called directly.
 - Project capabilities (PLAN.md Phase 12g items 12g.1 to 12g.3; DESIGN.md "One tool, not a
   bundle"): a project shows only what it uses. Each project has a set of capabilities
   (Modelling, Electronics, Drawings, Project management, each physics, World, Generate,
@@ -53,13 +46,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   capabilities and `view.available`. `hem --capabilities all|none|ID,...` sets them at the
   start, and `--view` turns its view's capability on. `unit.capabilities`,
   `gui.capabilities_mcp`, `gui.capability_off`, `gui.search_disabled_tool`.
-- The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
-  of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
-  ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
-  selection, all tools by category, a tool search that also lists the tools of a capability that
-  is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
-  context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
-  and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
+- Frame selected: the object, source or probe selected fills the 3D view.
+- The document's dependency graph (PLAN.md Phase C0.4, docs/architecture.md, "One dependency
+  graph"): `src/doc/graph.c` builds a graph of a scene's items from the option schema's
+  references (regions to objects, modules to regions, frames to parents, couplings and outputs
+  to modules, objects to materials), orders it, names any cycle along its edges, and gives the
+  items downstream of a change, each once, in order. It also evaluates node graphs with typed
+  sockets (number, vector, curve, sketch, body, mesh, field, list), re-running only the nodes
+  that changed and what depends on them. Tested by `unit.graph`.
+- A ground grid on the XY plane at the domain's floor, with the X axis red and the Y axis
+  green, fading with distance; its spacing follows the zoom in 1-2-5 steps and is shown in
+  the corner label. View > Ground grid, Alt+G; kept in `prefs.txt`.
+- A corner label at the bottom left of the 3D view: the view's name and projection ("Top ·
+  Orthographic", "User view · Perspective") and the grid's spacing.
+- Operator metadata and parity (PLAN.md Phase C0.1, docs/suite/cad.md): every operator
+  now has a project capability (Core, Modelling, Electronics, Drawings, Project management,
+  each physics, World, Generate, Content), a category, an undo label, a default shortcut,
+  flags and a rule for when it is relevant to the selection. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` returns them, the list of
+  capabilities, and, given a `selection`, which operators are relevant to it (as the app's
+  Tools tab will list them); `op_call` records its undo step under the operator's label. The
+  core can refuse operators of a capability that is turned off and count each operator run for
+  Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
+  same result through MCP as when called directly.
 - Stable ids for design items (PLAN.md Phase C0.3, docs/suite/cad.md): 16 hex digits minted
   from the document's `ids` section (a random seed and a counter), never changed or reused, so
   references survive renames and copies edited apart do not collide. Paths in MCP
@@ -74,6 +82,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   Orthographic, Frame selected and Ground grid have them too.
 - [MCP 2026-07-28](docs/standards.md#mcp): `app_control` `view` takes `look_from`, `projection`, `frame`, `grid` and
   `show_slice`, and the state has `view.camera`.
+- The tools registry (PLAN.md Phase 12g item 12g.6, docs/suite/cad.md "Operators"), the base
+  of the app's Tools tab: selection kinds (what a selected path is: object, material, region,
+  ...; each domain adds its own), the selection kinds each operator applies to, the tools for a
+  selection, all tools by category, a tool search that also lists the tools of a capability that
+  is off ("Turn on Heat to use this"), and a check that no two shortcuts clash within a
+  context. MCP `op_list` gives each operator's `applies_to` kinds, the list of selection kinds,
+  and for a `selection` its kind and title. `unit.tools_context` and `unit.keymap_clash`.
 - Tests: `unit.cam3d`, `gui.gizmo_*` (a scripted pointer on the gizmo and the column at 1x,
   narrow, 200 % and 2x), `gui.agent_view3d` (the agent link), screenshots `smoke_3d_top_ortho`,
   `smoke_3d_narrow`, `smoke_3d_2x`, `smoke_3d_volume_menu`.
@@ -111,6 +126,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Examples `examples/world/particles_hopper.json` and
   `examples/world/particles_cavity_tracers.json`; requirements REQ-PART-001 to REQ-PART-004;
   tests `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian`, `unit.cli_lagrangian`.
+- The Monte Carlo collision engine for charged particles (PLAN.md 6.2, first part; not yet
+  wired into the particle-in-cell ([Birdsall and Langdon](docs/standards.md#pic)) solver): the null-collision method
+  ([Vahedi and Surendra 1995](docs/standards.md#mcc)) with electron elastic, excitation and
+  ionisation and ion isotropic and charge-exchange collisions against a background gas, and a
+  reader for LXCat text files ([Pitchford et al. 2017](docs/standards.md#lxcat)); verified by
+  `unit.mcc`. HEM bundles no LXCat data (its terms do not allow redistribution).
 - PLAN.md Phase 6 split into items 6.1 to 6.8 with their validation cases; the standards
   registry gains the references Phase 6 cites.
 
@@ -151,10 +172,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
-- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
-  and the other menu items numbered past 100, did nothing when picked from the menus or the
-  command search: their numbers ran into the Open recent range. The ranges now start above
-  them, and a build-time check keeps them apart.
+- On macOS the app's accessibility tree had no menu bar, since the menus are in the system
+  menu bar: agents (`app_ui_tree` `root: "menu"`) and tree readers found no File menu there,
+  unlike on Windows and Linux. The tree now has the same **Menus** bar on every platform,
+  File to Help; a title used through it (`app_ui_act` `click`) opens its menu in the window
+  with the same rows. Test: `gui.agent_ui_tree` checks every title and opens File >
+  Settings through the tree on every platform.
 - View > Full screen could make the app hang on macOS: it used a monitor mode that switched
   the display's video mode (a display reconfiguration, seconds long, and a Retina display
   dropped to a 1x mode). On macOS full screen is now the system's own, as the window's
@@ -192,6 +215,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   button (on macOS too: the system menu bar hands its shortcuts to the same handler), so
   Cmd/Ctrl+Shift+F could not leave the mode with the pointer still on the button; they now
   work wherever the pointer is. Plain keys still act only away from the controls.
+- View > Flow, View > Structures, the 3D view's Orthographic, Frame selected and Ground grid,
+  and the other menu items numbered past 100, did nothing when picked from the menus or the
+  command search: their numbers ran into the Open recent range. The ranges now start above
+  them, and a build-time check keeps them apart.
 
 ### Security
 
