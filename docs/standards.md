@@ -1858,7 +1858,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 
 ### NIST edition of the SI Brochure
 
-- **Standard:** NIST Special Publication 330, *The International System of Units (SI)*, D. B. Newell and E. Tiesinga (eds.), doi:10.6028/NIST.SP.330-2019 — the United States edition of the BIPM SI Brochure ([SI Brochure 9th ed.](#si-units)); NIST SP 811 gives the rules for writing quantities with it
+- **Standard:** NIST Special Publication 330, *The International System of Units (SI)*, D. B. Newell and E. Tiesinga (eds.), doi:10.6028/NIST.SP.330-2019; the United States edition of the BIPM SI Brochure ([SI Brochure 9th ed.](#si-units)), with NIST SP 811 giving the rules for writing quantities with it
 - **Edition:** 2019 edition (supersedes the 2008 edition)
 - **Status:** current
 - **Last checked:** 2026-12-20
