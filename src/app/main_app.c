@@ -113,6 +113,7 @@ typedef struct AppArgs {
     int fullscreen_test;       /* --fullscreen-test: full screen in and out, frames go on */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
     int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
+    int modal_tick_probe;      /* --modal-tick-probe: slow frames, the tick fired in each wait */
     int activity_test;         /* --activity-test: the run activity held and released (CI) */
 } AppArgs;
 
@@ -213,6 +214,9 @@ static void usage(void) {
         "  --modal-run-test      with --smoke-test: at frame 30, hold the frame loop for a\n"
         "                        second as a menu of the menu bar does (on macOS a real one);\n"
         "                        fail if the solver did not go on (CI)\n"
+        "  --modal-tick-probe    with --perf-run: every frame takes over 50 ms and the modal\n"
+        "                        tick fires in each wait for events, as on macOS; fails if\n"
+        "                        the tick drew a frame (CI)\n"
         "  --activity-test       with --smoke-test: check the run activity (no App Nap or\n"
         "                        idle sleep) is held while the run goes, released when it is\n"
         "                        paused, and held again when it goes on\n"
@@ -394,6 +398,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--modal-run-test") == 0) {
             a->modal_run_test = 1;
+        } else if (strcmp(s, "--modal-tick-probe") == 0) {
+            a->modal_tick_probe = 1;
         } else if (strcmp(s, "--activity-test") == 0) {
             a->activity_test = 1;
         } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
@@ -2948,14 +2954,30 @@ static void input_finish(App *app) {
 }
 
 static void resize_test_run(App *app);
+static void modal_tick(void *user);
+
+/* The modal tick acts once the frame loop has been inside one wait for events this long
+ * (DESIGN.md, "Frames during system loops") */
+#define HEM_MODAL_TICK_HELD_S 0.05
+static int g_modal_tick_probe; /* --modal-tick-probe */
 
 /* The frame's events. While the loop waits for them, the resize callbacks may draw whole
  * frames (live_resize.h): the OS's own loop for a drag on the window's edge runs in here. */
 static void poll_input(App *app) {
     nk_input_begin(app->w->nk);
     app->w->scroll_px_y = 0.0;
+    if (g_modal_tick_probe) {
+        /* --modal-tick-probe: the frame before took over 50 ms */
+        const double t0 = glfwGetTime();
+        while (glfwGetTime() - t0 < HEM_MODAL_TICK_HELD_S + 0.01) {
+        }
+    }
     hem_live_wait_begin(&app->live);
+    app->t_wait = glfwGetTime();
     wait_or_poll(app);
+    if (g_modal_tick_probe) {
+        modal_tick(app); /* as the system's timer fires inside glfwPollEvents on macOS */
+    }
     resize_test_run(app); /* --resize-test: a drag, scripted, inside the same wait */
     hem_live_wait_end(&app->live);
     input_finish(app);
@@ -8161,19 +8183,24 @@ static void modal_frame(App *app) {
 static void modal_tick(void *user) {
     App *app = (App *)user;
     const double now = glfwGetTime();
-    /* not while a window's edge is being dragged: those frames come from the resize callbacks,
+    /* only when the loop has been inside one wait for 50 ms: the time since it last started a
+     * frame would also count a slow frame, and on macOS the tick fires in every wait (the
+     * common modes), so each frame over 50 ms would get a second one drawn by the tick.
+     * Not while a window's edge is being dragged: those frames come from the resize callbacks,
      * which keep the solver still so the picture follows the edge (DESIGN.md, "Resizing a
      * window") */
     if (!app->live.waiting || app->live.drawing || app->live.handling || app->w != &app->main_w ||
         !app->w->configured || app->sim.state != HEM_SIM_RUNNING ||
-        now - app->t_loop_frame < 0.05 || now - app->t_live_drawn < 0.25) {
+        now - app->t_wait < HEM_MODAL_TICK_HELD_S || now - app->t_live_drawn < 0.25) {
         return;
     }
+    hem_prof_begin(HEM_PROF_MODAL);
     hem_live_frame_begin(&app->live);
     app->live_callback = 1;
     modal_frame(app);
     app->live_callback = 0;
     hem_live_frame_end(&app->live);
+    hem_prof_end(HEM_PROF_MODAL);
     app->modal_frames++;
     app->t_active = glfwGetTime();
 }
@@ -8185,6 +8212,7 @@ static int modal_run_test(App *app) {
     const uint32_t before = hem_sim_step_index(&app->sim);
     const long frames0 = app->modal_frames;
     hem_live_wait_begin(&app->live);
+    app->t_wait = glfwGetTime();
     const int menu = hem_modal_tick_track_menu("Simulation", 1.0) == 0;
     if (!menu) {
         /* no system menu here: the loop held, the tick called as the system's timer would */
@@ -8502,6 +8530,7 @@ int main(int argc, char **argv) {
     glfwSetWindowRefreshCallback(app.w->window, on_refresh);
     /* the solver goes on while the system runs a loop of its own (a menu held open) */
     hem_modal_tick_start(app.w->window, 1.0 / 60.0, modal_tick, &app);
+    g_modal_tick_probe = args.modal_tick_probe && args.perf_run > 0.0;
     hem_scroll_classifier_init(&app.w->scroll_cls);
     {
         /* trackpad gestures GLFW does not report (macOS: pinch, rotate, smart zoom) */
@@ -8779,7 +8808,6 @@ int main(int argc, char **argv) {
         poll_input(&app);
         hem_prof_end(HEM_PROF_POLL);
         hem_prof_begin(HEM_PROF_REQUESTS);
-        app.t_loop_frame = glfwGetTime();
         if (args.modal_run_test && args.smoke_frames > 0 && app.frame == 30 &&
             modal_run_test(&app) != 0) {
             rc = 1;
@@ -9355,10 +9383,12 @@ int main(int argc, char **argv) {
             static double t_p = -1.0;
             static long v_p = 0;
             static uint32_t s_p = 0;
+            static long m_p = 0;
             const double t = glfwGetTime() - app.t_start;
             if (t_p < 0.0 && t >= 2.0) {
                 t_p = t;
                 hem_prof_reset();
+                m_p = app.modal_frames;
                 v_p = app.view_frames;
                 s_p = hem_sim_step_index(&app.sim);
             } else if (t_p >= 0.0 &&
@@ -9372,6 +9402,13 @@ int main(int argc, char **argv) {
                     steps * (double)app.sim.setup.n / span * 1e-6, app.sim.steps_per_frame,
                     display_hz(&app), run_fps());
                 hem_prof_report();
+                HEM_INFO("perf run: %ld frames drawn by the modal tick", app.modal_frames - m_p);
+                if (args.modal_tick_probe && app.modal_frames != m_p) {
+                    /* the loop never waited 50 ms: every one of them was a frame too many */
+                    HEM_FAIL("perf run: the modal tick added %ld frames to slow frames",
+                             app.modal_frames - m_p);
+                    rc = 1;
+                }
                 const double fps = run_fps();
                 const double drawn = (double)(app.view_frames - v_p) / span;
                 if (fps > 0.0 && display_hz(&app) > fps * 1.05 && drawn > fps * 1.2) {
