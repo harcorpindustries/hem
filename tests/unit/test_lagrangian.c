@@ -740,18 +740,15 @@ static void test_spray_example(void) {
  * Boltzmann and the projection solvers. At each window's end: the droplets' mean velocity, the
  * fluid's (its momentum plus the impulse published and not yet handed over), and the momentum
  * budget (droplets + fluid + pending = initial + the droplets' weight less buoyancy times t).
- * The lattice Boltzmann velocity is Guo's, half a step behind the forcing: its momentum is
- * rho u + F dt / 2, and the velocity the droplets see lags by half a fluid step of the window's
- * impulse, so its tolerance is dt_f / (2 window) of the initial slip. */
+ * Both solvers hold every coupled impulse in the velocity they publish (fluids.md), so both
+ * are held to the same 1e-4 m/s. */
 static void test_loaded(void) {
     static const double loads[4] = {0.1, 1.0, 10.0, 100.0};
     static const double ds[2] = {0.001, 0.04};
     static const char *const solvers[2] = {"lbm", "projection"};
     double worst[2][3] = {{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
     for (int s = 0; s < 2; ++s) {
-        /* the projection solver takes the impulse exactly; the lattice Boltzmann velocity lags
-         * half a fluid step (0.1 ms) of the 10 ms window's impulse (an initial slip of 1 m/s) */
-        const double tol = s == 0 ? 0.5 * 0.0001 / 0.01 : 1e-4;
+        const double tol = 1e-4;
         for (int j = 0; j < 2; ++j) {
             for (int k = 0; k < 4; ++k) {
                 double ev = 0.0, eu = 0.0, eb = 0.0;
