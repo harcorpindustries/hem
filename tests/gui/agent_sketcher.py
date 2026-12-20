@@ -155,7 +155,7 @@ try:
     # fold the scene tree's other groups, so the Design group is in view
     for group in ("Materials", "Objects", "Sources", "Measurement", "World"):
         n = find(lambda n: n.get("role") == "tree_item" and
-                 (n.get("name") or "").startswith(group + "  ") and n.get("expanded"))
+                 (n.get("name") or "").startswith(group + "  ") and "expanded" in n.get("states", []))
         if n is not None:
             act(n, "collapse")
     # Edit sketch, as a screen reader would
