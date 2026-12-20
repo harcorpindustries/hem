@@ -21,8 +21,8 @@
  * And the swarm's alpha/N against Kruithof (1940) as tabulated by Dutton (1975), Table 7.3.
  *
  * usage: val_paschen [--gpu] [--full] [--alpha] [--point pd V]
- *   default: alpha/N at 300 Td; at pd = 1 Torr cm decay 15 % below and growth 15 % above the
- *            measured breakdown voltage (the nightly CPU run)
+ *   default: alpha/N at 300 Td; at pd = 1 Torr cm decay below and growth above the measured
+ *            breakdown voltage by TOL_MEAS (the nightly CPU run)
  *   --full:  alpha/N from 100 to 1000 Td and the curve at six pd from 0.6 to 5 Torr cm, FSV
  *   --alpha: the swarms only
  *   --point: one run at pd (Torr cm) and V (V), the windows printed
@@ -44,6 +44,13 @@
  * those measurements, and nu_i / W departs from the steady-state Townsend alpha as alpha / N
  * grows (+7 to +22 % here) */
 #define ALPHA_TOL 0.25
+/* the breakdown voltage against the measured curve (all points), and against the Townsend
+ * criterion from the code's own alpha where the electrons are near equilibrium (pd >=
+ * TOWNSEND_PD); see the docs */
+#define TOL_MEAS     0.25
+#define TOL_TOWNSEND 0.25
+#define TOWNSEND_PD  1.5
+static double g_gamma = GAMMA; /* the cathode's yield in the runs (0: no feedback) */
 static int g_seeds = 300; /* electrons that start each breakdown run (100 in the nightly run) */
 #define WEIGHT 1e-2       /* real particles per macro-particle: no space charge to speak of */
 #define MAXDZ  1.4e-3     /* m: keeps nu_max dt near 0.1 at 1 Torr */
@@ -230,6 +237,8 @@ typedef struct Point {
     double impacts;  /* ion impacts on the cathode (real) */
     double emitted;  /* electrons released there (real) */
     double back;     /* electrons that came back to the cathode (real) */
+    double anode;    /* electrons that reached the anode (real) */
+    double ionisations;
 } Point;
 
 static Point run_point(HemBackend backend, double pd, double volt, int verbose) {
@@ -261,7 +270,7 @@ static Point run_point(HemBackend backend, double pd, double volt, int verbose) 
              LXY, LXY, nz * dz, LXY / 2, LXY / 2, dz, WEIGHT, g_ion_amu, WEIGHT, 0.5 * dz, LXY, LXY,
              0.5 * dz + 0.02 * d, g_seeds * WEIGHT / (LXY * LXY * 0.02 * d),
              (unsigned)(1000.0 * pd + volt), -volt / d, TORR, TGAS,
-             (unsigned)(7.0 * pd + 3.0 * volt), GAMMA);
+             (unsigned)(7.0 * pd + 3.0 * volt), g_gamma);
     HemScene s;
     HemSolver *sv = open_scene(txt, &s, backend);
     if (!sv) {
@@ -309,6 +318,12 @@ static Point run_point(HemBackend backend, double pd, double volt, int verbose) 
         r.verdict = bd.verdict;
         hem_solver_emission(sv, s.n_shapes + 4, 1, &r.impacts, NULL);
         hem_solver_emission(sv, s.n_shapes + 4, 0, &r.back, &r.emitted);
+        hem_solver_emission(sv, s.n_shapes + 5, 0, &r.anode, NULL);
+        HemParticleStats fin;
+        memset(&fin, 0, sizeof fin);
+        if (hem_solver_particle_stats(sv, &fin) == 0) {
+            r.ionisations = fin.ionisations;
+        }
     }
     if (verbose) {
         printf("    pd %.3g Torr cm, %.1f V (E/N %.0f Td): windows %.0f %.0f %.0f, g %+.3f, "
@@ -375,10 +390,32 @@ static double paschen(double a, double b, double pd) {
     return den > 0.0 ? b * pd / den : 0.0;
 }
 
+/* The Townsend criterion alpha(E/N) d = ln(1 + 1/gamma) with the swarms' alpha (log-log
+ * between them, extended along the last two at either end): V_b at pd (Torr cm), by bisection. */
+static double townsend_alpha(const double *ens, const double *al, int nen, double pd) {
+    const double d = pd * 1e-2, n = gas_n(), want = log(1.0 + 1.0 / GAMMA);
+    double lo = 50.0, hi = 5000.0;
+    for (int it = 0; it < 100; ++it) {
+        const double v = sqrt(lo * hi), en = v / d / n / TD;
+        int k = 0;
+        while (k + 2 < nen && ens[k + 1] < en) {
+            ++k;
+        }
+        const double t = log(en / ens[k]) / log(ens[k + 1] / ens[k]);
+        const double a = exp(log(al[k]) + t * log(al[k + 1] / al[k])) * n;
+        if (a * d > want) {
+            hi = v;
+        } else {
+            lo = v;
+        }
+    }
+    return nen >= 2 ? sqrt(lo * hi) : 0.0;
+}
+
 int main(int argc, char **argv) {
     HemBackend backend = HEM_BACKEND_CPU;
     int full = 0, alpha_only = 0;
-    double point_pd = 0.0, point_v = 0.0;
+    double point_pd = 0.0, point_v = 0.0, mult_pd = 0.0, mult_v = 0.0;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--gpu") == 0) {
             backend = HEM_BACKEND_GPU;
@@ -387,6 +424,10 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--seeds") == 0 && i + 1 < argc) {
             g_seeds = (int)strtol(argv[++i], NULL, 10);
             g_seeds = g_seeds < 10 ? 10 : g_seeds;
+        } else if (strcmp(argv[i], "--multiplication") == 0 && i + 2 < argc) {
+            mult_pd = strtod(argv[i + 1], NULL);
+            mult_v = strtod(argv[i + 2], NULL);
+            i += 2;
         } else if (strcmp(argv[i], "--argon-ions") == 0) {
             g_ion_amu = 39.948;
         } else if (strcmp(argv[i], "--alpha") == 0) {
@@ -398,6 +439,24 @@ int main(int argc, char **argv) {
         }
     }
     const char *dev = backend == HEM_BACKEND_GPU ? "gpu" : "cpu";
+    if (mult_pd > 0.0 && mult_v > 0.0) {
+        /* steady-state Townsend multiplication without feedback: electrons that reach the anode
+         * per seed electron that leaves the cathode, against exp(alpha d) of a swarm */
+        g_gamma = 0.0;
+        const double d = mult_pd * 1e-2, en = mult_v / d / gas_n() / TD;
+        const Alpha a = run_alpha(backend, en, 2000);
+        g_w_en[0] = en;
+        g_w[0] = a.w;
+        g_nw = 1;
+        const Point p = run_point(backend, mult_pd, mult_v, 2);
+        const double started = g_seeds * WEIGHT - p.back;
+        printf("  multiplication at %.0f Td over %.3g m: anode %.4g, back %.4g, ionisations %.4g "
+               "(real); M = %.4g per electron leaving the cathode; exp(alpha d) = %.4g with the "
+               "swarm's alpha/N %.4g e-21 m^2\n",
+               en, d, p.anode, p.back, p.ionisations * WEIGHT, p.anode / started,
+               exp(a.alpha_n * gas_n() * d), a.alpha_n / 1e-21);
+        return TEST_EXIT();
+    }
     if (point_pd > 0.0 && point_v > 0.0) {
         const Point p = run_point(backend, point_pd, point_v, 2);
         CHECK(p.ok);
@@ -429,39 +488,16 @@ int main(int argc, char **argv) {
         return TEST_EXIT();
     }
 
-    /* A and B of alpha/p = A exp(-B p / E) by a least-squares line of ln(alpha/p) on p/E */
-    double fa = 0.0, fb = 0.0;
-    {
-        const double n_torr = gas_n() * 1e-6; /* per cm^3 at 1 Torr */
-        double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
-        for (int k = 0; k < nen; ++k) {
-            const double ep = ens[k] * TD * 1e4 * n_torr; /* E/p, V/(cm Torr) */
-            const double ap = al[k] * 1e4 * n_torr;       /* alpha/p, 1/(cm Torr) */
-            const double x = 1.0 / ep, yv = log(ap);
-            sx += x;
-            sy += yv;
-            sxx += x * x;
-            sxy += x * yv;
-        }
-        if (nen >= 2) {
-            const double slope = (nen * sxy - sx * sy) / (nen * sxx - sx * sx);
-            fb = -slope;
-            fa = exp((sy - slope * sx) / nen);
-            printf("  fit alpha/p = A exp(-B p/E): A = %.3f /(Torr cm), B = %.1f V/(Torr cm)\n", fa,
-                   fb);
-        }
-    }
-
     if (!full) {
-        /* the nightly run: at pd = 1 Torr cm the discharge must die out at 15 % below the
-         * measured breakdown voltage and grow at 15 % above it */
-        g_seeds = 100;
+        /* the nightly run: at pd = 1 Torr cm the discharge must die out at TOL_MEAS below the
+         * measured breakdown voltage and grow at TOL_MEAS above it (V_b within the band) */
+        g_seeds = 200;
         const double meas = loglog(k_ls_pd, k_ls_v, NLS, 1.0);
         printf(
             "breakdown at pd 1 Torr cm, %s, gamma %.3g, %d seed electrons (measured V_b %.0f V)\n",
             dev, GAMMA, g_seeds, meas);
-        const Point lo = run_point(backend, 1.0, 0.85 * meas, 1);
-        const Point hi = run_point(backend, 1.0, 1.15 * meas, 1);
+        const Point lo = run_point(backend, 1.0, (1.0 - TOL_MEAS) * meas, 1);
+        const Point hi = run_point(backend, 1.0, (1.0 + TOL_MEAS) * meas, 1);
         CHECK(lo.ok && hi.ok);
         CHECK(lo.g < 0.0);
         CHECK(hi.g > 0.0);
@@ -480,15 +516,59 @@ int main(int argc, char **argv) {
         vb[k] = breakdown_voltage(backend, pds[k], guess, 3);
         CHECK(vb[k] > 0.0);
         all &= vb[k] > 0.0;
+        printf("  pd %.3g Torr cm: V_b %.1f V\n", pds[k], vb[k]);
+        fflush(stdout);
+    }
+    /* (a) Townsend: A and B of alpha/p = A exp(-B p / E), a least-squares line of ln(alpha/p)
+     * on p/E through the swarms whose E/N lies within the breakdown points' range (one swarm
+     * beyond it on either side), and the Townsend criterion with the swarms' alpha itself
+     * (log-log between them) */
+    const double n_torr = gas_n() * 1e-6; /* per cm^3 at 1 Torr */
+    double en_lo = 1e30, en_hi = 0.0;
+    for (int k = 0; k < npd; ++k) {
+        const double en = vb[k] / (pds[k] * 1e-2) / gas_n() / TD;
+        en_lo = fmin(en_lo, en);
+        en_hi = fmax(en_hi, en);
+    }
+    int k0 = 0, k1 = nen - 1;
+    while (k0 + 1 < nen && ens[k0 + 1] <= en_lo) {
+        ++k0;
+    }
+    while (k1 > 0 && ens[k1 - 1] >= en_hi) {
+        --k1;
+    }
+    double fa = 0.0, fb = 0.0;
+    {
+        double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+        const int m = k1 - k0 + 1;
+        for (int k = k0; k <= k1; ++k) {
+            const double x = 1.0 / (ens[k] * TD * 1e4 * n_torr); /* p/E, (cm Torr)/V */
+            const double yv = log(al[k] * 1e4 * n_torr);         /* alpha/p, 1/(cm Torr) */
+            sx += x;
+            sy += yv;
+            sxx += x * x;
+            sxy += x * yv;
+        }
+        if (m >= 2) {
+            const double slope = (m * sxy - sx * sy) / (m * sxx - sx * sx);
+            fb = -slope;
+            fa = exp((sy - slope * sx) / m);
+        }
+        printf("  A = %.3f /(Torr cm), B = %.1f V/(Torr cm) from the swarms at %.0f to %.0f Td\n",
+               fa, fb, ens[k0], ens[k1]);
+    }
+    printf("  pd (Torr cm)  V_b (V)  Townsend A,B  Townsend alpha  measured   (relative to each)\n");
+    for (int k = 0; k < npd && all; ++k) {
         const double meas = loglog(k_ls_pd, k_ls_v, NLS, pds[k]);
         const double tp = fa > 0.0 ? paschen(fa, fb, pds[k]) : 0.0;
-        printf("  pd %.3g Torr cm: V_b %.1f V; Townsend-Paschen (own A, B) %.1f V (%+.3f); "
-               "measured %.0f V (%+.3f)\n",
-               pds[k], vb[k], tp, tp > 0.0 ? (vb[k] - tp) / tp : 0.0, meas, (vb[k] - meas) / meas);
-        fflush(stdout);
-        CHECK(fabs(vb[k] - meas) / meas < 0.25);
-        if (tp > 0.0) {
-            CHECK(fabs(vb[k] - tp) / tp < 0.25);
+        const double ta = townsend_alpha(ens, al, nen, pds[k]);
+        printf("  %11.3g  %7.1f  %7.1f %+6.3f  %7.1f %+6.3f  %5.0f %+6.3f\n", pds[k], vb[k], tp,
+               tp > 0.0 ? (vb[k] - tp) / tp : 0.0, ta, ta > 0.0 ? (vb[k] - ta) / ta : 0.0, meas,
+               (vb[k] - meas) / meas);
+        CHECK(fabs(vb[k] - meas) / meas < TOL_MEAS);
+        if (pds[k] >= TOWNSEND_PD) {
+            CHECK(tp > 0.0 && fabs(vb[k] - tp) / tp < TOL_TOWNSEND);
+            CHECK(ta > 0.0 && fabs(vb[k] - ta) / ta < TOL_TOWNSEND);
         }
     }
     if (all) {

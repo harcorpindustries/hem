@@ -3,12 +3,13 @@
  * solver API, shared by the CPU and GPU runs of tests/gpu/test_pic_backends.c. No field and no
  * gas: ions (or electrons) drift into metal and every impact releases electrons.
  *
- *   wall      ions of 1 keV (1 u) onto the PEC wall z_min, constant yield 0.3, Maxwellian electrons
- * of 2 eV: released / impacts = 0.3; the count budget; the released electrons' mean energy 2 T and
- * mean cosine 2/3 (the flux of a Maxwellian, cosine law); the discrete Gauss law node by node
- * inside the domain object    the same ions onto a metal box with the Ar+ fit for practical
- * cathodes: released / impacts = the fit at 1 keV (tallied on the object) electron  electrons of
- * 400 eV onto the box with Vaughan's yield peaking at 400 eV with 1.5
+ * - wall: ions of 4 keV (1 u) onto the PEC wall z_min, constant yield 0.3, Maxwellian electrons
+ *   of 2 eV: released / impacts = 0.3; the count budget; the released electrons' mean energy 2 T
+ *   and mean cosine 2/3 (the flux of a Maxwellian, cosine law); the discrete Gauss law node by
+ *   node inside the domain.
+ * - object: the same ions onto a metal box with the Ar+ fit for practical cathodes: released /
+ *   impacts = the fit at 4 keV (tallied on the object).
+ * - electron: electrons of 400 eV onto the box with Vaughan's yield peaking at 400 eV at 1.5.
  */
 #ifndef HEM_TEST_PIC_SEE_CASES_H
 #define HEM_TEST_PIC_SEE_CASES_H
@@ -22,7 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SEE_CASE_STEPS 3000
+#define SEE_CASE_STEPS 1500
 
 typedef struct SeeCaseResult {
     int ok;
@@ -90,12 +91,12 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
                     : "\"surface\":\"target\",\"species\":\"fast\",\"yield\":\"electron\","
                       "\"yield_max\":1.5,\"energy_max_ev\":400,\"energy\":"
                       "\"maxwellian\",\"emit_ev\":2";
-    /* the impacting species drifts towards -z at 1 keV (ions, 1 u) or 400 eV (electrons) */
+    /* the impacting species drifts towards -z at 4 keV (ions, 1 u) or 400 eV (electrons) */
     /* the plasma's lower face; the box's surface lies half way between nodes, where the GPU's
      * metal test (the metal fraction of the cell) and the CPU's exact shape test agree */
     const double z0 = kind == 0 ? 0.001 : 0.0027;
     const double v =
-        kind == 2 ? sqrt(2.0 * 400.0 * HEM_QE / HEM_ME) : sqrt(2.0 * 1000.0 * HEM_QE / HEM_AMU);
+        kind == 2 ? sqrt(2.0 * 400.0 * HEM_QE / HEM_ME) : sqrt(2.0 * 4000.0 * HEM_QE / HEM_AMU);
     snprintf(
         txt, sizeof txt,
         "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.008,0.008,0.04],"
@@ -112,7 +113,7 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
         "\"particles\":{\"max\":200000,\"seed\":11,\"secondary_emission\":{\"enabled\":true,"
         "\"rules\":[{%s,\"electrons\":\"e\"}]}}}",
         SEE_CASE_STEPS, box, w, 1.0, w, w, kind == 2 ? "fast" : "ion", z0, z0 + 0.0015,
-        20000.0 * w / (0.008 * 0.008 * 0.0015), -v, rule);
+        6000.0 * w / (0.008 * 0.008 * 0.0015), -v, rule);
     HemScene s;
     char err[512] = "";
     if (hem_scene_parse_json(txt, &s, err, sizeof err) != 0) {

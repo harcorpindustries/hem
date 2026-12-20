@@ -277,6 +277,18 @@ Below 10 Td the swarm needs millions of field-solver steps to relax (its energy 
 time is long and the null-collision test must stay near 0.1 per step at the highest collision
 frequency), so those fields are not run.
 
+## Breakdown of argon (Paschen curve)
+
+`validation.paschen.cpu` (nightly; `val_paschen --gpu --full` on a GPU) runs parallel plates
+in argon at 1 Torr with the built-in cross-sections, collisionless ions and a constant cathode
+yield γ = 0.01, and finds the breakdown voltage by the growth of the secondary emission over
+three generation times; see
+[physics/particles.md](physics/particles.md#breakdown-and-secondary-emission-63). It also checks
+the Townsend coefficient α/N of electron swarms against Kruithof's measurements as tabulated by
+Dutton ([Nakamura and Kurachi 1988](standards.md#argon-swarm) entry, Table 7.3).
+
+PASCHEN_TABLE
+
 ## Known limits
 
 - Correctness is measured on the CPU reference solvers, and on GPUs where a case has a GPU
