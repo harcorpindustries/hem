@@ -3911,6 +3911,7 @@ typedef struct ResizeTest {
     int poked;                       /* a frame was asked for inside a frame (refused) */
     int shot_done[HEM_RESIZE_STEPS]; /* the steps' screenshots are written */
     long presented, wrong;           /* frames presented while the test ran, at a wrong size */
+    long occluded;                   /* drawables refused: the window is not visible */
     const char *shot;                /* --resize-screenshot PREFIX */
     const char *layout;              /* --layout-out FILE */
     int draw_check;                  /* --draw-check: also on the last frame of the resize */
@@ -3946,6 +3947,9 @@ static int present_frame(App *app) {
              * the wait would cost the run most of its speed (1 step a turn of 16 ms) */
             if (st.texture) {
                 wgpuTextureRelease(st.texture);
+            }
+            if (g_rt.n > 0) {
+                ++g_rt.occluded;
             }
             hem_prof_begin(HEM_PROF_OCCLUDED);
             const int stepping = app->sim.state == HEM_SIM_RUNNING && app->sim.auto_speed;
@@ -7955,6 +7959,9 @@ static int write_layout(const App *app, const char *path) {
     json_name(f, app->current_path);
     fprintf(f, "\",\n");
     fprintf(f, "  \"workarea\": [%d, %d, %d, %d],\n", wa_x, wa_y, wa_w, wa_h);
+    /* above other windows (--frame-profile, --resize-test: drawn even when others cover it) */
+    fprintf(f, "  \"floating\": %s,\n",
+            glfwGetWindowAttrib(w->window, GLFW_FLOATING) ? "true" : "false");
     fprintf(f, "  \"content_scale\": [%.3f, %.3f],\n", (double)cx, (double)cy);
     if (have_layer) {
         fprintf(f, "  \"backing_scale_factor\": %.3f,\n  \"contents_scale\": %.3f,\n", backing,
@@ -8309,10 +8316,11 @@ static int resize_test_report(const App *app) {
     const HemLive *l = &app->live;
     HEM_INFO("resize test: %d sizes; frames drawn: %ld by size changes, %ld by refreshes; "
              "callbacks refused: %ld inside a frame, %ld left to the loop, %ld minimised, %ld "
-             "already current; %ld nested; %ld frames presented, %ld at a wrong size",
+             "already current; %ld nested; %ld frames presented, %ld at a wrong size; %ld "
+             "occluded",
              g_rt.n, l->drawn[HEM_LIVE_CAUSE_SIZE], l->drawn[HEM_LIVE_CAUSE_REFRESH],
              l->asked[HEM_LIVE_BUSY], l->asked[HEM_LIVE_DEFER], l->asked[HEM_LIVE_MINIMISED],
-             l->asked[HEM_LIVE_CURRENT], l->nested, g_rt.presented, g_rt.wrong);
+             l->asked[HEM_LIVE_CURRENT], l->nested, g_rt.presented, g_rt.wrong, g_rt.occluded);
     int bad = g_rt.failed;
     if (!g_rt.done) {
         HEM_FAIL("resize test: the run ended before frame %d", HEM_RESIZE_FRAME);
@@ -8326,7 +8334,10 @@ static int resize_test_report(const App *app) {
         ++bad;
     }
     if (g_rt.presented == 0) {
-        HEM_FAIL("resize test: no frame reached the screen (is the window hidden or covered?)");
+        HEM_FAIL("resize test: no frame reached the screen: the system refused %ld drawables as "
+                 "occluded (the window not visible: on another Space, the screen locked or the "
+                 "display asleep)",
+                 g_rt.occluded);
         ++bad;
     }
     if (!g_rt.poked || l->asked[HEM_LIVE_BUSY] == 0) {
@@ -8728,9 +8739,10 @@ int main(int argc, char **argv) {
     if (native_menu && !hem_menu_native_install(&app)) {
         HEM_WARN("the system menu bar is not available: the menus stay in the window");
     }
-    if (hem_prof_on()) {
-        /* --frame-profile: above other windows, so the system does not stop drawing a covered
-         * window (the profile counts occluded frames) */
+    if (hem_prof_on() || g_rt.n > 0) {
+        /* --frame-profile, --resize-test: above other windows, so the system does not stop
+         * drawing a covered window (the profile counts occluded frames; the resize test needs
+         * frames on the screen to check their sizes) */
         glfwSetWindowAttrib(app.w->window, GLFW_FLOATING, GLFW_TRUE);
     }
     glfwShowWindow(app.w->window);
