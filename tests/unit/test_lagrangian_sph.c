@@ -109,6 +109,8 @@ static void test_hydrostatic(void) {
     }
     void *st = pt_state(w);
     PtReport r0, r;
+    memset(&r0, 0, sizeof r0);
+    memset(&r, 0, sizeof r);
     CHECK(pt_module_report(st, &r0) == 0);
     CHECK(pt_run(w, 1.0, 0.05) == 0);
     CHECK(pt_module_report(st, &r) == 0);
@@ -221,6 +223,8 @@ static void dam_break(const char *extra, const char *label, int full) {
     static double z[MAXS];
     int n = 0;
     PtReport r0, r;
+    memset(&r0, 0, sizeof r0);
+    memset(&r, 0, sizeof r);
     CHECK(pt_module_report(st, &r0) == 0);
     z[n++] = front(st, dx) / a;
     while (hem_world_time(w) < tend - 1e-12 && n < MAXS) {

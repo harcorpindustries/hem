@@ -216,7 +216,10 @@ static void test_sph_cpu_gpu(void) {
         /* 30 ms: every particle; then to T = 1.5 (83 ms): the front */
         CHECK(pt_run(c, 0.03, 0.01) == 0 && pt_run(g, 0.03, 0.01) == 0);
         PtReport rc, rg;
-        CHECK(pt_module_report(pt_state(c), &rc) == 0 && pt_module_report(pt_state(g), &rg) == 0);
+        memset(&rc, 0, sizeof rc);
+        memset(&rg, 0, sizeof rg);
+        CHECK(pt_module_report(pt_state(c), &rc) == 0);
+        CHECK(pt_module_report(pt_state(g), &rg) == 0);
         CHECK(rg.on_gpu && rc.held == rg.held && rc.mass == rg.mass && rc.steps == rg.steps);
         double *xc = NULL, *vc = NULL, *xg = NULL, *vg = NULL;
         uint32_t *ic = NULL, *ig = NULL;
