@@ -99,6 +99,8 @@ extern const McpTool mcp_tools_struct[];
 extern const int mcp_tools_struct_count;
 extern const McpTool mcp_tools_rigid[];
 extern const int mcp_tools_rigid_count;
+extern const McpTool mcp_tools_lagrangian[];
+extern const int mcp_tools_lagrangian_count;
 extern const McpTool mcp_tools_validation[];
 extern const int mcp_tools_validation_count;
 extern const McpTool mcp_tools_doc[];

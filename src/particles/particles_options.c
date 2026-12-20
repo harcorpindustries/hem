@@ -1,0 +1,295 @@
+/*
+ * Option sets of the particle module (module.lagrangian and the sets of its lists: species,
+ * sources, boundaries; the lagrangian.setup operator's parameters) and the parse of a
+ * configuration into PtConfig. The sets join the option registry (schema/options.h), so the
+ * scene loader, the MCP tools and the app's editors read them like every other set.
+ */
+#include "particles/particles_options.h"
+
+#include "particles/particles.h"
+
+#include <cJSON.h>
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+/* clang-format off */
+#define BIG 1e300
+#define O(k, t, u, lo, hi, open, req, d, ds, ch, h, fl, r) \
+    {.key = (k), .type = (t), .unit = (u), .min = (lo), .max = (hi), .min_open = (open), \
+     .required = (req), .def = (d), .def_str = (ds), .choices = (ch), .help = (h), \
+     .offset = HEM_NO_OFFSET, .flags = (fl), .ref = (r)}
+#define ADV HEM_OPTF_ADVANCED
+
+static const HemOption k_module[] = {
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+      "Unique module name; its fields are called name.field (name.number_density, "
+      "name.mass_density, name.volume_fraction, name.velocity).", 0, NULL),
+    O("kind", HEM_OPT_NAME, "", 0, 31, 0, 1, 0.0, NULL, "lagrangian", "Which physics module runs.",
+      0, NULL),
+    O("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "domain", NULL,
+      "Region the particles live in: its box bounds them and its cells bin them and carry the "
+      "deposited fields.", 0, "region"),
+    O("units", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "units",
+      "The module's own units; particles work in SI, so only 1, 1, 1 is accepted.", ADV, NULL),
+    O("time_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 1, 0, 1e-3, NULL, NULL,
+      "The module's own step; it takes as many as fit in each window of the world. Keep a "
+      "particle's travel per step below a cell.", 0, NULL),
+    O("gravity", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "environment", "none|environment|standard",
+      "Gravity on ballistic particles: the environment's at each particle, standard gravity "
+      "9.80665 m/s^2 down the z axis, or none.", 0, NULL),
+    O("device", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "auto", "auto|cpu|gpu",
+      "Where the particles run (auto: the GPU from 65536 particles of capacity on, when there "
+      "is one).", 0, NULL),
+    O("seed", HEM_OPT_INTEGER, "", 0.0, 2147483647.0, 0, 0, 1.0, NULL, NULL,
+      "Seed of the random numbers (Philox keyed by each particle's id): the same seed gives "
+      "the same run on any device and thread count.", 0, NULL),
+    O("max_particles", HEM_OPT_INTEGER, "", 1.0, 268435456.0, 0, 0, 1048576.0, NULL, NULL,
+      "Most particles held; sources drop the rest (counted).", 0, NULL),
+    O("record_interval", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "A frame of the particles (positions, speeds, species) is recorded this often for "
+      "replay (0: at the end of every window).", 0, NULL),
+    O("record_particles", HEM_OPT_INTEGER, "", 1.0, 1e7, 0, 0, 20000.0, NULL, NULL,
+      "Most particles in a frame (an even sample of the store when it holds more).", ADV, NULL),
+    O("max_frames", HEM_OPT_INTEGER, "", 1.0, 100000.0, 0, 0, 600.0, NULL, NULL,
+      "Most frames kept (later ones are dropped, with a warning).", ADV, NULL),
+    O("species", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Kinds of particles, each with its method and material.", 0, "lagrangian.species"),
+    O("sources", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Where particles come from: a box or point filled at the start and fed at a rate.", 0,
+      "lagrangian.source"),
+    O("boundaries", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "What the region's faces do to particles (faces not listed absorb them).", 0,
+      "lagrangian.boundary"),
+};
+
+static const HemOption k_species[] = {
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Name the sources refer to.", 0,
+      NULL),
+    O("method", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "tracer", "tracer|ballistic",
+      "tracer: follows the coupled carrier velocity (a flow's), or keeps its own velocity "
+      "without one; ballistic: a point mass moved by gravity.", 0, NULL),
+    O("density", HEM_OPT_NUMBER, "kg/m^3", 0.0, 1e6, 0, 0, 1000.0, NULL, NULL,
+      "Density of the particles' material.", 0, NULL),
+    O("diameter", HEM_OPT_NUMBER, "m", 0.0, BIG, 0, 0, 1e-4, NULL, NULL,
+      "Diameter of a particle (its mass and volume).", 0, NULL),
+    O("weight", HEM_OPT_NUMBER, "1", 0.0, BIG, 1, 0, 1.0, NULL, NULL,
+      "Real particles one computational particle stands for.", ADV, NULL),
+};
+
+static const HemOption k_source[] = {
+    O("name", HEM_OPT_STRING, "", 0, 47, 0, 0, 0.0, "", NULL, "A label.", 0, NULL),
+    O("species", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+      "Species it makes (a name in species).", 0, NULL),
+    O("min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL,
+      "Lower corner of the box particles start in (equal to max: a point).", 0, NULL),
+    O("max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL,
+      "Upper corner of the box (at least min on every axis).", 0, NULL),
+    O("count", HEM_OPT_INTEGER, "", 0.0, 268435456.0, 0, 0, 0.0, NULL, NULL,
+      "Particles placed at the start, uniformly at random in the box.", 0, NULL),
+    O("rate", HEM_OPT_NUMBER, "1/s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "Particles added per second while the source runs.", 0, NULL),
+    O("start", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL, "When the rate starts.", 0,
+      NULL),
+    O("stop", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "When the rate stops (at most start: never).", 0, NULL),
+    O("velocity", HEM_OPT_VEC3, "m/s", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Velocity of the particles it makes.", 0, NULL),
+    O("velocity_spread", HEM_OPT_VEC3, "m/s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "Each velocity component varies uniformly within plus or minus this.", 0, NULL),
+};
+
+static const HemOption k_boundary[] = {
+    O("where", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL, "all|xmin|xmax|ymin|ymax|zmin|zmax",
+      "The face (all: every face).", 0, NULL),
+    O("type", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL, "absorb|reflect|periodic",
+      "absorb: particles that cross it are removed (counted); reflect: they bounce back "
+      "elastically; periodic: they come back in through the opposite face (set both).", 0,
+      NULL),
+};
+
+static const HemOption k_op_setup[] = {
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "particles", NULL,
+      "The particle module (created, or updated when it exists).", 0, NULL),
+    O("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "An object whose bounds the particles' region follows.", 0, "object"),
+    O("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "An existing region (or 'domain') the particles live in.", 0, "region"),
+    O("cell", HEM_OPT_VEC3, "m", 0.0, 1e299, 1, 0, 0.0, NULL, NULL,
+      "Cell size of the region (needed when it is new).", 0, NULL),
+    O("options", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Options of the module (module.lagrangian), merged into it; null removes one.", 0, NULL),
+    O("carrier_from", HEM_OPT_FIELD, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "A velocity (m/s, three components) of another module, such as fluid.u, that tracers "
+      "follow: coupled into the module's carrier_velocity.", 0, NULL),
+};
+/* clang-format on */
+
+#define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+
+static const HemOptionSet k_sets[] = {
+    {"module.lagrangian", "Particles", "physics[] (kind lagrangian)",
+     "Particles on a region: species of tracers that follow a coupled flow and ballistic point "
+     "masses under gravity, from sources that fill a box or feed it at a rate, with faces "
+     "that absorb, reflect or wrap them. One store, sorted by cell every step, deterministic "
+     "for a seed on the CPU and the GPU. Publishes number_density (1/m^3), mass_density "
+     "(kg/m^3), volume_fraction (1) and velocity (m/s, the mass-weighted mean); reads "
+     "carrier_velocity (m/s) through a coupling and gravity (m/s^2) from the environment.",
+     k_module, N(k_module), 1, 0},
+    {"lagrangian.species", "Particle species", "physics[].species[] (kind lagrangian)",
+     "A kind of particle: its method, material density and size.", k_species, N(k_species), 1, 0},
+    {"lagrangian.source", "Particle source", "physics[].sources[] (kind lagrangian)",
+     "A box or point that particles start in or are fed into.", k_source, N(k_source), 1, 0},
+    {"lagrangian.boundary", "Particle boundary", "physics[].boundaries[] (kind lagrangian)",
+     "What a face of the particles' region does to them.", k_boundary, N(k_boundary), 1, 0},
+    {"op.lagrangian.setup", "Particles", "operator", "Parameters of the lagrangian.setup operator.",
+     k_op_setup, N(k_op_setup), 0, 0},
+};
+
+const HemOptionSet *hem_lagrangian_option_sets(int *count) {
+    *count = N(k_sets);
+    return k_sets;
+}
+
+/* ------------------------------------------------------------------ parse */
+
+static int perr(char *err, size_t n, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, n, fmt, ap);
+    va_end(ap);
+    return -1;
+}
+
+static int choice(const char *v, const char *const *names, int count) {
+    for (int i = 0; v && i < count; ++i) {
+        if (strcmp(v, names[i]) == 0) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/* A VEC3 option: three numbers or one for all three (checked already); default d. */
+static void vec3(const cJSON *o, const char *key, double d, double out[3]) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    for (int a = 0; a < 3; ++a) {
+        out[a] = d;
+    }
+    if (cJSON_IsNumber(v)) {
+        out[0] = out[1] = out[2] = v->valuedouble;
+    } else if (cJSON_IsArray(v) && cJSON_GetArraySize(v) == 3) {
+        for (int a = 0; a < 3; ++a) {
+            out[a] = cJSON_GetArrayItem(v, a)->valuedouble;
+        }
+    }
+}
+
+int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
+    memset(cfg, 0, sizeof *cfg);
+    cJSON *c = cJSON_Parse(json ? json : "{}");
+    if (!c) {
+        return perr(err, n, "configuration is not valid JSON");
+    }
+    const HemOptionSet *ms = hem_option_set_find("module.lagrangian");
+    const HemOptionSet *ss = hem_option_set_find("lagrangian.species");
+    const HemOptionSet *qs = hem_option_set_find("lagrangian.source");
+    const HemOptionSet *bs = hem_option_set_find("lagrangian.boundary");
+    if (hem_option_check(ms, c, "lagrangian", err, n) != 0) {
+        cJSON_Delete(c);
+        return -1;
+    }
+    static const char *const dev[] = {"auto", "cpu", "gpu"};
+    static const char *const grav[] = {"none", "environment", "standard"};
+    static const char *const meth[] = {"tracer", "ballistic"};
+    static const char *const wall[] = {"absorb", "reflect", "periodic"};
+    static const char *const face[] = {"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
+    cfg->device = (PtDevice)choice(hem_option_string(ms, c, "device"), dev, 3);
+    cfg->gravity = (PtGravity)choice(hem_option_string(ms, c, "gravity"), grav, 3);
+    cfg->dt = hem_option_number(ms, c, "time_step");
+    cfg->seed = (uint64_t)hem_option_number(ms, c, "seed");
+    cfg->cap = (long)hem_option_number(ms, c, "max_particles");
+    cfg->record_interval = hem_option_number(ms, c, "record_interval");
+    cfg->record_max = (long)hem_option_number(ms, c, "record_particles");
+    cfg->max_frames = (int)hem_option_number(ms, c, "max_frames");
+    int rc = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(c, "species")) {
+        if (cfg->nspecies == PT_MAX_SPECIES) {
+            rc = perr(err, n, "lagrangian: at most %d species", PT_MAX_SPECIES);
+            break;
+        }
+        PtSpecies *s = &cfg->species[cfg->nspecies];
+        snprintf(s->name, sizeof s->name, "%s", hem_option_string(ss, it, "name"));
+        for (int k = 0; k < cfg->nspecies; ++k) {
+            if (strcmp(cfg->species[k].name, s->name) == 0) {
+                rc = perr(err, n, "lagrangian: two species are called '%s'", s->name);
+            }
+        }
+        s->method = (PtMethod)choice(hem_option_string(ss, it, "method"), meth, 2);
+        s->density = hem_option_number(ss, it, "density");
+        s->diameter = hem_option_number(ss, it, "diameter");
+        s->weight = hem_option_number(ss, it, "weight");
+        s->volume =
+            s->weight * 3.14159265358979323846 * s->diameter * s->diameter * s->diameter / 6.0;
+        s->mass = s->density * s->volume;
+        ++cfg->nspecies;
+    }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(c, "sources")) {
+        if (rc != 0) {
+            break;
+        }
+        if (cfg->nsource == PT_MAX_SOURCES) {
+            rc = perr(err, n, "lagrangian: at most %d sources", PT_MAX_SOURCES);
+            break;
+        }
+        PtSource *q = &cfg->source[cfg->nsource];
+        const char *nm = hem_option_string(qs, it, "name");
+        snprintf(q->name, sizeof q->name, "%s", nm ? nm : "");
+        const char *sp = hem_option_string(qs, it, "species");
+        q->species = -1;
+        for (int k = 0; k < cfg->nspecies; ++k) {
+            if (sp && strcmp(cfg->species[k].name, sp) == 0) {
+                q->species = k;
+            }
+        }
+        if (q->species < 0) {
+            rc = perr(err, n, "lagrangian: source %d: no species '%s'", cfg->nsource, sp ? sp : "");
+            break;
+        }
+        vec3(it, "min", 0.0, q->lo);
+        vec3(it, "max", 0.0, q->hi);
+        for (int a = 0; a < 3; ++a) {
+            if (!(q->hi[a] >= q->lo[a])) {
+                rc = perr(err, n, "lagrangian: source %d: max is below min", cfg->nsource);
+            }
+        }
+        q->count = hem_option_number(qs, it, "count");
+        q->rate = hem_option_number(qs, it, "rate");
+        q->start = hem_option_number(qs, it, "start");
+        q->stop = hem_option_number(qs, it, "stop");
+        vec3(it, "velocity", 0.0, q->velocity);
+        vec3(it, "velocity_spread", 0.0, q->spread);
+        ++cfg->nsource;
+    }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(c, "boundaries")) {
+        const char *w = hem_option_string(bs, it, "where");
+        const PtWall t = (PtWall)choice(hem_option_string(bs, it, "type"), wall, 3);
+        for (int f = 0; f < 6; ++f) {
+            if (w && (strcmp(w, "all") == 0 || strcmp(w, face[f]) == 0)) {
+                cfg->wall[f] = t;
+            }
+        }
+    }
+    for (int a = 0; rc == 0 && a < 3; ++a) {
+        if ((cfg->wall[2 * a] == PT_WALL_PERIODIC) != (cfg->wall[2 * a + 1] == PT_WALL_PERIODIC)) {
+            rc = perr(err, n,
+                      "lagrangian: a periodic face needs its opposite face periodic (%s, %s)",
+                      face[2 * a], face[2 * a + 1]);
+        }
+    }
+    cJSON_Delete(c);
+    return rc;
+}

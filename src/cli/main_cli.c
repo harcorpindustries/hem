@@ -13,6 +13,7 @@
 #include "fluid/fluid.h"
 #include "io/image_png.h"
 #include "struct/struct.h"
+#include "particles/particles.h"
 #include "io/parse_num.h"
 #include "io/slice_image.h"
 #include "io/text_safe.h"
@@ -66,6 +67,7 @@ static void usage(void) {
            "                   [--ac-wav PROBE=FILE.wav]... [--ac-dry FILE.wav] [--ac-rate HZ]\n"
            "                   [--fluid KEY=VALUE]... [--fl-device D] [--fl-series FILE.csv]\n"
            "                   [--struct KEY=VALUE]... [--st-device D] [--st-probes FILE.csv]\n"
+           "                   [--lagrangian KEY=VALUE]... [--lg-device D] [--lg-csv FILE.csv]\n"
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
            "                   [--load-checkpoint F] [--save-checkpoint F]\n"
            "                   [--save-project F.hem] [--resume]\n"
@@ -155,6 +157,13 @@ static void usage(void) {
            "                   step, to F (CSV); a report of each structures module\n"
            "                   (displacement, stress, energy, solver, natural frequencies) is\n"
            "                   printed after every run\n"
+           "  --lagrangian KEY=VALUE  set an option on every particle module\n"
+           "                   (module.lagrangian keys), e.g. --lagrangian seed=7\n"
+           "  --lg-device D    auto | cpu | gpu for every particle module\n"
+           "  --lg-csv F       write the particles every particle module holds at the end to F\n"
+           "                   (CSV: module, id, species, position, velocity); a report of\n"
+           "                   each particle module (counts, mass, energy) is printed after\n"
+           "                   every run\n"
            "  --probe F@X,Y,Z  write field F at a point every --every seconds (default: every\n"
            "                   window) to -o FILE (default world_probes.csv)\n"
            "  --load-checkpoint F / --save-checkpoint F  resume from / save the whole state\n"
@@ -1132,7 +1141,85 @@ static int set_struct(char **json, const char *kv) {
     return rc;
 }
 
+/* key=value on every particle module of the scene. */
+static int set_lagrangian(char **json, const char *kv) {
+    const char *eq = strchr(kv, '=');
+    if (!eq || eq == kv) {
+        fprintf(stderr, "world: --lagrangian needs KEY=VALUE\n");
+        return -1;
+    }
+    char key[128];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - kv), kv);
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(*json, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "world: %s\n", err);
+        return -1;
+    }
+    int n = 0, rc = 0;
+    for (int i = 0; s.world && rc == 0 && i < s.world->n_physics; ++i) {
+        if (strcmp(s.world->physics[i].kind, "lagrangian") == 0) {
+            char path[256];
+            snprintf(path, sizeof path, "physics/%s/%s", s.world->physics[i].name, key);
+            rc = set_path(json, path, eq + 1);
+            ++n;
+        }
+    }
+    hem_scene_free(&s);
+    if (rc == 0 && n == 0) {
+        fprintf(stderr, "world: --lagrangian: the scene has no particle module\n");
+        rc = -1;
+    }
+    return rc;
+}
+
 /* A report of every structures module, and with probes_csv their probes' series. */
+/* A report of every particle module, and with csv the particles each holds. */
+static int lagrangian_outputs(HemWorld *w, const char *csv) {
+    FILE *f = NULL;
+    int rc = 0;
+    for (int m = 0; rc == 0 && m < hem_world_module_count(w); ++m) {
+        const char *name = NULL;
+        void *st = pt_world_module(w, m, &name);
+        PtReport rep;
+        if (!st || pt_module_report(st, &rep) != 0) {
+            continue;
+        }
+        HEM_INFO("particles '%s' (%s): t %.6g s, %ld steps; held %ld, injected %ld, removed %ld, "
+                 "dropped %ld; mass %.6g kg; kinetic %.6g J, potential %.6g J; %d frames",
+                 name, rep.on_gpu ? "gpu" : "cpu", rep.time, rep.steps, rep.held, rep.injected,
+                 rep.removed, rep.dropped, rep.mass, rep.kinetic, rep.potential, rep.frames);
+        if (!csv) {
+            continue;
+        }
+        if (!f) {
+            f = fopen(csv, "w");
+            if (!f) {
+                HEM_FAIL("world: cannot write %s", csv);
+                return -1;
+            }
+            fprintf(f, "module,id,species,x,y,z,vx,vy,vz\n");
+        }
+        const PtStore *s = pt_module_store(st);
+        const PtConfig *cfg = pt_module_config(st);
+        const double *o = pt_module_origin(st);
+        const size_t cap = s ? (size_t)s->cap : 0;
+        for (long i = 0; s && i < s->n; ++i) {
+            fprintf(f, "%s,%u,%s,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", name, s->id[i],
+                    cfg->species[s->sp[i] % PT_MAX_SPECIES].name, o[0] + s->x[i],
+                    o[1] + s->x[cap + (size_t)i], o[2] + s->x[2 * cap + (size_t)i], s->v[i],
+                    s->v[cap + (size_t)i], s->v[2 * cap + (size_t)i]);
+        }
+    }
+    if (f) {
+        rc = fclose(f) == 0 ? 0 : -1;
+        if (rc == 0) {
+            HEM_INFO("world: wrote %s", csv);
+        }
+    }
+    return rc;
+}
+
 static int struct_outputs(HemWorld *w, const char *probes_csv) {
     static const char *const analysis[] = {"dynamic", "static", "modal"};
     int nmods = 0;
@@ -1524,7 +1611,7 @@ static int cmd_world(int argc, char **argv) {
     int nedits = 0;
     CliAcoustics ac;
     memset(&ac, 0, sizeof ac);
-    const char *fl_series = NULL, *st_probes = NULL;
+    const char *fl_series = NULL, *st_probes = NULL, *lg_csv = NULL;
     ac.fraction = 1;
     ac.rate = 48000.0;
     for (int i = 0; i < argc; ++i) {
@@ -1562,6 +1649,8 @@ static int cmd_world(int argc, char **argv) {
             fl_series = argv[++i];
         } else if (strcmp(a, "--st-probes") == 0 && more) {
             st_probes = argv[++i];
+        } else if (strcmp(a, "--lg-csv") == 0 && more) {
+            lg_csv = argv[++i];
         } else if (strcmp(a, "--ac-probes") == 0 && more) {
             ac.probes_csv = argv[++i];
         } else if (strcmp(a, "--ac-room") == 0 && more) {
@@ -1593,7 +1682,8 @@ static int cmd_world(int argc, char **argv) {
                     strcmp(a, "--ambient") == 0 || strcmp(a, "--acoustics") == 0 ||
                     strcmp(a, "--ac-device") == 0 || strcmp(a, "--fluid") == 0 ||
                     strcmp(a, "--fl-device") == 0 || strcmp(a, "--struct") == 0 ||
-                    strcmp(a, "--st-device") == 0) &&
+                    strcmp(a, "--st-device") == 0 || strcmp(a, "--lagrangian") == 0 ||
+                    strcmp(a, "--lg-device") == 0) &&
                    more && nedits < 256) {
             edits[nedits][0] = a;
             edits[nedits][1] = argv[++i];
@@ -1655,6 +1745,11 @@ static int cmd_world(int argc, char **argv) {
         } else if (strcmp(flag, "--st-device") == 0) {
             snprintf(buf, sizeof buf, "device=\"%s\"", arg);
             rc = set_struct(&json, buf);
+        } else if (strcmp(flag, "--lagrangian") == 0) {
+            rc = set_lagrangian(&json, arg);
+        } else if (strcmp(flag, "--lg-device") == 0) {
+            snprintf(buf, sizeof buf, "device=\"%s\"", arg);
+            rc = set_lagrangian(&json, buf);
         } else if (strcmp(flag, "--ac-device") == 0) {
             snprintf(buf, sizeof buf, "device=\"%s\"", arg);
             rc = set_acoustics(&json, buf);
@@ -1820,6 +1915,9 @@ static int cmd_world(int argc, char **argv) {
         }
         if (rc == 0) {
             rc = struct_outputs(w, st_probes);
+        }
+        if (rc == 0) {
+            rc = lagrangian_outputs(w, lg_csv);
         }
     }
     if (rc == 0 && save && hem_world_save(w, save) != 0) {
