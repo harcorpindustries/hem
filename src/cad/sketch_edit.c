@@ -556,7 +556,7 @@ static int ed_commit(Ed *ed, HemSketch *s) {
                 drop[i] = 1;
             }
         }
-        if (drop[i] && i < ed->n_con0) {
+        if (i < ed->n_con0 && drop[i]) {
             add_dropped(ed, k, HEM_SK_DROP_REMOVED);
         }
     }
@@ -773,7 +773,9 @@ static void collect_hits(Ed *ed, int ent, const HemCurve2 *c, Hits *hs) {
         }
         hem_curve2_free(&o);
     }
-    qsort(hs->h, (size_t)hs->n, sizeof(Hit), hit_cmp);
+    if (hs->n > 1) {
+        qsort(hs->h, (size_t)hs->n, sizeof(Hit), hit_cmp);
+    }
 }
 
 /* The point entity a cut end at q lands on: the cutting curve's end point when q is there,
