@@ -40,7 +40,7 @@
 
 /* Nakamura and Kurachi (1988), 300 K: E/N (Td), W (m/s) */
 static const double k_nk_en[] = {0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 30.0, 50.0};
-static const double k_nk_w[] = {2490.0, 2930.0, 3440.0, 3810.0, 4750.0,
+static const double k_nk_w[] = {2490.0, 2930.0,  3440.0,  3810.0, 4750.0,
                                 9560.0, 18800.0, 27100.0, 41200.0};
 /* Phelps, two-term Boltzmann (eletrans.txt): E/N (Td), mean energy (eV) */
 static const double k_ph_en[] = {10.0, 30.0};
@@ -185,8 +185,8 @@ int main(int argc, char **argv) {
         for (int j = 0; j < 2; ++j) {
             ref_mean = k_ph_en[j] == en ? k_ph_mean[j] : ref_mean;
         }
-        printf("  %8.2f  %8.0f  %5.0f  %8.0f  %+6.3f   %6.3f            ", en, r.w, r.w_se,
-               ref[k], err, r.mean_ev);
+        printf("  %8.2f  %8.0f  %5.0f  %8.0f  %+6.3f   %6.3f            ", en, r.w, r.w_se, ref[k],
+               err, r.mean_ev);
         if (ref_mean > 0.0) {
             printf("%.2f\n", ref_mean);
         } else {

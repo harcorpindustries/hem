@@ -419,7 +419,7 @@ as it was.
   `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
   lists `regions`, `physics`, `couplings`, `outputs` and `frames`, found by `name` or `index`
   (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
-  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
+  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields, and its `collisions` with a gas) is changed with
   `scene_patch`.
 - `options_schema` describes every option set of the one option schema: scene items and
   settings, materials and their physical groups, the world model (`world`, `environment`,
@@ -533,7 +533,9 @@ its GPU memory until `job_close`.
   quantum states of light.
 - `particles` reads the charged particles of a run job, while it runs or after: totals now
   and over time (count, injected, removed, kinetic and field energy, charge escaped through
-  the boundary), the charge each object collected and its current, an energy histogram in
+  the boundary), the collisions with a background gas (`collisions`: the gas, totals,
+  ionisations, heat given to the gas, energy spent on thresholds and counts per species and
+  process), the charge each object collected and its current, an energy histogram in
   eV, and a phase space (position along `phase_x` against `phase_p`: a momentum component
   gamma·v or the energy) as numbers and a density picture. `species`, `region_min` and
   `region_max` narrow the selection. The totals over time are recorded while the job runs,

@@ -130,7 +130,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   electron and an ion at the electron's place (counted as dropped when the store is full);
   the heat given to the gas and the energy spent on excitation and ionisation are tallied and
   kept in checkpoints. The built-in argon set is tabulated from Phelps's analytic fits
-  ([Phelps, unpublished](docs/standards.md#phelps-argon)); HEM bundles no LXCat data. Editors
+  ([Phelps, unpublished (JILA compilation)](docs/standards.md#phelps-argon)); HEM bundles no LXCat data. Editors
   in the particle settings, MCP (`particles` reports collisions per species and process) and
   `particles.csv` columns in `hem-cli run`. Validated by `unit.pic_backends` and `gpu.pic`
   (elastic cooling, budgets, GPU against CPU) and the nightly
