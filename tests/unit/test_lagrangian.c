@@ -698,7 +698,8 @@ static void test_spray_example(void) {
         return;
     }
     for (int i = 0; s.world && i < s.world->n_physics; ++i) {
-        if (strcmp(s.world->physics[i].kind, "lagrangian") == 0) {
+        if (strcmp(s.world->physics[i].kind, "lagrangian") == 0 ||
+            strcmp(s.world->physics[i].kind, "fluid") == 0) {
             /* the CPU (the scene says auto) */
             char *j = s.world->physics[i].config;
             cJSON *c = cJSON_Parse(j);
