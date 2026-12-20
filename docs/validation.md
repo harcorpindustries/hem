@@ -76,6 +76,7 @@ edition is followed in each case; the reason is given per standard.
 | Band filters | IEC 61260-1:2014 (identical to ANSI/ASA S1.11-2014 Part 1) | Current edition: base-ten band frequencies, class 1 acceptance limits. |
 | Absorption | ISO 354:2003 | Current edition (Sabine's formula as used there; [Sabine 1922, Eyring 1930](standards.md#sabine-eyring)). |
 | Software process | IEEE Std 1012-2024 | Active edition (approved 2024, published 2025), superseding 1012-2016. |
+| Measurement uncertainty | JCGM 100:2008 (GUM) ([JCGM 100:2008 (GUM)](standards.md#gum)); NIST Technical Note 1297, 1994 Edition ([NIST TN 1297 (1994)](standards.md#nist-tn-1297)) | The GUM is the current international guide (the BIPM lists JCGM GUM-1:2023 as its introduction and an amendment, Amd.1:2026 on nonlinear measurement models, not yet reviewed here); TN 1297 is NIST's statement of it and fixes the reporting convention used below. See [Measurement uncertainty](#measurement-uncertainty). |
 
 Also considered: NASA-STD-7009B (2024) is a domain-neutral credibility framework that suits a
 multiphysics engine, and ASME VVUQ 1-2022 fixes V&V terminology. HEM uses VVUQ 1's vocabulary
@@ -91,6 +92,10 @@ or the value itself for a limit such as a reflection level), the tolerance, and 
 tolerance comes from**. That source is the reference's own precision (for example the nine
 significant digits of the IF97 tables), a stated discretisation error bound, or the matching
 ctest tolerance.
+
+Physical constants in the cases are the CODATA 2022 values ([CODATA 2022](standards.md#codata))
+from `include/hem/scene.h`; no case keeps its own copy of a measured constant, and
+`tools/check_constants.py` fails CI on a value or citation of an older adjustment.
 
 Every case runs at full precision: the cases build their own scenes, whose
 `solver.precision` is always `"full"`, and the preview precision
@@ -144,10 +149,99 @@ acceptance bound is stated per study with its source.
 
 **Validation comparison.** Following ASME V&V 20, the comparison error is E = S - D: the
 simulation S minus the reference D. The validation uncertainty is
-u_val = sqrt(u_num^2 + u_input^2 + u_D^2), with u_num taken from the GCI. Where the reference
+u_val = sqrt(u_num^2 + u_input^2 + u_D^2), with u_num taken from the GCI, and the report also
+gives the expanded U_val = 2 u_val (see [Measurement uncertainty](#measurement-uncertainty)). Where the reference
 is an exact solution, u_D and u_input are zero; E is then the discretisation error, and
 
 |E| <= u_val shows that the GCI bounds it.
+
+## Measurement uncertainty
+
+Every uncertainty in this report is evaluated and stated the way the GUM
+([JCGM 100:2008 (GUM)](standards.md#gum)) and NIST Technical Note 1297
+([NIST TN 1297 (1994)](standards.md#nist-tn-1297)) describe, inside the validation framework of
+[ASME V&V 20-2009 (R2021)](standards.md#vv-20). The GUM and TN 1297 say how to evaluate and
+combine uncertainties; V&V 20 says which uncertainties a simulation's validation needs.
+
+### Terms
+
+- **Standard uncertainty** u: an uncertainty written as a standard deviation (GUM 2.3.1; TN 1297
+  section 2).
+- **Type A evaluation**: from the statistics of repeated results, for example the standard
+  deviation of the mean of batch means of a Monte Carlo or particle run (GUM 4.2; TN 1297
+  section 3). The number of batches is stated, since it gives the degrees of freedom.
+- **Type B evaluation**: by any other means, for example the precision of a published table,
+  a reference's stated uncertainty, or a bound. A bound ±a with no other knowledge is taken as a
+  rectangular distribution, u = a / √3 (GUM 4.3.7; TN 1297 section 4). A reference that states
+  an expanded uncertainty U with coverage factor k contributes u = U / k.
+- **Combined standard uncertainty** u_c: the root sum square of the components, each times
+  its sensitivity coefficient, for uncorrelated inputs (the law of propagation of uncertainty,
+  GUM 5.1.2; TN 1297 section 5). Correlated components are named and their correlation stated.
+- **Coverage factor** k and **expanded uncertainty** U = k u_c (GUM 6.2; TN 1297 section 6).
+  HEM uses **k = 2** throughout, as TN 1297 sets for NIST results; for a roughly normal
+  distribution the interval ±U holds about 95 % of the values. A different k is stated with its
+  reason (for example few degrees of freedom).
+
+### The V&V 20 split
+
+The validation uncertainty u_val is the combined standard uncertainty of three components:
+
+```text
+E      = S - D                                    comparison error (simulation minus reference)
+u_val  = sqrt(u_num^2 + u_input^2 + u_D^2)        combined standard uncertainty, k = 1
+U_val  = k u_val, k = 2                           expanded validation uncertainty
+model error lies in  E ± U_val                    (about 95 %)
+```
+
+| Component | What it covers | How HEM evaluates it |
+| --- | --- | --- |
+| u_num (numerical) | discretisation, iteration and, for statistical methods, sampling error of the simulation | Type B from the grid convergence index: the fine-grid GCI divided by its factor of safety 1.25 ([Celik et al. 2008](standards.md#gci)), as an estimate of one standard uncertainty. For a Monte Carlo or particle method, a Type A sampling component (batch means) is added in quadrature. A single-resolution run has no u_num estimate, and its entry says so |
+| u_input (inputs) | uncertainty of the simulation's inputs (material data, geometry, boundary values) carried to the result | sensitivity coefficients times the inputs' standard uncertainties, root sum square (or by sampling the inputs). Zero when the reference problem defines the inputs exactly |
+| u_D (reference) | uncertainty of the reference value D | zero for an exact solution; Type B from the stated uncertainty or the printed precision of a table or measurement; for a numerical benchmark without a stated uncertainty, an estimate with its reasoning, never zero by default |
+
+### How a result is reported
+
+Each validation comparison in a report (`report.md`, `report.html`, `report.json`, and the
+MCP ([MCP 2026-07-28](standards.md#mcp)) `validation_run` result) states:
+
+1. the quantity, its unit, S, D and E = S − D;
+2. u_num, u_input and u_D with how each was evaluated (Type A or Type B and the source; the
+   `u_num_source` text), u_val (k = 1), and U_val = k u_val with k (`k`, `U_val` in JSON);
+3. whether |E| ≤ U_val (E is then not distinguishable from zero at the stated coverage) and,
+   for comparison with V&V 20's k = 1 wording, whether |E| ≤ u_val.
+
+Written by hand (in a module's doc or a pull request), a result follows the same order and
+rounds the uncertainty to at most two significant digits and the value to the same decimal
+place (GUM 7.2.6), for example
+"E = −0.0016, u_val = 0.0013 (u_num 0.0013, u_input 0, u_D 0; k = 1), U_val = 0.0026 (k = 2)".
+A check against a tolerance ("within 3 %") is a pass/fail criterion, not an uncertainty
+statement; where a case only has a tolerance, its entry says so.
+
+### Cases without a complete uncertainty statement
+
+These are the gaps on main as of December 2026. No result is invented to fill them; each is
+closed by its own pull request with the evaluation described above.
+
+| Case or result | What is stated today | What is missing |
+| --- | --- | --- |
+| `fluid.cavity` | E against [Ghia et al.](standards.md#fluid-benchmarks)'s value, u_num from the GCI | u_D is set to 0, but the reference is itself a 129 × 129 numerical solution without a stated uncertainty; a Type B estimate of u_D is needed |
+| `fluid.natural_convection` | Nu within 3 % of de Vahl Davis (1983) | no grid study (u_num) and no u_D for the benchmark's own accuracy |
+| `fluid.sod` | L1 error against the exact Riemann solution, three grids | no E and u_val (the order is informational at discontinuities, so the GCI does not apply as is) |
+| `em.dipole`, `em.dispersive`, `em.absorber`, `em.sheet`, `em.ports`, `em.thinwire` | errors against exact or analytic references within tolerances, one grid | no u_num (one resolution); u_D = 0 holds for their exact references |
+| `heat.contact`, `heat.radiation_plates` | errors against exact solutions within tolerances, one grid | no u_num (one resolution) |
+| `thermo.if97`, `thermo.ice`, `thermo.peng_robinson`, `thermo.psychrometrics` | agreement with verification tables within tolerances | u_D from the tables' printed precision (Type B) is not stated |
+| `acoustics.iso3382_decay`, `acoustics.reverberant_room`, `acoustics.sabine_eyring` | errors against analytic decay and room formulas within tolerances | no u_num and no statement of the references' own uncertainty |
+| Two-stream instability growth rate (`unit.pic`, docs/physics/particles.md) | within 3 % of the cold-fluid rate | PLAN.md 6.2 asks for a V&V 20 statement; there is no u_num or sampling (Type A) component yet |
+| Electron swarm in argon (6.2, open pull request) | drift velocity and mean energy with standard errors from 20 batch means (Type A) | u_D from the measurements' stated uncertainty, u_num for the time step and cell size, and the combination into u_val and U_val |
+| SPH ([Monaghan 2005](standards.md#sph)) dam break ([Martin and Moyce 1952](standards.md#dam-break)) (6.6, open pull request) | one resolution in CI | no u_num (a single resolution) and no u_D for the measured surge front |
+
+Not uncertainty statements by nature, and so not gaps: `heat.energy_budget` (a conservation
+check), `em.cpml` (an upper limit on the reflection), `em.dft_decim` (two of HEM's own results
+compared), `acoustics.iec61260_filters` (an acceptance mask), and the GPU-against-CPU tests.
+
+The report generator prints U_val with k = 2 beside u_val; it does not yet record whether each
+component was a Type A or Type B evaluation (only `u_num_source` as text), nor the degrees of
+freedom of a Type A component. That is the next step for the generator.
 
 ## Electromagnetics cases
 
@@ -252,6 +346,30 @@ Full-level results on the CPU (Apple M3 Pro, December 2026):
   u_val = 0.0013 (u_num only): the 64-cell solution sits just outside its own discretisation
   band around Ghia's value, which is itself a 129 x 129 solution without a stated uncertainty.
 - Natural convection: Nu 2.2529, 0.44 % from 2.243.
+
+## Charged-particle collision cases
+
+The electron swarm in argon (`validation.argon_swarm.cpu`, nightly; `val_argon_swarm --gpu` on a
+GPU) runs electrons in a uniform field in a periodic box of argon with the built-in
+cross-sections ([Phelps, unpublished (JILA compilation)](standards.md#phelps-argon)) and Monte Carlo collisions
+([Vahedi and Surendra 1995](standards.md#mcc)); see
+[physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
+
+| Case | Reference | Fields | Tolerance |
+| --- | --- | --- | --- |
+| drift velocity | measured, [Nakamura and Kurachi 1988](standards.md#argon-swarm) (300 K), linear between their points | nightly: 30 and 50 Td, 1000 electrons; `--full` (GPU): eight fields from 10 to 50 Td, 50000 electrons | 12 % each, standard error below 3 %; `--full`: FSV ([IEEE Std 1597.1-2022](standards.md#cem-validation)) GDM grade Good or better |
+| mean energy | Phelps's two-term Boltzmann tabulation of the same cross-sections | 10 and 30 Td | 15 % |
+
+Results (`--gpu --full`, Apple M3 Pro, December 2026): W within +0.7 % to +6.8 % of the
+measured values from 10 to 50 Td (standard errors 0.2 % to 1.2 %), mean energy 5.33 eV at
+10 Td and 5.81 eV at 30 Td (two-term 5.37 and 5.88); FSV ADM 0.013, FDM 0.007, GDM 0.015, all
+Excellent. The nightly CPU run (1000 electrons): 27603 ± 483 m/s at 30 Td (+1.9 %), 42133 ± 678 m/s
+at 50 Td (+2.3 %), mean energy 5.80 eV at 30 Td; 38 minutes on that machine. The table is in
+[physics/particles.md](physics/particles.md#monte-carlo-collisions-62).
+
+Below 10 Td the swarm needs millions of field-solver steps to relax (its energy relaxation
+time is long and the null-collision test must stay near 0.1 per step at the highest collision
+frequency), so those fields are not run.
 
 ## Known limits
 

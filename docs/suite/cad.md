@@ -422,6 +422,37 @@ designs range from micrometres to kilometres, and 1 nm keeps 1 km parts within b
 relative precision with ample margin); angular resolution 1e-12 rad. Both are document
 options, checked against the model's size.
 
+### Expressions and variables (C1.3)
+
+`src/cad/expr.c` evaluates what people and agents type into length and angle fields, and the
+document's variables. Built.
+
+- **Grammar**: `+ - * /`, unary minus, `^` (right-associative, binding tighter than unary
+  minus: `-2^2` is −4), parentheses, numbers with exponents (`1.5e3`), function calls and
+  names. A unit follows a number only (`25 mm`, `25mm`), with an optional whole power bound to
+  the unit (`2 mm^2` is 2 mm², while `(2 mm)^2` is 4 mm²).
+- **Units**: lengths nm, um (µm), mm, cm, m, km, in, ft; angles rad, deg (°). Results are in
+  SI units (metres, radians) with their dimension as powers of length and angle, so
+  `30 deg / 1 rad` is a number and `6 m^2 / 2 m` a length.
+- **Dimensions are checked** while evaluating, and errors give the 1-based byte position:
+  `1 m + 30 deg` gives "at 5: cannot add an angle to a length". A length can only be raised to
+  a whole power.
+- **Functions**: sin, cos, tan (of an angle, or of a number in radians); asin, acos, atan (to
+  an angle); atan2(y, x) (two values of one kind, to an angle); sqrt (even powers of length);
+  abs; min and max (values of one kind); floor, ceil and round (numbers only); the constant
+  `pi`.
+- **Refused**: division by zero, a function outside its domain, a negative number to a
+  fractional power, any result that is not finite, text over 4096 bytes, nesting deeper than
+  64 levels, names over 64 characters. The text is untrusted input and is fuzzed
+  (`fuzz_expr`).
+- **Variables**: a list of names and expressions, evaluated in dependency order through the
+  document's graph (C0.4). A cycle is refused and named along its edges
+  ("variables form a cycle: c -> b -> a -> c"); a variable that fails, or uses one that failed,
+  gets its own message and the others are still evaluated. Names are letters, digits and `_`,
+  not starting with a digit, and not `pi`.
+
+The `variables` section of the document and its operators come with C1.5.
+
 ### The Sketcher's data (C1.5, editing operators C1.6)
 
 A sketch lies on a plane (a datum plane, a built-in plane `XY`, `YZ`, `ZX`, or later a planar

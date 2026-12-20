@@ -380,6 +380,56 @@ static void test_plate_modes(void) {
     hem_world_destroy(w);
 }
 
+/* The modal solves by the banded Cholesky factorisation of K + s M (the default where it
+ * fits) against the conjugate gradients: the same frequencies, and far faster on a
+ * thin plate (K badly conditioned: thousands of iterations a solve). The plate of the
+ * Structures view's example, examples/world/struct_plate_modes.json. */
+static void plate_run(int direct, double f[6], int *used, double *seconds) {
+    sm_modal_direct(direct);
+    const double t0 = hem_clock_seconds(); /* the modes are found when the module is set up */
+    HemWorld *w = static_world(
+        "{\"name\":\"r\",\"min\":[0,0,0],\"max\":[0.3,0.3,0.01],\"cell\":[0.015,0.015,0.005]}",
+        STEEL_MAT,
+        "\"analysis\":\"modal\",\"modes\":6,\"background\":\"m\","
+        "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"fixed\"},"
+        "{\"where\":\"xmax\",\"type\":\"fixed\"},{\"where\":\"ymin\",\"type\":\"fixed\"},"
+        "{\"where\":\"ymax\",\"type\":\"fixed\"}]",
+        NULL);
+    sm_modal_direct(1);
+    *used = -1;
+    if (!w) {
+        return;
+    }
+    CHECK(sm_run(w, 1.0, 1.0) == 0);
+    *seconds = hem_clock_seconds() - t0;
+    const SmModes *md = sm_module_modes(sm_state(w, "s"));
+    CHECK(md && md->count == 6 && md->converged);
+    if (md && md->count == 6) {
+        memcpy(f, md->freq, 6 * sizeof(double));
+        *used = md->direct;
+    }
+    hem_world_destroy(w);
+}
+
+static void test_modes_direct(void) {
+    double fd[6] = {0}, fc[6] = {0}, td = 0.0, tc = 0.0;
+    int ud = -1, uc = -1;
+    plate_run(1, fd, &ud, &td);
+    plate_run(0, fc, &uc, &tc);
+    CHECK(ud == 1); /* the plate's band fits */
+    CHECK(uc == 0);
+    double worst = 0.0;
+    for (int i = 0; i < 6; ++i) {
+        worst = fmax(worst, fabs(fd[i] / fc[i] - 1.0));
+    }
+    printf("  plate modes: %.2f .. %.2f Hz; banded Cholesky %.3f s, conjugate gradients %.3f s "
+           "(%.0fx); frequencies agree to %.2g\n",
+           fd[0], fd[5], td, tc, tc / fmax(td, 1e-9), worst);
+    /* both converge the frequencies to 1e-9 relative; the solves' own errors (CG to 1e-10)
+     * stay well below that */
+    CHECK(worst < 1e-8);
+}
+
 static void test_free_modes(void) {
     HemWorld *w =
         static_world("{\"name\":\"r\",\"min\":[0,0,0],\"max\":[0.06,0.04,0.02],\"cell\":0.01}",
@@ -500,6 +550,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_energy);
     RUN_TEST(test_free_modes);
     RUN_TEST(test_plate_modes);
+    RUN_TEST(test_modes_direct);
     RUN_TEST(test_checkpoint);
     return TEST_EXIT();
 }

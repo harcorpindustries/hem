@@ -421,7 +421,7 @@ as it was.
   `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
   lists `regions`, `physics`, `couplings`, `outputs` and `frames`, found by `name` or `index`
   (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
-  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
+  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields, and its `collisions` with a gas) is changed with
   `scene_patch`.
 - `options_schema` describes every option set of the one option schema: scene items and
   settings, materials and their physical groups, the world model (`world`, `environment`,
@@ -559,7 +559,9 @@ its GPU memory until `job_close`.
   quantum states of light.
 - `particles` reads the charged particles of a run job, while it runs or after: totals now
   and over time (count, injected, removed, kinetic and field energy, charge escaped through
-  the boundary), the charge each object collected and its current, an energy histogram in
+  the boundary), the collisions with a background gas (`collisions`: the gas, totals,
+  ionisations, heat given to the gas, energy spent on thresholds and counts per species and
+  process), the charge each object collected and its current, an energy histogram in
   eV, and a phase space (position along `phase_x` against `phase_p`: a momentum component
   gamma·v or the energy) as numbers and a density picture. `species`, `region_min` and
   `region_max` narrow the selection. The totals over time are recorded while the job runs,
@@ -706,7 +708,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   largest displacement, von Mises stress and yield ratio; waves: steps, time step, the fastest
   P and slowest S speed and the energy budget; statics: solves, conjugate-gradient iterations
   and residual and the energy bookkeeping; modes: each mode's frequency, participation factors,
-  effective masses and mass fractions), `struct_series` (a probe's velocity and displacement
+  effective masses and mass fractions, and `linear_solver`: `banded_cholesky` when `K + s M`
+  was factored once, `pcg` when its solves iterated, with `cg_iterations`), `struct_series` (a probe's velocity and displacement
   every step, a page at a time), `struct_slice` (displacement, velocity, a stress component,
   von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
   (the modes; `show` puts a mode's shape in the fields at once and sets the scene's
@@ -744,8 +747,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   [ASME VVUQ 1-2022](standards.md#vv-terminology)), the reference, quantity, tolerance and its source, and
   the standards table. `validation_run` runs a case, a group (`em.`) or all of them at the
   `quick` or `full` level, optionally on the GPU, and returns the checks, FSV (ADM, FDM, GDM,
-  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val as
-  JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
+  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val and
+  the expanded U_val = k u_val (k = 2; docs/validation.md, "Measurement uncertainty") as JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
   `hem-cli validate` and the app's Help > Validation report.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on

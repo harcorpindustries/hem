@@ -21,8 +21,10 @@
 #include <stdint.h>
 
 #include "hem/scene.h"
+#include "pic/mcc.h"
 
 struct HemFdtdSetup;
+struct MccSetup;
 
 /* A space-charge-limited emitter: the node plane `plane` normal to `axis`, cells
  * [lo, lo + n) along the two other axes b = (axis + 1) % 3 and c = (axis + 2) % 3, one cell in
@@ -74,7 +76,16 @@ typedef struct HemPicSetup {
     int nemit;
     HemPicEmitter *emit;
     uint64_t emit_cells; /* cells over all emitters */
+    /* Monte Carlo collisions with a background gas (particles.collisions), NULL without */
+    struct MccSetup *mcc;
 } HemPicSetup;
+
+/* Totals of the collisions with the gas (both solvers). */
+typedef struct HemPicCollisions {
+    double count[HEM_MAX_SPECIES][MCC_MAX_PROCESSES]; /* collisions per species and process */
+    double heat[HEM_MAX_SPECIES];      /* J the gas gained as heat (recoil, ion exchange) */
+    double inelastic[HEM_MAX_SPECIES]; /* J spent on excitation and ionisation thresholds */
+} HemPicCollisions;
 
 /** Build the particle part of a setup (o->pic) from a validated scene with particles. */
 int hem_pic_setup_build(const HemScene *scene, struct HemFdtdSetup *o, char *err, size_t err_size);
@@ -95,6 +106,7 @@ typedef struct HemPic {
                         * at the node nearest to where each particle went in */
     long injected, removed, dropped;
     uint64_t rng;
+    HemPicCollisions coll; /* collisions with the gas so far */
     /* threads (set by the CPU solver; NULL: serial). The push and the current deposit run in
      * parallel over blocks of particles; injection, emission and removal stay serial, so a
      * run is reproducible for a given thread count. */
@@ -107,6 +119,9 @@ typedef struct HemPic {
     float **jt;        /* [threads - 1] private current buffers (3 nn floats each) */
     int njt;
     int jt_failed; /* allocation refused once: deposit serially from then on */
+    /* collisions: per part of the threaded test, the pairs ionisation makes and the totals */
+    struct HemPicCollPart *cpart;
+    int ncpart;
 } HemPic;
 
 /** Allocate the particle store and load the plasmas. 0 on success. */
@@ -134,6 +149,9 @@ void hem_pic_charge_density(const HemPic *p, double *rho);
 uint64_t hem_pic_heat_node(const HemPicSetup *ps, const double x[3]);
 /** Does a particle that left the particle region at x go into a PEC wall of the domain? */
 int hem_pic_into_wall(const HemPicSetup *ps, const double x[3]);
+/** Step 2b (after hem_pic_advance's push and removal, called from it): the collisions of every
+ *  particle with the gas in step `step`, and the pairs ionisation makes. */
+void hem_pic_collide(HemPic *p, uint32_t step);
 /** Kinetic energy of all real particles, J. */
 double hem_pic_kinetic_energy(const HemPic *p);
 

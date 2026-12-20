@@ -17,7 +17,10 @@
 
 #include <stddef.h>
 
-#define HEM_R_UNIVERSAL 8.314462618 /* J/(mol K), CODATA 2018 */
+/* Molar gas constant, J/(mol K): CODATA 2022. Exact in the 2019 SI (R = N_A k with N_A and k
+ * fixed, 8.314462618153...), so the value did not change from the previous adjustment; ten
+ * significant digits. */
+#define HEM_R_UNIVERSAL 8.314462618
 
 typedef enum HemEosKind {
     HEM_EOS_KIND_IDEAL_GAS = 0,
