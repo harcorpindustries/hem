@@ -435,7 +435,10 @@ as it was.
   whether it is internal (generic edits agents use but the app's Tools tab does not list), and
   the list of capabilities. Given `selection` (property paths, as `prop_get` takes), each
   operator also says whether it is `relevant` to that selection, as the app's Tools tab lists
-  operators. `op_call` records its undo step under the operator's label.
+  operators, and `selection` gives the selection's kind and the Tools tab's title for it ("1
+  object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
+  nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
+  ...; each domain adds its own). `op_call` records its undo step under the operator's label.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

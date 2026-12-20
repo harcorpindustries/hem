@@ -187,6 +187,7 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/graph.c
   src/doc/entity.c
+  src/doc/tools.c
   src/doc/ops.c
   src/cad/predicates.c
   src/project/project.c

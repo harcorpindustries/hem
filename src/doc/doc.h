@@ -76,10 +76,17 @@ typedef struct HemOperatorInfo {
     unsigned flags;         /* HEM_OPF_* */
     /* Is it relevant to what is selected (the Tools tab lists and ranks by it)? */
     int (*relevant)(const HemSelection *sel, const cJSON *doc);
+    /* The selection kinds it applies to (doc/tools.h), space-separated: "none" (nothing
+     * selected), "any" (anything selected), registered kinds ("object region"). Used when
+     * `relevant` is NULL; NULL: the default rule. Fields are only ever appended below. */
+    const char *kinds;
 } HemOperatorInfo;
 
 /* The metadata registered for an operator, or NULL (defaults apply). */
 const HemOperatorInfo *hem_operator_info(const HemOperator *op);
+/* Every metadata row of every domain's table (tests check each names an operator). */
+int hem_operator_info_count(void);
+const HemOperatorInfo *hem_operator_info_at(int index);
 
 /* ------------------------------------------------------------------ capabilities (capability.c) */
 
@@ -104,9 +111,9 @@ const char *hem_operator_category(const HemOperator *op);
 const char *hem_operator_label(const HemOperator *op);
 const char *hem_operator_shortcut(const HemOperator *op);
 unsigned hem_operator_flags(const HemOperator *op);
-/* 1 when the operator belongs with the selection: its own rule, or by default an operator
- * that takes an "entity" or "path" parameter is relevant when something is selected and the
- * others when nothing is. */
+/* 1 when the operator belongs with the selection: its own rule, else the selection kinds it
+ * names (doc/tools.h), or by default an operator that takes an "entity" or "path" parameter is
+ * relevant when something is selected and the others when nothing is. */
 int hem_operator_relevant(const HemOperator *op, const HemSelection *sel, const cJSON *doc);
 
 /* How a caller runs operators: which capabilities are on (NULL: all), and a hook told of every
