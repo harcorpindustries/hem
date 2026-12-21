@@ -48,8 +48,10 @@ def main():
         for f in (lay_path, shot):
             if os.path.exists(f):
                 os.remove(f)
-        args = [exe, "--smoke-test", "24", "--smoke-steps", "2", "--layout-out", lay_path,
-                "--screenshot", shot]
+        # every capability on: all eight views are tabs (a project shows only the views of
+        # its capabilities, DESIGN.md "One tool, not a bundle")
+        args = [exe, "--capabilities", "all", "--smoke-test", "24", "--smoke-steps", "2",
+                "--layout-out", lay_path, "--screenshot", shot]
         if size:
             args += ["--size", size]
         if scale:

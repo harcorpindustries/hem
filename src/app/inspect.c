@@ -38,9 +38,10 @@ const HemWorldPageInfo *hem_world_page(int page) {
 }
 
 /* the sets the Properties panel opens on scene structs (panels.c: edit_options) */
-static const char *const k_bound[] = {
-    "waveform",        "source",    "probe",      "plane_wave", "port",     "sparams", "monitor",
-    "photon_detector", "far_field", "boundaries", "pml",        "material", "pole",    "solver"};
+static const char *const k_bound[] = {"waveform",  "source",     "probe",      "plane_wave",
+                                      "port",      "sparams",    "monitor",    "photon_detector",
+                                      "far_field", "boundaries", "pml",        "material",
+                                      "pole",      "solver",     "collisions", "collision_set"};
 /* and the sets it opens as JSON inside an item's editor (panels.c: material and object) */
 static const char *const k_json[] = {"material.thermal",      "material.fluid",
                                      "material.mechanical",   "material.acoustic",
@@ -200,6 +201,33 @@ static int run_op(cJSON *doc, const char *name, cJSON *params, cJSON **result, c
     } else {
         cJSON_Delete(res);
     }
+    return rc;
+}
+
+int hem_inspect_op(HemScene *s, const char *op, const cJSON *params, cJSON **result, char *err,
+                   size_t n) {
+    const HemOperator *o = hem_operator_find(op);
+    if (!o) {
+        return ierr(err, n, "no operator '%s'", op ? op : "");
+    }
+    cJSON *doc = hem_inspect_doc(s);
+    if (!doc) {
+        return ierr(err, n, "out of memory");
+    }
+    HemCapabilitySet caps;
+    hem_capabilities_get(doc, &caps);
+    const HemOpContext ctx = hem_capabilities_context(&caps);
+    cJSON *res = cJSON_CreateObject();
+    int rc = hem_operator_run_ctx(o, doc, params, res, &ctx, err, n);
+    if (rc == 0) {
+        rc = commit(s, doc, err, n);
+    }
+    if (rc == 0 && result) {
+        *result = res;
+    } else {
+        cJSON_Delete(res);
+    }
+    cJSON_Delete(doc);
     return rc;
 }
 

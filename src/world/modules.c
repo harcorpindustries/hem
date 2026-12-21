@@ -3,11 +3,13 @@
 #include "acoustics/acoustics.h"
 #include "fluid/fluid.h"
 #include "heat/heat.h"
+#include "particles/particles.h"
 #include "rigid/rigid.h"
 #include "schema/options.h"
 #include "struct/struct.h"
 #include "world/module_em.h"
 #include "world/module_particles.h"
+#include "world/quantities.h"
 
 #include <cJSON.h>
 
@@ -352,6 +354,8 @@ static const HemModuleKind k_kinds[] = {
      hem_struct_release_config},
     {"rigid", &hem_rigid_module, "module.rigid", hem_rigid_prepare_config,
      hem_rigid_release_config},
+    {"lagrangian", &hem_lagrangian_module, "module.lagrangian", hem_lagrangian_prepare_config,
+     hem_lagrangian_release_config},
 };
 
 int hem_module_kind_count(void) {
@@ -384,12 +388,59 @@ HemGridSpec hem_region_grid(const double min[3], const double max[3], const doub
     return g;
 }
 
+/* A coupling end "module.name" with name a catalogue quantity becomes the module's own field
+ * name for it (published for `from`, needed for `to`), so every kind's prepare sees the names
+ * its module declares. */
+static void resolve_end(const HemWorldScene *ws, char *end, size_t size, int provided) {
+    const char *dot = strchr(end, '.');
+    for (int i = 0; dot && i < ws->n_physics; ++i) {
+        const HemPhysicsSpec *p = &ws->physics[i];
+        if (strlen(p->name) != (size_t)(dot - end) || strncmp(p->name, end, dot - end) != 0) {
+            continue;
+        }
+        const char *local = hem_field_port_resolve(p->kind, dot + 1, provided);
+        if (local && strcmp(local, dot + 1) != 0) {
+            char out[HEM_FIELD_NAME_MAX];
+            snprintf(out, sizeof out, "%s.%s", p->name, local);
+            snprintf(end, size, "%s", out);
+        }
+        return;
+    }
+}
+
+static HemWorld *from_scene(const HemScene *s, char *err, size_t n);
+
 HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
-    const HemWorldScene *ws = s ? s->world : NULL;
-    if (!ws || ws->n_physics == 0) {
+    const HemWorldScene *ws0 = s ? s->world : NULL;
+    if (!ws0 || ws0->n_physics == 0) {
         snprintf(err, n, "the scene has no physics modules (scene format version 2, 'physics')");
         return NULL;
     }
+    /* the same scene with every coupling end in the modules' own field names */
+    HemScene sc = *s;
+    HemWorldScene ws = *ws0;
+    HemCouplingSpec *cp = NULL;
+    if (ws.n_couplings > 0) {
+        cp = (HemCouplingSpec *)malloc((size_t)ws.n_couplings * sizeof *cp);
+        if (!cp) {
+            snprintf(err, n, "out of memory");
+            return NULL;
+        }
+        memcpy(cp, ws0->couplings, (size_t)ws.n_couplings * sizeof *cp);
+        for (int i = 0; i < ws.n_couplings; ++i) {
+            resolve_end(&ws, cp[i].from, sizeof cp[i].from, 1);
+            resolve_end(&ws, cp[i].to, sizeof cp[i].to, 0);
+        }
+        ws.couplings = cp;
+    }
+    sc.world = &ws;
+    HemWorld *w = from_scene(&sc, err, n);
+    free(cp);
+    return w;
+}
+
+static HemWorld *from_scene(const HemScene *s, char *err, size_t n) {
+    const HemWorldScene *ws = s->world;
     HemWorld *w = hem_world_create();
     if (!w) {
         snprintf(err, n, "out of memory");

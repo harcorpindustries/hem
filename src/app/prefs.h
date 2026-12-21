@@ -70,6 +70,7 @@ typedef struct HemPrefs {
     int show_start;               /* open the start screen at launch */
     int screen_reader;        /* hand the interface to screen readers (on unless switched off) */
     unsigned folded;          /* panel sections folded closed: bit per HemFold (app.h) */
+    int grid3d;               /* the 3D view's ground grid (View > Ground grid) */
     int scroll_zoom;          /* trackpad scrolling zooms the view (as a wheel does) instead of
                                  panning the slice and orbiting the 3D view */
     int ui_size;              /* interface size, percent of the display's own scale
@@ -90,13 +91,22 @@ typedef struct HemPrefs {
     /* Settings > Projects: what Save keeps (op.project.save: run, recording,
      * recording_error_e, recording_error_h) */
     int save_run, save_recording;
-    int autosave_minutes; /* Settings > Projects: every so many minutes (0: off) */
-    int reference_meshes; /* Settings > Projects: mesh files referred to by path, not embedded */
+    int autosave_minutes;    /* Settings > Projects: every so many minutes (0: off) */
+    int reference_meshes;    /* Settings > Projects: mesh files referred to by path, not embedded */
+    int save_history;        /* Settings > Projects: Save keeps the undo history (op.project.save
+                                history; off by default, so a shared project holds no past edits) */
+    long long history_bytes; /* Settings > Projects: the undo history's memory budget, bytes
+                                (HEM_HISTORY_BYTES_MIN..MAX) */
     double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
     /* names of the objects hidden in the views */
     int n_hidden;
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
 } HemPrefs;
+
+/* the undo history's memory budget (Settings > Projects), bytes */
+#define HEM_HISTORY_BYTES_MIN     (16LL << 20)
+#define HEM_HISTORY_BYTES_MAX     (4096LL << 20)
+#define HEM_HISTORY_BYTES_DEFAULT (256LL << 20)
 
 /** The defaults, without reading the saved file (`read_only` is kept). */
 void hem_prefs_defaults(HemPrefs *p);

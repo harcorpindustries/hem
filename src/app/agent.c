@@ -22,6 +22,7 @@ typedef struct HemAgent {
     /* the request waiting for the main loop */
     HemAgentKind kind;
     const char *in;
+    const char *step; /* HEM_AGENT_SET: {label, calls}, or NULL */
     char *out;
     size_t out_size;
     char path[1024];
@@ -45,9 +46,10 @@ typedef struct HemAgent {
 
 static HemAgent *g_agent; /* one link per app */
 
-/* Hand a request to the main loop and wait for it. */
-static int marshal(HemAgentKind kind, const char *in, char **out, size_t *out_size, char *path,
-                   size_t path_size, char *err, size_t err_size) {
+/* Hand a request to the main loop and wait for it (`step`: what a scene change is, or NULL). */
+static int marshal_step(HemAgentKind kind, const char *in, const char *step, char **out,
+                        size_t *out_size, char *path, size_t path_size, char *err,
+                        size_t err_size) {
     HemAgent *a = g_agent;
     if (!a) {
         snprintf(err, err_size, "the app is closing");
@@ -57,6 +59,7 @@ static int marshal(HemAgentKind kind, const char *in, char **out, size_t *out_si
     hem_mutex_lock(&a->lock);
     a->kind = kind;
     a->in = in;
+    a->step = step;
     a->out = NULL;
     a->out_size = 0;
     a->path[0] = '\0';
@@ -83,10 +86,20 @@ static int marshal(HemAgentKind kind, const char *in, char **out, size_t *out_si
     snprintf(err, err_size, "%s", a->done ? a->err : "the app is closing");
     a->kind = HEM_AGENT_NONE;
     a->in = NULL;
+    a->step = NULL;
     a->out = NULL;
     hem_mutex_unlock(&a->lock);
     hem_mutex_unlock(&a->serial);
     return rc;
+}
+
+static int marshal(HemAgentKind kind, const char *in, char **out, size_t *out_size, char *path,
+                   size_t path_size, char *err, size_t err_size) {
+    return marshal_step(kind, in, NULL, out, out_size, path, path_size, err, err_size);
+}
+
+const char *hem_agent_step(void) {
+    return g_agent && g_agent->kind == HEM_AGENT_SET ? g_agent->step : NULL;
 }
 
 static char *host_get(void *user, char *path, size_t path_size) {
@@ -103,6 +116,12 @@ static char *host_get(void *user, char *path, size_t path_size) {
 static int host_set(void *user, const char *json, char *err, size_t err_size) {
     (void)user;
     return marshal(HEM_AGENT_SET, json, NULL, NULL, NULL, 0, err, err_size);
+}
+
+static int host_set_step(void *user, const char *json, const char *step, char *err,
+                         size_t err_size) {
+    (void)user;
+    return marshal_step(HEM_AGENT_SET, json, step, NULL, NULL, NULL, 0, err, err_size);
 }
 
 static int host_save(void *user, const char *path, char *err, size_t err_size) {
@@ -170,6 +189,7 @@ int hem_agent_start(App *app, int port) {
     a->host.id = "app";
     a->host.get_json = host_get;
     a->host.set_json = host_set;
+    a->host.set_step = host_set_step;
     a->host.save = host_save;
     a->host.control = host_control;
     a->host.screenshot = host_shot;

@@ -109,6 +109,14 @@ What is missing for CAD:
   and gain no id until a design item first refers to one. Then the operator adds an `id` key to
   that item. Scenes without design data are therefore written exactly as before.
 
+Built (C0.3): `hem_doc_mint_id` and the `ids` section (`seed`, `next`), path segments by id
+(an id made only of digits is still an id), and `HemScene.design`, which keeps the design
+sections through the C structs (`src/scene/scene_design.c`). `unit.doc_ids` mints 100 000 ids
+from each of two seeds with no repeat between or within them, checks that undoing a mint
+restores the counter, that paths find items by id, name and index, that `ids` round-trips and is
+refused when malformed, and that all 15 example scenes are written with no new key and the same
+text twice.
+
 ### Persistent naming of generated topology
 
 Sketch entities are stored, so their ids are simply kept. Geometry that is *generated* (the
@@ -142,7 +150,7 @@ that are explicit nodes in the graph, never hidden copies:
 | Mesh (triangles) | today (STL); C6 | Embedded or referenced, as in `.hem` today |
 | Curves: lines, arcs, conics, NURBS ([Piegl and Tiller 1997](../standards.md#nurbs)) | C1 | Sketches; later 3D curves |
 | B-rep (solids, shells, faces, loops, edges, vertices) | C1 stage 2, C2 | Exact, with persistent names |
-| Implicit fields (signed distance and other scalar fields) | C1 stage 1 (SDF), later | Field-driven modelling, lattices, TPMS; evaluated on the GPU |
+| Implicit fields (signed distance and other scalar fields) | C1 stage 1 (SDF), C15 | Field-driven modelling, lattices, TPMS; the sparse field geometry kernel on the GPU (below) |
 | Voxels | today (simulation grids) | The world's grids already voxelise shapes |
 
 Simulation modules keep reading shapes through the scene loader as today. A CAD body becomes
@@ -151,8 +159,9 @@ grid by the existing voxeliser and conformal code, with the tessellation toleran
 
 ### Operators (C0.1)
 
-`HemOperator` (internal, `src/doc/doc.h`) gains, at the end of the struct so every existing
-table stays valid:
+Every operator gets this metadata. It is kept in a table of `HemOperatorInfo` rows beside the
+operator tables (`src/doc/capability.c`), so the existing tables stay as they are, and
+anything a row leaves out takes a default:
 
 - `capability`: the project capability the operator belongs to (`modelling`, `electronics`,
   `drawings`, `project`, each simulation physics such as `physics.heat`, `world`, `generate`,
@@ -178,6 +187,48 @@ table stays valid:
   operator's name to an optional per-user usage counter kept with the preferences, not in the
   project, so the Tools tab can show **Recent** and usage-ranked tools next to **Favourites**.
   The hook is a function pointer set by the app; the core keeps no global state for it.
+
+Built (C0.1): the metadata table and accessors, the capability registry, `hem_operator_run_ctx`
+(capability gating and the usage hook), `op_list` with capabilities, metadata and relevance to
+a selection, and `unit.operator_parity`.
+
+Built (PLAN.md 12g.1 to 12g.3): the project's capabilities in the document (the `capabilities`
+design section, docs/scene-format.md; `hem_capabilities_get`, `_used`, `_set`), the operator
+`project.capability.set` (core, so it is never refused), the app's File > Capabilities and the
+interface that hides what is off, MCP `capabilities_get`, and the gate: while a document
+names its set, `op_call`, `batch`, every MCP tool built on them and the app refuse an
+operator of a capability that is off (`hem_capabilities_context`). A document that names no set
+has what its contents use and refuses nothing, as before. The Sketcher's operators belong to
+`modelling`, which its sections (`sketches`, `datums`, `variables`) turn on in a document that
+names no set.
+
+**The tools registry** (`src/doc/tools.h`, PLAN.md Phase 12g item 12g.6) is what the Tools tab,
+the command search and `op_list` build on, so the Sketcher (C1.7) and every later domain join
+the Tools tab with constant tables only:
+
+- **Selection kinds** (`HemSelectionKind`: id, capability, "one" and "many" words, a
+  `match(path, doc)` test). The core registers one kind per list of the scene (`object`,
+  `material`, `region`, `physics`, `source`, ...). A domain adds a table
+  (`hem_sketch_selection_kinds`: `sketch.line`, `sketch.arc`, ..., then `sketch`, the most
+  specific first) to the list in `tools.c`. `hem_selection_kind_id` gives a selection's kind
+  (`none`, a kind, or `mixed`) and `hem_selection_title` the first section's title ("1 face
+  selected").
+- **Which tools a kind gets**: `HemOperatorInfo.kinds`, space-separated kind ids (`none` for
+  nothing selected, `any` for any selection), used when the row has no `relevant` function;
+  `hem_operator_applies(op, kind)`. A domain adds its metadata table
+  (`hem_sketch_operator_info`) to the list in `capability.c`; fields are only ever appended, so
+  positional rows stay valid.
+- **The lists**: `hem_tools_for_selection` (the first section), `hem_tools_all` (All tools,
+  sorted by category title and title; `hem_tool_category_title`), `hem_tools_search` (every
+  listed tool, best match first, with `capability_off` set for those whose capability is off;
+  `hem_tool_off_hint` gives "Turn on Modelling to use this").
+- **The keymap**: `hem_key_normalise` (one written form, "Mod" for Cmd on macOS and Ctrl
+  elsewhere) and `hem_keymap_clashes` (operators' shortcuts and the app's fixed keys clash
+  when they share a key in an overlapping context).
+
+In the app, picking a tool shows its option set in the Tools tab with OK and Cancel (the
+default), unless the tool registers an app hook: an interactive tool (`HEM_OPF_MODAL`, such as
+drawing a line) gets `start`, `preview` and `cancel` calls and ends in one operator call.
 
 A tool's parameters are its operator's option set, so they open in the Tools tab of the left
 panel, drawn by the same inspector code as any other options, never in a dialog over the view.
@@ -235,6 +286,16 @@ That gives three things at once:
 The `.hem` project keeps the history in a chunk of its own (optional, off by default for
 sharing), so a project reopens with its undo steps and named versions.
 
+Built (C0.2): `HemDocHistory` in `src/doc/history.c` with the step record above (id, parent,
+label, time, site, calls, patches) kept as compact JSON text so the bytes counted are the bytes
+held; the byte budget with folding into the base snapshot (`unit.history`: never over budget,
+undo after folding restores exactly); the app's history on it, with labels from the operator
+or from what changed and Edit > Undo naming the step; MCP edits of the app's scene recorded in
+the app's history; the budget as a preference (Settings > Projects, `app_control` `history`,
+hem-mcp `--max-history`); the `.hem` chunk `history.json` (Save's `history`, off by default),
+taken on opening only when its steps lead exactly to the saved scene. Branches, named versions
+and merging come with Phase C14; nothing here sends anything over a network.
+
 ### The dependency graph (C0.4)
 
 `src/doc/graph.c` is one directed graph over document items, built from the document:
@@ -265,6 +326,14 @@ field-valued socket type evaluated on the GPU; lattices, TPMS and topology optim
 node types over fields. The graph evaluator lands in C0.4; node graphs as an editor later
 (Phase 12c "one node system").
 
+Built (C0.4, first part): `HemGraph` with topological order, named cycles, the dirty set and
+dependants, built from a scene document through the schema's reference and field options;
+`HemNodeGraph` with typed sockets, type-checked and cycle-checked links, and incremental
+evaluation (`number` and `add` as the first node kinds). `src/doc/entity.c` keeps its rules for
+now; `unit.graph` shows the graph finds exactly the same dependants, so the switch to the
+generic rule can be made without a change in behaviour. Expressions (C1.3) are the first
+client.
+
 ### Selection, snapping and precise input (C0.5)
 
 - **Selection** becomes a shared service of the open document: a list of references (path or
@@ -276,6 +345,15 @@ node types over fields. The graph evaluator lands in C0.4; node graphs as an edi
   another point, extension of a line. Priority order and tolerance are options. The Sketcher
   is the first client; the 3D view's move, rotate and scale handles and measure tool
   (Phase 12.1, later steps) use the same module.
+- Built (C0.5, snapping): `src/cad/snap.c`. Every enabled kind proposes candidates within
+  the pointer's reach; the first kind in the priority order wins and, within it, the nearest
+  candidate. The default order is end point, intersection, midpoint (by length, so an
+  ellipse's midpoint halves its length), centre, quadrant, tangent and perpendicular (from the
+  tool's start point), extension, nearest, alignment, then the grid, which applies wherever the
+  pointer is. `unit.cad_snap` checks each kind on reference configurations, the default and a
+  custom order, kinds turned off, the reach at three zooms (6 px at 1 µm, 1 mm and 1 m per
+  pixel: just inside snaps, just outside does not) and the nearest candidate winning. The
+  selection service and its MCP tools come with the app work.
 - **Precise input**: every length or angle field takes an expression with units
   (`25 mm`, `width/2 + 3 mm`, `30 deg`), parsed by `src/cad/expr.c` (C1.3), also for transform
   input in the 3D view.
@@ -352,6 +430,37 @@ Tolerances: the model's linear resolution is 1 nm (lengths are metres in binary6
 designs range from micrometres to kilometres, and 1 nm keeps 1 km parts within binary64's
 relative precision with ample margin); angular resolution 1e-12 rad. Both are document
 options, checked against the model's size.
+
+### Expressions and variables (C1.3)
+
+`src/cad/expr.c` evaluates what people and agents type into length and angle fields, and the
+document's variables. Built.
+
+- **Grammar**: `+ - * /`, unary minus, `^` (right-associative, binding tighter than unary
+  minus: `-2^2` is −4), parentheses, numbers with exponents (`1.5e3`), function calls and
+  names. A unit follows a number only (`25 mm`, `25mm`), with an optional whole power bound to
+  the unit (`2 mm^2` is 2 mm², while `(2 mm)^2` is 4 mm²).
+- **Units**: lengths nm, um (µm), mm, cm, m, km, in, ft; angles rad, deg (°). Results are in
+  SI units (metres, radians) with their dimension as powers of length and angle, so
+  `30 deg / 1 rad` is a number and `6 m^2 / 2 m` a length.
+- **Dimensions are checked** while evaluating, and errors give the 1-based byte position:
+  `1 m + 30 deg` gives "at 5: cannot add an angle to a length". A length can only be raised to
+  a whole power.
+- **Functions**: sin, cos, tan (of an angle, or of a number in radians); asin, acos, atan (to
+  an angle); atan2(y, x) (two values of one kind, to an angle); sqrt (even powers of length);
+  abs; min and max (values of one kind); floor, ceil and round (numbers only); the constant
+  `pi`.
+- **Refused**: division by zero, a function outside its domain, a negative number to a
+  fractional power, any result that is not finite, text over 4096 bytes, nesting deeper than
+  64 levels, names over 64 characters. The text is untrusted input and is fuzzed
+  (`fuzz_expr`).
+- **Variables**: a list of names and expressions, evaluated in dependency order through the
+  document's graph (C0.4). A cycle is refused and named along its edges
+  ("variables form a cycle: c -> b -> a -> c"); a variable that fails, or uses one that failed,
+  gets its own message and the others are still evaluated. Names are letters, digits and `_`,
+  not starting with a digit, and not `pi`.
+
+The `variables` section of the document and its operators come with C1.5.
 
 ### The Sketcher's data (C1.5, editing operators C1.6)
 
@@ -444,7 +553,145 @@ benchmark in `tests/bench/`.
 PLAN.md's stage 1 also lists mesh and signed-distance geometry. C1.8 adds the SDF primitives
 and smooth booleans as field nodes (CPU reference and GPU), so sketches can be extruded into
 fields before exact B-rep arrives in stage 2, and the simulation grid can be filled from a
-field with the existing voxeliser.
+field with the existing voxeliser. The sparse GPU field geometry kernel of Phase C15 (below)
+evaluates the same node trees, with this CPU code as its reference.
+
+## The field geometry kernel (Phase C15)
+
+Owner decision, 2026-12-20: HEM builds **computational engineering models** (reusable models
+that take requirements and inputs, generate geometry, run physics and manufacturing checks, and
+regenerate when an input changes) on a **field geometry kernel**. The pull-request breakdown,
+items C15.1–C15.24 with acceptance tests, is in PLAN.md under Phase C15. This section is the
+kernel's design.
+
+### Why a field kernel
+
+Exact B-rep booleans, offsets and fillets fail on hard cases (tangent faces, coincident edges,
+offsets larger than a curvature radius, thousands of overlapping bodies), and a generated part
+such as a lattice-cored heat exchanger has millions of such cases. A signed distance field held
+on a grid has no such cases: a boolean is a minimum or maximum per sample, an offset is a
+subtraction, a shell is an absolute value. Every operation is pointwise or a local stencil on a
+fixed grid, with no topological case analysis, so complexity costs only memory and time, never
+a failure. The kernel keeps a **deliberately small set of operations** and composes everything
+else from them. Exact faces, where a part needs them, come from the hybrid kernel (C15.16),
+which converts the result to B-rep afterwards.
+
+What the kernel cannot do is resolve detail smaller than its grid: a wall thinner than about
+two voxels is lost or merged. That is a resolution limit, not a failure, and the kernel states
+it: every field reports its smallest resolved feature (2 h, with h the voxel size), the
+manufacturing checks (C15.10) flag any model input that asks for less, and nothing is coarsened
+silently. A field that would exceed its memory budget is refused with the number of bricks it
+needs.
+
+### Data layout
+
+The surface is stored as a narrow band ([Osher and Fedkiw 2003; Adalsteinsson and Sethian
+1995](../standards.md#level-sets)): distances only near the zero level, signs elsewhere.
+
+| Piece | Layout | Why |
+| --- | --- | --- |
+| Brick | 8 × 8 × 8 voxels, one binary32 ([IEEE 754-2019](../standards.md#ieee-754)) distance per voxel (2 KiB), in metres, clamped to ± w·h with w the band half-width (3 by default, a field option) | 512 voxels match a GPU workgroup; the same brick serves the sparse simulation regions of Phase 9 |
+| Brick table | Integer brick coordinates (three 32-bit integers) to a slot, in an open-addressing hash table on the GPU, 32-bit slot indices | Constant-time lookup from any shader; 32-bit indices per the precision policy |
+| Brick pool | Slots in a few large storage buffers, grown in fixed chunks; free slots on a list | No per-brick allocation; stable slot numbers within an evaluation |
+| Sign map | One bit per brick-sized tile outside the band: inside or outside | Point queries far from the surface still know which side they are on |
+| Channels | Extra per-voxel arrays in the same slots: scalar (binary32), vector (three binary32), material id (32-bit, packed as in Phase 12f item 14) | Fields that drive modulation, grading and infill live beside the geometry (C15.8) |
+| Placement | A field origin and voxel size in binary64 on the CPU; voxel positions on the GPU are integer index × h relative to that origin | The floating origin of Phase 1.1b: binary32 never holds large absolute coordinates |
+
+### Operations
+
+| Operation | Definition | Notes |
+| --- | --- | --- |
+| Evaluate | A C1.8 node tree (primitives, profiles, sweeps, lattices, formulas) sampled into the bricks its dilated bounds reach | Candidate bricks come from each node's bounds, so cost follows the surface area, not the volume |
+| Union, intersection, subtraction | min(a, b), max(a, b), max(a, −b) per voxel | Exact per sample; smooth versions with a radius k never go above the sharp result (as in C1.8) |
+| Offset | d − δ, then re-banding | Bricks are added where the band moves outward and freed where it moves inward |
+| Shell | \|d\| − t/2 | Wall thickness t centred on the surface; one-sided shells by offsetting first |
+| Fillet and smooth blend | Smooth union with radius k; concave fillets of radius r by offsetting out by r and back in by r (closing), convex rounds the other way (opening) | Always defined, whatever the geometry |
+| Re-distance | Fast sweeping ([Zhao 2005](../standards.md#fast-sweeping)) inside the band, so \|∇d\| = 1 again after operations that break it | Run after offsets, smooth operations and deformation |
+| Sample | Trilinear (default) or tricubic interpolation of distance and channels; the gradient by central differences | The query used by sweeps, modulation, physics coupling and checks |
+| Fill | Each simulation cell's volume fraction, deciding far cells by sign and sampling cut cells, as `hem_sdf_fill` of C1.8 does | Feeds the existing voxeliser and cut cells of every physics module |
+| Extract | Watertight mesh with sharp features ([Lorensen and Cline 1987; Ju et al. 2002](../standards.md#isosurface-extraction)); layer contours for slice stacks | Mesh export, display, 3MF, powder-bed slices (C15.10) |
+| Transform | Rigid placement by resampling into a new brick set | Patterns and assemblies of generated parts |
+
+Lattices (C15.3) are node trees whose leaves are beams, nodes and periodic functions; a beam
+lattice is voxelised **node by node**: each brick looks up only the beams and nodes whose
+capsules reach it in a spatial index built on the CPU, so a lattice of a million beams costs
+what its occupied bricks cost. Triply periodic minimal surfaces ([Schoen 1970](../standards.md#tpms))
+are level sets of trigonometric formulas, sampled directly.
+
+### Precision
+
+The kernel follows PLAN.md's precision strategy (Phase 1.9): 32-bit floats and 32-bit indices
+are the default.
+
+- Distances are binary32 and never larger than w·h in the band, so their rounding error is at
+  most 2⁻²⁴·w·h, far below the interpolation error of the grid.
+- Positions are integer brick and voxel indices times h from a binary64 origin, so no binary32
+  value ever holds an absolute coordinate.
+- The CPU reference (C1.8, pull request #289) is binary64, compiled without floating-point
+  contraction, and is bit-identical on every platform.
+- No 16-bit storage by default. A 16-bit distance mode may be offered later only as an explicit
+  opt-in, and only if a test shows every validation case below still holds within its
+  tolerance.
+
+### GPU and CPU split
+
+| On the CPU | On the GPU |
+| --- | --- |
+| Node trees, parameters, units and the dependency graph (C0.4) | Evaluate, booleans, offsets, shells, blends, re-distancing |
+| Exact predicates (C1.1), curves (C1.2), B-rep and the hybrid kernel (C15.16) | Sampling, cell volume fractions, mesh and slice extraction |
+| Brick-set planning from bounds, spatial indices for lattices | Lattices, triply periodic surfaces, overhang and wall-thickness analysis |
+| The binary64 reference of every GPU operation, on small grids | Channels and resampling of simulation results |
+| File input and output, provenance and hashes | Field derivatives for differentiable geometry (C15.15) |
+
+Every GPU kernel writes each voxel from exactly one invocation and reduces in a fixed tree
+order, with no floating-point atomics in results, so the same inputs on the same backend give
+bit-identical fields (C15.22). Every GPU operation is tested against the CPU reference on small
+grids on the CI software adapters.
+
+### Validation cases
+
+Tolerances are fixed here and never loosened. h is the voxel size, R a radius of curvature.
+
+| Case | Reference | Tolerance |
+| --- | --- | --- |
+| Primitive evaluation | Closed-form distances in binary64 (CPU reference) | GPU within 4 binary32 units in the last place of the exact value at every voxel |
+| Sharp booleans | min and max of the operand fields | Bit for bit at every voxel |
+| Smooth booleans | Sharp result | Never above the sharp union; within k/4 of it (as C1.8) |
+| Surface position after booleans and offsets (sphere minus box, sphere offset by δ, box offset by δ against the analytic rounded box) | Analytic surfaces | Interpolated zero level within 0.05 h where R ≥ 8 h |
+| Re-distancing | \|∇d\| = 1 | Within 1e-2 everywhere in the band; the zero level moves less than 0.01 h |
+| Shell thickness | Set thickness t | Within 0.05 h where R ≥ 8 h |
+| Volume against voxel size | Sphere, 4πR³/3, at R/h = 8, 16 and 32 | Relative error at most 1e-3 at R/h = 16; observed order at least 1.8 ([Celik et al. 2008](../standards.md#gci)) |
+| Area against voxel size | Sphere, 4πR², from the extracted mesh | Relative error at most 2e-3 at R/h = 16; observed order at least 1.8 |
+| Strut lattice volume fraction | Cubic cell of size a, strut radius r: 3π(r/a)² − 8√2(r/a)³ (exact for r ≤ a/2) | Within 1e-3 at r/a = 0.1, a/h = 64; observed order at least 1.8 |
+| Triply periodic lattice volume fraction | Gyroid and Schwarz P networks at level 0: 0.5 by symmetry | Within 1e-3 at 32 voxels per cell |
+| Robustness | 10⁴ random overlapping primitives through every boolean | Every value finite; re-distancing criterion above holds |
+| Determinism | Two runs of every case | Every stored value bit-identical on the same backend (the order of bricks in memory may differ between runs, since slots are taken with an atomic counter); the CPU reference bit-identical on every CI platform |
+
+Each case is a test in `unit.field_kernel` (CPU) and `gpu.field_kernel` (software adapters),
+and its numbers are reported in the validation report (Phase 14) with the observed order where
+there is a refinement study ([ASME V&V 20-2009 (R2021)](../standards.md#vv-20)).
+
+### Engineering models on the kernel
+
+An engineering model (C15.1) is a custom feature type (C0.6) with an input set (requirements
+and parameters with units), an output set (bodies, fields, measured values, check results) and
+a body that is a node graph (later a script). Its outputs feed the physics modules through
+**Fill**, the manufacturing checks through **Sample** and **Extract**, the optimisers through
+the field derivatives, and exact CAD through the hybrid kernel. It is called alike from the
+inspector, the CLI and MCP, runs headless in batches, and records its provenance in the `.hem`
+project. Every kernel operation, node, option, result, check and report is an operator or an
+option of the same registry and schema as the app, so MCP reaches all of it by generated parity
+(checked in CI), including headless batches, physics-in-the-loop iterations, gradients,
+homogenised properties, print compensation, requirement links, rationale and model libraries.
+The full list, including physics in the loop, lattice homogenisation, print distortion
+compensation, requirements links and model libraries, is in PLAN.md, Phase C15.
+
+Engineering models are not only for volumetric parts. The same model types are the generators
+of every other domain (PLAN.md Phase C15, "Engineering models in every domain", items
+C15.25–C15.44): power stages, filters and board layouts on the exact geometry of Phases C1 and
+C5, analogue cells on the mask geometry of Phase C5d, and heat sinks, absorbers, metasurfaces,
+compliant mechanisms and reactor channels on this kernel. A generator in one domain can feed one
+in another (PLAN.md Phase 13b).
 
 Built (C1.8, CPU part): `src/cad/sdf.c`. Fields are small trees of nodes: sphere, box,
 cylinder and torus; a closed 2D profile (loops of sketch curves, holes by the even-odd rule)
@@ -607,6 +854,8 @@ grouped by per-project capabilities). The Sketcher belongs to the **Modelling** 
 - **C3, C3b**: assemblies, drawings to the drawing standards (ISO 128 and ISO 129-1
   ([ISO 128-1:2020, ISO 129-1:2018](../standards.md#technical-drawings))), manufacturing.
 - **C14**: branches, merges and real-time collaboration on the operation-based history.
+- **C15**: computational engineering models on the field geometry kernel (above), items
+  C15.1–C15.24 in PLAN.md.
 
 ## Standards and references
 
@@ -618,6 +867,12 @@ grouped by per-project capabilities). The Sketcher belongs to the **Modelling** 
 | Nonlinear least squares | [Levenberg 1944, Marquardt 1963, Moré 1978](../standards.md#levenberg-marquardt) |
 | Persistent naming | [Kripac 1997](../standards.md#persistent-naming) |
 | Replicated editing | [Shapiro et al. 2011](../standards.md#crdt) |
+| Level sets and narrow bands | [Osher and Fedkiw 2003; Adalsteinsson and Sethian 1995](../standards.md#level-sets) |
+| Re-distancing | [Zhao 2005](../standards.md#fast-sweeping) |
+| Isosurface extraction | [Lorensen and Cline 1987; Ju et al. 2002](../standards.md#isosurface-extraction) |
+| Triply periodic minimal surfaces | [Schoen 1970](../standards.md#tpms) |
+| Verification and validation | [ASME V&V 20-2009 (R2021)](../standards.md#vv-20), [Celik et al. 2008](../standards.md#gci) |
+| Additive manufacturing (C15) | [ISO/ASTM 52900:2021](../standards.md#iso-astm-52900), [ISO/ASTM 52910:2018](../standards.md#iso-astm-52910), [ISO/ASTM 52911](../standards.md#iso-astm-52911), [3MF Core 1.4.0](../standards.md#3mf) |
 | CAD exchange (later) | [ISO 10303](../standards.md#step) |
 | Technical drawings (later) | [ISO 128-1:2020, ISO 129-1:2018](../standards.md#technical-drawings) |
 | Units and right-handed axes | [SI Brochure 9th ed.](../standards.md#si-units), [ISO 80000-2:2019](../standards.md#iso-80000-2) |

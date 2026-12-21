@@ -443,6 +443,20 @@ static double buoyancy(const FlProj *P, int a, const long x[3]) {
     return -0.5 * (bl + bh);
 }
 
+/* The coupled force density on the free face x of component a: the mean of its two cells'
+ * (lattice units; the projection's density is rho0, 1 in lattice units). */
+static double ext_force(const FlProj *P, int a, const long x[3]) {
+    const FlModel *m = P->m;
+    if (!m->fext) {
+        return 0.0;
+    }
+    long lo[3] = {x[0], x[1], x[2]}, hi[3] = {x[0], x[1], x[2]};
+    lo[a] = (x[a] - 1 + (long)P->n[a]) % (long)P->n[a];
+    hi[a] = x[a] % (long)P->n[a];
+    const size_t ql = cidx(P, lo[0], lo[1], lo[2]), qh = cidx(P, hi[0], hi[1], hi[2]);
+    return 0.5 * (m->fext[(size_t)a * P->nc + ql] + m->fext[(size_t)a * P->nc + qh]);
+}
+
 /* u_c at the face of component c with a-coordinate (cell) xa, b-coordinate (face) xb, the
  * third coordinate the face's: for the edge averages of the cross terms. */
 static double vel_edge(const FlProj *P, int c, long y[3]) {
@@ -870,6 +884,15 @@ int fl_proj_step(FlProj *P, double *mac) {
             const double r = P->have_old ? 1.5 * P->ra[a][f] - 0.5 * P->ro[a][f] : P->ra[a][f];
             P->us[a][f] = P->u[a][f] + r;
             P->ro[a][f] = P->ra[a][f];
+            if (P->m->fext && !P->fix[a][f]) {
+                /* a coupled force density (particles' drag) by forward Euler, outside the
+                 * Adams-Bashforth extrapolation: the impulse it carries arrives exactly, step by
+                 * step, whenever it changes */
+                const size_t d0 = a == 0 ? P->nf[0] : P->n[0];
+                const size_t d1 = a == 1 ? P->nf[1] : P->n[1];
+                const long x[3] = {(long)(f % d0), (long)((f / d0) % d1), (long)(f / (d0 * d1))};
+                P->us[a][f] += ext_force(P, a, x);
+            }
         }
     }
     P->have_old = 1;

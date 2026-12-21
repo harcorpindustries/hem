@@ -11,6 +11,7 @@
 #include "app/ui_theme.h"
 #include "hem/hem.h"
 #include "io/si_units.h"
+#include "particles/particles.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -307,6 +308,9 @@ unsigned hem_particles_ramp(double t) {
 
 unsigned hem_particles_color(const App *app, long i) {
     const HemParticleView *v = &app->part;
+    if (app->particle_color == HEM_PART_COLOR_ID) {
+        return k_species_colors[(unsigned long)i % 6u];
+    }
     if (app->particle_color == HEM_PART_COLOR_SPECIES) {
         const int s = v->species[i];
         return k_species_colors[(unsigned)(s < 0 ? 0 : s) % 6u];
@@ -367,12 +371,63 @@ void hem_particles_draw_slice(App *app, struct nk_command_buffer *cv) {
     }
 }
 
+/* One line per particle module (at most three): what it holds and the frame shown. */
+static float modules_legend(App *app, struct nk_command_buffer *cv, const struct nk_user_font *f,
+                            float bottom) {
+    const int nm = hem_particles_module_count(app);
+    if (!app->show_particles || nm == 0) {
+        return 0.0f;
+    }
+    const float line = f->height + S(HEM_UI_S1);
+    const float lx =
+        app->w->r_view.x + app->w->r_view.w - S(HEM_UI_PARTICLE_LEGEND_W) - S(HEM_UI_INSET);
+    float y = bottom - f->height;
+    for (int i = nm < 3 ? nm - 1 : 2; i >= 0; --i) {
+        const char *name = NULL;
+        void *st = hem_particles_module_at(app, i, &name);
+        const int k = hem_particles_frame_shown(app, st);
+        const PtFrame *fr = pt_module_frame(st, k);
+        char t[32], buf[256];
+        hem_format_si(fr ? fr->time : 0.0, "s", 3, 1, t, sizeof t);
+        if (fr) {
+            /* the top of the ramp when it shows plastic strain or stress */
+            const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
+                           : app->particle_color == HEM_PART_COLOR_STRESS ? 6
+                                                                          : 0;
+            char top[64] = "";
+            if (ch) {
+                double mx = 0.0;
+                for (long q = 0; q < fr->n; ++q) {
+                    mx = fmax(mx, (double)fr->data[(size_t)q * PT_FRAME_CHANNELS + ch]);
+                }
+                char val[32];
+                if (ch == 6) {
+                    hem_format_si(mx, "Pa", 3, 1, val, sizeof val);
+                } else {
+                    hem_format_number(mx, 3, val, sizeof val);
+                }
+                snprintf(top, sizeof top, ", %s to %s", ch == 6 ? "stress" : "plastic strain", val);
+            }
+            snprintf(buf, sizeof buf, "%s: %ld at %s (frame %d of %d%s)%s", name, fr->held, t,
+                     k + 1, pt_module_frame_count(st), app->particle_frame < 0 ? ", latest" : "",
+                     top);
+        } else {
+            snprintf(buf, sizeof buf, "%s: no frames yet", name);
+        }
+        text_at(cv, f, lx, y, buf, HEM_COL_TEXT_DIM);
+        y -= line;
+    }
+    return bottom - (y + f->height) + S(HEM_UI_S1);
+}
+
 float hem_particles_draw_legend(App *app, struct nk_command_buffer *cv,
                                 const struct nk_user_font *f, float bottom) {
     const HemParticleView *v = &app->part;
     const HemSim *sim = &app->sim;
+    const float mod = modules_legend(app, cv, f, bottom);
+    bottom -= mod;
     if (!app->show_particles || v->n == 0) {
-        return 0.0f;
+        return mod;
     }
     char lo[32], hi[32], buf[96];
     const float lw = S(HEM_UI_PARTICLE_LEGEND_W), bh = S(HEM_UI_S2),
@@ -390,7 +445,7 @@ float hem_particles_draw_legend(App *app, struct nk_command_buffer *cv,
             y -= line;
         }
         text_at(cv, f, lx, y, "Particles by species", HEM_COL_TEXT_DIM);
-        return bottom - y;
+        return mod + bottom - y;
     }
     /* title, bar, end labels: the same shape as the field's colour bar below it */
     const float y = bottom - f->height - S(HEM_UI_S1) - bh;
@@ -409,25 +464,108 @@ float hem_particles_draw_legend(App *app, struct nk_command_buffer *cv,
         snprintf(buf, sizeof buf, "Particle energy, all");
     }
     text_at(cv, f, lx, y - line, buf, HEM_COL_TEXT_DIM);
-    return bottom - (y - line);
+    return mod + bottom - (y - line);
+}
+
+/* ------------------------------------------------------------------ particle modules */
+
+int hem_particles_module_count(App *app) {
+    HemWorld *w = app->world.w;
+    int n = 0;
+    for (int m = 0; w && m < hem_world_module_count(w); ++m) {
+        n += pt_world_module(w, m, NULL) != NULL;
+    }
+    return n;
+}
+
+void *hem_particles_module_at(App *app, int i, const char **name) {
+    HemWorld *w = app->world.w;
+    for (int m = 0; w && m < hem_world_module_count(w); ++m) {
+        void *st = pt_world_module(w, m, name);
+        if (st && i-- == 0) {
+            return st;
+        }
+    }
+    return NULL;
+}
+
+int hem_particles_frame_shown(const App *app, void *st) {
+    const int n = pt_module_frame_count(st);
+    if (n == 0) {
+        return -1;
+    }
+    return app->particle_frame < 0 || app->particle_frame >= n ? n - 1 : app->particle_frame;
+}
+
+void hem_particles_step_frame(App *app, int delta) {
+    int most = 0;
+    for (int i = 0; i < hem_particles_module_count(app); ++i) {
+        const int n = pt_module_frame_count(hem_particles_module_at(app, i, NULL));
+        most = n > most ? n : most;
+    }
+    if (delta == 0 || most == 0) {
+        app->particle_frame = -1;
+        return;
+    }
+    const int cur =
+        app->particle_frame < 0 || app->particle_frame >= most ? most - 1 : app->particle_frame;
+    const int next = cur + delta;
+    app->particle_frame = next >= most - 1 ? -1 : (next < 0 ? 0 : next);
+}
+
+/* The frames shown of every particle module, appended after `m` points (at most max). */
+static long module_points(App *app, float *pos, unsigned *rgb, long m, long max) {
+    for (int i = 0; i < hem_particles_module_count(app) && m < max; ++i) {
+        void *st = hem_particles_module_at(app, i, NULL);
+        const PtFrame *f = pt_module_frame(st, hem_particles_frame_shown(app, st));
+        if (!f || f->n == 0) {
+            continue;
+        }
+        /* the ramp's channel: speed, or for material points plastic strain or stress */
+        const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
+                       : app->particle_color == HEM_PART_COLOR_STRESS ? 6
+                                                                      : 3;
+        float top = 0.0f;
+        for (long k = 0; k < f->n; ++k) {
+            const float sp = f->data[(size_t)k * PT_FRAME_CHANNELS + ch];
+            top = sp > top ? sp : top;
+        }
+        const long stride = f->n > max - m ? (f->n + (max - m) - 1) / (max - m) : 1;
+        for (long k = 0; k < f->n && m < max; k += stride) {
+            const float *d = f->data + (size_t)k * PT_FRAME_CHANNELS;
+            memcpy(&pos[3 * m], d, 3 * sizeof(float));
+            if (app->particle_color == HEM_PART_COLOR_SPECIES) {
+                rgb[m] = k_species_colors[(unsigned)d[4] % 6u];
+            } else if (app->particle_color == HEM_PART_COLOR_ID) {
+                rgb[m] = k_species_colors[f->id[k] % 6u];
+            } else {
+                rgb[m] = hem_particles_ramp(top > 0.0f ? (double)(d[ch] / top) : 0.0);
+            }
+            ++m;
+        }
+    }
+    return m;
 }
 
 void hem_particles_to_3d(App *app) {
     const HemParticleView *v = &app->part;
-    /* rebuild only when the sample or the colouring changed */
+    /* rebuild only when a sample, a frame or the colouring changed */
     static uint32_t last_step = UINT32_MAX;
     static long last_n = -1;
-    static int last_mode = -1;
-    static unsigned last_gen;
+    static int last_mode = -1, last_frame = -2;
+    static unsigned last_gen, last_world;
     const int mode = app->show_particles ? app->particle_color : -2;
-    if (v->step == last_step && v->n == last_n && mode == last_mode && v->gen == last_gen) {
+    if (v->step == last_step && v->n == last_n && mode == last_mode && v->gen == last_gen &&
+        app->world.serial == last_world && app->particle_frame == last_frame) {
         return;
     }
     last_step = v->step;
     last_n = v->n;
     last_mode = mode;
     last_gen = v->gen;
-    if (!app->show_particles || !app->sim.has_setup || v->n == 0) {
+    last_world = app->world.serial;
+    last_frame = app->particle_frame;
+    if (!app->show_particles) {
         hem_view3d_set_particles(&app->w->v3d, NULL, NULL, 0, 0.0);
         return;
     }
@@ -435,14 +573,29 @@ void hem_particles_to_3d(App *app) {
     enum { MAX3D = 40000 };
     static float pos[MAX3D * 3];
     static unsigned rgb[MAX3D];
-    const long stride = v->n > MAX3D ? (v->n + MAX3D - 1) / MAX3D : 1;
     long m = 0;
-    for (long i = 0; i < v->n && m < MAX3D; i += stride) {
-        memcpy(&pos[3 * m], &v->pos[3 * i], 3 * sizeof(float));
-        rgb[m] = hem_particles_color(app, i);
-        ++m;
+    double size = 0.0;
+    if (app->sim.has_setup && v->n > 0) {
+        const long stride = v->n > MAX3D ? (v->n + MAX3D - 1) / MAX3D : 1;
+        for (long i = 0; i < v->n && m < MAX3D; i += stride) {
+            memcpy(&pos[3 * m], &v->pos[3 * i], 3 * sizeof(float));
+            rgb[m] = hem_particles_color(app, i);
+            ++m;
+        }
+        const HemFdtdSetup *g = &app->sim.setup;
+        size = 0.6 * fmin(g->dx, fmin(g->dy, g->dz));
     }
-    const HemFdtdSetup *g = &app->sim.setup;
-    const double cell = fmin(g->dx, fmin(g->dy, g->dz));
-    hem_view3d_set_particles(&app->w->v3d, pos, rgb, m, 0.6 * cell);
+    const long pic = m;
+    m = module_points(app, pos, rgb, m, MAX3D);
+    /* the crosses as large as the smallest cell drawn from */
+    HemWorld *w = app->world.w;
+    for (int f = 0; m > pic && w && f < hem_world_field_count(w); ++f) {
+        HemFieldInfo fi;
+        if (hem_world_field_info(w, f, &fi) == 0 && pt_world_module(w, fi.module, NULL)) {
+            const HemGridSpec *g = hem_world_region_grid(w, fi.region);
+            const double c = g ? 0.6 * fmin(g->cell[0], fmin(g->cell[1], g->cell[2])) : 0.0;
+            size = size > 0.0 ? fmin(size, c) : c;
+        }
+    }
+    hem_view3d_set_particles(&app->w->v3d, m ? pos : NULL, m ? rgb : NULL, m, size);
 }

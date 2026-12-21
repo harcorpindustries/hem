@@ -100,10 +100,12 @@ void hem_prefs_defaults(HemPrefs *p) {
     p->glass_transparency = 1.0f;
     p->refraction_bend = 1;
     p->welcome_motion = 1;
+    p->grid3d = 1;
     p->screen_reader = 1;
     p->save_run = 1;
     p->save_recording = 1;
     p->autosave_minutes = 5;
+    p->history_bytes = HEM_HISTORY_BYTES_DEFAULT;
     hem_volume_settings_default(&p->volume);
 }
 
@@ -140,6 +142,8 @@ void hem_prefs_load(HemPrefs *p) {
                    pref_mode(line, "increase_contrast", &p->increase_contrast) ||
                    pref_mode(line, "reduce_motion", &p->reduce_motion)) {
             continue;
+        } else if (strncmp(line, "grid3d=", 7) == 0) {
+            p->grid3d = line[7] == '1';
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
         } else if (strncmp(line, "save_run=", 9) == 0) {
@@ -149,6 +153,15 @@ void hem_prefs_load(HemPrefs *p) {
         } else if (strncmp(line, "autosave_minutes=", 17) == 0) {
             int m = 5;
             p->autosave_minutes = hem_parse_int(line + 17, 0, 60, &m) == 0 ? m : 5;
+        } else if (pref_int(line, "save_history", &iv)) {
+            p->save_history = iv != 0;
+        } else if (strncmp(line, "history_bytes=", 14) == 0) {
+            double d = 0.0;
+            p->history_bytes = hem_parse_double(line + 14, (double)HEM_HISTORY_BYTES_MIN,
+                                                (double)HEM_HISTORY_BYTES_MAX, &d) == 0 &&
+                                       d == (double)(long long)d
+                                   ? (long long)d
+                                   : HEM_HISTORY_BYTES_DEFAULT;
         } else if (strncmp(line, "save_recording=", 15) == 0) {
             p->save_recording = line[15] != '0';
         } else if (strncmp(line, "rec_error_e=", 12) == 0) {
@@ -220,6 +233,7 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "show_start=%d\n", p->show_start ? 1 : 0);
     fprintf(f, "screen_reader=%d\n", p->screen_reader ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
+    fprintf(f, "grid3d=%d\n", p->grid3d ? 1 : 0);
     fprintf(f, "ui_size=%d\n", hem_ui_size_clamp(p->ui_size));
     fprintf(f, "ui_comfortable=%d\n", p->ui_comfortable ? 1 : 0);
     fprintf(f, "reduce_transparency=%s\n", hem_pref_mode_name(p->reduce_transparency));
@@ -230,6 +244,7 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "reference_meshes=%d\n", p->reference_meshes ? 1 : 0);
     fprintf(f, "save_run=%d\nsave_recording=%d\n", p->save_run ? 1 : 0, p->save_recording ? 1 : 0);
     fprintf(f, "rec_error_e=%.17g\nrec_error_h=%.17g\n", p->rec_error_e, p->rec_error_h);
+    fprintf(f, "save_history=%d\nhistory_bytes=%lld\n", p->save_history ? 1 : 0, p->history_bytes);
     fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);
     fprintf(f, "welcome_motion=%d\n", p->welcome_motion ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);

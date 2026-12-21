@@ -582,6 +582,140 @@ static const HemOption k_pole_opts[] = {
      .visible = pole_debye},
 };
 
+/* ------------------------------------------------------------------ particle collisions */
+
+#define OPT_STR(k, l, h, owner, field)                                                             \
+    {                                                                                              \
+        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_STRING, .unit = "",                 \
+        .max_count = (int)sizeof(((owner *)0)->field), .offset = offsetof(owner, field)            \
+    }
+#define OPT_BOOL(k, l, h, owner, field, vis)                                                       \
+    {                                                                                              \
+        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_BOOL, .unit = "",                   \
+        .offset = offsetof(owner, field), .visible = (vis)                                         \
+    }
+
+static int gas_by_density(const void *o) {
+    return !(((const HemCollisions *)o)->pressure > 0.0);
+}
+
+static const HemOption k_collisions[] = {
+    {.key = "enabled",
+     .label = "Collisions with a gas",
+     .help = "Charged particles collide with a uniform background gas (Monte Carlo, null "
+             "collisions)",
+     .type = HEM_OPT_BOOL,
+     .unit = "",
+     .offset = offsetof(HemCollisions, enabled)},
+    OPT_STR("gas", "Gas", "Name of the background gas, for reports", HemCollisions, gas),
+    NUM("pressure", "Pressure",
+        "Gas pressure; with the temperature it sets the density (0: "
+        "give the density instead)",
+        "Pa", 0.0, 1e8, HemCollisions, pressure),
+    {.key = "density",
+     .label = "Density",
+     .help = "Gas atoms per cubic metre (used when the pressure is 0)",
+     .type = HEM_OPT_NUMBER,
+     .unit = "1/m^3",
+     .min = 0.0,
+     .max = 1e30,
+     .offset = offsetof(HemCollisions, density),
+     .visible = gas_by_density},
+    NUM("temperature", "Temperature", "Gas temperature (the speeds of the atoms the ions meet)",
+        "K", 1e-3, 1e5, HemCollisions, temperature),
+    NUM("mass_amu", "Atom mass", "Mass of one gas atom (argon 39.948 u)", "u", 1e-3, 1e4,
+        HemCollisions, mass_amu),
+    {.key = "seed",
+     .label = "Random seed",
+     .help = "Seed of the collisions' random numbers: the same seed gives the same run",
+     .type = HEM_OPT_UINT,
+     .unit = "",
+     .min = 0.0,
+     .max = 4294967295.0,
+     .offset = offsetof(HemCollisions, seed)},
+};
+
+static int cs_electron(const void *o) {
+    return ((const HemCollisionSet *)o)->kind == HEM_COLL_ELECTRON;
+}
+static int cs_ion(const void *o) {
+    return ((const HemCollisionSet *)o)->kind == HEM_COLL_ION;
+}
+static int cs_lxcat(const void *o) {
+    return ((const HemCollisionSet *)o)->data == HEM_XS_LXCAT;
+}
+static int cs_ionises(const void *o) {
+    const HemCollisionSet *c = (const HemCollisionSet *)o;
+    return c->kind == HEM_COLL_ELECTRON && c->ionisation;
+}
+
+static const char *const k_coll_kind[2] = {"Electrons", "Ions in their parent gas"};
+static const char *const k_coll_kind_json[2] = {"electron", "ion"};
+static const int k_coll_kind_v[2] = {HEM_COLL_ELECTRON, HEM_COLL_ION};
+static const char *const k_xs[2] = {"Argon (built in, published fits)", "LXCat file"};
+static const char *const k_xs_json[2] = {"argon", "lxcat"};
+static const int k_xs_v[2] = {HEM_XS_ARGON, HEM_XS_LXCAT};
+
+static const HemOption k_collision_set[] = {
+    OPT_STR("species", "Species", "The charged species that collides", HemCollisionSet, species),
+    {.key = "kind",
+     .label = "Kind",
+     .help = "Electrons: elastic, excitation and ionisation. Ions: isotropic elastic and charge "
+             "exchange",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 2,
+     .items = k_coll_kind,
+     .json_items = k_coll_kind_json,
+     .values = k_coll_kind_v,
+     .offset = offsetof(HemCollisionSet, kind)},
+    {.key = "cross_sections",
+     .label = "Cross-sections",
+     .help = "Built-in argon, or an LXCat text file you supply (electrons)",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 2,
+     .items = k_xs,
+     .json_items = k_xs_json,
+     .values = k_xs_v,
+     .offset = offsetof(HemCollisionSet, data)},
+    {.key = "file",
+     .label = "LXCat file",
+     .help = "Path of the LXCat text file (in the scene's folder)",
+     .type = HEM_OPT_STRING,
+     .unit = "",
+     .max_count = HEM_COLLISION_PATH_MAX,
+     .offset = offsetof(HemCollisionSet, file),
+     .visible = cs_lxcat},
+    {.key = "target",
+     .label = "Target",
+     .help = "The file's target gas whose blocks are read (\"Ar\"; empty: every block)",
+     .type = HEM_OPT_STRING,
+     .unit = "",
+     .max_count = HEM_NAME_MAX,
+     .offset = offsetof(HemCollisionSet, target),
+     .visible = cs_lxcat},
+    OPT_BOOL("elastic", "Elastic", "Elastic scattering (energy lost to recoil)", HemCollisionSet,
+             elastic, cs_electron),
+    OPT_BOOL("excitation", "Excitation", "Excitation (the threshold energy is lost)",
+             HemCollisionSet, excitation, cs_electron),
+    OPT_BOOL("ionisation", "Ionisation", "Ionisation: a new electron and ion", HemCollisionSet,
+             ionisation, cs_electron),
+    {.key = "ion_species",
+     .label = "Ions made",
+     .help = "Species of the ions ionisation makes",
+     .type = HEM_OPT_STRING,
+     .unit = "",
+     .max_count = HEM_NAME_MAX,
+     .offset = offsetof(HemCollisionSet, ion_species),
+     .visible = cs_ionises},
+    OPT_BOOL("isotropic", "Isotropic elastic",
+             "Elastic scattering, isotropic in the centre of mass", HemCollisionSet, isotropic,
+             cs_ion),
+    OPT_BOOL("charge_exchange", "Charge exchange", "The ion takes the speed of a gas atom",
+             HemCollisionSet, charge_exchange, cs_ion),
+};
+
 /* ------------------------------------------------------------------ the sets */
 
 #define SET(i, t, loc, opts)                                                                       \
@@ -605,6 +739,8 @@ static const HemOptionSet k_sets[] = {
     SET("solver", "Solver", "solver", k_solver),
     SET("material", "Material", "materials[]", k_material),
     SET("pole", "Dispersion term", "materials[].poles[]", k_pole_opts),
+    SET("collisions", "Gas collisions", "particles.collisions", k_collisions),
+    SET("collision_set", "Collision set", "particles.collisions.sets[]", k_collision_set),
 };
 
 const HemOptionSet *hem_schema_item_sets(int *count) {

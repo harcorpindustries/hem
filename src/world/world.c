@@ -4,6 +4,7 @@
 #include "hem/world.h"
 
 #include "hem/hem.h"
+#include "world/quantities.h"
 #include "world/transfer.h"
 #include "world/world_internal.h"
 
@@ -12,6 +13,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int find_exact(const HemWorld *w, const char *name);
+static int find_field_dir(const HemWorld *w, const char *name, int provided);
 
 #define MAX_SUBSTEPS 10000000.0
 
@@ -226,7 +230,7 @@ static int add_field(HemWorld *w, int module, const char *name, const char *unit
         full[lm] = '.';
         memcpy(full + lm + 1, name, ln + 1);
     }
-    if (hem_world_find_field(w, full) >= 0) {
+    if (find_exact(w, full) >= 0) {
         return set_error(w, "field '%s' is declared twice", full);
     }
     Field *f = &w->field[w->nfields];
@@ -312,8 +316,8 @@ static const int k_power_density[7] = {1, -1, -3, 0, 0, 0, 0}; /* W/m^3 */
 static int wire(HemWorld *w) {
     for (int ci = 0; ci < w->ncouples; ++ci) {
         Couple *c = &w->couple[ci];
-        c->src = hem_world_find_field(w, c->from);
-        c->dst = hem_world_find_field(w, c->to);
+        c->src = find_field_dir(w, c->from, 1);
+        c->dst = find_field_dir(w, c->to, 0);
         if (c->src < 0 || !w->field[c->src].info.provided) {
             return set_error(w, "coupling %s -> %s: no module provides '%s'", c->from, c->to,
                              c->from);
@@ -794,16 +798,48 @@ int hem_world_field_count(const HemWorld *w) {
     return w ? w->nfields : 0;
 }
 
-int hem_world_find_field(const HemWorld *w, const char *name) {
-    if (!w || !name) {
-        return -1;
-    }
+static int find_exact(const HemWorld *w, const char *name) {
     for (int f = 0; f < w->nfields; ++f) {
         if (strcmp(w->field[f].info.name, name) == 0) {
             return f;
         }
     }
     return -1;
+}
+
+/* A field by "module.field", where field may also be a catalogue quantity the module has a port
+ * for ("heat.temperature" is heat.T): provided 1 a published field, 0 a needed one, -1 either
+ * (published first). */
+static int find_field_dir(const HemWorld *w, const char *name, int provided) {
+    if (!w || !name) {
+        return -1;
+    }
+    const int f = find_exact(w, name);
+    if (f >= 0) {
+        return f;
+    }
+    const char *dot = strchr(name, '.');
+    if (!dot || (size_t)(dot - name) >= HEM_WORLD_NAME_MAX) {
+        return -1;
+    }
+    for (int m = 0; m < w->nmodules; ++m) {
+        const Module *md = &w->module[m];
+        if (strlen(md->name) != (size_t)(dot - name) || strncmp(md->name, name, dot - name) != 0) {
+            continue;
+        }
+        const char *local = hem_field_port_resolve(md->cls.name, dot + 1, provided);
+        char full[2 * HEM_WORLD_NAME_MAX];
+        if (!local) {
+            return -1;
+        }
+        snprintf(full, sizeof full, "%s.%s", md->name, local);
+        return find_exact(w, full);
+    }
+    return -1;
+}
+
+int hem_world_find_field(const HemWorld *w, const char *name) {
+    return find_field_dir(w, name, -1);
 }
 
 int hem_world_field_info(const HemWorld *w, int field, HemFieldInfo *out) {
