@@ -466,6 +466,12 @@ as it was.
   File > Capabilities does. While a scene names its set, every operator of a capability that is
   off is refused with its name ("Heat is turned off in this project: turn it on to use
   heat.setup"); turn it on first, in the same `batch` if you like. A scene that names no set
+  follows its contents and refuses nothing, as before.
+- The app's Tools tab (DESIGN.md "One tool, not a bundle", rule B) lists, for the selection,
+  what `op_list` with that `selection` marks `relevant`; agents run tools with `op_call`.
+  `app_control` `layout` takes `side_tab` (`project` or `tools`), and the app's state gives
+  `panels.side_tab`, the tool whose settings are open (`tool`: its `op`, `params` and the
+  `error` of a refused OK) and the open `sheet` (0: none).
   follows its contents and refuses nothing, as before. `capabilities_get` also lists the
   `suggestions` (a capability that is off and what in the design it would help with:
   `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`

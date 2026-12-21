@@ -15,6 +15,7 @@
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
+#include "doc/tools.h"
 #include "io/si_units.h"
 #include "io/text_safe.h"
 #include "platform/menubar.h"
@@ -220,7 +221,8 @@ enum {
     M_STRUCT_MODE0 = 1900, /* the Structures view shows mode k + 1 (the scene's mode_shown) */
     M_TL_MARKER0 = 2000,   /* the timeline shows marker k (Go to marker) */
     M_LOOK0 = 2100,        /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
-    M_CAP0 = 2200          /* File > Capabilities: turn capability k (registry index) on or off */
+    M_CAP0 = 2200,         /* File > Capabilities: turn capability k (registry index) on or off */
+    M_TOOL0 = 3000         /* the command search: pick tool k (operator registry index) */
 };
 /* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
  * and the 3D view's items did nothing from the menus */
@@ -1234,6 +1236,10 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_TOOL0 && id < M_TOOL0 + hem_operator_count()) {
+        hem_app_tool_pick(app, hem_operator_at(id - M_TOOL0)->name);
+        return;
+    }
     if (id >= M_CAP0 && id < M_CAP0 + hem_capability_count()) {
         const HemCapability *c = hem_capability_at(id - M_CAP0);
         char err[256];
@@ -2577,6 +2583,27 @@ static int commands(App *app, HemCommand *out, int max) {
                 }
             }
         }
+    }
+    /* every tool (the Tools tab's, by its title and one line), those of capabilities that are
+     * off only when they are kept: picking one opens it in the Tools tab */
+    for (int i = 0; i < hem_operator_count() && n < max; ++i) {
+        const HemOperator *op = hem_operator_at(i);
+        if (!hem_tool_listed(op)) {
+            continue;
+        }
+        const char *cap = hem_operator_capability(op);
+        const int on = hem_app_cap_on(app, cap);
+        if (!on && !g_keep_off) {
+            continue;
+        }
+        HemCommand *c = &out[n++];
+        memset(c, 0, sizeof *c);
+        c->menu = MENU_HELP;
+        c->id = M_TOOL0 + i;
+        c->enabled = app->sim.has_scene && !app->sim.sweep_active;
+        snprintf(c->path, sizeof c->path, "Tools" PATH_SEP "%s", op->title);
+        snprintf(c->key, sizeof c->key, "%s", hem_operator_shortcut(op));
+        snprintf(c->off, sizeof c->off, "%s", on ? "" : cap);
     }
     /* the view's navigation, findable by its words: the view no longer draws a hint line, so
      * the palette lists each gesture (WCAG 2.2 3.3.2); picking one opens the shortcuts list */

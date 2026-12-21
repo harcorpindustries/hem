@@ -1179,6 +1179,11 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
+  # the one keymap (DESIGN.md "One tool, not a bundle", rule B.5): no tool's shortcut clashes
+  # with a menu key or another tool's in a context
+  add_test(NAME gui.keymap_clash COMMAND hem --smoke-test 6 --size 1280x800 --keymap-check)
+  set_tests_properties(gui.keymap_clash PROPERTIES LABELS "gui" TIMEOUT 300
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # File > New project: the question with its kinds of project
   add_test(NAME gui.smoke_new_project
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet new_project
@@ -1654,9 +1659,11 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search home new)
+    foreach(mode mcp off search tools home new)
       set(name gui.capabilities_mcp)
-      if(mode STREQUAL "new")
+      if(mode STREQUAL "tools")
+        set(name gui.tools_panel)
+      elseif(mode STREQUAL "new")
         set(name gui.new_project)
       elseif(mode STREQUAL "home")
         set(name gui.capabilities_page)

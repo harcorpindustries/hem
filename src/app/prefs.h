@@ -12,6 +12,10 @@
 #define HEM_HIDDEN_MAX  64
 #define HEM_HIDDEN_NAME 48 /* HEM_NAME_MAX */
 
+/* the Tools tab's Favourites: operator names the person pinned */
+#define HEM_FAV_MAX  16
+#define HEM_FAV_NAME 48
+
 /* interface size (View > Interface size, Settings > General), percent */
 #define HEM_UI_SIZE_MIN  75
 #define HEM_UI_SIZE_MAX  200 /* WCAG 2.2 1.4.4: text to 200 % */
@@ -98,6 +102,10 @@ typedef struct HemPrefs {
     long long history_bytes; /* Settings > Projects: the undo history's memory budget, bytes
                                 (HEM_HISTORY_BYTES_MIN..MAX) */
     double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
+    int side_tab; /* the left panel's tab: 0 Project, 1 Tools (DESIGN.md "One tool, not a
+                     bundle", rule B) */
+    int n_fav;    /* the Tools tab's Favourites, in the order pinned */
+    char fav[HEM_FAV_MAX][HEM_FAV_NAME];
     /* names of the objects hidden in the views */
     int n_hidden;
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
