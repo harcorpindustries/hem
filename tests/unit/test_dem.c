@@ -493,6 +493,13 @@ static void test_old_checkpoint(void) {
     void *blob = NULL;
     size_t size = 0;
     CHECK(st && hem_lagrangian_module.checkpoint(st, &blob, &size) == 0);
+    if (!blob || size < 24 * 8) {
+        CHECK(0);
+        free(blob);
+        hem_world_destroy(a);
+        hem_world_destroy(b);
+        return;
+    }
     unsigned char *p = (unsigned char *)blob;
     double head[24];
     memcpy(head, p, sizeof head);
@@ -500,7 +507,7 @@ static void test_old_checkpoint(void) {
     size_t at = (24 + 16 + 16 + 32) * 8 + n * (6 * 4 + 2 * 4);
     unsigned char *old = (unsigned char *)malloc(size);
     size_t o = at;
-    if (old && blob) {
+    if (old) {
         memcpy(old, p, at);
         head[0] = 3.0;
         memcpy(old, head, 8);

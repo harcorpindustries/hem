@@ -136,7 +136,7 @@ static inline int dem_impact(const char *device, double e, int wall, double *e_o
  * 0.04 m box with reflecting walls under standard gravity; seed 3. */
 static inline void dem_cluster_scene(char *out, size_t n, const char *device, int count, double e,
                                      double z0) {
-    char src[4096] = "", phys[6144];
+    char src[8192] = "", phys[12288];
     size_t at = 0;
     const double stop = (double)count / (16.0 * 250.0) - 0.002;
     for (int a = 0; a < 4; ++a) {
