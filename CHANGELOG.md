@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   view, and never changes the document. MCP: `app_control` `layout` `preset`, `save_as`,
   `remove`; the state's `panels.layout`, `presets` and `yours`. `unit.layout_presets`,
   `gui.layout_presets`.
+- CAD sketch constraint solver (PLAN.md Phase C1.4, docs/suite/cad.md): `src/cad/sketch.c`
+  and `src/cad/solver.c` hold a 2D sketch (points, lines, arcs, circles, ellipses, splines)
+  with 14 geometric constraints (coincident, point on curve, horizontal, vertical, parallel,
+  perpendicular, collinear, tangent, curvature (G2), concentric, equal, symmetric, midpoint,
+  fix) and 8 dimensions (distance, horizontal and vertical distance, length, radius, diameter,
+  angle, arc length; driving or driven), and solve it with exact derivatives, minimum-norm
+  Gauss–Newton steps and Levenberg–Marquardt damping
+  ([Levenberg 1944, Marquardt 1963, Moré 1978](docs/standards.md#levenberg-marquardt)), part by
+  independent part. The solver reports the degrees of freedom left (in total and per entity),
+  redundant constraints, and the constraints in conflict, and leaves the geometry as it was
+  when it cannot solve. Tested on a library of reference sketches (`unit.cad_solver`), timed
+  by `bench.cad`.
 
 ## [1.13.0] - 2026-12-20
 

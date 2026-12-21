@@ -48,6 +48,10 @@ int hem_nurbs_span(const HemNurbs *c, double u);
 /** The p + 1 nonzero basis functions at u in span i (A2.2). */
 void hem_nurbs_basis(const double *knots, int span, double u, int p, double *N);
 
+/** Basis functions and their derivatives at u in span i: ders[k * (p + 1) + j] is the k-th
+ *  derivative of N_{i-p+j,p}, k = 0 .. nd (nd <= 3) (A2.3). */
+void hem_nurbs_basis_ders(const double *knots, int span, double u, int p, int nd, double *ders);
+
 /** Insert knot u r times (A5.1, Boehm); the curve is unchanged. 0 or -1 (out of memory, or
  *  the multiplicity would exceed the degree). */
 int hem_nurbs_insert_knot(HemNurbs *c, double u, int r);
