@@ -330,7 +330,8 @@ double sm_fe_thermal_work(const SmFe *fe, const double *u0, const double *u1, co
  * participation factors and effective masses (kg) along x, y, z. */
 typedef struct SmModes {
     int count, iterations, converged;
-    long cg_iterations;
+    long cg_iterations;     /* 0 when direct */
+    int direct;             /* the solves were by a banded Cholesky factorisation of K + s M */
     double *freq;           /* count */
     double *participation;  /* 3 per mode */
     double *effective_mass; /* 3 per mode */
@@ -341,6 +342,9 @@ typedef struct SmModes {
 int sm_fe_modes(const SmFe *fe, int nev, double tol, int max_iter, SmModes *out, char *err,
                 size_t err_size);
 void sm_modes_free(SmModes *m);
+/* Tests: 0 makes the modal solves use the conjugate gradients even where the banded
+ * factorisation fits (1, the default, uses it there). */
+void sm_modal_direct(int on);
 
 /* Statics on the GPU (struct_gpu_fe.c): K u = b by the shared conjugate gradients. */
 typedef struct SmGpuFe SmGpuFe;

@@ -20,6 +20,8 @@ typedef enum HemParticleColor {
     HEM_PART_COLOR_ENERGY = 0, /* kinetic energy, on a log scale (particle modules: speed) */
     HEM_PART_COLOR_SPECIES,    /* one colour per species */
     HEM_PART_COLOR_ID,         /* one colour per particle (particle modules: by id) */
+    HEM_PART_COLOR_PLASTIC,    /* material points: plastic strain (PIC: energy) */
+    HEM_PART_COLOR_STRESS,     /* material points: von Mises stress (PIC: energy) */
     HEM_PART_COLOR_PRESSURE    /* SPH pressure, linear over the frame (others: as energy) */
 } HemParticleColor;
 

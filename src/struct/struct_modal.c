@@ -9,6 +9,8 @@
  */
 #include "struct/struct.h"
 
+#include "hem/hem.h"
+
 #include "numerics/krylov.h"
 
 #include <math.h>
@@ -34,6 +36,173 @@ static void shift_jacobi(void *ctx, const double *r, double *z) {
     const ShiftOp *o = (const ShiftOp *)ctx;
     for (size_t d = 0; d < o->fe->ndof; ++d) {
         z[d] = r[d] / (o->fe->diag[d] + o->shift * o->mdof[d]);
+    }
+}
+
+/* ------------------------------------------------------------------ banded Cholesky */
+
+/* K + s M assembled and factored once, L L^T, in a band: the nodes renumbered with the grid's
+ * largest axis slowest, the three components of a node together, so a brick's dofs lie within
+ * 3 (n_a n_b + n_a + 1) + 2 of one another (n_a, n_b the two shorter node counts). Every solve
+ * of the subspace iteration is then two triangular sweeps instead of a conjugate-gradient run
+ * (thousands of iterations on a thin plate, whose K is badly conditioned). Used while the
+ * band's storage and the factorisation's work stay small (DIRECT_MAX_*); larger bodies keep
+ * the conjugate gradients. */
+#define DIRECT_MAX_WORDS 16000000.0 /* doubles in the band: 128 MB */
+#define DIRECT_MAX_FLOPS 2.0e10     /* n b^2 of the factorisation */
+
+static int g_direct = 1; /* sm_modal_direct (tests) */
+
+void sm_modal_direct(int on) {
+    g_direct = on;
+}
+
+typedef struct Band {
+    size_t n, b;  /* order, half bandwidth */
+    double *l;    /* row i: l[i (b + 1) + (i - j)] = L(i, j), j = i - b .. i */
+    size_t *perm; /* the operator's dof -> band row */
+    double *tmp;  /* n */
+} Band;
+
+static void band_free(Band *B) {
+    free(B->l);
+    free(B->perm);
+    free(B->tmp);
+    memset(B, 0, sizeof *B);
+}
+
+/* 1 when built and factored, 0 when the band would be too large (the caller iterates), -1 when
+ * out of memory or the matrix is not positive definite. */
+static int band_build(Band *B, const ShiftOp *op) {
+    const SmFe *fe = op->fe;
+    memset(B, 0, sizeof *B);
+    const size_t N[3] = {(size_t)fe->n[0] + 1, (size_t)fe->n[1] + 1, (size_t)fe->n[2] + 1};
+    int ax[3] = {0, 1, 2}; /* fastest first */
+    for (int i = 0; i < 3; ++i) {
+        for (int j = i + 1; j < 3; ++j) {
+            if (N[ax[j]] < N[ax[i]]) {
+                const int t = ax[i];
+                ax[i] = ax[j];
+                ax[j] = t;
+            }
+        }
+    }
+    const size_t n = fe->ndof;
+    const size_t b = 3 * (N[ax[0]] * N[ax[1]] + N[ax[0]] + 1) + 2;
+    const double nb = (double)n * (double)(b + 1);
+    if (!g_direct || fe->np != N[0] * N[1] * N[2] || fe->s[1] != N[0] || fe->s[2] != N[0] * N[1] ||
+        nb > DIRECT_MAX_WORDS || (double)n * (double)b * (double)b > DIRECT_MAX_FLOPS) {
+        return 0;
+    }
+    B->n = n;
+    B->b = b;
+    B->l = (double *)calloc((size_t)nb, sizeof(double));
+    B->perm = (size_t *)malloc(n * sizeof(size_t));
+    B->tmp = (double *)malloc(n * sizeof(double));
+    if (!B->l || !B->perm || !B->tmp) {
+        band_free(B);
+        return -1;
+    }
+    for (size_t k = 0; k < N[2]; ++k) {
+        for (size_t j = 0; j < N[1]; ++j) {
+            for (size_t i = 0; i < N[0]; ++i) {
+                const size_t c[3] = {i, j, k};
+                const size_t p = i + N[0] * (j + N[1] * k); /* as struct_static.c numbers them */
+                const size_t r = c[ax[0]] + N[ax[0]] * (c[ax[1]] + N[ax[1]] * c[ax[2]]);
+                for (size_t q = 0; q < 3; ++q) {
+                    B->perm[q * fe->np + p] = 3 * r + q;
+                }
+            }
+        }
+    }
+    /* the lower band of K, from each solid brick's matrix (couplings of fixed dofs left out) */
+    const size_t w = b + 1;
+    for (size_t c = 0; c < fe->ncell; ++c) {
+        const int m = fe->emat[c];
+        if (m < 0) {
+            continue;
+        }
+        const size_t ci = c % fe->n[0], cj = (c / fe->n[0]) % fe->n[1],
+                     ck = c / ((size_t)fe->n[0] * fe->n[1]);
+        size_t dof[24];
+        for (int a = 0; a < 8; ++a) {
+            const size_t p =
+                (ci + (a & 1)) + N[0] * ((cj + ((a >> 1) & 1)) + N[1] * (ck + ((a >> 2) & 1)));
+            for (int q = 0; q < 3; ++q) {
+                dof[3 * a + q] = (size_t)q * fe->np + p;
+            }
+        }
+        const double *ke = fe->ke + 576 * (size_t)m;
+        for (int r = 0; r < 24; ++r) {
+            if (fe->fixed[dof[r]]) {
+                continue;
+            }
+            const size_t I = B->perm[dof[r]];
+            for (int col = 0; col < 24; ++col) {
+                if (fe->fixed[dof[col]]) {
+                    continue;
+                }
+                const size_t J = B->perm[dof[col]];
+                if (J <= I) {
+                    B->l[I * w + (I - J)] += ke[r * 24 + col];
+                }
+            }
+        }
+    }
+    for (size_t d = 0; d < n; ++d) { /* fixed dofs: 1 on the diagonal, as sm_fe_apply has */
+        const size_t I = B->perm[d];
+        B->l[I * w] = fe->fixed[d] ? 1.0 : B->l[I * w] + op->shift * op->mdof[d];
+    }
+    /* L L^T in place, row by row */
+    for (size_t i = 0; i < n; ++i) {
+        const size_t j0 = i > b ? i - b : 0;
+        double *li = B->l + i * w;
+        for (size_t j = j0; j <= i; ++j) {
+            const double *lj = B->l + j * w;
+            const size_t k0 = j0 > (j > b ? j - b : 0) ? j0 : (j > b ? j - b : 0);
+            double sum = li[i - j];
+            for (size_t k = k0; k < j; ++k) {
+                sum -= li[i - k] * lj[j - k];
+            }
+            if (j < i) {
+                li[i - j] = sum / lj[0];
+            } else {
+                if (!(sum > 0.0)) {
+                    band_free(B);
+                    return -1;
+                }
+                li[0] = sqrt(sum);
+            }
+        }
+    }
+    return 1;
+}
+
+/* y = (K + s M)^-1 x */
+static void band_solve(const Band *B, const double *x, double *y) {
+    const size_t n = B->n, b = B->b, w = b + 1;
+    double *z = B->tmp;
+    for (size_t d = 0; d < n; ++d) {
+        z[B->perm[d]] = x[d];
+    }
+    for (size_t i = 0; i < n; ++i) { /* L z' = z */
+        const double *li = B->l + i * w;
+        double sum = z[i];
+        for (size_t k = i > b ? i - b : 0; k < i; ++k) {
+            sum -= li[i - k] * z[k];
+        }
+        z[i] = sum / li[0];
+    }
+    for (size_t i = n; i-- > 0;) { /* L^T z = z' */
+        const size_t kmax = i + b < n - 1 ? i + b : n - 1;
+        double sum = z[i];
+        for (size_t k = i + 1; k <= kmax; ++k) {
+            sum -= B->l[k * w + (k - i)] * z[k];
+        }
+        z[i] = sum / B->l[i * w];
+    }
+    for (size_t d = 0; d < n; ++d) {
+        y[d] = z[B->perm[d]];
     }
 }
 
@@ -225,6 +394,11 @@ int sm_fe_modes(const SmFe *fe, int nev, double tol, int max_iter, SmModes *out,
         }
     }
     ShiftOp op = {fe, 1e-6 * ratio, mdof};
+    Band band;
+    const int direct = band_build(&band, &op);
+    if (direct < 0) { /* not factored: the conjugate gradients, as for a large body */
+        HEM_WARN("struct: the modal solve's banded factorisation failed; iterating instead");
+    }
     /* start: deterministic pseudo-random vectors (a 64-bit LCG), plus a rigid translation per
      * axis so the lowest modes of a free body are in the block from the start */
     uint64_t seed = 0x9E3779B97F4A7C15ull;
@@ -245,6 +419,10 @@ int sm_fe_modes(const SmFe *fe, int nev, double tol, int max_iter, SmModes *out,
             for (size_t d = 0; d < n; ++d) {
                 b[d] = mdof[d] * x[d];
                 y[d] = it > 0 && mu[j] > 0.0 ? x[d] / mu[j] : 0.0;
+            }
+            if (direct > 0) {
+                band_solve(&band, b, y);
+                continue;
             }
             HemSolveStats st;
             if (hem_pcg(n, shift_apply, shift_jacobi, &op, b, y, 1e-10, 20000, &st) < 0) {
@@ -298,6 +476,7 @@ int sm_fe_modes(const SmFe *fe, int nev, double tol, int max_iter, SmModes *out,
         out->count = nev;
         out->iterations = it;
         out->cg_iterations = cg_total;
+        out->direct = direct > 0;
         out->converged = rc == 0;
         out->freq = (double *)calloc((size_t)nev * 7, sizeof(double));
         out->shape = (double *)malloc((size_t)nev * n * sizeof(double));
@@ -335,6 +514,9 @@ int sm_fe_modes(const SmFe *fe, int nev, double tol, int max_iter, SmModes *out,
                 out->effective_mass[3 * (size_t)i + q] = g * g;
             }
         }
+    }
+    if (direct > 0) {
+        band_free(&band);
     }
     free(mdof);
     free(X);

@@ -15,7 +15,8 @@ static const char *const k_comps[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "
 static const char *const k_cmaps[] = {"auto", "night", "diverging", "viridis", "cividis"};
 static const char *const k_volume[] = {"off", "cloud", "iso", "both"};
 static const char *const k_quality[] = {"low", "medium", "high"};
-static const char *const k_pcolor[] = {"energy", "species", "id", "pressure"};
+static const char *const k_pcolor[] = {"energy",         "species", "id",
+                                       "plastic_strain", "stress",  "pressure"};
 static const char *const k_show[] = {"both", "signal", "spectrum"};
 static const char *const k_panels[] = {"open", "collapsed", "hidden"};
 static const char *const k_wins[] = {"view", "scene", "simulation", "log"};

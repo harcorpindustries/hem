@@ -74,7 +74,7 @@ static void test_kernel(void) {
 
 static void test_lattice(void) {
     PtStore s;
-    if (pt_store_init(&s, 1000) != 0) {
+    if (pt_store_init_aux(&s, 1000, PT_SPH_AUX, 1) != 0) {
         CHECK(0);
         return;
     }
@@ -82,18 +82,22 @@ static void test_lattice(void) {
     memset(&in, 0, sizeof in);
     in.lo[0] = 1.0f;
     in.ext[0] = 0.1f; /* 10 */
-    in.ext[1] = 0.0f; /* one layer, in the middle */
+    in.ext[1] = 0.0f; /* one layer, on min */
     in.lo[1] = 0.5f;
     in.ext[2] = 0.0299f; /* 2 (the third does not fit) */
     in.rho = 1000.0f;
-    const float ext[3] = {in.ext[0], in.ext[1], in.ext[2]};
-    in.count = (uint32_t)pt_lattice_count(ext, 0.01f);
+    in.lattice = 1u;
+    for (int a = 0; a < 3; ++a) {
+        in.spacing[a] = 0.01f;
+        in.sites[a] = pt_lattice_sites(in.ext[a], 0.01);
+    }
+    in.count = in.sites[0] * in.sites[1] * in.sites[2];
     CHECK(in.count == 20);
-    CHECK(pt_cpu_lattice(&s, &in, 0.01f, 1) == 20 && s.n == 20);
+    CHECK(pt_cpu_inject(&s, &in, 1) == 20 && s.n == 20);
     const size_t c = (size_t)s.cap;
     CHECK(fabsf(s.x[0] - 1.005f) < 1e-6f && fabsf(s.x[9] - 1.095f) < 1e-6f);
     CHECK(s.x[c] == 0.5f && fabsf(s.x[2 * c + 19] - 0.015f) < 1e-6f);
-    CHECK(s.rho[7] == 1000.0f && s.id[19] == 19);
+    CHECK(s.rho[7] == 1000.0f && s.p[7] == 0.0f && s.id[19] == 19);
     pt_store_free(&s);
 }
 
@@ -368,7 +372,7 @@ static void test_sph_refusals(void) {
              "\"species\":[{\"name\":\"w\",\"method\":\"sph\"}],\"sources\":[{\"species\":\"w\","
              "\"fill\":\"lattice\",\"min\":1,\"max\":2,\"rate\":10}]",
              "");
-    sph_refused(json, "start only");
+    sph_refused(json, "leave rate out");
     /* no gravity and nothing moving: no sound speed to estimate */
     pt_scene(json, sizeof json,
              "\"gravity\":\"none\",\"sph_spacing\":0.2,\"species\":[{\"name\":\"w\",\"method\":"

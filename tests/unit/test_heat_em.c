@@ -69,8 +69,9 @@ static double cabs2(Cx a) {
     return a.re * a.re + a.im * a.im;
 }
 
-/* Fraction of a normally incident plane wave a slab absorbs (exp(+j w t), vacuum both sides). */
-static double absorbed_fraction(double f, double eps_r, double sigma, double d) {
+/* Reflection and transmission coefficients of a slab for a normally incident plane wave
+ * (exp(+j w t), vacuum both sides). */
+static void slab_rt(double f, double eps_r, double sigma, double d, Cx *r_out, Cx *t_out) {
     const double eps0 = 1.0 / (k_mu0 * k_c0 * k_c0);
     const double w = 2.0 * k_pi * f;
     const Cx n = csqrt_(cx(eps_r, -sigma / (w * eps0)));
@@ -82,9 +83,24 @@ static double absorbed_fraction(double f, double eps_r, double sigma, double d) 
     const Cx kd = cmul(n, cx(0.0, -w / k_c0 * d)); /* -j n k0 d */
     const Cx ph = cexp_(kd), ph2 = cmul(ph, ph);
     const Cx den = cadd(one, cmul(cmul(r12, r23), ph2));
-    const Cx r = cdiv(cadd(r12, cmul(r23, ph2)), den);
-    const Cx t = cdiv(cmul(cmul(t12, t23), ph), den);
+    *r_out = cdiv(cadd(r12, cmul(r23, ph2)), den);
+    *t_out = cdiv(cmul(cmul(t12, t23), ph), den);
+}
+
+/* Fraction of a normally incident plane wave a slab absorbs. */
+static double absorbed_fraction(double f, double eps_r, double sigma, double d) {
+    Cx r, t;
+    slab_rt(f, eps_r, sigma, d, &r, &t);
     return 1.0 - cabs2(r) - cabs2(t);
+}
+
+/* |E| of incident plus reflected wave at z in front of the slab face z0 (incident amplitude 1). */
+static double standing_wave(double f, double z, double z0) {
+    Cx r, t;
+    slab_rt(f, EPS_R, SIGMA, THICK, &r, &t);
+    const double k = 2.0 * k_pi * f / k_c0;
+    /* E = e^{-jk(z - z0)} + r e^{+jk(z - z0)}: |E| = |1 + r e^{2jk(z - z0)}| */
+    return sqrt(cabs2(cadd(cx(1.0, 0.0), cmul(r, cexp_(cx(0.0, 2.0 * k * (z - z0)))))));
 }
 
 /* The slab scene: x, y periodic (an infinite plane wave), z in CPML; the slab spans x and y. */
@@ -169,6 +185,94 @@ static void test_microwave_slab(void) {
     printf("  slab: mean temperature rise %.6f K after %g s, analytic %.6f K (%.2e)\n", rise, t,
            rise_want, (rise - rise_want) / rise_want);
     CHECK(fabs(rise - rise_want) < 0.03 * rise_want);
+    /* the RMS electric field in front of the slab against the standing wave of the incident and
+     * reflected waves: each cell holds the mean of E_x^2 over its four x edges, two at the
+     * cell's lower z face and two at its upper. The difference is taken relative to the
+     * incident RMS amplitude, since near the standing wave's minima the field itself is small. */
+    const int fe = hem_world_find_field(w, "em.e_rms");
+    const int fj = hem_world_find_field(w, "em.j_rms");
+    const int fl = hem_world_find_field(w, "em.loss_density");
+    CHECK(fe >= 0 && fj >= 0 && fl >= 0);
+    if (fe >= 0 && fj >= 0 && fl >= 0) {
+        const float *erms = hem_world_field_data(w, fe);
+        const float *jr = hem_world_field_data(w, fj);
+        const float *qd = hem_world_field_data(w, fl);
+        HemFieldInfo fi;
+        hem_world_field_info(w, fe, &fi);
+        const HemGridSpec *g = hem_world_region_grid(w, fi.region);
+        const size_t nc = (size_t)g->n[0] * g->n[1] * g->n[2];
+        const double inc = e0 / sqrt(2.0);
+        /* the reflection plane that fits best, searched over +-2.5 cells, must lie within 1.5
+         * cells of the slab's face (z = 0.06): half a cell for where the staircased face sits
+         * on the E_x samples, and the phase the numerical dispersion adds over the round trip
+         * through 20 mm of eps_r 10 at about 37 cells per wavelength; the field there must be
+         * within 3 % of the incident RMS field */
+        double best = INFINITY, best_shift = 0.0;
+        int compared = 0;
+        for (int sh = -25; sh <= 25; ++sh) {
+            const double z0 = 0.06 + sh * 0.1 * g->cell[2];
+            double worst = 0.0;
+            int n = 0;
+            for (unsigned k = 0; k < g->n[2]; ++k) {
+                const double z = g->origin[2] + (k + 0.5) * g->cell[2];
+                if (z < 0.035 || z > 0.055) {
+                    continue;
+                }
+                const size_t q = (size_t)1 + g->n[0] * (1 + (size_t)g->n[1] * k);
+                const double a = standing_wave(F0, z - 0.5 * g->cell[2], z0);
+                const double b = standing_wave(F0, z + 0.5 * g->cell[2], z0);
+                const double want_rms = e0 * sqrt(0.25 * (a * a + b * b));
+                worst = fmax(worst, fabs(erms[q] - want_rms) / inc);
+                ++n;
+            }
+            if (worst < best) {
+                best = worst;
+                best_shift = sh * 0.1 * g->cell[2];
+            }
+            compared = n;
+        }
+        double cross = 0.0;
+        for (unsigned k = 0; k < g->n[2]; ++k) {
+            const size_t q = (size_t)1 + g->n[0] * (1 + (size_t)g->n[1] * k);
+            const double z = g->origin[2] + (k + 0.5) * g->cell[2];
+            if (z >= 0.035 && z <= 0.055) {
+                cross = fmax(cross, fmax(erms[nc + q], erms[2 * nc + q]) / inc);
+                CHECK(jr[q] == 0.0f); /* vacuum carries no current */
+            }
+        }
+        printf("  slab: RMS E_x in front of the slab against the standing wave at %d cells: "
+               "largest difference %.2e of the incident RMS field with the reflection plane "
+               "%+.2f mm from the slab's face; E_y, E_z at most %.1e of it\n",
+               compared, best, 1e3 * best_shift, cross);
+        CHECK(compared >= 15);
+        CHECK(best < 0.03);
+        CHECK(fabs(best_shift) <= 1.5 * g->cell[2] * (1.0 + 1e-9));
+        CHECK(cross < 1e-3);
+        /* inside the slab, away from its faces, each cell's loss is sigma times the sum of its
+         * mean squares: J_rms^2 / sigma summed over the components is the loss density */
+        double worst_j = 0.0;
+        int inner = 0;
+        for (unsigned k = 0; k < g->n[2]; ++k) {
+            const double z = g->origin[2] + (k + 0.5) * g->cell[2];
+            if (z < 0.0615 || z > 0.0785) {
+                continue;
+            }
+            for (size_t q = (size_t)g->n[0] * g->n[1] * k; q < (size_t)g->n[0] * g->n[1] * (k + 1);
+                 ++q) {
+                double s2 = 0.0;
+                for (int c = 0; c < 3; ++c) {
+                    s2 += (double)jr[c * nc + q] * jr[c * nc + q] / SIGMA;
+                }
+                worst_j = fmax(worst_j, fabs(s2 - qd[q]) / qd[q]);
+                ++inner;
+            }
+        }
+        printf("  slab: J_rms^2 / sigma against the loss density at %d cells inside the slab: "
+               "largest relative difference %.2e\n",
+               inner, worst_j);
+        CHECK(inner > 200);
+        CHECK(worst_j < 1e-5);
+    }
     hem_world_destroy(w);
 }
 

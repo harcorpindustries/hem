@@ -193,8 +193,8 @@ int mcp_scene_edit(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit, 
 
 /* Load `doc` with the scene loader and store the normalised result under `id` (a new scene
  * when `create`). Returns the stored scene as a cJSON object (caller deletes) or NULL. */
-static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path, int create,
-                    char resolved[64], McpResult *r) {
+static cJSON *store_step(McpServer *srv, const char *id, cJSON *doc, const char *path, int create,
+                         const char *step, char resolved[64], McpResult *r) {
     if (!cJSON_IsObject(doc)) {
         mcp_fail(r, "a scene must be a JSON object");
         return NULL;
@@ -234,7 +234,11 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
         return NULL;
     }
     if (!create && is_host(srv, id)) {
-        if (srv->host.set_json(srv->host.user, norm, err, sizeof err) != 0) {
+        /* the app records the step (its Edit > Undo names it when `step` says what it is) */
+        const int set = step && srv->host.set_step
+                            ? srv->host.set_step(srv->host.user, norm, step, err, sizeof err)
+                            : srv->host.set_json(srv->host.user, norm, err, sizeof err);
+        if (set != 0) {
             free(norm);
             mcp_fail(r, "the app did not take the scene: %s", err);
             return NULL;
@@ -294,6 +298,11 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
     cJSON *out = cJSON_Parse(norm);
     free(norm);
     return out;
+}
+
+static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path, int create,
+                    char resolved[64], McpResult *r) {
+    return store_step(srv, id, doc, path, create, NULL, resolved, r);
 }
 
 cJSON *mcp_scene_add(McpServer *srv, const char *id, cJSON *doc, const char *path,
@@ -650,7 +659,7 @@ static int t_scene_set(McpCall *c, const cJSON *args, McpResult *r) {
     }
     cJSON *before = cJSON_Parse(old);
     free(old);
-    cJSON *out = mcp_scene_commit(c->srv, cur, doc, before, "scene_set", id, r);
+    cJSON *out = mcp_scene_commit(c->srv, cur, doc, before, "Replace scene", NULL, id, r);
     cJSON_Delete(before);
     cJSON_Delete(doc);
     if (!out) {
@@ -664,38 +673,87 @@ static int t_scene_set(McpCall *c, const cJSON *args, McpResult *r) {
 /* Read-modify-store of a scene document. `edit` returns 0 or fails r. */
 typedef McpEditFn EditFn;
 
-/* The history of scene id (srv->lock held), made on first use; NULL for an unknown scene. */
+/* The history of scene id (srv->lock held), made on first use; NULL for an unknown scene and
+ * for the app's scene, whose history the app keeps (one history: Edit > Undo and MCP undo
+ * take the same steps). */
 static HemDocHistory *history_locked(McpServer *srv, const char *id) {
-    HemDocHistory **slot = NULL;
     if (is_host(srv, id)) {
-        slot = &srv->host_hist;
-    } else {
-        McpScene *sc = find_scene(srv, id);
-        slot = sc ? &sc->hist : NULL;
+        return NULL;
     }
-    if (slot && !*slot) {
-        *slot = hem_doc_history_new(1000);
+    McpScene *sc = find_scene(srv, id);
+    if (sc && !sc->hist) {
+        sc->hist = hem_doc_history_new((size_t)srv->limits.max_history);
     }
-    return slot ? *slot : NULL;
+    return sc ? sc->hist : NULL;
 }
 
-static void record(McpServer *srv, const char *id, const char *label, const cJSON *before,
-                   const cJSON *after) {
-    hem_mutex_lock(&srv->lock);
-    HemDocHistory *h = history_locked(srv, id);
-    if (h) {
-        hem_doc_history_record(h, label, before, after);
+/* A step's record: {label, calls} as text (caller frees). */
+static char *step_text(const char *label, const cJSON *calls) {
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "label", label ? label : "");
+    if (cJSON_IsArray(calls)) {
+        cJSON_AddItemToObject(o, "calls", cJSON_Duplicate(calls, 1));
     }
-    hem_mutex_unlock(&srv->lock);
+    char *t = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return t;
 }
 
 cJSON *mcp_scene_commit(McpServer *srv, const char *id, cJSON *doc, const cJSON *before,
-                        const char *label, char resolved[64], McpResult *r) {
+                        const char *label, const cJSON *calls, char resolved[64], McpResult *r) {
+    char named[96];
+    if (!label && before) { /* named by what changed: "Add material copper" */
+        hem_doc_change_label(before, doc, named, sizeof named);
+        label = named;
+    }
+    if (is_host(srv, id)) {
+        char *step = before ? step_text(label, calls) : NULL;
+        cJSON *out = store_step(srv, id, doc, NULL, 0, step, resolved, r);
+        free(step);
+        return out;
+    }
     cJSON *out = store(srv, id, doc, NULL, 0, resolved, r);
     if (out && before) {
-        record(srv, resolved, label, before, out);
+        hem_mutex_lock(&srv->lock);
+        HemDocHistory *h = history_locked(srv, resolved);
+        const HemDocStepInfo info = {label, calls, "mcp"};
+        if (h) {
+            hem_doc_history_record_step(h, &info, before, out);
+        }
+        hem_mutex_unlock(&srv->lock);
     }
     return out;
+}
+
+/* Undo or redo in the app (its own history), through app_control's history action. */
+static int host_undo(McpCall *c, int undo, int steps, McpResult *r) {
+    McpServer *srv = c->srv;
+    if (!srv->host.control) {
+        return mcp_fail(r, "the app does not take undo requests");
+    }
+    char req[96], err[512] = "";
+    snprintf(req, sizeof req, "{\"action\":\"history\",\"%s\":%d}", undo ? "undo" : "redo", steps);
+    char *ans = srv->host.control(srv->host.user, req, err, sizeof err);
+    cJSON *a = ans ? cJSON_Parse(ans) : NULL;
+    free(ans);
+    if (!a) {
+        return mcp_fail(r, "%s", err[0] ? err : "the app did not answer");
+    }
+    const char *key = undo ? "undone" : "redone";
+    cJSON *done = cJSON_DetachItemFromObjectCaseSensitive(a, key);
+    if (cJSON_GetArraySize(done) == 0) {
+        cJSON_Delete(done);
+        cJSON_Delete(a);
+        return mcp_fail(r, "nothing to %s", undo ? "undo" : "redo");
+    }
+    cJSON_AddItemToObject(r->data, key, done);
+    cJSON_AddStringToObject(r->data, "scene", srv->host.id);
+    cJSON *hist = cJSON_DetachItemFromObjectCaseSensitive(a, "history");
+    if (hist) {
+        cJSON_AddItemToObject(r->data, "history", hist);
+    }
+    cJSON_Delete(a);
+    return 0;
 }
 
 int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult *r) {
@@ -706,6 +764,9 @@ int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult
         return -1;
     }
     free(json);
+    if (is_host(srv, cur)) {
+        return host_undo(c, undo, steps, r);
+    }
     cJSON *labels = cJSON_AddArrayToObject(r->data, undo ? "undone" : "redone");
     for (int k = 0; k < steps; ++k) {
         hem_mutex_lock(&srv->lock);
@@ -715,7 +776,7 @@ int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult
                                        : hem_doc_history_redo_patch(h, &label))
                                : NULL;
         cJSON *pc = patch ? cJSON_Duplicate(patch, 1) : NULL;
-        char lab[64];
+        char lab[96];
         snprintf(lab, sizeof lab, "%s", label ? label : "");
         hem_mutex_unlock(&srv->lock);
         if (!pc) {
@@ -752,18 +813,53 @@ int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult
 }
 
 cJSON *mcp_scene_history(McpServer *srv, const char *id) {
+    if (is_host(srv, id)) {
+        /* the app's history (app_control history) */
+        if (!srv->host.control) {
+            return NULL;
+        }
+        char err[256];
+        char *ans = srv->host.control(srv->host.user, "{\"action\":\"history\"}", err, sizeof err);
+        cJSON *a = ans ? cJSON_Parse(ans) : NULL;
+        free(ans);
+        cJSON *h = cJSON_DetachItemFromObjectCaseSensitive(a, "history");
+        cJSON_Delete(a);
+        return h;
+    }
     hem_mutex_lock(&srv->lock);
     HemDocHistory *h = history_locked(srv, id);
-    cJSON *o = NULL;
-    if (h) {
-        o = cJSON_CreateObject();
-        cJSON_AddItemToObject(o, "steps", hem_doc_history_json(h));
-        cJSON_AddNumberToObject(o, "position", hem_doc_history_position(h));
-        cJSON_AddBoolToObject(o, "can_undo", hem_doc_history_can_undo(h));
-        cJSON_AddBoolToObject(o, "can_redo", hem_doc_history_can_redo(h));
-    }
+    cJSON *o = h ? hem_doc_history_summary(h) : NULL;
     hem_mutex_unlock(&srv->lock);
     return o;
+}
+
+cJSON *mcp_scene_history_save(McpServer *srv, const char *id) {
+    hem_mutex_lock(&srv->lock);
+    HemDocHistory *h = history_locked(srv, id);
+    cJSON *o = h ? hem_doc_history_save(h, HEM_FILE_MAX_JSON_CHUNK) : NULL;
+    hem_mutex_unlock(&srv->lock);
+    return o;
+}
+
+int mcp_scene_history_load(McpServer *srv, const char *id, const cJSON *saved, char *err,
+                           size_t err_size) {
+    char cur[64];
+    McpResult tmp;
+    memset(&tmp, 0, sizeof tmp);
+    char *json = mcp_scene_json(srv, id, cur, &tmp);
+    cJSON *doc = json ? cJSON_Parse(json) : NULL;
+    free(json);
+    int rc = -1;
+    hem_mutex_lock(&srv->lock);
+    HemDocHistory *h = doc ? history_locked(srv, cur) : NULL;
+    if (h) {
+        rc = hem_doc_history_load(h, saved, doc, err, err_size);
+    } else {
+        snprintf(err, err_size, "no scene '%s'", id ? id : "");
+    }
+    hem_mutex_unlock(&srv->lock);
+    cJSON_Delete(doc);
+    return rc;
 }
 
 void mcp_scene_history_free(McpServer *srv) {
@@ -771,8 +867,6 @@ void mcp_scene_history_free(McpServer *srv) {
         hem_doc_history_free(srv->scenes[i].hist);
         srv->scenes[i].hist = NULL;
     }
-    hem_doc_history_free(srv->host_hist);
-    srv->host_hist = NULL;
 }
 
 /* One operator on the document: the edit every list and patch tool makes. */
@@ -811,7 +905,7 @@ static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, EditFn edit, 
         return -1;
     }
     /* one undo step, named after the tool */
-    cJSON *out = mcp_scene_commit(c->srv, cur, doc, before, c->tool, id, r);
+    cJSON *out = mcp_scene_commit(c->srv, cur, doc, before, NULL, NULL, id, r);
     cJSON_Delete(before);
     cJSON_Delete(doc);
     if (!out) {

@@ -160,6 +160,10 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
         const char *mm = mcp_arg_str(args, "meshes");
         pr.reference_meshes = mm && strcmp(mm, "reference") == 0;
     }
+    if (mcp_arg_bool(args, "history", 0) && !with_job && !with_world) {
+        /* the undo history leads to the stored scene, which is what is written */
+        pr.history = mcp_scene_history_save(srv, id);
+    }
     HemScene s;
     char err[1024] = "";
     cJSON *run_info = NULL;
@@ -285,6 +289,17 @@ int mcp_project_open_into(McpCall *c, const char *abs, const char *id, const cJS
     if (!out) {
         hem_project_free(&pr);
         return -1;
+    }
+    if (pr.history) {
+        char why[256];
+        if (mcp_scene_history_load(srv, resolved, pr.history, why, sizeof why) != 0) {
+            snprintf(warning + strlen(warning), sizeof warning - strlen(warning), "%s%s",
+                     warning[0] ? "; " : "", why);
+        } else {
+            cJSON_AddNumberToObject(
+                r->data, "history_steps",
+                cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(pr.history, "steps")));
+        }
     }
     char *st = pr.settings ? cJSON_PrintUnformatted(pr.settings) : NULL;
     char *ly = pr.layout ? cJSON_PrintUnformatted(pr.layout) : NULL;
