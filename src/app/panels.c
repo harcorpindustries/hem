@@ -452,9 +452,24 @@ static int tree_row(App *app, int kind, int index, const char *text, unsigned co
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        if (kind > 0) { /* scrolled out of view: keeps its place in the Tab order */
-            hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                                app->w->scale);
+        if (kind <= 0) {
+            return 0;
+        }
+        /* scrolled out of view: it keeps its place in the Tab order, and screen readers and
+         * agents still find it (marked off screen) and can choose it, as in Properties' lists */
+        int keyed = hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
+                                        app->w->scale);
+        const int sel = app->sel_kind == kind && app->sel_index == index;
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, text, b);
+        if (ak) {
+            ak->selected = (unsigned char)sel;
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            keyed |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        if (keyed) {
+            app->sel_kind = kind;
+            app->sel_index = index;
+            return 2;
         }
         return 0;
     }
