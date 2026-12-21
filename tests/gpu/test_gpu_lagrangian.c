@@ -9,6 +9,14 @@
  *     store: the backends give the same totals)
  *   - the projectile on the GPU against the exact parabola
  *   - repeated GPU runs, and a GPU checkpoint in the middle, bit for bit
+ *   - droplets: Stokes settling on the GPU against the exact solution; Schiller-Naumann
+ *     settling on the GPU against the CPU; two-way coupling with the fluid on the GPU
+ *     conserving momentum, against the same run on the CPU
+ *   - mass-loaded relaxation and settling on the GPU against the exact two-phase solution
+ *   - the material point method: an elastic column (the centre of mass over a period of its
+ *     oscillation) and a sand column collapse on the GPU against the CPU (the same particles
+ *     kept, the same mass to the bit, positions and run-out to stated bounds); a GPU restart
+ *     of sand bit for bit with its side arrays
  */
 #include "lagrangian_cases.h"
 
@@ -193,10 +201,249 @@ static void test_checkpoint_gpu(void) {
     hem_world_destroy(c);
 }
 
+static void test_droplets_gpu(void) {
+    static char json[4096];
+    /* Stokes: exact whatever the step */
+    const double rp = 1000.0, d = 5e-5, rf = 1.2041, mu = 1.8205e-5, g = 9.80665;
+    pt_settle_scene(json, sizeof json, "gpu", "stokes", rp, d, 2e-3);
+    HemWorld *w = pt_must_build(json);
+    if (!w) {
+        return;
+    }
+    const double tau = rp * d * d / (18.0 * mu), vt = tau * g * (1.0 - rf / rp);
+    double ev = 0.0;
+    for (int k = 1; k <= 5; ++k) {
+        CHECK(pt_run(w, 0.02 * k, 0.02) == 0);
+        const PtStore *s = pt_module_store(pt_state(w));
+        CHECK(s && s->n == 1);
+        if (s && s->n == 1) {
+            ev = fmax(ev, fabs(s->v[2 * (size_t)s->cap] + vt * (1.0 - exp(-0.02 * k / tau))));
+        }
+    }
+    printf("  Stokes settling on the GPU (dt / tau %.2f): largest velocity error %.2e m/s (%.1e "
+           "of v_t)\n",
+           2e-3 / tau, ev, ev / vt);
+    CHECK(ev < 1e-5 * vt);
+    hem_world_destroy(w);
+    /* Schiller-Naumann at Re about 40: GPU against CPU over the transient */
+    double v[2] = {0.0, 0.0};
+    static const char *const dev[2] = {"cpu", "gpu"};
+    for (int k = 0; k < 2; ++k) {
+        pt_settle_scene(json, sizeof json, dev[k], "schiller_naumann", rp, 4e-4, 1e-3);
+        HemWorld *x = pt_must_build(json);
+        if (!x) {
+            return;
+        }
+        CHECK(pt_run(x, 0.2, 0.05) == 0);
+        const PtStore *s = pt_module_store(pt_state(x));
+        v[k] = s && s->n == 1 ? s->v[2 * (size_t)s->cap] : 0.0;
+        hem_world_destroy(x);
+    }
+    printf("  Schiller-Naumann settling at 0.2 s: CPU %.7f, GPU %.7f m/s (relative %.1e)\n", v[0],
+           v[1], fabs(v[1] - v[0]) / fabs(v[0]));
+    CHECK(v[0] != 0.0 && fabs(v[1] - v[0]) < 1e-5 * fabs(v[0]));
+}
+
+static void test_two_way_gpu(void) {
+    static char json[8192];
+    double p[2][4];
+    static const char *const dev[2] = {"cpu", "gpu"};
+    for (int k = 0; k < 2; ++k) {
+        pt_two_way_scene(json, sizeof json, dev[k], "lbm");
+        HemWorld *w = pt_must_build(json);
+        if (!w) {
+            return;
+        }
+        PtReport r0, r1;
+        FlReport f1;
+        CHECK(pt_module_report(pt_state(w), &r0) == 0);
+        CHECK(pt_run(w, 0.1, 0.01) == 0);
+        CHECK(pt_module_report(pt_state(w), &r1) == 0);
+        CHECK(fl_module_report(pt_fluid_state(w), &f1) == 0);
+        CHECK(r1.on_gpu == (k == 1) && f1.on_gpu == (k == 1));
+        p[k][0] = r0.momentum[0];
+        p[k][1] = r1.momentum[0];
+        p[k][2] = f1.momentum[0];
+        p[k][3] = r1.carrier_force[0] * 0.01;
+        hem_world_destroy(w);
+    }
+    const double res = fabs(p[1][1] + p[1][2] + p[1][3] - p[1][0]) / p[1][0];
+    printf("  two-way on the GPU after 0.1 s: droplets %.6f -> %.6f (CPU %.6f), fluid %.6f "
+           "(CPU %.6f) kg m/s; relative imbalance %.2e\n",
+           p[1][0], p[1][1], p[0][1], p[1][2], p[0][2], res);
+    /* the fluid's distributions are binary32 on the GPU (double on the CPU): 10^-4 */
+    CHECK(res < 1e-4);
+    CHECK(fabs(p[1][1] - p[0][1]) < 1e-4 * p[0][0] && fabs(p[1][2] - p[0][2]) < 1e-4 * p[0][0]);
+}
+
+/* Mass-loaded relaxation and settling on the GPU (droplets and fluid there) against the exact
+ * two-phase solution, at loadings 1 and 100 with dt / tau = 450; the fluid is binary32 on the
+ * GPU; the budget holds to 10^-5 as on the CPU. */
+static void test_loaded_gpu(void) {
+    static const char *const solvers[2] = {"lbm", "projection"};
+    static const double loads[2] = {1.0, 100.0};
+    for (int s = 0; s < 2; ++s) {
+        const double tol = 1e-4;
+        for (int k = 0; k < 2; ++k) {
+            double ev = 0.0, eu = 0.0, eb = 0.0;
+            pt_loaded_case("gpu", solvers[s], loads[k], 0.001, &ev, &eu, &eb);
+            printf("  loaded box on the GPU (%s), loading %g: droplets %.2e m/s, fluid %.2e m/s, "
+                   "budget %.2e\n",
+                   solvers[s], loads[k], ev, eu, eb);
+            CHECK(ev < tol && eu < tol);
+            CHECK(eb < 1e-5);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ material point method */
+
+/* The sag of the elastic column's centre of mass after each of `steps` steps. */
+static int column_trace(const char *device, int cells, int steps, double *d, double *dt) {
+    static char json[8192];
+    pt_elastic_column_scene(json, sizeof json, device, cells);
+    HemWorld *w = pt_must_build(json);
+    if (!w) {
+        return -1;
+    }
+    void *st = pt_state(w);
+    PtReport r;
+    memset(&r, 0, sizeof r);
+    int rc = pt_module_report(st, &r);
+    *dt = r.dt;
+    const double z0 = pt_mean_z(st);
+    for (int k = 0; rc == 0 && k < steps; ++k) {
+        rc = hem_world_step(w, r.dt);
+        d[k] = z0 - pt_mean_z(st);
+    }
+    hem_world_destroy(w);
+    return rc;
+}
+
+static void test_mpm_column_gpu(void) {
+    enum { STEPS = 480 }; /* about 1.1 periods on 32 cells */
+    static double dc[STEPS], dg[STEPS];
+    double tc = 0.0, tg = 0.0;
+    CHECK(column_trace("cpu", 32, STEPS, dc, &tc) == 0);
+    CHECK(column_trace("gpu", 32, STEPS, dg, &tg) == 0);
+    double top = 0.0, diff = 0.0;
+    for (int k = 0; k < STEPS; ++k) {
+        top = fmax(top, fabs(dc[k]));
+        diff = fmax(diff, fabs(dc[k] - dg[k]));
+    }
+    printf("  elastic column, CPU / GPU over %d steps: largest sag %.4e m, largest difference "
+           "%.3e m (%.2e of it)\n",
+           STEPS, top, diff, diff / top);
+    CHECK(tc == tg);
+    /* tolerance: the centre of mass within 1 % of the largest sag all the way */
+    CHECK(top > 0.0 && diff < 0.01 * top);
+}
+
+static void test_mpm_collapse_gpu(void) {
+    static char json[8192];
+    pt_collapse_scene(json, sizeof json, "cpu", 2.0, 4, 0.5);
+    HemWorld *c = pt_must_build(json);
+    pt_collapse_scene(json, sizeof json, "gpu", 2.0, 4, 0.5);
+    HemWorld *g = pt_must_build(json);
+    if (!c || !g) {
+        hem_world_destroy(c);
+        hem_world_destroy(g);
+        return;
+    }
+    CHECK(pt_run(c, 0.6, 0.05) == 0);
+    CHECK(pt_run(g, 0.6, 0.05) == 0);
+    PtReport rc, rg;
+    memset(&rc, 0, sizeof rc);
+    memset(&rg, 0, sizeof rg);
+    CHECK(pt_module_report(pt_state(c), &rc) == 0);
+    CHECK(pt_module_report(pt_state(g), &rg) == 0 && rg.on_gpu);
+    double *xc = NULL, *vc = NULL, *xg = NULL, *vg = NULL;
+    uint32_t *ic = NULL, *ig = NULL;
+    const long nc = pt_by_id(pt_state(c), &xc, &vc, &ic);
+    const long ng = pt_by_id(pt_state(g), &xg, &vg, &ig);
+    double dx = 0.0, mean = 0.0, xmc = 0.0, xmg = 0.0;
+    int ids = nc == ng && nc > 0;
+    for (long i = 0; ids && i < nc; ++i) {
+        ids &= ic[i] == ig[i];
+        double d2 = 0.0;
+        for (int a = 0; a < 3; ++a) {
+            d2 += (xc[3 * i + a] - xg[3 * i + a]) * (xc[3 * i + a] - xg[3 * i + a]);
+        }
+        dx = fmax(dx, sqrt(d2));
+        mean += sqrt(d2) / (double)nc;
+        xmc = fmax(xmc, xc[3 * i]);
+        xmg = fmax(xmg, xg[3 * i]);
+    }
+    const double h = PT_SAND_L0 / 4;
+    printf("  sand column a = 2, CPU / GPU after 0.6 s: %ld / %ld points, mass %.9e / %.9e kg; "
+           "position difference mean %.2e m, largest %.2e m (cell %.3e m); front %.4f / %.4f "
+           "m; plastic strain up to %.4f / %.4f\n",
+           nc, ng, rc.mass, rg.mass, mean, dx, h, xmc, xmg, rc.plastic_max, rg.plastic_max);
+    CHECK(ids);
+    CHECK(rc.held == rg.held && rc.held == rc.injected);
+    CHECK(fabs(rc.mass - rg.mass) < 1e-6 * rc.mass);
+    /* tolerances: granular flow amplifies rounding, so the bounds are on what the validation
+     * reads: mean displacement within a tenth of a cell, front within half a cell */
+    CHECK(mean < 0.1 * h);
+    CHECK(fabs(xmc - xmg) < 0.5 * h);
+    free(xc);
+    free(vc);
+    free(ic);
+    free(xg);
+    free(vg);
+    free(ig);
+    hem_world_destroy(c);
+    hem_world_destroy(g);
+}
+
+static int same_aux(void *a, void *b) {
+    const PtStore *s = pt_module_store(a), *t = pt_module_store(b);
+    if (!s || !t || s->n != t->n || s->naux != t->naux) {
+        return 0;
+    }
+    int same = 1;
+    for (int k = 0; k < s->naux; ++k) {
+        same &= memcmp(s->aux + (size_t)k * (size_t)s->cap, t->aux + (size_t)k * (size_t)t->cap,
+                       (size_t)s->n * 4) == 0;
+    }
+    return same;
+}
+
+static void test_mpm_checkpoint_gpu(void) {
+    static char json[8192];
+    pt_collapse_scene(json, sizeof json, "gpu", 2.0, 4, 0.5);
+    HemWorld *a = pt_must_build(json), *b = pt_must_build(json), *d = pt_must_build(json);
+    if (a && b && d) {
+        CHECK(pt_run(a, 0.3, 0.05) == 0);
+        CHECK(pt_run(b, 0.15, 0.05) == 0);
+        void *data = NULL;
+        size_t size = 0;
+        CHECK(hem_world_save_memory(b, &data, &size) == 0);
+        CHECK(data && hem_world_load_memory(d, data, size) == 0);
+        hem_world_free(data);
+        CHECK(pt_run(d, 0.3, 0.05) == 0);
+        const int same =
+            same_gpu_store(pt_state(a), pt_state(d)) && same_aux(pt_state(a), pt_state(d));
+        printf("  GPU sand restarted at 0.15 s %s the run that never stopped (side arrays "
+               "included)\n",
+               same ? "equals" : "DIFFERS from");
+        CHECK(same);
+    }
+    hem_world_destroy(a);
+    hem_world_destroy(b);
+    hem_world_destroy(d);
+}
+
 int main(void) {
     RUN_TEST(test_sort_gpu);
     RUN_TEST(test_busy_cpu_gpu);
     RUN_TEST(test_projectile_gpu);
     RUN_TEST(test_checkpoint_gpu);
+    RUN_TEST(test_droplets_gpu);
+    RUN_TEST(test_two_way_gpu);
+    RUN_TEST(test_loaded_gpu);
+    RUN_TEST(test_mpm_column_gpu);
+    RUN_TEST(test_mpm_collapse_gpu);
+    RUN_TEST(test_mpm_checkpoint_gpu);
     return TEST_EXIT();
 }

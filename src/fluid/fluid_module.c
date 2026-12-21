@@ -65,7 +65,7 @@ typedef struct Fl {
     double src_power; /* W of the heat sources */
     double t_min, t_max, t_mean, eth;
     int self, f_u, f_p, f_rho, f_vort;
-    int f_lh, f_T, f_wheat, f_grav, f_wallt;
+    int f_lh, f_T, f_wheat, f_grav, f_wallt, f_fext;
     int f_scalar[FL_MAX_SCALARS];
     HemWorld *w;
     char fail[512];
@@ -166,7 +166,7 @@ static int fl_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
     a->f_rho = hem_world_provide(w, self, "rho", "kg/m^3", HEM_LOC_CELL, 1);
     a->f_vort = hem_world_provide(w, self, "vorticity", "1/s", HEM_LOC_CELL, 3);
     a->f_lh = hem_world_provide(w, self, "lighthill", "Pa/m^2", HEM_LOC_CELL, 1);
-    a->f_T = a->f_wheat = a->f_grav = a->f_wallt = a->f_mach = -1;
+    a->f_T = a->f_wheat = a->f_grav = a->f_wallt = a->f_mach = a->f_fext = -1;
     if (a->cfg.solver == FL_SOLVER_COMPRESSIBLE) {
         a->f_mach = hem_world_provide(w, self, "mach", "1", HEM_LOC_CELL, 1);
         if (a->f_mach < 0) {
@@ -196,6 +196,16 @@ static int fl_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
         }
         a->f_wallt = hem_world_require(w, self, "wall_temperature", "K", HEM_LOC_CELL, 1);
         bad |= a->f_wallt < 0;
+    }
+    if (a->setup->coupled_force) {
+        if (a->cfg.solver == FL_SOLVER_COMPRESSIBLE) {
+            snprintf(err, n,
+                     "fluid: a coupling feeds its force_density, which the lbm and projection "
+                     "solvers take; the compressible solver does not yet");
+            return -1;
+        }
+        a->f_fext = hem_world_require(w, self, "force_density", "N/m^3", HEM_LOC_CELL, 3);
+        bad |= a->f_fext < 0;
     }
     if (bad) {
         snprintf(err, n, "fluid: cannot declare its fields");
@@ -274,6 +284,23 @@ static void read_gravity(Fl *a) {
     const double s = a->m.units.dt * a->m.units.dt / a->m.units.dx;
     for (size_t i = 0; i < 3 * a->m.ncell; ++i) {
         a->m.grav[i] = (double)g[i] * s;
+    }
+}
+
+/* The coupled force density (N/m^3, the drag of particles) from its field, in lattice units
+ * f dt^2 / (rho0 dx); none in solid cells. */
+static void read_force(Fl *a) {
+    const float *f = a->f_fext >= 0 ? hem_world_field_data(a->w, a->f_fext) : NULL;
+    if (!f || !a->m.fext) {
+        return;
+    }
+    const size_t n = a->m.ncell;
+    const double s = a->m.units.dt * a->m.units.dt / (a->m.units.dx * a->m.units.rho0);
+    for (int c = 0; c < 3; ++c) {
+        for (size_t q = 0; q < n; ++q) {
+            a->m.fext[(size_t)c * n + q] =
+                (a->m.info[q] & 3u) == FL_KIND_FLUID ? (double)f[(size_t)c * n + q] * s : 0.0;
+        }
     }
 }
 
@@ -363,6 +390,7 @@ static void budget_now(Fl *a) {
     double ke = 0.0, ce = 0.0, mass = 0.0, pin = 0.0, diss = 0.0, mdot = 0.0, umax = 0.0;
     int nan = 0;
     const double *g = a->cfg.body_force;
+    const double fs = rho0 * dx / (m->units.dt * m->units.dt); /* N/m^3 per lattice force */
     for (size_t q = 0; q < n; ++q) {
         if (!is_fluid(a, q)) {
             continue;
@@ -377,6 +405,9 @@ static void budget_now(Fl *a) {
         ce += a->comp ? 0.0 : 0.5 * ps * dr * dr * dv;
         mass += rho * dv;
         pin += rho * (g[0] * u[0] + g[1] * u[1] + g[2] * u[2]) * dv;
+        for (int c = 0; m->fext && c < 3; ++c) {
+            pin += m->fext[(size_t)c * n + q] * fs * u[c] * dv;
+        }
         diss += a->mac[4 * n + q] * ds * dv;
         const double ul = sqrt(uu) / vs;
         if (isnan(ul)) {
@@ -540,6 +571,22 @@ static int write_lighthill(Fl *a) {
     return 0;
 }
 
+/* The lattice velocity component k of cell q that the module publishes. The lattice Boltzmann
+ * solver keeps Guo's velocity (j + F/2) / rho, half a step of forcing behind the momentum j + F
+ * the step leaves; a coupled force density (the drag of particles) is an impulse handed over
+ * step by step, so its whole step is counted: Guo's velocity plus F_ext / (2 rho). The published
+ * velocity and the momentum in the report then hold every impulse delivered so far, as the
+ * projection solver's do. Other solvers: their velocity. */
+static double out_u(const Fl *a, int k, size_t q) {
+    const FlModel *m = &a->m;
+    const size_t n = m->ncell;
+    const double u = a->mac[(size_t)(1 + k) * n + q];
+    if (a->proj || a->comp || !m->fext) {
+        return u;
+    }
+    return u + 0.5 * m->fext[(size_t)k * n + q] / (1.0 + a->mac[q]);
+}
+
 static int write_fields(Fl *a) {
     if (fetch_mac(a) != 0) {
         return -1;
@@ -558,7 +605,7 @@ static int write_fields(Fl *a) {
     for (size_t q = 0; q < n; ++q) {
         const int fl = is_fluid(a, q);
         for (int k = 0; u && k < 3; ++k) {
-            u[(size_t)k * n + q] = fl ? (float)(a->mac[(size_t)(1 + k) * n + q] * vs) : 0.0f;
+            u[(size_t)k * n + q] = fl ? (float)(out_u(a, k, q) * vs) : 0.0f;
         }
         if (p) {
             p[q] = fl ? (float)cell_p(a, q) : 0.0f;
@@ -732,6 +779,7 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     initial_state(a);
     read_gravity(a);
     read_wall_temperature(a);
+    read_force(a);
     for (int k = 0; k < a->cfg.nsource; ++k) {
         a->src_power += a->cfg.source[k].field == 0 ? a->cfg.source[k].rate : 0.0;
     }
@@ -1150,6 +1198,8 @@ static int fl_accept(void *st, HemWorld *w, int field) {
     }
     if (field == a->f_grav) {
         read_gravity(a);
+    } else if (field == a->f_fext) {
+        read_force(a);
     } else if (field == a->f_wallt) {
         read_wall_temperature(a);
     } else {
@@ -1665,6 +1715,26 @@ int fl_module_report(void *state, FlReport *out) {
         out->gamma = fl_comp_gamma(a->comp);
         out->sound_speed = fl_comp_sound_speed(a->comp);
         out->compression_energy = 0.0;
+    } else {
+        const double vs = vel_scale(a), dv = m->units.dx * m->units.dx * m->units.dx;
+        for (size_t q = 0; q < n; ++q) {
+            if (is_fluid(a, q)) {
+                const double rho = m->units.rho0 * (1.0 + a->mac[q]);
+                for (int c = 0; c < 3; ++c) {
+                    out->momentum[c] += rho * out_u(a, c, q) * vs * dv;
+                }
+            }
+        }
+    }
+    if (m->fext) {
+        const double fs = m->units.rho0 * m->units.dx / (m->units.dt * m->units.dt);
+        const double dv = m->units.dx * m->units.dx * m->units.dx;
+        out->external = 1;
+        for (int c = 0; c < 3; ++c) {
+            for (size_t q = 0; q < n; ++q) {
+                out->external_force[c] += m->fext[(size_t)c * n + q] * fs * dv;
+            }
+        }
     }
     out->active = m->active;
     out->nforce = a->cfg.nforce;

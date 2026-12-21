@@ -19,6 +19,16 @@ license; the HEM proprietary license does not apply to them.
 
 Full license texts are distributed with each component's source.
 
+## Scientific data
+
+HEM ships no third-party data files for gas collisions. Its built-in argon cross-sections are
+computed at run time from analytic formulas published by A. V. Phelps (JILA collision data
+compilation; Phelps asks that this material be cited as "A. V. Phelps, unpublished"), cited in
+docs/standards.md (phelps-argon); the swarm reference values in the validation test are numbers
+quoted with citation from the papers listed there (argon-swarm). LXCat data are not
+bundled: LXCat's terms of use do not allow redistribution, so users download the database they
+choose from the LXCat site under its terms and point a scene at the file.
+
 ## AccessKit
 
 HEM ships the AccessKit C bindings (accesskit-c 0.24.0) as a shared library:

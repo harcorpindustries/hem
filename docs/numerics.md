@@ -76,15 +76,22 @@ product: the weighted fields (2 h x w: E over H) times the phases (w x direction
 Accelerate framework on macOS and a plain loop elsewhere; the second axis and the face factor
 follow per direction. The far-field CSV ([RFC 4180](standards.md#csv)) export (`hem_solver_write_far_field_csv`: `farfield.csv` of
 `hem-cli run`, the MCP ([MCP 2026-07-28](standards.md#mcp)) `far_field` tool's `file`) runs each frequency's two cuts (362
-directions) as one batch; the app and single directions (`hem_solver_rcs`) keep the
-one-direction transform.
+directions) as one batch. The MCP `far_field` tool's points and backscatter go in one batch
+through `hem_solver_rcs_many`. The app's far-field view batches each cut (91 directions):
+the first batch is a whole cut, then each batch is as many directions as the frame's 10 ms
+budget allows at the last batch's pace, at least 4. `hem_solver_rcs` keeps the one-direction
+transform for a single direction.
 
 `unit.nf2ff` checks the batched transform against the one-direction transform on a sphere
 scene's box with random face data: the largest relative difference is about 1e-13 (limit
 1e-9). Apple M3 Pro, 85 x 85 x 85 box, 362 directions at one frequency (`test_nf2ff bench`, best
 of five): one at a time 315 ms; batched 28 ms with Accelerate (11x), 207 ms with the plain loop
 (1.5x). Writing the CSV of the eight-frequency sphere scene of the GPU benchmark went from
-2549 ms to 461 ms.
+2549 ms to 461 ms. The app's view (4 frequencies x 4 cuts x 91 directions on the same box, `test_nf2ff
+bench`, best of five, two runs): one at a time 1350 to 1366 ms; a cut per batch 115 to 116 ms
+with Accelerate (11.7x), 849 to 864 ms with the plain loop (1.6x). `unit.nf2ff` checks that
+the view's dBsm values, stored as floats, are the same in all 1456 directions whether they are
+transformed one at a time, a whole cut at a time or in runs of 4 or 13.
 
 ## Photon detectors: sampling and export
 

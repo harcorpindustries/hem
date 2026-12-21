@@ -8,6 +8,8 @@ through it alone, with screen-reader support off.
 - the value field that appears is set with a number and with text, and stepped;
 - changed_since lists the switch; a stale id, an action the control does not take and a
   control behind an open dialog are refused;
+- the menu bar is in the tree with every menu, on macOS too (where the menus are in the
+  system menu bar);
 - Settings opens from the File menu and closes with its Close button, through the tree only;
 - the hem://ui/tree resource is read, and a subscriptions/listen stream hears it change.
 
@@ -233,7 +235,13 @@ try:
         check("expanded" in ((d.get("node") or {}).get("states", [])), "expand it again")
 
     # Settings from the File menu, then its Close button: through the tree only
+    # the same menu bar on every platform: on macOS the menus are in the system menu bar, and
+    # the tree still has its titles (they open the menu in the window)
     menus = whole("menu")
+    titles = [n.get("name") for n in menus.get("children", []) if n.get("role") == "menu_item"]
+    check(menus.get("role") == "menu_bar" and titles == [
+        "File", "Edit", "Insert", "Simulation", "View", "Display", "Agent", "Help"],
+        "the menu bar in the tree has every menu: %s" % titles)
     file_menu = find(menus, lambda n: n.get("role") == "menu_item" and n.get("name") == "File")
     check(file_menu is not None, "the File menu is in the tree")
     if file_menu is not None:

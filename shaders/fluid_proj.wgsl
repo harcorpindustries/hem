@@ -82,6 +82,8 @@ const H_DV: u32 = 57u;
 const H_HASGRAV: u32 = 59u;
 const H_HASGSRC: u32 = 60u;
 const H_HASWALLT: u32 = 61u;
+const H_FEXT: u32 = 62u; // 3 n: coupled force density (lattice): the drag of particles
+const H_HASFEXT: u32 = 63u;
 const NFIELDS: u32 = 9u;
 const NONE: u32 = 0xffffffffu;
 
@@ -261,6 +263,20 @@ fn buoyancy(a: u32, x: I3) -> f32 {
     return -0.5 * (bl + bh);
 }
 
+// the coupled force density on the face: the mean of its two cells' (ext_force)
+fn ext_force(a: u32, x: I3) -> f32 {
+    if (h(H_HASFEXT) == 0u) {
+        return 0.0;
+    }
+    var lo = x;
+    var hi = x;
+    lo[a] = wrap(x[a] - 1, nn(a));
+    hi[a] = x[a] % nn(a);
+    let nc = h(H_NC);
+    let fe = h(H_FEXT);
+    return 0.5 * (cf(fe + a * nc + cidx(lo)) + cf(fe + a * nc + cidx(hi)));
+}
+
 // R(u) at the free faces of component u0
 @compute @workgroup_size(256)
 fn pj_momentum(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
@@ -329,6 +345,10 @@ fn pj_predict(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
     var us = fv(a, 0u, fi) + r;
     fset(a, 3u, fi, ra);
     let fx = fix(a, fi);
+    if (fx == 0u) {
+        // the coupled force density by forward Euler, outside the extrapolation (fluid_proj.c)
+        us = us + ext_force(a, fpos(a, fi));
+    }
     if (fx == 2u) {
         us = 0.0;
     } else if (fx == 1u) {
