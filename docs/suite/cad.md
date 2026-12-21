@@ -807,6 +807,77 @@ with its hole within 5e-4 of π/2 − 0.04 (measured 1.4e-4). `bench.cad`: 10.8 
 per second for a sphere on 64³ cells with 4³ samples in boundary cells. The GPU version, tested
 against this one, and field nodes in the dependency graph follow with C1.5.
 
+Built (C1.8, GPU part, the start of the sparse field kernel): `src/cad/sdf_gpu.c` with
+`shaders/sdf.wgsl`, through the shared GPU numerics context. The CPU code above stays the
+reference and the fallback: `hem_sdf_gpu_create` returns NULL with a message when there is no
+usable GPU, and callers use `hem_sdf_fill`.
+
+- **Programs.** A node tree is flattened into a postfix list of 16-word instructions
+  (primitives; union, intersection and subtraction with a smoothing radius; offset `d − a`;
+  shell `|d| − a/2`; extrusion and revolution of a profile) run with a stack of 16. Profiles go
+  to the GPU as exact segments and arcs (other curves as segments within the profile's
+  tolerance) plus the even-odd polygon of the CPU reference. The offset and shell nodes were
+  added to `src/cad/sdf.c` as well, so the reference covers every instruction. Opcodes 20 to 63
+  are reserved for the later primitives of Phase C15: beam-and-node lattices, triply periodic
+  surfaces, sweeps along splines with frames, and thickness modulated by a function or a
+  channel.
+- **Sparse narrow band.** A grid stores the field only in bricks of 8³ cells whose centre is
+  within the band (3 cells by default) plus the brick's half diagonal and one cell of the
+  surface. Each brick holds the signed distance at its cell centres and up to 15 extra scalar
+  channels (a vector is three) on the same cells. A brick table with one entry per brick gives
+  each brick's slot in the pool, or the side it lies on. That table is a one-level page table;
+  the hash table of C15.2 replaces it for unbounded grids behind the same calls. Bricks are
+  classified from the field at their centre: fields here are 1-Lipschitz, so a brick whose
+  centre is farther than that threshold holds no band cell. Each stored value is written by
+  exactly one invocation, so values are bit-identical run to run (slot order may differ, values
+  never do).
+- **Operations that never fail.** Union, intersection and subtraction (sharp, or smooth: a
+  blend), offset and shell make a new grid from the operands' programs, evaluated only in the
+  new band. So coincident surfaces, zero thickness and offsets wider than the band all give
+  the exact field. Sharp booleans classify only the bricks in their operands' bands; the
+  others take their side from the operands' tables. Re-distancing, sampling and extraction
+  come with C15.2.
+- **Floating origin.** Node centres are made relative to the grid's origin in binary64 before
+  they are rounded to binary32, and cell positions are integer index × h, so no binary32 value
+  holds a world coordinate.
+- **Fill.** `hem_sdf_grid_fill` gives each cell the same volume fraction as `hem_sdf_fill`:
+  cells of inactive bricks by their side, band cells by the stored centre distance, and cells
+  the surface may cross by s³ samples.
+
+Tolerance (binary32, never loosened): a GPU distance may differ from the binary64 reference by
+δ = 64 u L, with u = 2⁻²⁴ and L the grid's diagonal plus the largest distance of a node centre
+from the grid origin, plus the profile's polygon tolerance where a profile is used. A cell's
+sample count may differ from the reference's only by samples whose reference distance is
+within that tolerance. `gpu.cad_sdf` (software adapters in CI) checks, against the reference:
+
+- every stored distance, every volume fraction, and that every band cell is stored, on spheres,
+  boxes, cylinders, tori, an extruded and a revolved profile with holes, and smooth and sharp
+  booleans;
+- offset and shell nodes, and the same operations on grids: offsets wider than the band, inward
+  and outward;
+- sharp booleans equal to the operands' minimum and maximum bit for bit, and repeat
+  evaluations bit-identical;
+- degenerate operations that must not fail: a union of coincident surfaces, a body minus
+  itself, a shell of zero thickness and an offset past the centre (empty, 0 bricks);
+- a grid 2 km from the world origin, and channels written and read back exactly.
+
+`unit.cad_sdf_program` (CPU) checks the flattened programs against the trees within 1e-12 m.
+
+Measured with `test_gpu_sdf --bench N` on an Apple M3 Pro laptop (Metal), for a sphere of
+radius 0.4 with two holes cut by smooth subtraction in a unit cube, 4³ samples per boundary
+cell. The CPU reference runs on one core; GPU times include the readback of the dense
+fractions.
+
+| Cells | Bricks stored | Sparse memory | Dense memory | CPU fractions | GPU band | GPU fractions |
+| --- | --- | --- | --- | --- | --- | --- |
+| 128³ | 1 688 of 4 096 | 3.5 MB (41.5 %) | 8.4 MB | 2.2 M cells/s | 6 ms | 35 M cells/s |
+| 256³ | 7 190 of 32 768 | 14.9 MB (22.2 %) | 67.1 MB | 4.0 M cells/s | 8 ms | 44 M cells/s |
+| 512³ | 29 442 of 262 144 | 61.5 MB (11.4 %) | 536.9 MB | 5.5 M cells/s | 43 ms | 62 M cells/s |
+
+Errors measured: stored distances within 1.2e-7 m of the reference on 1 m grids (δ is about
+1e-5 m), 9.8e-9 m on the grid 2 km away (δ 8e-7 m), and no cell's volume fraction differs
+from the reference in any case tested.
+
 ## Files and migration
 
 - **Scene format.** The design sections are new top-level keys. A document that has any of

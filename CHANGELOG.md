@@ -18,6 +18,23 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   [Kripac 1997](docs/standards.md#persistent-naming)); constraints that still hold survive and
   the ones removed are reported with the reason. A refused operation leaves the sketch
   unchanged and says why. Tested by `unit.cad_edit`, timed by `bench.cad`.
+- Validity limits (docs/world.md): every physics model has a model card (assumptions, limits,
+  standards, validation evidence), and HEM warns when a scene or a world leaves a limit, with
+  the numbers and the model to use instead: lumped ports longer than a tenth of the
+  wavelength, an unresolved skin depth, a plasma's Debye length and plasma period, cells per
+  sound or shear wavelength, linear acoustics past 1 % of rho c^2, flow past Mach 0.3, the
+  Boussinesq range, strain past 0.01 and stress past yield, temperatures past boiling or a
+  property table. In the app under the pre-run checks; through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) as `model_card` and `validity_check`.
+- Signed distance fields on the GPU in a sparse narrow band (PLAN.md Phase C1.8, the start of
+  C15.2, docs/suite/cad.md): `src/cad/sdf_gpu.c` and `shaders/sdf.wgsl` evaluate field trees
+  only in 8³-cell bricks near the surface. Each brick holds the distance plus extra scalar or
+  vector channels. Unions, intersections, subtractions, smooth blends, offsets and shells make
+  new grids and never fail on coincident surfaces or zero thickness. Cell volume fractions
+  mean the same as on the CPU. Positions are relative to the grid's origin, so precision does
+  not depend on where the grid sits. The CPU code stays the reference and the fallback; offset
+  and shell nodes were added to it. Tested against it on the CI software adapters
+  (`gpu.cad_sdf`, `unit.cad_sdf_program`).
 - Couplings found, not only declared (docs/world.md): HEM reads a scene and finds where its
   physics interact. Two modules that are on and share an object, one publishing a heat source
   the other reads (EM losses or particle impacts into heat), are wired when the world is built;
@@ -42,6 +59,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   redundant constraints, and the constraints in conflict, and leaves the geometry as it was
   when it cannot solve. Tested on a library of reference sketches (`unit.cad_solver`), timed
   by `bench.cad`.
+
+### Changed
+
+- Fuzz build image (docs/testing.md, "Fuzzing"): the pinned base builder moves to its
+  current digest (3559aac); the fuzz targets and their sanitizers are unchanged.
 
 ## [1.13.0] - 2026-12-20
 
