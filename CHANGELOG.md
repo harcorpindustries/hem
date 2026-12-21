@@ -35,6 +35,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `examples/world/particles_dam_break.json`; requirements REQ-PART-020 to REQ-PART-029; tests
   `unit.lagrangian_sph`, `unit.cli_lagrangian_sph`, SPH cases in `gpu.lagrangian` and
   `unit.mcp_lagrangian`.
+- Couplings found, not only declared (docs/world.md): HEM reads a scene and finds where its
+  physics interact. Two modules that are on and share an object, one publishing a heat source
+  the other reads (EM losses or particle impacts into heat), are wired when the world is built;
+  couplings whose importance depends on size (heat into temperature-dependent EM materials,
+  thermal stress, the speed of sound, conjugate heat transfer with a flow) are proposed with an
+  estimate in words (absorbed power, temperature rise, property change, stress against yield
+  strength); an interaction that needs a module that is off is suggested ("Turn on Heat") and
+  never turned on by itself. Each shows under the pre-run checks with its button and **Not
+  now** (remembered in `world.dismissed` until the estimate changes by an order of magnitude;
+  `world.auto_couplings: false` wires nothing by itself), and through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) as `coupling_advice`, `coupling_apply` and
+  `coupling_dismiss`, one undo step each.
 - CAD sketch constraint solver (PLAN.md Phase C1.4, docs/suite/cad.md): `src/cad/sketch.c`
   and `src/cad/solver.c` hold a 2D sketch (points, lines, arcs, circles, ellipses, splines)
   with 14 geometric constraints (coincident, point on curve, horizontal, vertical, parallel,
