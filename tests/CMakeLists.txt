@@ -256,6 +256,8 @@ hem_test_exe(test_cad_curves unit/test_cad_curves.c)
 add_test(NAME unit.cad_curves COMMAND test_cad_curves)
 hem_test_exe(test_cad_solver unit/test_cad_solver.c)
 add_test(NAME unit.cad_solver COMMAND test_cad_solver)
+hem_test_exe(test_cad_edit unit/test_cad_edit.c)
+add_test(NAME unit.cad_edit COMMAND test_cad_edit)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -558,7 +560,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_edit
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree unit.cad_sdf

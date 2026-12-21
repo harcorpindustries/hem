@@ -209,6 +209,7 @@ set(HEM_CORE_SOURCES
   src/cad/sdf_gpu.c
   src/cad/sketch.c
   src/cad/solver.c
+  src/cad/sketch_edit.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
