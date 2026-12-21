@@ -532,7 +532,7 @@ Alignment rules:
 - **Text never overflows.** A label that doesn't fit ends in an ellipsis and shows the
   whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
   key–value values all do this.
-- **Overlays share edges.** The view tabs, the field header and the top of the 3D view's
+- **Overlays share edges.** The view tabs and the top of the 3D view's
   navigation gizmo share the top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
@@ -624,8 +624,9 @@ navigation, the selection pill and the corner label over the view ("One tool, no
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
 - **Viewport overlays** keep clear of the view tabs at the top left, in every view: the
-  field header sits right of them while it fits, else under them (with a shorter hint line);
-  the top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
+  slice's plane, field, range and zoom are its corner label at the bottom left, above the
+  timeline, as the 3D view's view and projection are ("One tool, not a bundle", rule B); the
+  top-right corner stays free, and in 3D holds the navigation gizmo and its column (see
   "3D view navigation"); the agent card opens under the tabs' row at the right. The
   accessibility walk fails if a control's rectangle runs out of its own area (header,
   columns, log, the 3D view's column, timeline, view) or into another
@@ -1345,7 +1346,24 @@ principles 1 and 6 and the component sections.
 
 ## One tool, not a bundle
 
-**Status: approved direction (owner decision, 2026-12-19); not built yet.** These rules set
+**Status: approved direction (owner decision, 2026-12-19); being built (PLAN.md Phase 12g).**
+Built so far: rules A.1 to A.3 and A.5 for what exists today (the capabilities are in the
+document; a capability that is off leaves no view tab, scene-tree group, menu item, Insert row
+or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
+this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
+too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
+with one operator), rule A.4's
+**Capabilities page** (File > Project capabilities…: a page over the working area like the
+welcome page, titled with the project's name and "· Capabilities", with Back to design (Esc); a line on what
+off means; Apply a template; the suggestions, each one sentence with **Turn on X** (primary)
+and **Not now**; then Design, Simulation and Further, each capability a switch named by it
+with its one line and "Used by this project." where the contents use it), rule A.6's
+**File > New project…** (a sheet titled "What are you making?" with one choice per kind of
+project: Empty scene, then each template, its capabilities named under its title; Create
+(primary) and Cancel; Create asks to save the open scene first, as New scene does, and opens an
+empty project with exactly the template's capabilities), and rule B's corner label for the
+slice (its header and hint line no longer sit at the view's top; `gui.view_clear`).
+Describing the project in words to a linked agent, and Ask the agent, come next. These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1663,7 +1681,11 @@ squeezed. This holds for the main window and every view window, on every platfor
 does. It checks that every frame presented has the framebuffer's size, that no frame is
 drawn inside another, that a callback inside a frame is refused, and that the solver did not
 step. It also checks that the last frame's layout equals a fresh launch's at that size
-(`hem --resize-test`, `--layout-out`).
+(`hem --resize-test`, `--layout-out`). The test's window floats above other windows, as `--frame-profile`'s
+does: macOS refuses the drawables of a window it cannot see (reported as occluded), so a
+window covered by others presents nothing and there would be nothing to check. If no frame
+reaches the screen even so (the window on another Space, the screen locked, the display
+asleep), the test fails and says how many drawables were refused.
 
 ### Frames during system loops (`src/platform/modal_tick.c`)
 
@@ -1808,12 +1830,12 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, New project… ("What are you making?"), Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle / plastic strain / stress · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 
@@ -1823,6 +1845,15 @@ Each item has a number in `src/app/menu.c`: the actions count up from 1, and the
 at run time (Open recent, Examples, Insert, ...) start at fixed ranges above them; a check at
 build time stops the actions from reaching the first range, where a picked item would run as
 something else.
+
+**Capabilities in the menus** ("One tool, not a bundle", rule A.1): each item that belongs to a
+capability (the views and exports of a physics, the Insert rows of sources, measurements and
+charged particles, the Display menu's field component, PML and particles) is left out while
+that capability is off, and so is a caption left with nothing under it. The command search
+(Find a command…) still lists those items, after the ones that can run, dimmed, with "Turn on
+Fluids to use this" in place of the shortcut; choosing one turns the capability on (one undo
+step) and runs the item. Screen readers get each search row as a button named by its path,
+described by that hint.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
@@ -2455,14 +2486,16 @@ recording (a drag of the Slice slider starts it once, when it is let go). Lookin
 with the recording when the view returns to its plane.
 
 - **Bar:** one 40 px row of glass (a panel over the viewport, no shadow) along the bottom of
-  the field view, everything vertically centred on it; the colour bar beside it is centred on
-  the same row. The row and the colour bar share this bottom band and nothing else is drawn in
-  it: in 3D the volume's colour bar (when a volume is shown) sits in the band like the slice's,
-  its title over it; with no colour bar the row takes the band's width. The 3D view draws no
+  the field view, across its whole width inside the insets, everything vertically centred on
+  it. The colour bar is on its own chip above the row at the right: a solid well
+  (`HEM_COL_WELL`, radius `HEM_UI_R_CHIP`, 8 px inside), since data is never drawn on glass,
+  holding the bar with its tick labels under it; in 3D the volume's colour bar (when a volume
+  is shown) is on the same chip with its title over it. Nothing else is drawn in this band,
+  and the slice is fitted above the chip, so nothing covers it at zoom 1. The 3D view draws no
   navigation hint line (the user's decision, so the view keeps that space): the gestures are
   in Help > Keyboard shortcuts and the command palette, under Navigate (orbit, pan, zoom,
   select, fit), so keyboard and screen-reader users still find them
-  ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). In a narrow viewport it moves above the colour bar and spans the width.
+  ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). The order is the same at every width.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
   one another (`--draw-check-here`). It shows once two frames exist. Left to right:
   previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
@@ -2513,12 +2546,15 @@ with the recording when the view returns to its plane.
   `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers`.
   `unit.timeline_marks` tests the points, the markers and playback round a loop;
   `gui.smoke_timeline_row_marks` takes a close-up of the row with a loop and three markers.
-- **The full playback bar (to come):** the layout canvas's bar also has an 18 px knob, the bar
-  across the view's whole bottom edge with the side panels ending above it, and the colour bar
-  on its own chip above the bar. These are a follow-up.
+- **Still to come:** in the layout canvas the bar runs across the window's whole bottom edge,
+  with the side panels ending above it; here it spans the view's width between the panels.
+  That changes the window's layout (and so when the panels give up room), and is left for its
+  own change.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
-  the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
-  slider for screen readers. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
+  the off-track fill (3.79:1), an 18 px white thumb (the layout canvas's knob); the loop's ticks
+  stay 12 px high and the markers sit just above them; click or drag anywhere on it; a named
+  slider for screen readers. `gui.timeline_button_*` also check every frame that the bar spans
+  the view and the colour bar's chip lies above it inside the view. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
   screenshots of the row (`--timeline-shot`).
 - **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
   marker at the replayed step next to the warn line at the live step. Play runs at the chosen
@@ -2774,6 +2810,11 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   many were dropped when the store is full.
 - **Colour by particle:** one of the species colours per particle (its id), so single
   particles can be followed through a replay.
+- **Colour by plastic strain** and **Colour by stress** (material points of the material
+  point method): the frame's plastic strain or von Mises stress on the energy ramp, from zero
+  to the frame's largest, which the module's legend line names ("sand: 2,048 at 0.4 s (frame
+  20 of 30, latest), stress to 2.1 kPa"); other particles sit at the ramp's low end, and
+  charged particles keep their energy.
 - **Particle modules** (the `lagrangian` world module, docs/physics/particles.md): the 3D
   view draws them with the same crosses and colours as charged particles: one renderer for
   every source, up to 40,000 crosses in all (each source thinned evenly), 0.6 of the smallest
@@ -2783,10 +2824,14 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   past the last frame follows the latest again); colour by energy is the speed on the energy
   ramp, from zero to the frame's fastest. The legend gets one dim line per module (at most
   three) above the ramp: "dust: 4,000 at 1.2 s (frame 25 of 40, latest)". The agent link
-  takes `particle_color` (`energy`, `species`, `id`) and `particle_frame` (-1 follows the
+  takes `particle_color` (`energy`, `species`, `id`, `plastic_strain`, `stress`) and
+  `particle_frame` (-1 follows the
   latest) and lists `particle_modules` (name, frames, the frame shown, its time and
   particles) in its state; projects keep the colouring and the frame shown.
-- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage),
+- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage, and
+  "Collisions with a gas": the gas from the `collisions` option set, then one "Collisions of
+  [species]" group per set from `collision_set`, each with Remove set, and Add electron set /
+  Add ion set buttons that pick the first species of the right sign without a set),
   species (kind: electron, positron, proton or custom; charge in e; mass in kg; weight) and
   particle sources (type; species; a beam's disc, direction, energy, current and optional
   current waveform; a plasma's box, density, temperature and drift; a cathode's direction,
@@ -2797,14 +2842,16 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 - **View switch:** a segmented control in the viewport's top-left corner (every view: the
   top-right corner stays free, for the 3D view's gizmo) switches between
   **Slice**, **3D**, **Far field**, **S-parameters**, **Photons**, **Sound**, **Flow** and
-  **Structures** (`src/app/results.c`). Its names are never shortened: each segment is as
-  wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so the eight take one
+  **Structures** (`src/app/results.c`), each only while its capability is on ("One tool,
+  not a bundle", rule A.1: Slice and 3D always; Far field and S-parameters with
+  Electromagnetics, Photons with Particles, Sound with Acoustics, Flow with Fluids,
+  Structures with Structures). A view whose capability is turned off goes back to the Slice;
+  asking for it (`--view`, the command search) turns its capability on. Its names are never shortened: each segment is as
+  wide as its name plus 12 px on each side (`hem_ui_segmented_fit`), so all eight take one
   row (about 520 px at 1x) while the view has room for them. In a narrower view the switch
-  wraps into two rows of four (Slice to S-parameters, then Photons to Structures), 56 px
+  wraps into two rows (all eight: four and four, Slice to S-parameters, then Photons to Structures), 56 px
   high, as the S-parameter legend wraps; the indicator slides between the rows, and the
-  overlays beside the switch (the field header) keep to its
-  first row while the ones under it (the agent card, the header in a narrow view, the slice)
-  move down with it. The other views replace the field slice and keep the same rounded card
+  overlays under it (the agent card, the slice) move down with it. The other views replace the field slice and keep the same rounded card
   behind them.
 - **Flow view** (`src/app/flow_view.c`): its quantity list holds only what the module publishes,
   so a compressible run adds **Mach number** (viridis, like every magnitude) and its side bar
@@ -3238,8 +3285,9 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   whole recording across the bar, at least 6 px per frame.
 - **View > Trackpad scroll zooms:** for those who prefer it, trackpad scrolling zooms like a
   wheel again (kept in the settings file as `scroll_zoom`).
-- The hint line in the slice header names the current gestures; the 3D view has none. Help >
-  Keyboard shortcuts lists them all, and the command palette finds them under Navigate.
+- Neither the slice nor the 3D view draws a hint line over the view ("One tool, not a bundle",
+  rule B): Help > Keyboard shortcuts lists the gestures, and the command palette finds them
+  under Navigate.
 
 ## Accessibility
 

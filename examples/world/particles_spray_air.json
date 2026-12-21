@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "name": "Droplets: a dense mist sprayed into a small chamber of air",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "environment": {
+    "gravity": { "model": "uniform", "vector": [0, 0, -9.80665] },
+    "ambient": { "pressure": 101325, "temperature": 293.15 }
+  },
+  "world": { "window": 0.01, "end_time": 1 },
+  "regions": [ { "name": "chamber", "min": [0, 0, 0], "max": [0.01, 0.01, 0.02], "cell": 0.0005 } ],
+  "physics": [
+    { "name": "air", "kind": "fluid", "region": "chamber", "velocity_scale": 0.5,
+      "boundaries": [ { "where": "all", "type": "wall" } ] },
+    { "name": "mist", "kind": "lagrangian", "region": "chamber", "gravity": "environment",
+      "time_step": 0.0005, "seed": 5, "record_interval": 0.01, "max_particles": 200000,
+      "species": [
+        { "name": "drop", "method": "droplet", "drag": "schiller_naumann", "density": 998.2,
+          "diameter": 2e-5, "weight": 10 } ],
+      "sources": [
+        { "name": "nozzle", "species": "drop", "min": [0.004, 0.004, 0.017],
+          "max": [0.006, 0.006, 0.018], "rate": 200000, "velocity": [0, 0, -0.05],
+          "velocity_spread": [0.01, 0.01, 0.01] } ],
+      "boundaries": [ { "where": "all", "type": "reflect" },
+                      { "where": "zmin", "type": "absorb" } ] }
+  ],
+  "couplings": [
+    { "from": "air.u", "to": "mist.carrier_velocity", "kind": "direct", "transfer": "trilinear" },
+    { "from": "air.rho", "to": "mist.carrier_density", "kind": "direct", "transfer": "trilinear" },
+    { "from": "mist.force_density", "to": "air.force_density", "kind": "direct",
+      "transfer": "conservative" }
+  ]
+}

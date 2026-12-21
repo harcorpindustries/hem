@@ -362,6 +362,46 @@ static int exec_physics(cJSON *doc, const cJSON *p, cJSON *result, char *err, si
     return 0;
 }
 
+/* ------------------------------------------------------------------ project.capability.set */
+
+/* Turn a project capability on or off (doc.h, hem_capabilities_set): one undo step, the same
+ * from the app, a template and MCP. Never refused by a capability, so it can always turn one
+ * back on. */
+static int exec_capability(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    const char *id = pstr(p, "capability");
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(p, "on");
+    if (!id) {
+        return oerr(err, n, "give the capability (op_list lists them)");
+    }
+    if (!cJSON_IsBool(on)) {
+        return oerr(err, n, "give on: true or false");
+    }
+    if (hem_capabilities_set(doc, id, cJSON_IsTrue(on), err, n) != 0) {
+        return -1;
+    }
+    HemCapabilitySet set;
+    hem_capabilities_get(doc, &set);
+    cJSON *list = cJSON_AddArrayToObject(result, "capabilities");
+    for (int i = 0; i < hem_capability_count(); ++i) {
+        if (hem_capabilities_on(&set, hem_capability_at(i)->id)) {
+            cJSON_AddItemToArray(list, cJSON_CreateString(hem_capability_at(i)->id));
+        }
+    }
+    return 0;
+}
+
+/* Not now: keep a suggestion's dismissal in the document (its key names the reason). */
+static int exec_dismiss(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    (void)result;
+    return hem_capabilities_dismiss(doc, pstr(p, "key"), err, n);
+}
+
+/* Set the capabilities a project template lists. */
+static int exec_template(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    (void)result;
+    return hem_project_template_apply(doc, pstr(p, "template"), err, n);
+}
+
 /* ------------------------------------------------------------------ registry */
 
 static const HemOperator k_ops[] = {
@@ -383,6 +423,17 @@ static const HemOperator k_ops[] = {
     {"material.physics", "Material physics",
      "Merge values into a material's property groups, or remove a group.", "op.material.physics",
      NULL, exec_physics},
+    {"project.capability.set", "Turn a capability on or off",
+     "Turn one of the project's capabilities on or off; what is off leaves no trace in the app, "
+     "and nothing is deleted.",
+     "op.project.capability", NULL, exec_capability},
+    {"project.capability.dismiss", "Not now",
+     "Dismiss a suggestion to turn a capability on; it stays dismissed until its reason changes.",
+     "op.project.dismiss", NULL, exec_dismiss},
+    {"project.template.apply", "Apply a template",
+     "Set the project's capabilities to those of a kind of project (antenna, electronics "
+     "cooling, flow, structure, room acoustics, particle beam, product design).",
+     "op.project.template", NULL, exec_template},
 };
 
 /* The registry: the generic operators above, then each domain's table (entities, heat, ...). */

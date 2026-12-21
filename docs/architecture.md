@@ -130,7 +130,14 @@ yet.
   capability and category follow the name's first part: `heat.setup` belongs to
   `physics.heat`) have no row. `hem_operator_run_ctx` refuses an operator whose capability the
   caller has turned off and tells a usage hook about each operator that ran, so the app can
-  keep Recent tools. The tools registry (`src/doc/tools.h`) builds on it: selection kinds
+  keep Recent tools. A document's own set of capabilities (the `capabilities` section, or what
+  its contents use when it has none) is read with `hem_capabilities_get` and changed by the
+  operator `project.capability.set`; `hem_capabilities_context` gives the context that refuses
+  the operators of what is off, which MCP's `op_call` and `batch` and the app use.
+  `hem_capabilities_suggest` runs each capability's detector (a material group, a load) while
+  that capability is off and leaves out what the document dismissed (`project.capability.dismiss`);
+  `hem_project_template_apply` (operator `project.template.apply`) sets a kind of project's
+  capabilities. The tools registry (`src/doc/tools.h`) builds on it: selection kinds
   (what a selected path is; each domain registers a constant table), the operators each kind
   gets (an operator names its kinds in `HemOperatorInfo.kinds`), the Tools tab's lists (for
   the selection, all tools by category, the command search with the tools of capabilities that

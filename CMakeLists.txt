@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.12.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.13.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 # macOS: Objective-C for the Metal benchmark (tests/bench/bench_metal.m); enabled here because
 # a language enabled only in a subdirectory is not set up everywhere CMake needs it
 if(APPLE)
@@ -52,6 +52,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/lbm.wgsl
   shaders/struct.wgsl
   shaders/particles.wgsl
+  shaders/pic_mcc.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
   data/materials/library.json
@@ -169,9 +170,12 @@ set(HEM_CORE_SOURCES
   src/particles/particles_options.c
   src/particles/particles_ops.c
   src/particles/particles_core.c
+  src/particles/particles_mpm.c
   src/particles/particles_gpu.c
   src/particles/particles_module.c
   src/pic/mcc.c
+  src/pic/mcc_setup.c
+  src/pic/mcc_argon.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -184,15 +188,19 @@ set(HEM_CORE_SOURCES
   src/world/module_em.c
   src/world/module_particles.c
   src/world/frames.c
+  src/world/quantities.c
   src/doc/capability.c
   src/doc/doc.c
   src/doc/graph.c
+  src/cad/expr.c
   src/doc/entity.c
   src/doc/feature.c
   src/doc/history.c
   src/doc/tools.c
   src/doc/ops.c
+  src/cad/snap.c
   src/cad/predicates.c
+  src/cad/sdf.c
   src/cad/nurbs.c
   src/cad/curve2d.c
   src/project/project.c
@@ -295,6 +303,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
+  src/mcp/tools_couplings.c
   src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
@@ -354,6 +363,8 @@ if(HEM_BUILD_APP)
     src/app/backdrop.c
     src/app/brand.c
     src/app/brand_fit.c
+    src/app/capabilities.c
+    src/app/capabilities_page.c
     src/app/commands.c
     src/app/edit.c
     src/app/frame_prof.c

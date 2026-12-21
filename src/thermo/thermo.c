@@ -14,7 +14,9 @@ typedef struct Preset {
     double molar_mass, gamma, tc, pc, omega;
 } Preset;
 
-/* Critical constants and acentric factors: NIST Chemistry WebBook and Poling, Prausnitz and
+/* Critical constants and acentric factors: NIST Chemistry WebBook (NIST Standard Reference
+ * Database Number 69, doi:10.18434/T4D303; read for #105, merged 2026-12-10, exact read date not
+ * recorded, not re-checked since) and Poling, Prausnitz and
  * O'Connell, The Properties of Gases and Liquids, 5th ed. (2001), Appendix A; air as a
  * pseudo-pure fluid (Lemmon et al. 2000, maxcondentherm values). */
 static const Preset k_presets[] = {
@@ -43,7 +45,9 @@ int hem_fluid_preset(const char *name, const char *eos, HemFluid *out) {
     }
     if (strcmp(name, "water_liquid") == 0) {
         out->kind = HEM_EOS_KIND_INCOMPRESSIBLE;
-        out->density = 997.05; /* 25 C, 1 atm (NIST) */
+        /* 298.15 K and 0.101325 MPa: 997.05 kg/m^3 and cp 4.1813 kJ/(kg K), NIST Chemistry WebBook
+         * (SRD 69, IAPWS-95; data last updated 2025, read 2026-12-20) */
+        out->density = 997.05;
         out->cp = 4181.3;
         return eos && eos[0] && strcmp(eos, "incompressible") != 0 ? -1 : 0;
     }

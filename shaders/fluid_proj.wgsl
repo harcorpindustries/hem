@@ -327,7 +327,7 @@ fn pj_momentum(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
         }
     }
     let g = cf(H_FORCE + a);
-    fset(a, 2u, fi, -adv + nu_face(a, x) * lap + g + buoyancy(a, x) + ext_force(a, x));
+    fset(a, 2u, fi, -adv + nu_face(a, x) * lap + g + buoyancy(a, x));
 }
 
 // u* = u + AB2(R) (u2: the step before's R exists), R kept; the conditions' normal velocities
@@ -345,6 +345,10 @@ fn pj_predict(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
     var us = fv(a, 0u, fi) + r;
     fset(a, 3u, fi, ra);
     let fx = fix(a, fi);
+    if (fx == 0u) {
+        // the coupled force density by forward Euler, outside the extrapolation (fluid_proj.c)
+        us = us + ext_force(a, fpos(a, fi));
+    }
     if (fx == 2u) {
         us = 0.0;
     } else if (fx == 1u) {

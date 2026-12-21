@@ -173,8 +173,13 @@ int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *l
             snprintf(named, sizeof named, "%s", hem_operator_label(op));
             label = named;
         }
-        if (hem_operator_run(op, doc, cJSON_GetObjectItemCaseSensitive(call, "params"), res, err,
-                             sizeof err) != 0) {
+        /* the project's capabilities as they are now (an earlier call may have turned one on):
+         * an operator of one that is off is refused, naming it */
+        HemCapabilitySet caps;
+        hem_capabilities_get(doc, &caps);
+        const HemOpContext ctx = hem_capabilities_context(&caps);
+        if (hem_operator_run_ctx(op, doc, cJSON_GetObjectItemCaseSensitive(call, "params"), res,
+                                 &ctx, err, sizeof err) != 0) {
             cJSON_Delete(res);
             rc = mcp_fail(r, "call %d (%s): %s; nothing was changed", i, op->name, err);
             break;
@@ -372,6 +377,58 @@ static int t_history(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
+/* The scene's capabilities: each with whether it is on, and whether the contents use it. */
+static int t_capabilities_get(McpCall *c, const cJSON *args, McpResult *r) {
+    char id[64];
+    char *json = mcp_scene_json(c->srv, scene_of(args), id, r);
+    if (!json) {
+        return -1;
+    }
+    cJSON *doc = cJSON_Parse(json);
+    free(json);
+    if (!doc) {
+        return mcp_fail(r, "stored scene is not valid JSON");
+    }
+    HemCapabilitySet set, used;
+    hem_capabilities_get(doc, &set);
+    hem_capabilities_used(doc, &used);
+    cJSON_AddStringToObject(r->data, "scene", id);
+    cJSON_AddBoolToObject(r->data, "chosen", set.chosen);
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "capabilities");
+    for (int i = 0; i < hem_capability_count(); ++i) {
+        const HemCapability *cap = hem_capability_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", cap->id);
+        cJSON_AddStringToObject(o, "title", cap->title);
+        cJSON_AddStringToObject(o, "description", cap->description);
+        cJSON_AddBoolToObject(o, "on", hem_capabilities_on(&set, cap->id));
+        cJSON_AddBoolToObject(o, "used", hem_capabilities_on(&used, cap->id));
+        cJSON_AddItemToArray(arr, o);
+    }
+    HemCapabilitySuggestion sg[16];
+    const int ns = hem_capabilities_suggest(doc, sg, 16);
+    cJSON *sa = cJSON_AddArrayToObject(r->data, "suggestions");
+    for (int i = 0; i < ns && i < 16; ++i) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "capability", sg[i].capability);
+        cJSON_AddStringToObject(o, "reason", sg[i].reason);
+        cJSON_AddStringToObject(o, "key", sg[i].key);
+        cJSON_AddItemToArray(sa, o);
+    }
+    cJSON *ta = cJSON_AddArrayToObject(r->data, "templates");
+    for (int i = 0; i < hem_project_template_count(); ++i) {
+        const HemProjectTemplate *t = hem_project_template_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", t->id);
+        cJSON_AddStringToObject(o, "title", t->title);
+        cJSON_AddStringToObject(o, "description", t->description);
+        cJSON_AddStringToObject(o, "capabilities", t->capabilities);
+        cJSON_AddItemToArray(ta, o);
+    }
+    cJSON_Delete(doc);
+    return 0;
+}
+
 #define SCENE_P "'scene':{'type':'string','description':'Scene id (default: the most recent)'}"
 
 const McpTool mcp_tools_doc[] = {
@@ -391,6 +448,17 @@ const McpTool mcp_tools_doc[] = {
      "custom features to list (default: the most recent)'},"
      "'selection':{'type':'array','items':{'type':'string'}}}}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_op_list},
+    {"capabilities_get", "Project capabilities",
+     "The scene's project capabilities (Modelling, Electronics, each physics, World, ...): each "
+     "with whether it is on and whether the scene's contents use it, and whether the scene names "
+     "its set (chosen) or follows its contents. What is off leaves no trace in the app, and "
+     "operators of it are refused. Turn one on or off with op_call project.capability.set "
+     "{capability, on}: one undo step, the same as in the app. suggestions: what the design "
+     "holds that a capability that is off would help with (reason, key); never acted on by "
+     "itself: turn it on, or op_call project.capability.dismiss {key} (Not now). templates: "
+     "kinds of project and their capabilities (op_call project.template.apply {template}).",
+     "{'type':'object','properties':{" SCENE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_capabilities_get},
     {"op_call", "Call operator",
      "Run one operator on a scene: one undo step. The result is checked by the scene loader; "
      "when it is refused, nothing changes.",
