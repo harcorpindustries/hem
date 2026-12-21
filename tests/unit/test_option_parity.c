@@ -127,7 +127,7 @@ static const char *k_base =
     "\"melting_point\":300}}],"
     "\"objects\":[{\"name\":\"ob\",\"type\":\"box\",\"material\":\"m\",\"min\":[0.1,0.1,0.1],"
     "\"max\":[0.2,0.2,0.2]}],"
-    "\"world\":{\"window\":0.1,\"end_time\":1},"
+    "\"world\":{\"window\":0.1,\"end_time\":1,\"dismissed\":[{\"id\":\"suggest:heat@ob\"}]},"
     "\"frames\":[{\"name\":\"f1\"}],"
     "\"environment\":{\"gravity\":{\"model\":\"uniform\",\"vector\":[0,0,-9.8]},\"ambient\":{"
     "\"pressure\":100000},\"radiation\":{\"irradiance\":1},\"magnetic_field\":{\"model\":"
@@ -177,6 +177,7 @@ static const struct {
     const char *set, *path;
 } k_where[] = {
     {"world", "world"},
+    {"world.dismissed", "world/dismissed/0"},
     {"environment", "environment"},
     {"environment.gravity", "environment/gravity"},
     {"environment.ambient", "environment/ambient"},

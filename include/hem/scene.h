@@ -383,6 +383,8 @@ typedef struct HemParticles {
 #define HEM_MAX_FRAMES          63
 #define HEM_FIELD_NAME_MAX      (2 * HEM_NAME_MAX) /* "module.field" */
 #define HEM_ACOUSTIC_POLES      4 /* relaxation processes of an acoustic material */
+#define HEM_DISMISSED_MAX       192 /* "id|key" of a dismissed coupling advice */
+#define HEM_MAX_DISMISSED       64
 
 /** A material property: unset (n = 0), a constant (n = 1, v[0]), or a table against
  *  temperature (n >= 2, T ascending in kelvin, linear between points, constant beyond). */
@@ -531,7 +533,14 @@ typedef struct HemWorldScene {
     HemEnvironmentSpec environment;
     HemObjectFrame *object_frames;
     int n_object_frames;
-    double reserved[16];
+    /* coupling detection (docs/world.md, "Couplings found, not only declared"):
+     * world.auto_couplings: 0 not given (on), 1 true, 2 false (the coupler wires nothing by
+     * itself);
+     * dismissed holds "id|key" of each coupling advice the person or the agent set aside */
+    int auto_couplings;
+    int n_dismissed;
+    char (*dismissed)[HEM_DISMISSED_MAX];
+    double reserved[14];
 } HemWorldScene;
 
 typedef struct HemScene {

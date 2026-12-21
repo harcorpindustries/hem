@@ -5,6 +5,7 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/couplings_ui.h"
 #include "project/recorder.h"
 #include "app/inspect.h"
 #include "app/plot_cols.h"
@@ -2462,6 +2463,7 @@ static void control_panel(App *app) {
     }
     /* speed, exports and the overlay toggles are in the Simulation, File and View menus */
     checks_block(app);
+    hem_app_couplings_block(app);
 
     if (sim->has_setup && fold_section(app, "Grid", HEM_FOLD_GRID, "the grid details")) {
         const HemFdtdSetup *g = &sim->setup;

@@ -55,6 +55,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/pic_mcc.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
+  shaders/sdf.wgsl
   data/materials/library.json
 )
 # the material library's names as a constant table
@@ -189,6 +190,8 @@ set(HEM_CORE_SOURCES
   src/world/module_particles.c
   src/world/frames.c
   src/world/quantities.c
+  src/world/advisor.c
+  src/world/validity.c
   src/doc/capability.c
   src/doc/doc.c
   src/doc/graph.c
@@ -202,6 +205,7 @@ set(HEM_CORE_SOURCES
   src/cad/sdf.c
   src/cad/nurbs.c
   src/cad/curve2d.c
+  src/cad/sdf_gpu.c
   src/cad/sketch.c
   src/cad/solver.c
   src/cad/design.c
@@ -308,6 +312,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
   src/mcp/tools_couplings.c
+  src/mcp/tools_validity.c
   src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
@@ -392,6 +397,7 @@ if(HEM_BUILD_APP)
     src/app/flow_view.c
     src/app/struct_model.c
     src/app/struct_view.c
+    src/app/couplings_ui.c
     src/app/world_run.c
     src/app/project_state.c
     src/app/recovery.c

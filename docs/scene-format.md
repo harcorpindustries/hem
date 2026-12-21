@@ -783,6 +783,8 @@ key). The saved file holds the resulting values, not the library reference. The 
 | `window` | number | chosen by the world | Synchronisation window between modules, s (≥ 0). |
 | `playback_rate` | number | 1 | Simulated seconds per second of playback (> 0). |
 | `time_offset` | number | 0 | Playback time at which the simulation starts, s. |
+| `auto_couplings` | boolean | true | Wire the couplings two modules that share an object obviously need (one publishes a heat source the other reads) when the world is built; `false`: only the `couplings` listed. docs/world.md, "Couplings found, not only declared". |
+| `dismissed` | list | empty | Coupling advice set aside with Not now: `{"id": "suggest:heat@slab", "key": "e+01"}`, the advice's id and the order of magnitude of its estimate then (at most 64). It stays hidden until the estimate changes by an order of magnitude; a wired coupling listed here is not wired. |
 
 There is one time axis: animation and timeline (playback) time is
 `time_offset + simulation time / playback_rate`, so a simulation of a microsecond can be shown
