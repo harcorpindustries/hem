@@ -2634,6 +2634,10 @@ right after a load or a fix.
   ("Not now: EM losses heat 'slab'"; WCAG 2.2 4.1.2). A button changes the scene as one undo
   step; Not now hides the item until its estimate changes by an order of magnitude. Nothing is
   ever applied, and no module is ever turned on, without the button.
+- **Outside the model** (the same file): after the advice, one note per validity warning
+  (docs/world.md, "Validity limits") in the warning colour, starting "Outside the model:", with
+  the numbers and what to use instead ("Instead: the compressible solver"). No button: the fix is
+  a design decision. A world's fields are read for it only while the world is paused or done.
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
   and a very soft edge falloff. The 3D view has the card plain, with no dot grid: a grid fixed
