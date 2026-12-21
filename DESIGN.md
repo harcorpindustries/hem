@@ -1352,15 +1352,18 @@ document; a capability that is off leaves no view tab, scene-tree group, menu it
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
 this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
 too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
-with one operator), and rule A.4's
+with one operator), rule A.4's
 **Capabilities page** (File > Project capabilities…: a page over the working area like the
 welcome page, titled with the project's name and "· Capabilities", with Back to design (Esc); a line on what
 off means; Apply a template; the suggestions, each one sentence with **Turn on X** (primary)
 and **Not now**; then Design, Simulation and Further, each capability a switch named by it
-with its one line and "Used by this project." where the contents use it). Ask the agent and
-File > New project's "What are you making?" come next. These rules set
-with one operator). Also built: rule B's corner label for the slice (its header and hint line no longer sit at the
-view's top; `gui.view_clear`). These rules set
+with its one line and "Used by this project." where the contents use it), rule A.6's
+**File > New project…** (a sheet titled "What are you making?" with one choice per kind of
+project: Empty scene, then each template, its capabilities named under its title; Create
+(primary) and Cancel; Create asks to save the open scene first, as New scene does, and opens an
+empty project with exactly the template's capabilities), and rule B's corner label for the
+slice (its header and hint line no longer sit at the view's top; `gui.view_clear`).
+Describing the project in words to a linked agent, and Ask the agent, come next. These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1827,12 +1830,12 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
+| File | New scene, New project… ("What are you making?"), Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle / plastic strain / stress · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 
@@ -2803,6 +2806,11 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   many were dropped when the store is full.
 - **Colour by particle:** one of the species colours per particle (its id), so single
   particles can be followed through a replay.
+- **Colour by plastic strain** and **Colour by stress** (material points of the material
+  point method): the frame's plastic strain or von Mises stress on the energy ramp, from zero
+  to the frame's largest, which the module's legend line names ("sand: 2,048 at 0.4 s (frame
+  20 of 30, latest), stress to 2.1 kPa"); other particles sit at the ramp's low end, and
+  charged particles keep their energy.
 - **Particle modules** (the `lagrangian` world module, docs/physics/particles.md): the 3D
   view draws them with the same crosses and colours as charged particles: one renderer for
   every source, up to 40,000 crosses in all (each source thinned evenly), 0.6 of the smallest
@@ -2812,7 +2820,8 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   past the last frame follows the latest again); colour by energy is the speed on the energy
   ramp, from zero to the frame's fastest. The legend gets one dim line per module (at most
   three) above the ramp: "dust: 4,000 at 1.2 s (frame 25 of 40, latest)". The agent link
-  takes `particle_color` (`energy`, `species`, `id`) and `particle_frame` (-1 follows the
+  takes `particle_color` (`energy`, `species`, `id`, `plastic_strain`, `stress`) and
+  `particle_frame` (-1 follows the
   latest) and lists `particle_modules` (name, frames, the frame shown, its time and
   particles) in its state; projects keep the colouring and the frame shown.
 - **Editors:** Particle settings (most particles, seed, static E and B, hold voltage, and

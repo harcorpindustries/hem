@@ -235,6 +235,8 @@ typedef struct App {
     char *caps_src; /* the scene text they were worked out from (NULL: no scene) */
     int caps_ready;
     int caps_page_open;     /* the project home's Capabilities page covers the working area */
+    int new_choice;         /* File > New project: the row chosen (0 empty, 1 + template) */
+    char new_template[24];  /* the template the next new project starts from ("": none) */
     char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
     int request_undo, request_redo;
     int confirm_open;       /* "Save changes?" dialog is up */
@@ -399,11 +401,12 @@ typedef enum HemSheet {
     HEM_SHEET_NONE = 0,
     HEM_SHEET_SHORTCUTS,
     HEM_SHEET_ABOUT,
-    HEM_SHEET_OPEN_PATH, /* type the path of a scene to open */
-    HEM_SHEET_SAVE_PATH, /* type the path to save the scene to */
-    HEM_SHEET_PALETTE,   /* the command palette */
-    HEM_SHEET_SETTINGS,  /* File > Settings */
-    HEM_SHEET_VALIDATION /* Help > Validation report (validation_sheet.c) */
+    HEM_SHEET_OPEN_PATH,  /* type the path of a scene to open */
+    HEM_SHEET_SAVE_PATH,  /* type the path to save the scene to */
+    HEM_SHEET_PALETTE,    /* the command palette */
+    HEM_SHEET_SETTINGS,   /* File > Settings */
+    HEM_SHEET_VALIDATION, /* Help > Validation report (validation_sheet.c) */
+    HEM_SHEET_NEW_PROJECT /* File > New project: "What are you making?" */
 } HemSheet;
 
 /** Keys a menu reacts to. */

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.12.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.13.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 # macOS: Objective-C for the Metal benchmark (tests/bench/bench_metal.m); enabled here because
 # a language enabled only in a subdirectory is not set up everywhere CMake needs it
 if(APPLE)
@@ -170,6 +170,7 @@ set(HEM_CORE_SOURCES
   src/particles/particles_options.c
   src/particles/particles_ops.c
   src/particles/particles_core.c
+  src/particles/particles_mpm.c
   src/particles/particles_gpu.c
   src/particles/particles_module.c
   src/pic/mcc.c
@@ -201,6 +202,8 @@ set(HEM_CORE_SOURCES
   src/cad/sdf.c
   src/cad/nurbs.c
   src/cad/curve2d.c
+  src/cad/sketch.c
+  src/cad/solver.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c

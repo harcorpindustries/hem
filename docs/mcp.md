@@ -149,7 +149,8 @@ each change as it happens, and every change is one step of the app's undo histor
 tools exist only here: `app_control` drives the app's own run and view (run, pause, reset,
 step, sweep, view) and `app_screenshot` returns a picture of the window. `run` still starts
 separate jobs for analysis the user need not watch. With charged particles, the view action
-also takes `show_particles`, `particle_color` (`energy` or `species`) and `particle_slab`
+also takes `show_particles`, `particle_color` (`energy`, `species`, `id`, or for material
+points `plastic_strain` and `stress`) and `particle_slab`
 (cells around the slice whose particles are drawn, 0 for all), and the app's state carries
 the particle count, energies and escaped charge. In the 3D view, the view action shows the
 field as a volume: `volume` (`off`, `cloud`, `iso` or `both`), `volume_threshold` (0 to 1 on
@@ -466,7 +467,8 @@ as it was.
   `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`
   is Not now) and the project `templates` (`op_call project.template.apply {template}` sets
   exactly a template's capabilities). `app_control` `layout` `capabilities_page` opens or
-  closes the Capabilities page.
+  closes the Capabilities page; `app_control` `new_project` with `template` opens an empty
+  project with that template's capabilities (File > New project).
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -746,12 +748,16 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
   per species its method, particle mass and counts; droplet species add their drag law,
   Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
-  with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the last window's drag force on it and the drag
-  impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force),
-  `lagrangian_particles` (id, species,
-  position and velocity of the particles held, a page at a time, optionally one species) and
+  with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the
+  last window's drag force on it and the drag impulse given so far; with material points
+  (method `mpm`) an `mpm` block: the step limit, wave speed, CFL number, plastic strain, von
+  Mises stress, pressure and the range of `J`; `fluid_report` gives the fluid's momentum and
+  the coupled force), `lagrangian_particles` (id, species, position and velocity of the
+  particles held, with plastic strain, stress, pressure and `J` for material points, a page at
+  a time, optionally one species) and
   `lagrangian_frames` (the frames recorded for replay, and one frame's sample a page at a
-  time). The app's view settings `particle_color` (`energy`, `species`, `id`) and
+  time). The app's view settings `particle_color` (`energy`, `species`, `id`,
+  `plastic_strain`, `stress`) and
   `particle_frame` (-1 the latest) go through `app_control`.
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
