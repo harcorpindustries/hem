@@ -253,6 +253,8 @@ hem_test_exe(test_cad_curves unit/test_cad_curves.c)
 add_test(NAME unit.cad_curves COMMAND test_cad_curves)
 hem_test_exe(test_cad_solver unit/test_cad_solver.c)
 add_test(NAME unit.cad_solver COMMAND test_cad_solver)
+hem_test_exe(test_cad_edit unit/test_cad_edit.c)
+add_test(NAME unit.cad_edit COMMAND test_cad_edit)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -560,7 +562,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_snap unit.doc_ids unit.graph unit.cad_expr
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_edit unit.cad_snap unit.doc_ids unit.graph unit.cad_expr
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree unit.cad_sdf
@@ -1186,6 +1188,11 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
+  # the one keymap (DESIGN.md "One tool, not a bundle", rule B.5): no tool's shortcut clashes
+  # with a menu key or another tool's in a context
+  add_test(NAME gui.keymap_clash COMMAND hem --smoke-test 6 --size 1280x800 --keymap-check)
+  set_tests_properties(gui.keymap_clash PROPERTIES LABELS "gui" TIMEOUT 300
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # File > New project: the question with its kinds of project
   add_test(NAME gui.smoke_new_project
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet new_project
@@ -1676,9 +1683,11 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search home new)
+    foreach(mode mcp off search tools home new)
       set(name gui.capabilities_mcp)
-      if(mode STREQUAL "new")
+      if(mode STREQUAL "tools")
+        set(name gui.tools_panel)
+      elseif(mode STREQUAL "new")
         set(name gui.new_project)
       elseif(mode STREQUAL "home")
         set(name gui.capabilities_page)

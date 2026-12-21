@@ -1491,3 +1491,87 @@ done:
     }
     return rc;
 }
+
+int hem_sketch_holds(const HemSketch *s, double resolution, double angular, char *holds) {
+    for (int i = 0; i < s->n_con; ++i) {
+        holds[i] = 1;
+    }
+    Sys sys;
+    memset(&sys, 0, sizeof sys);
+    sys.s = (HemSketch *)s;
+    /* the same scaled frame as a solve */
+    double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY}, rmax = 0.0;
+    for (int i = 0; i < s->n_ent; ++i) {
+        if (s->ent[i].kind == HEM_SK_POINT) {
+            for (int k = 0; k < 2; ++k) {
+                lo[k] = fmin(lo[k], s->ent[i].at[k]);
+                hi[k] = fmax(hi[k], s->ent[i].at[k]);
+            }
+        } else if (s->ent[i].kind == HEM_SK_CIRCLE || s->ent[i].kind == HEM_SK_ELLIPSE) {
+            rmax = fmax(rmax, s->ent[i].radius);
+        }
+    }
+    sys.L = fmax(fmax(hi[0] - lo[0], hi[1] - lo[1]), 2.0 * rmax);
+    if (!(sys.L > 0.0) || !isfinite(sys.L)) {
+        sys.L = 1.0;
+    }
+    sys.ox = isfinite(lo[0]) ? 0.5 * (lo[0] + hi[0]) : 0.0;
+    sys.oy = isfinite(lo[1]) ? 0.5 * (lo[1] + hi[1]) : 0.0;
+    sys.ent_var = (int *)malloc((size_t)(s->n_ent + 1) * sizeof(int));
+    sys.con_var = (int *)malloc((size_t)(s->n_con + 1) * sizeof(int));
+    int n = 0;
+    for (int i = 0; sys.ent_var && i < s->n_ent; ++i) {
+        const HemSkKind k = s->ent[i].kind;
+        sys.ent_var[i] = (k == HEM_SK_POINT || k == HEM_SK_CIRCLE || k == HEM_SK_ELLIPSE) ? n : -1;
+        n += k == HEM_SK_POINT ? 2 : ((k == HEM_SK_CIRCLE || k == HEM_SK_ELLIPSE) ? 1 : 0);
+    }
+    for (int i = 0; sys.con_var && i < s->n_con; ++i) {
+        const HemSkConstraint *k = &s->con[i];
+        sys.con_var[i] =
+            (k->kind == HEM_SKC_POINT_ON && s->ent[k->b].kind == HEM_SK_SPLINE) ? n++ : -1;
+    }
+    sys.n = n;
+    sys.x = (double *)calloc((size_t)(n + 1), sizeof(double));
+    int rc = -1;
+    if (!sys.ent_var || !sys.con_var || !sys.x) {
+        goto done;
+    }
+    for (int i = 0; i < s->n_ent; ++i) {
+        const int v = sys.ent_var[i];
+        if (v < 0) {
+            continue;
+        }
+        const HemSkEntity *e = &s->ent[i];
+        if (e->kind == HEM_SK_POINT) {
+            sys.x[v] = (e->at[0] - sys.ox) / sys.L;
+            sys.x[v + 1] = (e->at[1] - sys.oy) / sys.L;
+        } else {
+            sys.x[v] = e->radius / sys.L;
+        }
+    }
+    for (int i = 0; i < s->n_con; ++i) {
+        if (sys.con_var[i] >= 0) {
+            sys.x[sys.con_var[i]] = spline_param(s, s->con[i].b, s->ent[s->con[i].a].at);
+        }
+    }
+    for (int i = 0; i < s->n_con; ++i) {
+        if (!active(&sys, i)) {
+            continue;
+        }
+        double F[2] = {0.0, 0.0};
+        int ang[2] = {0, 0};
+        const int nr = eval_item(&sys, i, -1, F, NULL, NULL, NULL, NULL, ang, NULL, NULL);
+        for (int k = 0; k < nr; ++k) {
+            const double r = ang[k] ? fabs(F[k]) : fabs(F[k]) * sys.L;
+            if (!(r <= (ang[k] ? angular : resolution))) {
+                holds[i] = 0;
+            }
+        }
+    }
+    rc = 0;
+done:
+    free(sys.ent_var);
+    free(sys.con_var);
+    free(sys.x);
+    return rc;
+}

@@ -211,6 +211,7 @@ set(HEM_CORE_SOURCES
   src/cad/design.c
   src/cad/design_options.c
   src/cad/sketch_ops.c
+  src/cad/sketch_edit.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
@@ -374,6 +375,7 @@ if(HEM_BUILD_APP)
     src/app/brand.c
     src/app/brand_fit.c
     src/app/capabilities.c
+    src/app/tools_tab.c
     src/app/capabilities_page.c
     src/app/commands.c
     src/app/edit.c

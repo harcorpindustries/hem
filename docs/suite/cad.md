@@ -229,6 +229,14 @@ the Tools tab with constant tables only:
 In the app, picking a tool shows its option set in the Tools tab with OK and Cancel (the
 default), unless the tool registers an app hook: an interactive tool (`HEM_OPF_MODAL`, such as
 drawing a line) gets `start`, `preview` and `cancel` calls and ends in one operator call.
+Built (12g.5, 12g.6): `HemAppTool {op, start, preview, cancel}` in `src/app/app.h`; a domain
+adds a table of them to `k_app_tool_tables` in `src/app/tools_tab.c`
+(`hem_sketch_app_tools`), and an interactive tool ends with `hem_app_tool_run(app, op, params,
+err, n)`: one undo step, the capabilities' gate, Recent tools. `hem_app_selection_paths` gives
+the selection as document paths. Shortcuts are checked against the menus' keys by
+`hem --keymap-check` (`gui.keymap_clash`): F (Fit view), H (Hide), I, O, M, V, B, R, the
+digits, `[` and `]` are taken, so the Sketcher's single-letter keys must be others or apply
+only in its own selection kinds.
 
 A tool's parameters are its operator's option set, so they open in the Tools tab of the left
 panel, drawn by the same inspector code as any other options, never in a dialog over the view.
@@ -563,6 +571,69 @@ solves only the sketch that uses it (directly or through another variable) and t
 solves nothing; 26 refused documents, each with the message naming the item; version 3 only
 with a design section, every example written as before; a `.hem` round trip; and through MCP a
 whole sketch in one `batch` (one undo step), `sketch_get` and `design_get`.
+
+Built (C1.6, geometric core): `src/cad/sketch_edit.c` holds the editing operations on the
+in-memory sketch; the document's `sketch.*` operators (C1.5) wrap them. Every operation runs on
+a working copy and replaces the sketch only when it succeeds, so a refused one changes nothing
+and says why. Persistent naming follows [Kripac 1997](../standards.md#persistent-naming): a
+kept piece keeps its entity id, every new entity takes an id from the document's minting
+callback and records `origin: {op, operation id, from, from2, key}` (the key is the piece's
+place along its source, or the copy's number in a pattern). After each operation, a
+constraint that referenced a removed entity, that no longer has the kinds of entity it needs,
+or that held before and no longer holds at the new geometry, is removed and reported with the
+reason; constraints that still hold survive.
+
+- **Trim** removes the piece of a line, arc, circle or spline between the nearest
+  intersections on either side of the picked parameter. The first remaining piece keeps the
+  entity; a second one is new (key 1). A cut end lands on the cutting curve: on its end point
+  when the cut is there, otherwise on a new point with a point-on-curve constraint. A curve
+  with nothing crossing it is removed whole; a circle needs two cuts and becomes an arc that
+  keeps the circle's id and its radius dimension. Ellipses are refused until elliptic arcs are
+  sketch entities.
+- **Extend** carries a line or arc end to the first curve it meets (lines along their
+  direction, arcs round their circle, backwards for the start).
+- **Split** at a parameter: the entity keeps the first part, a new entity the second; they
+  share a new point. Line pieces get a parallel constraint (with the shared point, one line;
+  collinear would repeat the shared point's equation), arc pieces share the centre, spline
+  pieces get a tangent constraint, and tangent or curvature constraints at the far end move to
+  the piece that now has that end.
+- **Offset** of a chain of lines and arcs (given in any order, open or closed, joined by shared
+  or coincident ends) or of one circle, to the left of the chain's direction: exact pieces
+  from `hem_curve2_offset`, overlapping corners cut back to their intersection, parting
+  corners joined by an arc of radius |d| centred on the source corner and tangent to both
+  neighbours, or by extending both pieces to where they meet. Offset arcs share their
+  source's centre. With extended corners the offset lines can also get parallel and distance
+  constraints to their source (fully defined). An offset larger than an arc's radius, or one
+  that leaves nothing of a piece, is refused.
+- **Mirror** about a line entity; points on the axis are shared. With the symmetric option each
+  point and its image get a symmetric constraint (mirrored circles an equal one) and nothing
+  else is copied, so the image follows the original with no new freedom; without it, the
+  constraints among the selection are copied (angles change sign, arcs stay counter-clockwise).
+- **Move, rotate, scale** (any similarity) in place, and **copy**, **linear** and **circular
+  patterns** (count − 1 copies, each with its key). Dimensions among the moved entities scale
+  with them; copied constraints are kept only where they hold for the copy (a horizontal
+  constraint survives a half turn, not a quarter turn); fixes are never copied.
+- **Fillet** between two lines or arcs meeting at an end: the arc is found by intersecting the
+  two curves offset by the radius towards each other, both curves are cut back to the tangent
+  points, and the arc ends on their cut ends (shared points, so the solver uses the
+  perpendicular-radius form of the two tangent constraints; a separate coincident constraint
+  would leave the distance form, whose root is double there). The corner point goes when
+  nothing else uses it. **Chamfer** between two lines by two distances. Both refuse a size that
+  does not fit, with a message naming the curve.
+- **Composite builders** create entities with the constraints the shape implies: polyline
+  (shared corners), rectangle by corners or centre (horizontal and vertical sides, DOF 4; the
+  centre form adds a construction diagonal with its midpoint), by three points (two parallel
+  pairs and one right angle, DOF 5), straight slot (end arcs with equal radii, four tangencies
+  and a construction centre line, DOF 5), arc slot (inner and outer arcs about one centre and
+  two end arcs tangent to both, DOF 6), and regular polygon (a construction circumscribed
+  circle, every vertex on it, all sides equal, DOF 4).
+
+`unit.cad_edit` checks each operation on reference sketches: exact geometry (to 1e-12 m), which
+ids are kept and which are new with their origins, which constraints survive or are removed and
+why, the degrees of freedom and status of the result when solved, and refusals (trim of an
+ellipse, extend with nothing beyond, a fillet radius or chamfer too large, an offset too large,
+a broken chain, a non-uniform transform, degenerate shapes) that leave the sketch byte for byte
+unchanged. `bench.cad` times trims, offsets and patterns on large sketches.
 
 ### The constraint solver (C1.4)
 
