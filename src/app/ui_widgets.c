@@ -1473,16 +1473,17 @@ int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, f
             nk_fill_rect(cv, nk_rect(lx0, cy - 0.5f * loop, played - lx0, loop), HEM_UI_R0 * scale,
                          hem_nk(HEM_COL_PRIMARY, 255));
         }
-        nk_fill_rect(cv, nk_rect(lx0 - 0.5f * tick, cy - 0.5f * thumb, tick, thumb),
-                     HEM_UI_R0 * scale, hem_nk(HEM_COL_PRIMARY, 255));
-        nk_fill_rect(cv, nk_rect(lx1 - 0.5f * tick, cy - 0.5f * thumb, tick, thumb),
-                     HEM_UI_R0 * scale, hem_nk(HEM_COL_PRIMARY, 255));
+        const float th = HEM_UI_SCRUB_TICK_H * scale;
+        nk_fill_rect(cv, nk_rect(lx0 - 0.5f * tick, cy - 0.5f * th, tick, th), HEM_UI_R0 * scale,
+                     hem_nk(HEM_COL_PRIMARY, 255));
+        nk_fill_rect(cv, nk_rect(lx1 - 0.5f * tick, cy - 0.5f * th, tick, th), HEM_UI_R0 * scale,
+                     hem_nk(HEM_COL_PRIMARY, 255));
     }
     if (marks) {
         /* markers: white diamonds just above the track (white keeps 9.89:1 on glass over a
          * white backdrop, where an orange mark would need a solid patch) */
         const float d = 0.5f * HEM_UI_SCRUB_MARKER * scale;
-        const float my = cy - 0.5f * thumb - 0.5f * d;
+        const float my = cy - 0.5f * HEM_UI_SCRUB_TICK_H * scale - 0.5f * d;
         for (int i = 0; i < marks->n_marker; ++i) {
             const int f =
                 marks->marker[i] < 0 ? 0 : (marks->marker[i] > max ? max : marks->marker[i]);

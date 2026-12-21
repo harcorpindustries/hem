@@ -37,7 +37,8 @@ typedef struct HemRgba {
 
 /* the timeline's scrubber (logical px; DESIGN.md, "Timeline") */
 #define HEM_UI_SCRUB_TRACK  4.0f  /* the track */
-#define HEM_UI_SCRUB_THUMB  12.0f /* the round thumb, across */
+#define HEM_UI_SCRUB_THUMB  18.0f /* the round thumb, across */
+#define HEM_UI_SCRUB_TICK_H 12.0f /* the loop's ticks, high; markers sit just above them */
 #define HEM_UI_SCRUB_LOOP   8.0f  /* the track inside the loop: twice as thick */
 #define HEM_UI_SCRUB_TICK   2.0f  /* the loop's in and out ticks, wide (the thumb's height) */
 #define HEM_UI_SCRUB_MARKER 8.0f  /* a marker's diamond, across, above the track */

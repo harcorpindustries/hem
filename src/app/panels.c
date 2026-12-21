@@ -1384,6 +1384,82 @@ static void edit_direction(App *app, const char *k, int *axis, int *direction) {
     *direction = nv % 2 ? -1 : 1;
 }
 
+/* Collisions with a background gas (particles.collisions): the gas, then one set per colliding
+ * species, each removable; electron and ion sets are added with sensible starting values. */
+static void edit_collisions(App *app, HemScene *sc) {
+    struct nk_context *ctx = app->w->nk;
+    HemParticles *pp = sc->particles;
+    subsection(app, "Collisions with a gas");
+    if (!pp->collisions) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        nk_bool on = 0;
+        if (hem_ui_toggle(ctx, "Collisions with a gas", &on, app->w->scale) && on) {
+            HemCollisions *c = hem_scene_collisions(sc);
+            if (c) {
+                c->enabled = 1;
+            }
+            app->scene_dirty = 1;
+        }
+        return;
+    }
+    HemCollisions *c = pp->collisions;
+    edit_options(app, hem_option_set_find("collisions"), c);
+    if (!c->enabled) {
+        return;
+    }
+    for (int k = 0; k < c->n_sets; ++k) {
+        char title[HEM_NAME_MAX + 32];
+        snprintf(title, sizeof title, "Collisions of %s", c->sets[k].species);
+        subsection(app, title);
+        edit_options(app, hem_option_set_find("collision_set"), &c->sets[k]);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        nk_spacing(ctx, 1);
+        if (hem_ui_button(ctx, "Remove set", HEM_ICON_MINUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->w->scale)) {
+            memmove(&c->sets[k], &c->sets[k + 1], (size_t)(c->n_sets - k - 1) * sizeof c->sets[0]);
+            --c->n_sets;
+            app->scene_dirty = 1;
+            break;
+        }
+    }
+    if (c->n_sets < HEM_MAX_COLLISION_SETS && pp->n_species > 0) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        for (int kind = 0; kind < 2; ++kind) {
+            if (!hem_ui_button(ctx, kind == 0 ? "Add electron set" : "Add ion set", HEM_ICON_PLUS,
+                               HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->w->scale)) {
+                continue;
+            }
+            /* the first species of the right sign without a set; ionisation makes the first
+             * positive species */
+            HemCollisionSet cs;
+            hem_collision_set_defaults(&cs, kind == 0 ? HEM_COLL_ELECTRON : HEM_COLL_ION);
+            int pick = -1, ion = -1;
+            for (int i = 0; i < pp->n_species; ++i) {
+                int used = 0;
+                for (int j = 0; j < c->n_sets; ++j) {
+                    used |= strcmp(c->sets[j].species, pp->species[i].name) == 0;
+                }
+                const int neg = pp->species[i].charge < 0.0;
+                if (!used && pick < 0 && (kind == 0 ? neg : !neg)) {
+                    pick = i;
+                }
+                if (!neg && ion < 0) {
+                    ion = i;
+                }
+            }
+            pick = pick >= 0 ? pick : 0;
+            snprintf(cs.species, sizeof cs.species, "%s", pp->species[pick].name);
+            if (ion >= 0) {
+                snprintf(cs.ion_species, sizeof cs.ion_species, "%s", pp->species[ion].name);
+            } else {
+                cs.ionisation = 0;
+            }
+            hem_scene_add_collision_set(sc, &cs);
+            app->scene_dirty = 1;
+        }
+    }
+}
+
 static void particle_properties(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemScene *sc = &app->sim.scene;
@@ -1408,6 +1484,7 @@ static void particle_properties(App *app) {
         }
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
         hem_ui_label_fit(ctx, "Static fields act on the particles only", HEM_COL_TEXT_DIM, s);
+        edit_collisions(app, sc);
     } else if (app->sel_kind == HEM_SEL_SPECIES && app->sel_index < pp->n_species) {
         HemSpecies *sp = &pp->species[app->sel_index];
         edit_name(app, "Name", sp->name, (int)sizeof sp->name);
@@ -1704,7 +1781,15 @@ static void scene_panel(App *app) {
         hem_ui_label_fit(ctx, sc->name, HEM_COL_TEXT, app->w->scale);
         char buf[200];
         tree_row(app, HEM_SEL_GRID, 0, "Grid and time", 0);
-        {
+        /* the groups of a capability that is off leave no trace (DESIGN.md "One tool, not a
+         * bundle", rule A.1); what they hold stays in the scene */
+        const int em = hem_app_cap_on(app, "physics.em");
+        const int part = hem_app_cap_on(app, "physics.particles");
+        int n_photon = 0;
+        for (int i = 0; i < sc->n_monitors; ++i) {
+            n_photon += sc->monitors[i].type == HEM_MONITOR_PHOTON_DETECTOR;
+        }
+        if (em) {
             int pml = 0, pec = 0, per = 0;
             for (int f = 0; f < 6; ++f) {
                 pml += sc->boundary[f] == HEM_BC_CPML;
@@ -1742,8 +1827,8 @@ static void scene_panel(App *app) {
                 tree_row(app, 2, i, buf, 0);
             }
         }
-        if (tree_group(app, 2, "Sources",
-                       sc->n_sources + sc->n_ports + (sc->plane_wave.enabled ? 1 : 0))) {
+        if (em && tree_group(app, 2, "Sources",
+                             sc->n_sources + sc->n_ports + (sc->plane_wave.enabled ? 1 : 0))) {
             if (sc->plane_wave.enabled) {
                 snprintf(buf, sizeof buf, "Plane wave %c%c, E%c",
                          sc->plane_wave.direction > 0 ? '+' : '-', "XYZ"[sc->plane_wave.axis],
@@ -1767,15 +1852,21 @@ static void scene_panel(App *app) {
                 tree_row(app, 3, i, buf, 0);
             }
         }
-        if (tree_group(app, 3, "Measurement",
-                       sc->n_probes + sc->n_monitors + (sc->far_field.enabled ? 1 : 0))) {
-            for (int i = 0; i < sc->n_probes; ++i) {
+        const int n_measure = em ? sc->n_probes + sc->n_monitors - (part ? 0 : n_photon) +
+                                       (sc->far_field.enabled ? 1 : 0)
+                              : part ? n_photon
+                                     : 0;
+        if ((em || (part && n_photon > 0)) && tree_group(app, 3, "Measurement", n_measure)) {
+            for (int i = 0; i < sc->n_probes && em; ++i) {
                 snprintf(buf, sizeof buf, "%s  \xc2\xb7  probe, %s", sc->probes[i].name,
                          hem_component_name(sc->probes[i].component));
                 tree_row(app, HEM_SEL_PROBE, i, buf, 0);
             }
             for (int i = 0; i < sc->n_monitors; ++i) {
                 const HemMonitor *m = &sc->monitors[i];
+                if (!(m->type == HEM_MONITOR_PHOTON_DETECTOR ? part : em)) {
+                    continue;
+                }
                 char pos[32];
                 hem_format_length(m->position, pos, sizeof pos);
                 snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, %c = %s", m->name,
@@ -1784,14 +1875,14 @@ static void scene_panel(App *app) {
                          "XYZ"[m->axis % 3], pos);
                 tree_row(app, HEM_SEL_MONITOR, i, buf, 0);
             }
-            if (sc->far_field.enabled) {
+            if (sc->far_field.enabled && em) {
                 snprintf(buf, sizeof buf, "Far-field box  \xc2\xb7  %d frequenc%s",
                          sc->far_field.nfreq, sc->far_field.nfreq == 1 ? "y" : "ies");
                 tree_row(app, HEM_SEL_FAR_FIELD, 0, buf, 0);
             }
         }
         const HemParticles *pp = sc->particles;
-        if (pp && tree_group(app, 4, "Particles", pp->n_species + pp->n_sources)) {
+        if (pp && part && tree_group(app, 4, "Particles", pp->n_species + pp->n_sources)) {
             tree_row(app, HEM_SEL_PARTICLES, 0, "Particle settings", 0);
             for (int i = 0; i < pp->n_species; ++i) {
                 char wt[32];
@@ -1832,7 +1923,7 @@ static void scene_panel(App *app) {
         /* the Insert menu's items, grouped the same way under their captions */
         const char *labels[32];
         int kinds[32];
-        const int n = hem_menu_insert_rows(labels, kinds, 32);
+        const int n = hem_menu_insert_rows(app, labels, kinds, 32);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
         const float w = nk_widget_width(ctx);
         const struct nk_rect ib = nk_widget_bounds(ctx);
@@ -1868,28 +1959,50 @@ static void scene_panel(App *app) {
 
 /* The World group of the scene tree: the world model's settings and lists (kept as JSON in
  * the scene and edited through the document operators, app/inspect.c). */
+/* Entries of a world page that are shown: a physics module only while its capability is on. */
+static int page_shown(const App *app, int pg, const cJSON *list) {
+    int n = 0;
+    const cJSON *e;
+    cJSON_ArrayForEach(e, list) {
+        const cJSON *kind = cJSON_GetObjectItemCaseSensitive(e, "kind");
+        n += pg != HEM_PAGE_PHYSICS || !cJSON_IsString(kind) ||
+             hem_app_cap_on(app, hem_capability_of_module(kind->valuestring));
+    }
+    return n;
+}
+
 static void world_tree(App *app) {
     cJSON *doc = hem_inspect_doc(&app->sim.scene);
     if (!doc) {
         return;
     }
+    /* the pages and modules of capabilities that are off leave no trace (DESIGN.md "One tool,
+     * not a bundle", rule A.1): the environment and frames are the World capability's, each
+     * module its physics' */
+    const int world_on = hem_app_cap_on(app, "world");
     int total = 0;
     for (int pg = 0; pg < HEM_PAGE_COUNT; ++pg) {
         const HemWorldPageInfo *info = hem_world_page(pg);
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(doc, info->key);
-        total += info->is_list ? cJSON_GetArraySize(v) : (v != NULL);
+        if (!world_on && (pg == HEM_PAGE_ENVIRONMENT || pg == HEM_PAGE_FRAMES)) {
+            continue;
+        }
+        total += info->is_list ? page_shown(app, pg, v) : (v != NULL);
     }
     if (tree_group(app, 5, "World", total)) {
         for (int pg = 0; pg < HEM_PAGE_COUNT; ++pg) {
             const HemWorldPageInfo *info = hem_world_page(pg);
             const cJSON *v = cJSON_GetObjectItemCaseSensitive(doc, info->key);
             char buf[160];
+            if (!world_on && (pg == HEM_PAGE_ENVIRONMENT || pg == HEM_PAGE_FRAMES)) {
+                continue;
+            }
             if (!info->is_list) {
                 snprintf(buf, sizeof buf, "%s%s", info->title, v ? "" : "  \xc2\xb7  not set");
                 tree_row(app, HEM_SEL_WORLD, hem_world_sel(pg, -1), buf, 0);
                 continue;
             }
-            snprintf(buf, sizeof buf, "%s  \xc2\xb7  %d", info->title, cJSON_GetArraySize(v));
+            snprintf(buf, sizeof buf, "%s  \xc2\xb7  %d", info->title, page_shown(app, pg, v));
             tree_row(app, HEM_SEL_WORLD, hem_world_sel(pg, -1), buf, 0);
             int k = 0;
             const cJSON *e;
@@ -1899,6 +2012,11 @@ static void world_tree(App *app) {
                 const cJSON *to = cJSON_GetObjectItemCaseSensitive(e, "to");
                 const cJSON *field = cJSON_GetObjectItemCaseSensitive(e, "field");
                 const cJSON *kind = cJSON_GetObjectItemCaseSensitive(e, "kind");
+                if (pg == HEM_PAGE_PHYSICS && cJSON_IsString(kind) &&
+                    !hem_app_cap_on(app, hem_capability_of_module(kind->valuestring))) {
+                    ++k; /* hidden, still counted: selections keep their index */
+                    continue;
+                }
                 if (cJSON_IsString(nm)) {
                     snprintf(buf, sizeof buf, "    %s%s%s", nm->valuestring,
                              cJSON_IsString(kind) ? "  \xc2\xb7  " : "",
@@ -2186,6 +2304,9 @@ static void checks_block(App *app) {
     }
     if (app->checks_frame < 0 || app->frame - app->checks_frame >= 15) {
         hem_checks_run(&sim->scene, &app->checks);
+        if (!hem_app_cap_on(app, "physics.em")) {
+            app->checks.n = 0; /* the pre-run checks are the electromagnetic run's */
+        }
         app->checks_frame = app->frame;
     }
     const HemCheckReport *r = &app->checks;
@@ -2895,9 +3016,30 @@ static int rects_overlap(struct nk_rect a, struct nk_rect b) {
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+/* The texts drawn over the view this frame, for the layout checks (--layout-out): nothing but
+ * the content, the corner label and the colour bar's (gui.view_clear). */
+#define VIEW_TEXTS_MAX 64
+static char g_view_text[VIEW_TEXTS_MAX][96];
+static struct nk_rect g_view_text_r[VIEW_TEXTS_MAX];
+static int g_view_texts;
+
+int hem_view_texts(const char **texts, struct nk_rect *rects, int max) {
+    int n = 0;
+    for (; n < g_view_texts && n < max; ++n) {
+        texts[n] = g_view_text[n];
+        rects[n] = g_view_text_r[n];
+    }
+    return n;
+}
+
 static void overlay_text(struct nk_command_buffer *cv, const struct nk_user_font *f, float x,
                          float y, const char *t, unsigned hex, unsigned char a) {
     int len = (int)strlen(t);
+    if (g_view_texts < VIEW_TEXTS_MAX) {
+        snprintf(g_view_text[g_view_texts], sizeof g_view_text[0], "%s", t);
+        g_view_text_r[g_view_texts++] =
+            nk_rect(x, y, f->width(f->userdata, f->height, t, len), f->height);
+    }
     float tw = f->width(f->userdata, f->height, t, len);
     nk_draw_text(cv, nk_rect(x, y, tw + 2, f->height), t, len, f, hem_nk(HEM_COL_NONE, 0),
                  hem_nk(hex, a));
@@ -3134,14 +3276,35 @@ static float view_band_bottom(App *app) {
     return v.y + v.h - S(HEM_UI_INSET_Y);
 }
 
-/* the colour bar's top, centred on the timeline's 40 px row beside it; stacked under the
- * timeline (narrow), its labels' bottom on the band's bottom */
-static float view_colour_bar_y(App *app, float cbh) {
+/* The colour bar's chip (DESIGN.md, "Timeline"): a solid well (data never on glass) at the
+ * view's right, above the playback bar's row, holding the bar with its tick labels under it
+ * and, with `title` (the 3D volume's), a title over it. *cbx, *cby: where the bar goes. */
+static struct nk_rect view_colour_chip(App *app, const char *title, float *cbx, float *cby) {
     const struct nk_user_font *f = app->w->nk->style.font;
-    const float block = cbh + S(HEM_UI_S1) + f->height;
-    const float bb = view_band_bottom(app);
-    return app->w->narrow_bottom ? bb - block : bb - 0.5f * S(HEM_UI_S10) - 0.5f * block;
+    const HemRect v = app->w->r_view;
+    const float cbw = S(HEM_UI_COLOUR_BAR_W), cbh = S(HEM_UI_COLOUR_BAR_H);
+    const float pad = S(HEM_UI_COLOUR_CHIP_PAD);
+    const float tw = title ? text_width(f, title) : 0.0f;
+    const float head = title ? f->height + S(HEM_UI_S1) : 0.0f;
+    const float w = fmaxf(cbw, tw) + 2 * pad;
+    const float h = head + cbh + S(HEM_UI_COLOUR_BAR_GAP) + f->height + 2 * pad;
+    const float bottom = view_band_bottom(app) - S(HEM_UI_TIMELINE_H + HEM_UI_GAP);
+    const struct nk_rect r = nk_rect(v.x + v.w - S(HEM_UI_INSET) - w, bottom - h, w, h);
+    if (cbx) {
+        *cbx = r.x + r.w - pad - cbw;
+    }
+    if (cby) {
+        *cby = r.y + pad + head;
+    }
+    return r;
 }
+
+static void view_colour_chip_fill(App *app, struct nk_command_buffer *cv, struct nk_rect r) {
+    nk_fill_rect(cv, r, S(HEM_UI_R_CHIP), hem_nk(HEM_COL_WELL, 255));
+    app->w->r_colour_chip = (HemRect){r.x, r.y, r.w, r.h};
+}
+
+static float view_timeline_top(App *app);
 
 static void viewport_overlay(App *app) {
     struct nk_context *ctx = app->w->nk;
@@ -3269,64 +3432,45 @@ static void viewport_overlay(App *app) {
             SliceMarkers markers;
             slice_markers(app, cv, &markers);
 
-            /* header line */
-            char pos[32], rng[48];
+            /* the corner label (DESIGN.md "One tool, not a bundle", rule B): the plane and the
+             * field at the bottom left, over the timeline, as the 3D view's; nothing at the
+             * view's top but its tabs. The navigation keys are in the command search and the
+             * Keyboard shortcuts sheet, not over the view. */
+            char pos[32], rng[48], l1[96], l2[96];
             hem_format_length(g->origin[app->w->view.axis] +
                                   app->w->view.index * d[app->w->view.axis],
                               pos, sizeof pos);
             hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3, 0, rng,
                           sizeof rng);
-            snprintf(buf, sizeof buf,
-                     "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%s",
+            snprintf(l1, sizeof l1, "%s plane  \xc2\xb7  %c = %s",
                      app->w->view.axis == 0 ? "YZ" : (app->w->view.axis == 1 ? "XZ" : "XY"),
-                     "xyz"[app->w->view.axis], pos, k_comp_items[app->w->view.component], rng);
-            /* header right of the view tabs (top left): its first line centred on their row
-             * while it fits beside them, else under them at the left; the dim hint line only
-             * when it fits too */
-            const HemRect tabs = hem_results_tabs_rect(app);
-            const float head_x = tabs.x + tabs.w + S(HEM_UI_S4);
-            const float beside = v.x + v.w - S(HEM_UI_INSET) - head_x;
-            const float head_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
-            const int below = app->w->narrow_head || head_w > beside;
-            const float hx = below ? v.x + S(HEM_UI_INSET) : head_x;
-            const float hy =
-                below ? tabs.y + tabs.h + S(HEM_UI_GAP)
-                      : tabs.y + (S(HEM_UI_VIEW_TABS_H) - f->height) * 0.5f; /* the first row */
-            const float room = below ? v.w - 2 * S(HEM_UI_INSET) : beside;
-            if (head_w <= room) {
-                overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
-            } else { /* very narrow: drop the position and range */
-                snprintf(buf, sizeof buf, "%s plane  \xc2\xb7  %s",
-                         app->w->view.axis == 0 ? "YZ" : (app->w->view.axis == 1 ? "XZ" : "XY"),
-                         k_comp_items[app->w->view.component]);
-                overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
-            }
-            snprintf(buf, sizeof buf,
-                     "Zoom %.2fx   \xc2\xb7   %s, [ ] slice, 1/2/3 plane, Space to run",
-                     (double)app->w->zoom,
-                     app->prefs.scroll_zoom ? "scroll to zoom, drag to pan"
-                                            : "drag or two-finger scroll to pan, pinch to zoom");
-            if (f->width(f->userdata, f->height, buf, (int)strlen(buf)) > room) {
-                snprintf(buf, sizeof buf, "Zoom %.2fx", (double)app->w->zoom);
-            }
-            overlay_text(cv, f, hx, hy + f->height + S(HEM_UI_NUDGE), buf, HEM_COL_TEXT_DIM, 255);
+                     "xyz"[app->w->view.axis], pos);
+            snprintf(l2, sizeof l2, "%s  \xc2\xb7  \xc2\xb1%s  \xc2\xb7  Zoom %.2fx",
+                     k_comp_items[app->w->view.component], rng, (double)app->w->zoom);
             {
-                const float hint_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
-                const float head_right = hx + (head_w > hint_w ? head_w : hint_w);
-                const float head_bottom = hy + 2.0f * f->height + S(HEM_UI_NUDGE);
-                const float lx = r.x + S(HEM_UI_S2);
-                float ly = r.y + S(HEM_UI_S1);
-                if (lx < head_right && ly < head_bottom) {
-                    ly = head_bottom + S(HEM_UI_S1);
-                }
-                labels[1] = nk_rect(lx, ly, text_width(f, v_label), f->height);
-                labels[2] = nk_rect(hx, hy, head_right - hx, head_bottom - hy);
-                /* the vertical length where it clears the header, the horizontal one where it
-                 * clears both: on a slice too small for them the ticks stay, the words go */
-                if (rects_overlap(labels[1], labels[2])) {
-                    labels[1] = nk_rect(lx, ly, 0, 0);
+                const float lh = f->height + S(HEM_UI_NUDGE);
+                const float bottom = view_timeline_top(app) - S(HEM_UI_GAP);
+                const float lx = v.x + S(HEM_UI_INSET), ly = bottom - 2 * lh;
+                const float lw = fmaxf(text_width(f, l1), text_width(f, l2));
+                labels[2] = nk_rect(lx, ly, lw, 2 * lh);
+                if (ly > v.y + S(HEM_UI_INSET_Y) && lw <= v.w - 2 * S(HEM_UI_INSET)) {
+                    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, l1,
+                                    nk_rect(lx, ly, text_width(f, l1), f->height));
+                    overlay_text(cv, f, lx, ly, l1, HEM_COL_TITLE, 255);
+                    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, l2,
+                                    nk_rect(lx, ly + lh, text_width(f, l2), f->height));
+                    overlay_text(cv, f, lx, ly + lh, l2, HEM_COL_TEXT_DIM, 255);
                 } else {
-                    overlay_text(cv, f, lx, ly, v_label, HEM_COL_TEXT_DIM, 255);
+                    labels[2] = nk_rect(lx, ly, 0, 0);
+                }
+                /* the vertical length at the slice's top left; the words go where they would
+                 * cover the corner label */
+                const float vx = r.x + S(HEM_UI_S2), vy = r.y + S(HEM_UI_S1);
+                labels[1] = nk_rect(vx, vy, text_width(f, v_label), f->height);
+                if (rects_overlap(labels[1], labels[2])) {
+                    labels[1] = nk_rect(vx, vy, 0, 0);
+                } else {
+                    overlay_text(cv, f, vx, vy, v_label, HEM_COL_TEXT_DIM, 255);
                 }
                 if (rects_overlap(labels[0], labels[1]) || rects_overlap(labels[0], labels[2])) {
                     labels[0] = nk_rect(labels[0].x, labels[0].y, 0, 0); /* not drawn */
@@ -3397,19 +3541,14 @@ static void viewport_overlay(App *app) {
                              HEM_COL_ACCENT, 255);
             }
 
-            /* colour bar bottom right: the bar and its labels centred on the timeline's row
-             * beside it (40 px above the bottom inset); with the timeline above it (narrow),
-             * its labels' bottom on the inset */
+            /* the colour bar bottom right, on its own chip above the playback bar's row */
             const float cbw = S(HEM_UI_COLOUR_BAR_W), cbh = S(HEM_UI_COLOUR_BAR_H);
-            const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
-            const float cby = view_colour_bar_y(app, cbh);
+            float cbx, cby;
+            const struct nk_rect chip = view_colour_chip(app, NULL, &cbx, &cby);
+            view_colour_chip_fill(app, cv, chip);
             colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->w->slice->display_range);
-            /* the particles' energy (or species) legend above it (narrow: above the timeline,
-             * which then sits over the colour bar) */
-            hem_particles_draw_legend(app, cv, f,
-                                      app->w->narrow_bottom
-                                          ? cby - S(HEM_UI_TIMELINE_H + 2 * HEM_UI_GAP)
-                                          : cby - S(2 * HEM_UI_GAP));
+            /* the particles' energy (or species) legend above the chip */
+            hem_particles_draw_legend(app, cv, f, chip.y - S(HEM_UI_GAP));
         } else {
             overlay_text(cv, f, v.x + S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), "No scene loaded",
                          HEM_COL_TITLE, 255);
@@ -3487,6 +3626,21 @@ static void view3d_words(App *app, struct nk_rect area) {
     hem_a11y_ui_image(app->w->nk, area, "3D view", d);
 }
 
+/* The 3D volume colour bar's title: what the volume shows. */
+static void volume_title(const App *app, char *title, size_t n) {
+    const HemVolumeSettings *vs = &app->prefs.volume;
+    const char *comp = k_comp_items[app->w->view.component & 7];
+    const int db1 = (int)lroundf(fminf(vs->iso_db, 999.0f));
+    const int db2 = (int)lroundf(fminf(vs->iso2_db, 999.0f));
+    if (vs->mode == HEM_VOLUME_CLOUD) {
+        snprintf(title, n, "Volume  \xc2\xb7  %s", comp);
+    } else if (vs->two_levels) {
+        snprintf(title, n, "%s  \xc2\xb7  \xe2\x88\x92%d / \xe2\x88\x92%d dB", comp, db1, db2);
+    } else {
+        snprintf(title, n, "%s  \xc2\xb7  isosurface \xe2\x88\x92%d dB", comp, db1);
+    }
+}
+
 /* The timeline bar's top when it is shown in this view (timeline_bar places it), else the
  * bottom of the view's band: what the corner label and the navigation column stay above. */
 static float view_timeline_top(App *app) {
@@ -3494,13 +3648,7 @@ static float view_timeline_top(App *app) {
     if (app->tl.count < 2 || !app->sim.has_setup) {
         return bottom;
     }
-    const struct nk_user_font *f = app->w->nk->style.font;
-    const float h = S(HEM_UI_S10);
-    if (view_legend_on(app) && app->w->narrow_bottom) {
-        return bottom - (S(HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) + f->height) -
-               S(HEM_UI_GAP) - h;
-    }
-    return bottom - h;
+    return bottom - S(HEM_UI_TIMELINE_H);
 }
 
 /* A disc of radius r at (x, y), or only its rim `rim` wide, with a dark halo round it so it
@@ -3858,9 +4006,9 @@ static void view3d_overlay(App *app) {
     /* the column stays above the timeline and the volume's colour bar with its title */
     float limit = view_timeline_top(app);
     if (app->prefs.volume.mode != HEM_VOLUME_OFF && app->volume.valid) {
-        const struct nk_user_font *f = ctx->style.font;
-        limit =
-            fminf(limit, view_colour_bar_y(app, S(HEM_UI_COLOUR_BAR_H)) - S(HEM_UI_S1) - f->height);
+        char title[96];
+        volume_title(app, title, sizeof title);
+        limit = fminf(limit, view_colour_chip(app, title, NULL, NULL).y);
     }
     nav_column(app, g, limit - S(HEM_UI_GAP));
     view3d_corner_label(app);
@@ -3871,33 +4019,16 @@ static void view3d_overlay(App *app) {
             struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
             const struct nk_user_font *f = ctx->style.font;
             const float cbw = S(HEM_UI_COLOUR_BAR_W), cbh = S(HEM_UI_COLOUR_BAR_H);
-            const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
-            const float cby = view_colour_bar_y(app, cbh); /* in the timeline's band */
-            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->volume.display_range);
             char title[96];
-            const HemVolumeSettings *vs = &app->prefs.volume;
-            const char *comp = k_comp_items[app->w->view.component & 7];
-            const int db1 = (int)lroundf(fminf(vs->iso_db, 999.0f));
-            const int db2 = (int)lroundf(fminf(vs->iso2_db, 999.0f));
-            if (vs->mode == HEM_VOLUME_CLOUD) {
-                snprintf(title, sizeof title, "Volume  \xc2\xb7  %s", comp);
-            } else if (vs->two_levels) {
-                snprintf(title, sizeof title, "%s  \xc2\xb7  \xe2\x88\x92%d / \xe2\x88\x92%d dB",
-                         comp, db1, db2);
-            } else {
-                snprintf(title, sizeof title, "%s  \xc2\xb7  isosurface \xe2\x88\x92%d dB", comp,
-                         db1);
-            }
-            /* over the colour bar, right-aligned to it, where the timeline sits beside it;
-             * left of its labels where the timeline sits above it (narrow), if it fits */
+            volume_title(app, title, sizeof title);
+            float cbx, cby;
+            const struct nk_rect chip = view_colour_chip(app, title, &cbx, &cby);
+            view_colour_chip_fill(app, cv, chip);
+            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->volume.display_range);
+            /* the title over the colour bar, right-aligned to it, on the same chip */
             const float tw = text_width(f, title);
-            if (!app->w->narrow_bottom) {
-                overlay_text(cv, f, cbx + cbw - tw, cby - S(HEM_UI_S1) - f->height, title,
-                             HEM_COL_TEXT_DIM, 255);
-            } else if (cbx - S(2 * HEM_UI_GAP) - tw >= v.x + S(HEM_UI_INSET)) {
-                overlay_text(cv, f, cbx - S(2 * HEM_UI_GAP) - tw, cby + cbh + S(HEM_UI_S1), title,
-                             HEM_COL_TEXT_DIM, 255);
-            }
+            overlay_text(cv, f, cbx + cbw - tw, cby - S(HEM_UI_S1) - f->height, title,
+                         HEM_COL_TEXT_DIM, 255);
         }
         nk_end(ctx);
     }
@@ -4217,20 +4348,11 @@ static void timeline_bar(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemRect v = app->w->r_view;
     const float h = S(HEM_UI_S10);
-    /* In the view's bottom band (view_band_bottom), beside the colour bar (180 px bar + inset
-     * + gap), or above it when the viewport is narrow (app->w->narrow_bottom); the whole band
-     * when there is no colour bar. compute_layout keeps the slice clear of this band. */
+    /* the view's bottom band, its whole width (view_band_bottom); the colour bar sits on its
+     * own chip above it. compute_layout keeps the slice clear of both. */
     const struct nk_user_font *f = ctx->style.font;
     const float bottom = view_band_bottom(app);
-    const float colour_bar_h = S(HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) + f->height;
-    float right = S(HEM_UI_INSET), y = bottom - h;
-    if (!view_legend_on(app)) {
-        /* the whole band */
-    } else if (app->w->narrow_bottom) {
-        y = bottom - colour_bar_h - S(HEM_UI_GAP) - h;
-    } else {
-        right = S(HEM_UI_INSET + HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP);
-    }
+    const float right = S(HEM_UI_INSET), y = bottom - h;
     const struct nk_rect r = nk_rect(v.x + S(HEM_UI_INSET), y, v.w - S(HEM_UI_INSET) - right, h);
     if (r.w < S(HEM_UI_TIMELINE_ROW_MIN_W)) {
         return;
@@ -4536,9 +4658,10 @@ static void notice_toast(App *app) {
     }
     const float h = f->height + S(HEM_UI_S4);
     /* above the bottom band (timeline and colour bar) */
-    const float band = app->w->narrow_bottom ? S(HEM_UI_TIMELINE_H + HEM_UI_GAP + HEM_UI_S3) +
-                                                   f->height + S(HEM_UI_S2)
-                                             : S(HEM_UI_TIMELINE_H + HEM_UI_GAP);
+    const float band =
+        view_legend_on(app)
+            ? view_band_bottom(app) - view_colour_chip(app, NULL, NULL, NULL).y + S(HEM_UI_GAP)
+            : S(HEM_UI_TIMELINE_H + HEM_UI_GAP);
     const struct nk_rect r =
         nk_rect(v.x + (v.w - w) * 0.5f, view_band_bottom(app) - band - h, w, h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
@@ -4631,6 +4754,7 @@ static int welcome_page_glass(App *app) {
 
 static void build_panels(App *app) {
     const HemLayout *L = app->w->layout;
+    g_view_texts = 0; /* the texts over the view, counted again this frame */
     if (app->start_open) {
         const int glass = welcome_page_glass(app); /* leaves the page's background hidden */
         if (glass) {
@@ -4646,6 +4770,14 @@ static void build_panels(App *app) {
         }
         log_area(app);
         agent_card(app);
+        return;
+    }
+    if (app->caps_page_open && app->win_index == 0) {
+        status_bar(app); /* the menus stay; the page covers the panels and the view */
+        hem_capabilities_page(app);
+        log_area(app);
+        agent_card(app);
+        notice_toast(app);
         return;
     }
     /* drawn in reading order, which is the Tab order (WCAG 2.2 SC 2.4.3): the top bar, the
@@ -4677,7 +4809,9 @@ static void build_panels(App *app) {
     }
     if (L->right == HEM_PANEL_OPEN) {
         control_panel(app);
-        probes_panel(app);
+        if (hem_app_cap_on(app, "physics.em")) { /* the electromagnetic probes' plot */
+            probes_panel(app);
+        }
     } else if (L->right == HEM_PANEL_COLLAPSED) {
         column_strip(app, "control_strip", app->w->r_right, 1);
     }
@@ -4724,7 +4858,9 @@ static void build_window(App *app, int kind) {
         app->w->r_probes = (HemRect){gap, app->w->r_sim.y + app->w->r_sim.h + gap, W - 2 * gap,
                                      H - app->w->r_sim.h - 3 * gap};
         control_panel(app);
-        probes_panel(app);
+        if (hem_app_cap_on(app, "physics.em")) { /* the electromagnetic probes' plot */
+            probes_panel(app);
+        }
         break;
     default: /* HEM_WIN_LOG */
         app->w->r_log = all;
@@ -4743,9 +4879,15 @@ static void build_main(App *app, int kind) {
  * dialog, a sheet or a menu is up the panels are drawn but see no input; dialogs and sheets
  * are shown by the main window only. */
 static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
-    app->w->r_timeline = (HemRect){0, 0, 0, 0};  /* set again if the timeline is drawn */
-    app->w->r_focus_btn = (HemRect){0, 0, 0, 0}; /* with its focus button */
-    app->w->r_toolbar = (HemRect){0, 0, 0, 0};   /* and the 3D view's column and gizmo */
+    /* the project's capabilities as the scene now has them; a view of one that is off goes
+     * back to the Slice (an undo, an agent's change or File > Capabilities may have turned it
+     * off) */
+    hem_app_caps_refresh(app);
+    app->w->view_mode = hem_app_view_allowed(app, app->w->view_mode);
+    app->w->r_timeline = (HemRect){0, 0, 0, 0};    /* set again if the timeline is drawn */
+    app->w->r_focus_btn = (HemRect){0, 0, 0, 0};   /* with its focus button */
+    app->w->r_colour_chip = (HemRect){0, 0, 0, 0}; /* and the colour bar's chip */
+    app->w->r_toolbar = (HemRect){0, 0, 0, 0};     /* and the 3D view's column and gizmo */
     app->w->r_gizmo = (HemRect){0, 0, 0, 0};
     if (!app->confirm_open && !app->sheet && !app->w->menu_open) {
         app->w->modal_focus.focus = 0; /* the next sheet or dialog starts without the ring */
