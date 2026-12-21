@@ -171,6 +171,16 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the material point method (lagrangian method mpm): the SVD, an elastic column against the
+# exact period and static sag, granular column collapse against the scaling laws of Lube et al.
+# 2005 at a = 0.5 and 3, exact mass, snow, checkpoints bit for bit, refusals; every pull
+# request; nightly also the elastic column on a grid twice as fine
+hem_test_exe(test_mpm unit/test_mpm.c)
+target_link_libraries(test_mpm PRIVATE hem_cjson)
+add_test(NAME unit.mpm COMMAND test_mpm)
+set_tests_properties(unit.mpm PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+add_test(NAME unit.mpm_full COMMAND test_mpm --full)
+set_tests_properties(unit.mpm_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
 # Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
 # frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
 hem_test_exe(test_mcc unit/test_mcc.c)
@@ -206,6 +216,9 @@ add_test(NAME unit.thermo COMMAND test_thermo)
 set_tests_properties(unit.thermo PROPERTIES LABELS "unit;validation" TIMEOUT 300)
 hem_test_exe(test_world unit/test_world.c)
 add_test(NAME unit.world COMMAND test_world)
+hem_test_exe(test_field_catalogue unit/test_field_catalogue.c)
+add_test(NAME unit.field_catalogue COMMAND test_field_catalogue)
+set_tests_properties(unit.field_catalogue PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_frames unit/test_frames.c)
 add_test(NAME unit.frames COMMAND test_frames)
 hem_test_exe(test_world_options unit/test_world_options.c)
@@ -590,6 +603,11 @@ add_test(NAME unit.cli_lagrangian COMMAND hem-cli world
          --save-checkpoint ${CMAKE_BINARY_DIR}/cli_lagrangian.ckpt)
 add_test(NAME unit.cli_lagrangian_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --lagrangian colour=7)
+# the sand column example (material point method) for a short while, with its report
+add_test(NAME unit.cli_sand_column COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_sand_column.json --until 0.1
+         --lg-device cpu --lg-csv ${CMAKE_BINARY_DIR}/cli_sand_column.csv)
+set_tests_properties(unit.cli_sand_column PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
@@ -1150,6 +1168,12 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.keymap_clash COMMAND hem --smoke-test 6 --size 1280x800 --keymap-check)
   set_tests_properties(gui.keymap_clash PROPERTIES LABELS "gui" TIMEOUT 300
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # File > New project: the question with its kinds of project
+  add_test(NAME gui.smoke_new_project
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet new_project
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_new_project.png)
+  set_tests_properties(gui.smoke_new_project PROPERTIES LABELS "gui" TIMEOUT 300
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_palette_search
            COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
@@ -1619,12 +1643,14 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search tools layouts home)
+    foreach(mode mcp off search tools layouts home new)
       set(name gui.capabilities_mcp)
       if(mode STREQUAL "layouts")
         set(name gui.layout_presets)
       elseif(mode STREQUAL "tools")
         set(name gui.tools_panel)
+      elseif(mode STREQUAL "new")
+        set(name gui.new_project)
       elseif(mode STREQUAL "home")
         set(name gui.capabilities_page)
       elseif(mode STREQUAL "off")

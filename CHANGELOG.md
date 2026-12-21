@@ -9,6 +9,46 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The left panel's tabs and the Tools tab (PLAN.md Phase 12g items 12g.5 and 12g.6; DESIGN.md
+  "One tool, not a bundle", rule B): **Project** (the scene tree) and **Tools**, the tab kept in
+  `prefs.txt`. The Tools tab lists the tools for what is selected ("1 object selected": its
+  physics set-ups, rename, remove; nothing selected: the ways to create), each with its one
+  line and shortcut, then Your recent (this session), Favourites (pinned, kept in
+  `prefs.txt`) and All tools by category, folded. Picking a tool opens its settings in the
+  panel, filled from the selection, with OK and Cancel (Enter and Esc); never a dialog over the
+  view. The command search finds every tool, those of a capability that is off with "Turn on
+  X to use this". Interactive tools (the Sketcher's) register a hook (`HemAppTool`).
+  `hem --keymap-check` fails when a tool's shortcut clashes with a menu key. The generic list
+  and property edits (`item.update`, `item.remove`, `item.duplicate`, `property.set`,
+  `property.unset`) are internal now: agents and the inspector use them, the Tools tab does not
+  list them. MCP ([MCP 2026-07-28](docs/standards.md#mcp)):
+  `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
+  `gui.tools_panel`, `gui.keymap_clash`.
+- Layout in the top bar (PLAN.md Phase 12g item 12g.8; DESIGN.md "One tool, not a bundle",
+  rule C.1): workspaces as layout presets, Simulate, Model and Results, offered as the
+  project's capabilities allow, and layouts of one's own saved by name (Save current layout,
+  Remove), kept in `prefs.txt`. A layout arranges the panels, the left panel's tab and the
+  view, and never changes the document. MCP: `app_control` `layout` `preset`, `save_as`,
+  `remove`; the state's `panels.layout`, `presets` and `yours`. `unit.layout_presets`,
+  `gui.layout_presets`.
+
+## [1.13.0] - 2026-12-20
+
+### Added
+
+- Field catalogue (docs/world.md, "Field catalogue"): every field a module publishes or needs
+  names one quantity (temperature, heat source density, displacement, velocity, stress,
+  pressure, density, electric field, current density, species concentration and the rest),
+  with its SI unit ([SI Brochure 9th ed.](docs/standards.md#si-units)), components and defining
+  standard ([ISO 80000-1:2022](docs/standards.md#iso-80000-1)), so any module's output is described like
+  any other's input. Coupling ends and field reads may use the quantity's name
+  (`heat.temperature` for `heat.T`); the registry reports each field's quantity
+  (`hem_world_field_quantity`, MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `world_fields`),
+  and the MCP tool `field_catalogue` lists
+  the quantities and every module kind's ports.
+- The time-harmonic electromagnetic module also publishes the RMS electric field `e_rms` (V/m)
+  and the RMS loss current density `j_rms` (A/m²), checked against the transfer-matrix
+  standing wave in front of a lossy slab within 3 % of the incident field.
 - `examples/world/particles_spray_air.json`: a dense mist sprayed into a small chamber of air,
   two-way coupled, on the lattice Boltzmann and projection solvers (smoke tests
   `unit.cli_spray_air_lbm`, `unit.cli_spray_air_projection`); docs/physics/particles.md gives what
@@ -82,28 +122,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   core can refuse operators of a capability that is turned off and count each operator run for
   Recent tools. `unit.operator_parity` checks the registry and that every operator gives the
   same result through MCP as when called directly.
-- Layout in the top bar (PLAN.md Phase 12g item 12g.8; DESIGN.md "One tool, not a bundle",
-  rule C.1): workspaces as layout presets, Simulate, Model and Results, offered as the
-  project's capabilities allow, and layouts of one's own saved by name (Save current layout,
-  Remove), kept in `prefs.txt`. A layout arranges the panels, the left panel's tab and the
-  view, and never changes the document. MCP: `app_control` `layout` `preset`, `save_as`,
-  `remove`; the state's `panels.layout`, `presets` and `yours`. `unit.layout_presets`,
-  `gui.layout_presets`.
-- The left panel's tabs and the Tools tab (PLAN.md Phase 12g items 12g.5 and 12g.6; DESIGN.md
-  "One tool, not a bundle", rule B): **Project** (the scene tree) and **Tools**, the tab kept in
-  `prefs.txt`. The Tools tab lists the tools for what is selected ("1 object selected": its
-  physics set-ups, rename, remove; nothing selected: the ways to create), each with its one
-  line and shortcut, then Your recent (this session), Favourites (pinned, kept in
-  `prefs.txt`) and All tools by category, folded. Picking a tool opens its settings in the
-  panel, filled from the selection, with OK and Cancel (Enter and Esc); never a dialog over the
-  view. The command search finds every tool, those of a capability that is off with "Turn on
-  X to use this". Interactive tools (the Sketcher's) register a hook (`HemAppTool`).
-  `hem --keymap-check` fails when a tool's shortcut clashes with a menu key. The generic list
-  and property edits (`item.update`, `item.remove`, `item.duplicate`, `property.set`,
-  `property.unset`) are internal now: agents and the inspector use them, the Tools tab does not
-  list them. MCP:
-  `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
-  `gui.tools_panel`, `gui.keymap_clash`.
+- File > New project…: "What are you making?" (PLAN.md Phase 12g item 12g.4; DESIGN.md "One
+  tool, not a bundle", rule A.6): an empty scene, or a kind of project (antenna, electronics
+  cooling, flow, structure, room acoustics, particle beam, product design), each with the
+  capabilities it turns on named; Create opens an empty project with exactly those on. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `app_control` `new_project` with `template`.
+  `hem --sheet new_project`. `gui.new_project`, `gui.smoke_new_project`.
 - The Capabilities page (PLAN.md Phase 12g item 12g.4; mock-up **Capabilities**): File >
   Project capabilities… opens a page over the working area with every capability as a switch
   and its one line (and "Used by this project."), Apply a template (antenna, electronics
@@ -262,6 +286,37 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   uncertainty statement is incomplete (for example `fluid.cavity`'s reference uncertainty,
   single-resolution cases, the two-stream growth rate, and the swarm and SPH ([Monaghan 2005](docs/standards.md#sph)) cases in open pull
   requests). Both guides are in the report's standards table.
+- The material point method (PLAN.md Phase 6.7; docs/physics/particles.md): `lagrangian`
+  species of method `mpm` are continua of material points moved by MLS-MPM with affine
+  (APIC) transfers and quadratic B-splines on the module's region grid ([Sulsky et al.
+  1994](docs/standards.md#mpm)). Each node gathers its points from the 27 cells around it in
+  the sorted order of the store (no floating-point atomics: the same sums on the CPU and the
+  GPU). Materials (`model`): `neo_hookean`, `sand` (Drucker–Prager return mapping with
+  `friction_angle`, the cone matched in triaxial compression or plane strain (`cone`), and
+  the volume correction of Tampubolon et al. 2017) and `snow` (critical compression and stretch with hardening), from
+  `youngs_modulus` and `poisson_ratio`. Each point carries its deformation gradient, affine
+  matrix, volume and plastic state through the sort, the frames and the checkpoint (blob
+  version 4; versions 1 to 3 still load). Faces take `mpm_wall` (`separate`, `slip`, `sticky`) with Coulomb `friction`;
+  the step is at most `mpm_cfl` cells per crossing of the fastest elastic wave
+  (`time_step` becomes an upper bound).
+- Sources fill a box on a `lattice` (`fill`, `spacing`): one particle at the centre of each
+  lattice cell, which gives each material point its volume.
+- MCP `lagrangian_report` gains the mpm fields (step limit, wave speed, CFL number, plastic
+  strain, von Mises stress, pressure, `J`); `lagrangian_particles` and `lagrangian_frames`
+  gain plastic strain and stress columns; the app colours particles by plastic strain or
+  stress (Display > Particles; `app_control` `particle_color` `plastic_strain`, `stress`);
+  `hem-cli world` prints the mpm report.
+- Validation of the material point method: an elastic column against the exact period and
+  static sag of a fixed-free bar; plane sand column collapse at aspect ratios 0.5 and 3
+  against the run-out and height scaling laws of [Lube et al.
+  2005](docs/standards.md#column-collapse) on stated grids, with the grid and aspect-ratio
+  study in docs/physics/particles.md (the run-out depends on the grid, about 20 % per halving,
+  and no single friction angle fits every aspect ratio, so the tests are pinned to their grids;
+  the μ(I) rheology ([Jop et al. 2006](docs/standards.md#mu-i-rheology)) is planned as PLAN.md
+  6.7b); exact mass; GPU against CPU; restarts bit for bit.
+  Example `examples/world/particles_sand_column.json`; requirements REQ-PART-030 to
+  REQ-PART-039; tests `unit.mpm`, `unit.mpm_full` (nightly), `gpu.lagrangian`,
+  `unit.mcp_lagrangian`, `unit.cli_sand_column`.
 
 ### Changed
 
@@ -331,6 +386,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   events sampled in 83 ms instead of 1340 ms, their histogram in 7.5 ms instead of 32.5 ms,
   and their CSV export in 0.85 s instead of 18.6 s (docs/numerics.md, "Photon detectors:
   sampling and export").
+- The playback bar, as the layout canvas has it: the scrubber's thumb is 18 px (was 12), the
+  bar spans the field view's whole width, and the colour bar sits on its own solid chip above
+  the bar at the right (in 3D with the volume's title on it), the same at every width. The
+  slice is fitted above the chip. `gui.timeline_button_*` check every frame that the bar spans
+  the view and the chip is above it; `gui.smoke_timeline_row*` close-ups take the chip in.
 - Physical constants: the Stefan–Boltzmann constant (`HEAT_SIGMA`) and the molar gas constant
   (`HEM_R_UNIVERSAL`) now cite [CODATA 2022](docs/standards.md#codata); their values are exact
   in the 2019 SI and did not change. The heat validation case and a wall-heating test used the
@@ -2714,7 +2774,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/harcorpindustries/hem/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/harcorpindustries/hem/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/harcorpindustries/hem/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/harcorpindustries/hem/compare/v1.9.0...v1.10.0

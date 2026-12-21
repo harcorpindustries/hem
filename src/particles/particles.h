@@ -10,8 +10,8 @@
  *      Philox keyed by the particle's id, so they do not depend on order, threads or device)
  *   2. every particle moves by its species' method (tracer: midpoint rule through the carrier
  *      velocity; ballistic: kick-drift-kick under gravity; droplet: the exact exponential
- *      relaxation towards the carrier under drag, gravity and buoyancy), then meets the
- *      region's faces (reflect, absorb or periodic)
+ *      relaxation towards the carrier under drag, gravity and buoyancy; mpm: the material
+ *      point method, below), then meets the region's faces (reflect, absorb or periodic)
  *   3. a key per particle (its cell of the region's grid; removed particles: the dead key) is
  *      sorted by a stable radix sort, each cell's range is found from the sorted keys, and the
  *      store is gathered into the sorted order, so neighbours sit together and the order is
@@ -20,6 +20,15 @@
  *      kinetic energy, first moment of mass, volume) behind the module's fields, and the drag
  *      impulses of the droplets that end the step in it (the reaction on the carrier fluid,
  *      summed over the steps of a window: the force_density field).
+ *
+ * The material point method (species of method mpm, MLS-MPM with APIC transfers) uses the
+ * region's grid with a node at each cell centre: before the push, each particle's affine
+ * momentum and stress (pt_cpu_mpm_stress) are gathered by each node from the particles of the
+ * 27 cells around it, in the sorted order (no atomics: the same sums on the CPU and the GPU),
+ * the grid's velocity is updated under gravity and the face conditions, and the push moves
+ * each mpm particle with the grid's velocity, its affine matrix C and deformation gradient F
+ * (then the plastic return of its material). Their side arrays (F, C, initial volume, plastic
+ * state) travel with the store through the sort.
  *
  * pt_cpu_* is the reference; particles_gpu.c runs the same steps with the same arithmetic in
  * binary32 (shaders/particles.wgsl), and the sort gives the same permutation bit for bit.
@@ -40,19 +49,51 @@
     10 /* floats per cell: count, mass, momentum (3), kinetic energy,                              \
         * first moment of mass (3), volume */
 
+/* Side arrays of mpm particles (aux, PT_MPM_AUX floats per particle, each an array of cap):
+ * the deformation gradient F (row-major, 9), the affine velocity matrix C (row-major, 9), the
+ * initial volume V0 (m^3) and the plastic state (sand: accumulated plastic strain q; snow:
+ * ln Jp; elastic: 0) and sand's volume correction (the log of the volume it gained at the
+ * cone's tip, Tampubolon et al. 2017). */
+#define PT_MPM_AUX 21
+#define PT_AUX_F   0
+#define PT_AUX_C   9
+#define PT_AUX_V0  18
+#define PT_AUX_PL  19
+#define PT_AUX_VC  20
+#define PT_MAT                                                                                     \
+    8 /* floats of a material: model, mu, lambda, density, alpha, theta_c,                         \
+       * theta_s, xi */
+
 /* random-number purposes (the third word of the counter) */
 enum { PT_RNG_POSITION = 0, PT_RNG_VELOCITY = 1 };
 
 typedef enum PtMethod {
     PT_TRACER = 0, /* follows the carrier velocity (no carrier: keeps its own) */
     PT_BALLISTIC,  /* a point mass under gravity */
-    PT_DROPLET     /* an inertial sphere: drag from the carrier, gravity and buoyancy */
+    PT_DROPLET,    /* an inertial sphere: drag from the carrier, gravity and buoyancy */
+    PT_MPM         /* a material point of a continuum (the material point method) */
 } PtMethod;
 
 /* Drag law of a droplet species: the drag factor f = Cd Re / 24 that divides the Stokes
  * relaxation time (Stokes: 1; Schiller-Naumann: 1 + 0.15 Re^0.687 up to Re 1000, Newton's
  * Cd = 0.44 above). */
 typedef enum PtDrag { PT_DRAG_SCHILLER_NAUMANN = 0, PT_DRAG_STOKES } PtDrag;
+
+/* Constitutive models of mpm species. */
+typedef enum PtModel {
+    PT_MODEL_NEO_HOOKEAN = 0, /* compressible neo-Hookean elasticity */
+    PT_MODEL_SAND,            /* Hencky elasticity, Drucker-Prager plasticity (Klar et al. 2016) */
+    PT_MODEL_SNOW             /* fixed-corotated elasticity, snow plasticity (Stomakhin 2013) */
+} PtModel;
+
+/* Grid conditions of mpm material at the region's faces. */
+typedef enum PtMpmWall {
+    PT_MPM_SEPARATE = 0, /* the material may leave the face, not enter it; friction slides */
+    PT_MPM_SLIP,         /* no normal velocity; friction slows the tangential */
+    PT_MPM_STICKY        /* no velocity at all */
+} PtMpmWall;
+
+typedef enum PtFill { PT_FILL_RANDOM = 0, PT_FILL_LATTICE } PtFill;
 
 typedef enum PtWall { PT_WALL_ABSORB = 0, PT_WALL_REFLECT, PT_WALL_PERIODIC } PtWall;
 
@@ -75,6 +116,13 @@ typedef struct PtSpecies {
     double weight;   /* real particles per computational particle */
     double mass;     /* kg per computational particle: weight density pi d^3 / 6 */
     double volume;   /* m^3 per computational particle */
+    /* mpm */
+    PtModel model;
+    double youngs, poisson; /* Pa, 1 */
+    double friction_angle;  /* degrees (sand) */
+    int cone_plane;   /* sand: 1 the cone matched in plane strain, 0 in triaxial compression */
+    double hardening; /* xi (snow) */
+    double theta_c, theta_s; /* critical compression and stretch (snow) */
 } PtSpecies;
 
 typedef struct PtSource {
@@ -86,6 +134,8 @@ typedef struct PtSource {
     double start, stop;  /* s: when the rate runs (stop <= start: forever) */
     double velocity[3];  /* m/s */
     double spread[3];    /* m/s: uniform in +-spread per component */
+    PtFill fill;         /* random: count particles placed at random; lattice: one per site */
+    double spacing[3];   /* m: lattice spacing */
 } PtSource;
 
 typedef struct PtConfig {
@@ -95,6 +145,12 @@ typedef struct PtConfig {
     uint64_t seed;
     long cap;       /* most particles held */
     PtWall wall[6]; /* xmin xmax ymin ymax zmin zmax */
+    PtMpmWall mpm_wall[6];
+    double friction[6]; /* Coulomb friction of mpm material on each face */
+    double mpm_cfl;     /* fraction of a cell the elastic wave crosses per step */
+    double dt_option;   /* s: time_step as given (dt: the step used, at most it) */
+    double wave_speed;  /* m/s: the fastest elastic wave of the mpm species (0: none) */
+    double dt_wave;     /* s: the elastic limit of the step (set up with the grid; 0: none) */
     int nspecies;
     PtSpecies species[PT_MAX_SPECIES];
     int nsource;
@@ -126,9 +182,12 @@ typedef struct PtStore {
     float *v;     /* [3 cap] */
     uint32_t *sp; /* [cap] species */
     uint32_t *id; /* [cap] */
+    int naux;     /* side arrays (0, or PT_MPM_AUX when a species is mpm) */
+    float *aux;   /* [naux cap] */
 } PtStore;
 
 int pt_store_init(PtStore *s, long cap);
+int pt_store_init_aux(PtStore *s, long cap, int naux);
 void pt_store_free(PtStore *s);
 
 /* ------------------------------------------------------------------ random numbers */
@@ -159,6 +218,12 @@ typedef struct PtStep {
      * rho_p d^2 / (18 mu_f) (s) */
     uint32_t drag[PT_MAX_SPECIES];
     float rho_p[PT_MAX_SPECIES], diam[PT_MAX_SPECIES], tau_s[PT_MAX_SPECIES];
+    /* mpm */
+    int has_mpm;
+    float mat[PT_MAX_SPECIES][PT_MAT];
+    uint32_t mpm_wall[6];
+    float friction[6];
+    float *grid; /* [4 ncell]: node velocity (3 arrays), node mass; the CPU's */
     /* two-way coupling: the droplets' drag goes to a fluid, so each cell's droplets and its
      * fluid (mass rho_f x vol) relax together, exactly (pt_cpu_exchange) */
     uint32_t two_way;
@@ -170,6 +235,10 @@ typedef struct PtInject {
     uint32_t count, first_id, species;
     float lo[3], ext[3]; /* box relative to the region's origin */
     float vel[3], spread[3];
+    float vol;         /* m^3: initial volume of each (mpm) */
+    uint32_t lattice;  /* 1: on the sites of a lattice (CPU only: at the start) */
+    uint32_t sites[3]; /* lattice sites per axis */
+    float spacing[3];  /* m */
 } PtInject;
 
 /* Scratch of the CPU step: keys and values (and their sort copies), each cell's first
@@ -185,9 +254,12 @@ typedef struct PtWork {
     float *jpub;          /* [3 ncell] N s: the impulse published last, not in the carrier yet */
     long cap;
     size_t ncell;
+    float *q;    /* [9 cap]: affine momentum and stress of each mpm particle */
+    float *grid; /* [4 ncell] */
 } PtWork;
 
 int pt_work_init(PtWork *w, long cap, size_t ncell);
+int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux);
 void pt_work_free(PtWork *w);
 
 /** Place injection `inj` at the end of the store (as the GPU does). Returns how many were
@@ -245,6 +317,37 @@ double pt_terminal_velocity(PtDrag drag, double rho_p, double d, double rho_f, d
 /** A scalar carrier field at x (trilinear between cell centres, clamped). */
 float pt_sample1(const float *f, const uint32_t n[3], const float h[3], const float x[3]);
 
+/* ------------------------------------------------------------------ material point method */
+
+/** Lattice sites per axis of a box of extent ext (m) at spacing sp (at least one). */
+uint32_t pt_lattice_sites(double ext, double sp);
+/** The grid half of an mpm step on the sorted store: each particle's affine momentum and
+ *  stress, each node's gather (mass, momentum), then the node velocity under gravity and the
+ *  face conditions, into st->grid (which must point at w->grid). */
+void pt_cpu_mpm(const PtStore *s, const PtStep *st, PtWork *w);
+/** The particle half of an mpm step for particle i (the push calls it): the grid's velocity
+ *  back to the particle (v, C), x moved, F updated and returned plastically, x kept inside the
+ *  grid's interior (a cell from each face). x, v: the particle's, in and out. */
+void pt_cpu_mpm_particle(PtStore *s, const PtStep *st, long i, float x[3], float v[3]);
+/** Kirchhoff stress tau (row-major) of a material from F and its plastic state. */
+void pt_mpm_tau(const float mat[PT_MAT], const float F[9], float plastic, float tau[9]);
+/** The plastic return of a material: F (row-major) and the plastic state updated. */
+void pt_mpm_plastic(const float mat[PT_MAT], float F[9], float *plastic, float *vc);
+/** Singular values of F (row-major) with U and V rotations (row-major), F = U diag(s) V^T:
+ *  Jacobi on F^T F, the same steps as the GPU. */
+void pt_svd3(const float F[9], float U[9], float s[3], float V[9]);
+/** Lame parameters from Young's modulus and Poisson's ratio. */
+void pt_lame(double E, double nu, double *mu, double *lambda);
+/** Fill a material's floats from its species. */
+void pt_material(const PtSpecies *sp, float mat[PT_MAT]);
+/** The fastest elastic wave of an mpm species (m/s), including snow's hardening at its limit
+ *  of compression. */
+double pt_wave_speed(const PtSpecies *sp);
+/** Report quantities of an mpm particle: von Mises stress and pressure (Pa) of the Cauchy
+ *  stress, its plastic strain and J = det F. */
+void pt_mpm_measures(const float mat[PT_MAT], const float F[9], float plastic, double *mises,
+                     double *pressure, double *plastic_strain, double *J);
+
 /** The carrier or gravity field at x (relative position), trilinear between cell centres,
  *  clamped to the grid (as the GPU does). */
 void pt_sample(const float *f, const uint32_t n[3], const float h[3], const float x[3],
@@ -292,7 +395,9 @@ void *hem_lagrangian_prepare_config(const HemScene *s, const HemPhysicsSpec *p,
                                     const HemGridSpec *g, char *err, size_t err_size);
 void hem_lagrangian_release_config(void *config);
 
-#define PT_FRAME_CHANNELS 5 /* x, y, z (m, scene), speed (m/s), species */
+#define PT_FRAME_CHANNELS                                                                          \
+    7 /* x, y, z (m, scene), speed (m/s), species, plastic strain (1), von Mises stress (Pa;       \
+       * mpm only, else 0) */
 
 /* A recorded frame: a sample of the particles (every k-th of the sorted store). */
 typedef struct PtFrame {
@@ -322,6 +427,14 @@ typedef struct PtReport {
     double carrier_force[3];
     double carrier_impulse[3];
     double carrier_density, carrier_viscosity;
+    /* mpm (zero without mpm species) */
+    long mpm_held;
+    double dt_wave; /* s: the elastic limit of the step */
+    double cfl;     /* largest |v| dt / h of an mpm particle */
+    double plastic_max, plastic_mean;
+    double mises_max, mises_mean; /* Pa */
+    double pressure_mean;         /* Pa */
+    double J_min, J_max;
 } PtReport;
 
 /** The module state of world module `module` when it is a lagrangian module (its name in

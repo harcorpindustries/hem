@@ -196,6 +196,7 @@ enum {
     M_GRID3D,      /* ... the ground grid */
     M_LAYOUT_SAVE, /* Layout > Save current layout */
     M_CAPS_PAGE,   /* File > Project capabilities…: the project home's Capabilities page */
+    M_NEW_PROJECT, /* File > New project…: "What are you making?" */
     M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
     M_RECENT0 = 180,
@@ -206,13 +207,14 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900,      /* particles: 900 show, 901 - 903 colour, 904 - 906 frame, 910 + k slab */
-    M_VOL0 = 1000,      /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
-                         * level, 50 + quality */
-    M_WINVIEW0 = 1100,  /* a new view window showing view mode + k */
-    M_WINFOCUS0 = 1200, /* bring view window k to the front */
-    M_WINMAIN = 1300,   /* bring the main window to the front */
-    M_DOCK = 1301,      /* a panel window: put the panel back in the main window */
+    M_PART0 = 900, /* particles: 900 show, 901 - 903 and 907 - 908 colour, 904 - 906 frame, 910 + k
+                      slab */
+    M_VOL0 = 1000, /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                    * level, 50 + quality */
+    M_WINVIEW0 = 1100,     /* a new view window showing view mode + k */
+    M_WINFOCUS0 = 1200,    /* bring view window k to the front */
+    M_WINMAIN = 1300,      /* bring the main window to the front */
+    M_DOCK = 1301,         /* a panel window: put the panel back in the main window */
     M_SOUND_PROBE0 = 1400, /* the Sound view shows probe k */
     M_FLOW_QTY0 = 1500,    /* the Flow view shows quantity k */
     M_FLOW_AXIS0 = 1600,   /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
@@ -837,6 +839,7 @@ static void menu_items_raw(App *app, int menu, MList *l) {
     switch (menu) {
     case MENU_FILE:
         add(l, MI_ACTION, M_NEW, "New scene", MOD "N", 1, 0);
+        add(l, MI_ACTION, M_NEW_PROJECT, "New project" ELLIPSIS, "", 1, 0);
         add(l, MI_ACTION, M_OPEN, "Open" ELLIPSIS, MOD "O", 1, 0);
         add(l, MI_SUB, SUB_RECENT, "Open recent", "", app->prefs.n_recent > 0, 0);
         add(l, MI_SUB, SUB_EXAMPLES, "Examples", "", 1, 0);
@@ -1213,6 +1216,10 @@ static void sub_items_raw(App *app, int sub, MList *l) {
             app->particle_color == HEM_PART_COLOR_SPECIES);
         add(l, MI_RADIO, M_PART0 + 3, "Colour by particle", "", 1,
             app->particle_color == HEM_PART_COLOR_ID);
+        add(l, MI_RADIO, M_PART0 + 7, "Colour by plastic strain", "", 1,
+            app->particle_color == HEM_PART_COLOR_PLASTIC);
+        add(l, MI_RADIO, M_PART0 + 8, "Colour by stress", "", 1,
+            app->particle_color == HEM_PART_COLOR_STRESS);
         if (hem_particles_module_count(app) > 0) {
             /* the particle modules' recorded frames (replay) */
             sep(l);
@@ -1412,6 +1419,8 @@ static void menu_do(App *app, int menu, int id) {
             app->particle_color = k == 1   ? HEM_PART_COLOR_ENERGY
                                   : k == 2 ? HEM_PART_COLOR_SPECIES
                                            : HEM_PART_COLOR_ID;
+        } else if (k == 7 || k == 8) {
+            app->particle_color = k == 7 ? HEM_PART_COLOR_PLASTIC : HEM_PART_COLOR_STRESS;
         } else if (k == 4) {
             hem_particles_step_frame(app, 0);
         } else if (k == 5 || k == 6) {
@@ -1681,6 +1690,10 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_FRAME_SEL:
         hem_app_frame3d(app, 1);
+        break;
+    case M_NEW_PROJECT:
+        app->new_choice = 0;
+        hem_sheet_open(app, HEM_SHEET_NEW_PROJECT);
         break;
     case M_CAPS_PAGE:
         app->caps_page_open = 1;
