@@ -21,8 +21,12 @@ typedef enum HemSdfKind {
     HEM_SDF_REVOLVE,    /* a closed 2D profile in (r, z) turned about the z axis through centre */
     HEM_SDF_UNION,      /* children: min (smooth with k > 0) */
     HEM_SDF_INTERSECT,  /* children: max (smooth with k > 0) */
-    HEM_SDF_SUBTRACT    /* the first child minus the others (smooth with k > 0) */
+    HEM_SDF_SUBTRACT,   /* the first child minus the others (smooth with k > 0) */
+    HEM_SDF_OFFSET,     /* the first child grown by a (shrunk when a < 0): d - a */
+    HEM_SDF_SHELL       /* a wall of thickness a centred on the first child's surface: |d| - a/2 */
 } HemSdfKind;
+
+#define HEM_SDF_KIND_COUNT 11
 
 /* A closed 2D profile: loops of curves, each loop ending where it starts. Inside is decided by
  * the even-odd rule, so a loop inside another is a hole. */
