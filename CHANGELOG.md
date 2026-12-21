@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `examples/world/particles_dam_break.json`; requirements REQ-PART-020 to REQ-PART-029; tests
   `unit.lagrangian_sph`, `unit.cli_lagrangian_sph`, SPH cases in `gpu.lagrangian` and
   `unit.mcp_lagrangian`.
+- Validity limits (docs/world.md): every physics model has a model card (assumptions, limits,
+  standards, validation evidence), and HEM warns when a scene or a world leaves a limit, with
+  the numbers and the model to use instead: lumped ports longer than a tenth of the
+  wavelength, an unresolved skin depth, a plasma's Debye length and plasma period, cells per
+  sound or shear wavelength, linear acoustics past 1 % of rho c^2, flow past Mach 0.3, the
+  Boussinesq range, strain past 0.01 and stress past yield, temperatures past boiling or a
+  property table. In the app under the pre-run checks; through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) as `model_card` and `validity_check`.
 - Signed distance fields on the GPU in a sparse narrow band (PLAN.md Phase C1.8, the start of
   C15.2, docs/suite/cad.md): `src/cad/sdf_gpu.c` and `shaders/sdf.wgsl` evaluate field trees
   only in 8³-cell bricks near the surface. Each brick holds the distance plus extra scalar or

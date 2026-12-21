@@ -374,6 +374,8 @@ world_frames, world_environment          frames and transforms; the environment 
 field_catalogue                          the quantities modules exchange and every kind's ports
 coupling_advice, coupling_apply,         couplings found in a scene: wired, proposed, suggested;
 coupling_dismiss                         apply one (one undo step) or set it aside
+model_card, validity_check               each model's assumptions and limits; where a scene or
+                                         a world leaves them
 op_list, op_call, batch                  operators by name; several as one transaction
 capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
@@ -661,6 +663,14 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   `coupling_apply` runs them as one undo step (the same calls as the app's button);
   `coupling_dismiss` sets an item aside in `world.dismissed` until its estimate changes by an
   order of magnitude. `include_dismissed` lists those too.
+- `model_card` gives each model's card (docs/world.md, "Validity limits"): what it assumes, its
+  limits (the measure, where it holds, the alternative outside, the source of the limit), the
+  standards it follows and its validation evidence. `validity_check` lists where a scene leaves a
+  limit before it runs (lumped ports, skin depth, Debye length and plasma period, cells per sound
+  or shear wavelength, the linear-acoustics amplitude, the Mach number) and, with `world`, what an
+  open world's fields have reached after steps (Mach number, the Boussinesq range, strain and
+  yield, boiling, property tables): the limit, the value and bound, the text and the
+  alternative, the same list the app shows.
 - `world_frames` lists the frame tree and carries a point or vector between two frames at a
   time; `world_environment` gives gravity, magnetic field, pressure, temperature, density and
   irradiance ([ISO 80000-7:2019](standards.md#radiation-quantities)) at a point of a frame, as modules see them. Frames, regions and objects in frames,
