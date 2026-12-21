@@ -1,7 +1,7 @@
 /*
  * The design in the app (design_ui.h): the scene tree's Design group, the Properties pages of
  * variables, datums, sketches, their entities and constraints, and the design tools. All edits
- * are document operators (hem_design_op -> hem_inspect_run), the same calls MCP makes.
+ * are document operators (hem_design_op -> hem_inspect_op), the same calls MCP makes.
  */
 #include "app/design_ui.h"
 
@@ -40,7 +40,7 @@ static const char *sname(const cJSON *o) {
 
 int hem_design_op(App *app, const char *op, cJSON *params, cJSON **result) {
     char err[512] = "";
-    const int rc = hem_inspect_run(&app->sim.scene, op, params, result, err, sizeof err);
+    const int rc = hem_inspect_op(&app->sim.scene, op, params, result, err, sizeof err);
     cJSON_Delete(params);
     if (rc == 0) {
         app->design.message[0] = 0;

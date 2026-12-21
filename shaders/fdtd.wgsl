@@ -1051,7 +1051,7 @@ fn conformal_h(@builtin(global_invocation_id) g: vec3<u32>,
 // ------------------------------------------------------------------ charged particles (PIC)
 // GPU port of src/fdtd/pic.c (see pic.h for the time staggering). Particles live in slots
 // [0, hw) of fixed-capacity arrays: px = (position in grid units, species; -1 = free slot),
-// pu = (gamma v in m/s, 0), ph = (H^{n-1/2} at the particle, 0). Freed slots go on a stack and
+// pu = (gamma v in m/s, permanent id as a normal float's bits: src/fdtd/pic_id.h), ph = (H^{n-1/2} at the particle, 0). Freed slots go on a stack and
 // are reused by injection, so there is no compaction pass. The current J is accumulated with
 // compare-and-swap float adds and applied to E right after update_e (E -= Cb J), which also
 // clears it for the next step.
@@ -1084,6 +1084,7 @@ const PS_REMOVED: u32 = 2u; // removed since the host last read
 const PS_DROPPED: u32 = 3u; // not stored: the arrays are full
 const PS_EMITTED: u32 = 4u; // stored by emitters since the host last read
 const PS_HOLD: u32 = 5u;    // held voltage: sum of the particle current along the axis (f32)
+const PS_NEXT_ID: u32 = 7u; // the next particle id (src/fdtd/pic_id.h; the host keeps 64 bits)
 const PS_SAT: u32 = 6u;     // current deposits clamped to the fixed-point range (never, unless
                             // a particle carries a non-finite value)
 
@@ -1099,6 +1100,8 @@ const PS_SAT: u32 = 6u;     // current deposits clamped to the fixed-point range
 @group(1) @binding(8) var<storage, read> pinj: array<vec4<f32>>;      // host-made particles
 @group(1) @binding(9) var<storage, read> pemit: array<vec4<u32>>;     // emitter table
 @group(1) @binding(10) var<storage, read_write> pcarry: array<f32>;   // emitter remainders
+@group(1) @binding(11) var<storage, read_write> pecnt: array<u32>;    // emitter cells: count, then
+                                                                        // first id
 
 fn pic_periodic(a: u32) -> bool {
     return ((Q.misc.y >> a) & 1u) != 0u;
@@ -1402,15 +1405,24 @@ fn pic_alloc() -> u32 {
     return atomicAdd(&pstate[PS_HW], 1u);
 }
 
-fn pic_store(x: vec3<f32>, s: f32, u: vec3<f32>) -> bool {
+fn pic_store(x: vec3<f32>, s: f32, u: vec3<f32>, id: f32) -> bool {
     let slot = pic_alloc();
     if (slot >= Q.misc.x) {
         atomicAdd(&pstate[PS_DROPPED], 1u);
         return false;
     }
     px[slot] = vec4<f32>(x, s);
-    pu[slot] = vec4<f32>(u, 0.0);
+    pu[slot] = vec4<f32>(u, id);
     return true;
+}
+
+// A particle id as a normal float's bits (src/fdtd/pic_id.h): the sign bit, then the id
+// modulo 254 * 2^23 with the exponent one above its high part.
+fn pic_id_enc(id: u32) -> f32 {
+    let half = 2130706432u; // 254 * 2^23
+    let sign = select(0u, 0x80000000u, id >= half);
+    let r = select(id, id - half, id >= half);
+    return bitcast<f32>(sign | (((r >> 23u) + 1u) << 23u) | (r & 0x7FFFFFu));
 }
 
 // Start of a step: settle what the previous step's allocations left (a high-water mark past
@@ -1475,7 +1487,8 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
     }
     let sp = Q.sp[s];
     let h = sp.w; // q dt / 2m
-    let um = pu[i].xyz + h * e;
+    let pu0 = pu[i];
+    let um = pu0.xyz + h * e;
     let gm = sqrt(1.0 + dot(um, um) / PIC_C2);
     let t = h * b / gm;
     let up = um + cross(um, t);
@@ -1522,7 +1535,7 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
         }
     }
     px[i] = vec4<f32>(xn, p.w);
-    pu[i] = vec4<f32>(u, 0.0);
+    pu[i] = vec4<f32>(u, pu0.w); // the id stays
 }
 
 // Particles made on the host (beams, particles added through the API). pinj[0] = (first step
@@ -1538,7 +1551,8 @@ fn pic_inject_entry(entry: u32, t: u32) {
     let k = head.y + 2u * (e.x + t);
     let a = pinj[k];
     let b = pinj[k + 1u];
-    pic_store(a.xyz, a.w, b.xyz);
+    // ids in the entry's order from the counter (pic_ids_entry moves it on afterwards)
+    pic_store(a.xyz, a.w, b.xyz, pic_id_enc(atomicLoad(&pstate[PS_NEXT_ID]) + t));
 }
 
 @compute @workgroup_size(64)
@@ -1554,6 +1568,23 @@ fn pic_inject(@builtin(global_invocation_id) g: vec3<u32>,
     pic_inject_entry(counter[0] - head.x, flat_index(g, nw)); // 1 + (step - head), step = counter - 1
 }
 
+// After an injection: the counter moves on by the entry's particles (stored or dropped alike).
+fn pic_ids_entry(entry: u32) {
+    let e = bitcast<vec4<u32>>(pinj[1u + entry]);
+    atomicAdd(&pstate[PS_NEXT_ID], e.y);
+}
+
+@compute @workgroup_size(1)
+fn pic_ids_pre() {
+    pic_ids_entry(0u);
+}
+
+@compute @workgroup_size(1)
+fn pic_ids_inject() {
+    let head = bitcast<vec4<u32>>(pinj[0]);
+    pic_ids_entry(counter[0] - head.x);
+}
+
 fn pic_hash(v: u32) -> u32 {
     let st = v * 747796405u + 2891336453u;
     let w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
@@ -1566,29 +1597,43 @@ fn pic_rand(a: u32, b: u32, c: u32) -> f32 {
     return f32(h >> 8u) * (1.0 / 16777216.0);
 }
 
-// Space-charge-limited emission (pic.c: hem_pic_emit_count, emit), one thread per emitter
-// cell. Unlike the CPU reference it does not test for metal objects at the release point.
+// Space-charge-limited emission (pic.c: hem_pic_emit_count, emit), in three passes so the new
+// particles' ids follow the cells' order: pic_emit_count (one thread per emitter cell: how many
+// it releases now), pic_emit_scan (one workgroup: each cell's first id from the counter, in cell
+// order) and pic_emit (one thread per cell: the particles). Unlike the CPU reference it does not
+// test for metal objects at the release point (those particles still take their ids).
 // pemit, three vec4 per emitter: (species, axis, direction + 1, plane), (first node along b,
 // first node along c, cells along b, cells along c), (first cell, macro-particles per V/m
-// (f32 bits), starting gamma v (f32 bits), 0).
-@compute @workgroup_size(64)
-fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
-            @builtin(num_workgroups) nw: vec3<u32>) {
-    let cell = flat_index(g, nw);
-    var em = 0u;
-    var found = false;
+// (f32 bits), starting gamma v (f32 bits), 0). pecnt: [cells] counts, then [cells] first ids.
+fn pic_emitter_of(cell: u32) -> i32 {
     for (var k = 0u; k < Q.offs.w; k = k + 1u) {
         let r0 = pemit[3u * k + 2u];
         let sp0 = pemit[3u * k + 1u];
         if (cell >= r0.x && cell < r0.x + sp0.z * sp0.w) {
-            em = k;
-            found = true;
-            break;
+            return i32(k);
         }
     }
-    if (!found) {
+    return -1;
+}
+
+fn pic_emit_cells() -> u32 {
+    if (Q.offs.w == 0u) {
+        return 0u;
+    }
+    let r = pemit[3u * (Q.offs.w - 1u) + 2u];
+    let sp = pemit[3u * (Q.offs.w - 1u) + 1u];
+    return r.x + sp.z * sp.w;
+}
+
+@compute @workgroup_size(64)
+fn pic_emit_count(@builtin(global_invocation_id) g: vec3<u32>,
+                  @builtin(num_workgroups) nw: vec3<u32>) {
+    let cell = flat_index(g, nw);
+    let found = pic_emitter_of(cell);
+    if (found < 0) {
         return;
     }
+    let em = u32(found);
     let h0 = pemit[3u * em];
     let span = pemit[3u * em + 1u];
     let r = pemit[3u * em + 2u];
@@ -1611,12 +1656,71 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
     en = en + Q.static_e[a];
     let qsign = select(1.0, -1.0, Q.sp[s].w < 0.0);
     if (!(qsign * en * f32(dir) > 0.0)) {
+        pecnt[cell] = 0u;
         return; // the field holds the charge on the surface
     }
     let want = min(bitcast<f32>(r.y) * abs(en) + pcarry[cell], 1024.0);
     let count = floor(want);
     pcarry[cell] = want - count;
-    let n = u32(count);
+    pecnt[cell] = u32(count);
+}
+
+// The cells' first ids: an exclusive prefix sum of the counts in cell order, from the counter,
+// which then moves on by the total.
+var<workgroup> pic_scan: array<u32, 256>;
+var<workgroup> pic_base: u32;
+
+@compute @workgroup_size(256)
+fn pic_emit_scan(@builtin(local_invocation_index) li: u32) {
+    let n = pic_emit_cells();
+    let per = (n + 255u) / 256u;
+    let lo = min(li * per, n);
+    let hi = min(lo + per, n);
+    var sum = 0u;
+    for (var c = lo; c < hi; c = c + 1u) {
+        sum = sum + pecnt[c];
+    }
+    pic_scan[li] = sum;
+    workgroupBarrier();
+    if (li == 0u) {
+        var acc = 0u;
+        for (var k = 0u; k < 256u; k = k + 1u) {
+            let v = pic_scan[k];
+            pic_scan[k] = acc;
+            acc = acc + v;
+        }
+        pic_base = atomicAdd(&pstate[PS_NEXT_ID], acc);
+    }
+    workgroupBarrier();
+    var start = pic_base + pic_scan[li];
+    for (var c = lo; c < hi; c = c + 1u) {
+        pecnt[n + c] = start;
+        start = start + pecnt[c];
+    }
+}
+
+@compute @workgroup_size(64)
+fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
+            @builtin(num_workgroups) nw: vec3<u32>) {
+    let cell = flat_index(g, nw);
+    let found = pic_emitter_of(cell);
+    if (found < 0) {
+        return;
+    }
+    let em = u32(found);
+    let h0 = pemit[3u * em];
+    let span = pemit[3u * em + 1u];
+    let r = pemit[3u * em + 2u];
+    let s = h0.x;
+    let a = h0.y;
+    let dir = i32(h0.z) - 1;
+    let b = (a + 1u) % 3u;
+    let c = (a + 2u) % 3u;
+    let li = cell - r.x;
+    let ib = i32(span.x + li % span.z);
+    let ic = i32(span.y + li / span.z);
+    let n = pecnt[cell];
+    let first = pecnt[pic_emit_cells() + cell];
     let u = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, f32(dir) * bitcast<f32>(r.z));
     let step = counter[0] - 1u; // update_h has moved the counter on
     for (var k = 0u; k < n; k = k + 1u) {
@@ -1629,7 +1733,7 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
                 x = pic_set_f(x, t, x[t] - m);
             }
         }
-        if (pic_store(x, f32(s), u)) {
+        if (pic_store(x, f32(s), u, pic_id_enc(first + k))) {
             atomicAdd(&pstate[PS_EMITTED], 1u);
             // the charge comes from one cell behind the plane (the cathode surface)
             let xb = pic_set_f(x, a, x[a] - f32(dir));

@@ -63,12 +63,12 @@ int hem_inspect_names(const cJSON *doc, const char *ref_kind, const char **names
  * property.set / property.unset operators, then load the result into *s. *s is unchanged when
  * the value or the scene is refused. 0, or -1 with a message. */
 int hem_inspect_set(HemScene *s, const char *path, const cJSON *value, char *err, size_t n);
-/* Run any document operator (`op` with `params`, may be NULL) on the scene and load the result
- * into *s, as hem_inspect_set does for property.set: the design operators (variable.*,
- * datum.*, sketch.*), the Tools tab. *result (may be NULL) gets what the operator reports
- * (caller deletes). 0, or -1 with a message and *s unchanged. */
-int hem_inspect_run(HemScene *s, const char *op, const cJSON *params, cJSON **result, char *err,
-                    size_t n);
+/* Run any operator (doc/doc.h) on the scene and load the result into *s, as hem_inspect_set
+ * does: one edit, *s unchanged when it is refused. `result` (optional) gets what the operator
+ * reports. The project's capabilities gate it: an operator of a capability that is off in a
+ * scene that names its set is refused with the capability's name. 0, or -1 with a message. */
+int hem_inspect_op(HemScene *s, const char *op, const cJSON *params, cJSON **result, char *err,
+                   size_t n);
 /* Add an entry to a page's list (a fresh default when item is NULL) or remove entry `index`.
  * Returns the index of the added entry, 0 after a removal, -1 with a message. */
 int hem_inspect_add(HemScene *s, int page, const cJSON *item, char *err, size_t n);

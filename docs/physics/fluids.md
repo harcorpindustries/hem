@@ -174,6 +174,21 @@ field `name.<scalar>` in the unit it is given.
 - **Budget**: the thermal energy `rho cp (T - T0)` joins the stored energy, the sources' heat
   the energy in, and the heat given to bodies the energy out.
 
+**Particle drag (two-way coupling)**: a coupling into `name.force_density` (N/m³, three
+components; a `lagrangian` module's `force_density`, the drag of its droplets,
+[particles.md](particles.md)) adds a force per volume to the fluid cells: the lattice Boltzmann
+solver adds it, as `f Δt² / (ρ0 Δx)` in lattice units, to the force of Guo's scheme in each
+cell (the momentum arrives exactly; Guo's velocity `(Σ f_i c_i + F Δt/2) / ρ` is half a step
+of forcing behind it, so with a coupled force the module publishes `u` plus `F_ext Δt / (2ρ)`
+and its report's momentum likewise: both hold every impulse delivered so far), and the projection
+solver to each face's velocity (the mean of its two cells' values) by forward Euler, outside the
+Adams-Bashforth extrapolation, so a force that changes from window to window delivers exactly
+its impulse. The particle module steps droplets and fluid together implicitly, so the coupling is
+stable at any mass loading. Its work joins the energy in, the fluid's report gives its integral (the
+coupled force, N) and the fluid's momentum (kg m/s, every solver), and droplets and fluid
+together keep their momentum (tested to 10⁻⁵ of the momentum on the CPU, 10⁻⁴ on the GPU in binary32 ([IEEE 754-2019](../standards.md#ieee-754))). The
+compressible solver refuses the coupling for now.
+
 **Flow noise**: every module publishes `name.lighthill`, Lighthill's source
 `d2(rho u_i u_j) / dx_i dx_j` (Pa/m²), the term an acoustics module takes as the aeroacoustic
 source of the flow; it is zero in uniform flow (tested).

@@ -882,6 +882,10 @@ static void environment_from(FlSetup *s, const HemScene *sc, const char *name) {
     for (int i = 0; i < sc->world->n_couplings; ++i) {
         s->coupled_wall_t |= strcmp(sc->world->couplings[i].to, want) == 0;
     }
+    snprintf(want, sizeof want, "%s.force_density", name);
+    for (int i = 0; i < sc->world->n_couplings; ++i) {
+        s->coupled_force |= strcmp(sc->world->couplings[i].to, want) == 0;
+    }
     const HemEnvironmentSpec *e = &sc->world->environment;
     s->has_env = e->present;
     if (e->present) {
@@ -1387,6 +1391,7 @@ void fl_model_free(FlModel *m) {
     free(m->probe_cell);
     free(m->probe_w);
     free(m->grav);
+    free(m->fext);
     free(m->sponge);
     free(m->gsrc);
     free(m->wall_theta);
@@ -1539,6 +1544,13 @@ static int thermal_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char 
             for (int a = 0; a < 3; ++a) {
                 m->grav[(size_t)a * nc + q] = cfg->gravity_vector[a] * dt * dt / dx;
             }
+        }
+    }
+    /* a coupled force density (filled by the module from its field) */
+    if (s->coupled_force) {
+        m->fext = (double *)calloc(3 * nc, sizeof(double));
+        if (!m->fext) {
+            return ferr(err, n, "out of memory");
         }
     }
     if (cfg->thermal == FL_THERMAL_NONE) {

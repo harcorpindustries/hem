@@ -65,6 +65,11 @@ if os.path.exists(resized) and os.path.exists(fresh):
     check(a["framebuffer"] == b["framebuffer"],
           "framebuffer %s after the resize, %s at launch" % (a["framebuffer"], b["framebuffer"]))
     check(abs(a["scale"] - b["scale"]) < 1e-6, "the same UI scale")
+    # the resize run keeps its window above others, so a covered window still presents its
+    # frames (the system refuses drawables of a window it cannot see: "no frame reached the
+    # screen"); a normal launch does not
+    check(a.get("floating") is True and b.get("floating") is False,
+          "the resize run's window floats above others, a normal launch's does not")
 
     def close(p, q):
         return len(p) == len(q) and all(abs(x - y) <= 0.5 for x, y in zip(p, q))

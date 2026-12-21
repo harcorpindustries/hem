@@ -1,13 +1,17 @@
 /*
  * The particle module of the world engine ("lagrangian", particles.h): fields deposited from
- * the store, the carrier velocity and gravity read from couplings and the environment, sources,
- * recorded frames for replay, checkpoints and the budgets, around the step in
- * particles_core.c (CPU) and particles_gpu.c (GPU).
+ * the store, the carrier velocity, density and gravity read from couplings and the environment,
+ * the droplets' drag on the carrier published as a force density, sources, recorded frames for
+ * replay, checkpoints and the budgets, around the step in particles_core.c (CPU) and
+ * particles_gpu.c (GPU).
  *
- * The module keeps its own fixed step and takes as many as fit in each window of the world; a
- * step that would cross the window's end waits for the next window, so its time lags the
- * world's by less than one step. On the GPU nothing is read back while it steps: the fields
- * are marked pending and read when someone looks.
+ * Two-way coupling (a coupling takes force_density): every step each cell's droplets and its
+ * fluid relax together exactly (pt_cpu_exchange, the GPU's pt_exchange), the fluid's velocity
+ * being the carrier field plus the impulse published and not handed over yet plus this window's,
+ * divided by the cell's fluid mass. Each window's impulses on the carrier, summed per cell, are
+ * published at its end as force_density = impulse / (cell volume x window length); the coupling
+ * hands it to the fluid for the next window, which therefore receives exactly the impulse the
+ * droplets lost (with windows of one length). Stable at any mass loading.
  */
 #include "particles/particles.h"
 
@@ -22,7 +26,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BLOB_VERSION 1.0
+#define BLOB_VERSION                                                                               \
+    4.0 /* 2: the published force density after the counts (droplets); 3: and the impulse          \
+           published last; 4: mpm side arrays after the store, frames of PT_FRAME_CHANNELS 7 */
 #define BLOB_HEAD    24
 #define GPU_AUTO_CAP 65536 /* device "auto": the GPU from this capacity on */
 #define STANDARD_G   9.80665
@@ -32,7 +38,11 @@ typedef struct Pt {
     PtConfig cfg;
     HemWorld *w;
     int self;
-    int f_nd, f_md, f_vf, f_vel, f_carrier, f_grav;
+    int f_nd, f_md, f_vf, f_vel, f_carrier, f_grav, f_force, f_crho;
+    int droplets;     /* a species is a droplet: force_density is published */
+    int force_open;   /* drag impulses summed in the window not published yet */
+    double force_win; /* s: the window they were summed over */
+    double carrier_impulse[3], carrier_force[3];
     const HemGridSpec *grid;
     double origin[3];
     size_t ncell;
@@ -94,6 +104,14 @@ void *hem_lagrangian_prepare_config(const HemScene *sc, const HemPhysicsSpec *p,
         for (int i = 0; i < sc->world->n_couplings; ++i) {
             s->coupled_carrier |= strcmp(sc->world->couplings[i].to, want) == 0;
         }
+        snprintf(want, sizeof want, "%s.carrier_density", p->name);
+        for (int i = 0; i < sc->world->n_couplings; ++i) {
+            s->coupled_density |= strcmp(sc->world->couplings[i].to, want) == 0;
+        }
+        snprintf(want, sizeof want, "%s.force_density", p->name);
+        for (int i = 0; i < sc->world->n_couplings; ++i) {
+            s->coupled_force |= strcmp(sc->world->couplings[i].from, want) == 0;
+        }
     }
     return s;
 }
@@ -142,6 +160,8 @@ static int pt_create(HemWorld *w, int self, const void *config, void **state, ch
         const PtSetup *in = is_setup(config) ? (const PtSetup *)config : NULL;
         a->setup->json = dup_text(in ? in->json : (const char *)config);
         a->setup->coupled_carrier = in ? in->coupled_carrier : 0;
+        a->setup->coupled_density = in ? in->coupled_density : 0;
+        a->setup->coupled_force = in ? in->coupled_force : 0;
     }
     if (!a->setup || !a->setup->json) {
         snprintf(err, n, "out of memory");
@@ -151,6 +171,9 @@ static int pt_create(HemWorld *w, int self, const void *config, void **state, ch
     if (pt_config_parse(a->setup->json, &a->cfg, err, n) != 0) {
         pt_destroy(a);
         return -1;
+    }
+    for (int k = 0; k < a->cfg.nspecies; ++k) {
+        a->droplets |= a->cfg.species[k].method == PT_DROPLET;
     }
     *state = a;
     return 0;
@@ -162,7 +185,21 @@ static int pt_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
     a->f_md = hem_world_provide(w, self, "mass_density", "kg/m^3", HEM_LOC_CELL, 1);
     a->f_vf = hem_world_provide(w, self, "volume_fraction", "1", HEM_LOC_CELL, 1);
     a->f_vel = hem_world_provide(w, self, "velocity", "m/s", HEM_LOC_CELL, 3);
-    a->f_carrier = a->f_grav = -1;
+    a->f_carrier = a->f_grav = a->f_force = a->f_crho = -1;
+    if (a->droplets) {
+        a->f_force = hem_world_provide(w, self, "force_density", "N/m^3", HEM_LOC_CELL, 3);
+        if (a->f_force < 0) {
+            snprintf(err, n, "cannot declare force_density");
+            return -1;
+        }
+    }
+    if (a->setup->coupled_density) {
+        a->f_crho = hem_world_require(w, self, "carrier_density", "kg/m^3", HEM_LOC_CELL, 1);
+        if (a->f_crho < 0) {
+            snprintf(err, n, "cannot require carrier_density");
+            return -1;
+        }
+    }
     if (a->cfg.gravity == PT_GRAVITY_ENVIRONMENT) {
         a->f_grav = hem_world_require(w, self, "gravity", "m/s^2", HEM_LOC_CELL, 3);
         if (a->f_grav < 0) {
@@ -220,6 +257,36 @@ static int deposits(Pt *a) {
     return 0;
 }
 
+/* Publish the drag impulses summed over the last window as force_density (on the GPU: read
+ * back now) and add them to the carrier's budget. */
+static int close_force(Pt *a) {
+    if (!a->force_open) {
+        return 0;
+    }
+    a->force_open = 0;
+    if (a->gpu && pt_gpu_take_force(a->gpu, a->work.facc) != 0) {
+        return -1;
+    }
+    const size_t nc = a->ncell;
+    const double k = a->force_win > 0.0 ? 1.0 / (a->vol * a->force_win) : 0.0;
+    double sum[3] = {0.0, 0.0, 0.0};
+    float *f = a->f_force >= 0 ? hem_world_field_data(a->w, a->f_force) : NULL;
+    for (int c = 0; c < 3; ++c) {
+        for (size_t q = 0; q < nc; ++q) {
+            const double j = a->work.facc[(size_t)c * nc + q];
+            sum[c] += j;
+            if (f) {
+                f[(size_t)c * nc + q] = (float)(j * k);
+            }
+            a->work.jpub[(size_t)c * nc + q] = a->work.facc[(size_t)c * nc + q];
+            a->work.facc[(size_t)c * nc + q] = 0.0f;
+        }
+        a->carrier_impulse[c] += sum[c];
+        a->carrier_force[c] = a->force_win > 0.0 ? sum[c] / a->force_win : 0.0;
+    }
+    return 0;
+}
+
 /* The host store up to date (on the GPU: read back now). */
 static int sync_store(Pt *a) {
     if (!a->gpu || a->synced) {
@@ -233,6 +300,17 @@ static int sync_store(Pt *a) {
 }
 
 /* ------------------------------------------------------------------ frames */
+
+/* The report measures of mpm particle i of the host store. */
+static void mpm_of(const Pt *a, long i, double *mises, double *pres, double *pl, double *J) {
+    const size_t cap = (size_t)a->store.cap;
+    float F[9];
+    for (int k = 0; k < 9; ++k) {
+        F[k] = a->store.aux[(size_t)(PT_AUX_F + k) * cap + (size_t)i];
+    }
+    const float p = a->store.aux[(size_t)PT_AUX_PL * cap + (size_t)i];
+    pt_mpm_measures(a->st.mat[a->store.sp[i]], F, p, mises, pres, pl, J);
+}
 
 static void record(Pt *a, double time) {
     if (a->nframes >= a->cfg.max_frames) {
@@ -275,6 +353,14 @@ static void record(Pt *a, double time) {
         }
         o[3] = (float)sqrt(s2);
         o[4] = (float)a->store.sp[i];
+        o[5] = o[6] = 0.0f;
+        const uint32_t sp = a->store.sp[i];
+        if (a->st.method[sp] == PT_MPM && a->store.naux >= PT_MPM_AUX) {
+            double mises, pres, pl, J;
+            mpm_of(a, i, &mises, &pres, &pl, &J);
+            o[5] = (float)pl;
+            o[6] = (float)mises;
+        }
         f->id[j] = a->store.id[i];
     }
     f->n = j;
@@ -293,11 +379,30 @@ static PtInject injection(const Pt *a, int k, uint32_t count) {
     in.count = count;
     in.first_id = a->next_id;
     in.species = (uint32_t)q->species;
+    double box = 1.0, cell = 1.0;
     for (int c = 0; c < 3; ++c) {
         in.lo[c] = (float)(q->lo[c] - a->origin[c]);
         in.ext[c] = (float)(q->hi[c] - q->lo[c]);
         in.vel[c] = (float)q->velocity[c];
         in.spread[c] = (float)q->spread[c];
+        in.sites[c] = 1u;
+        box *= q->hi[c] - q->lo[c];
+        cell *= q->spacing[c];
+    }
+    /* an mpm particle's volume: its lattice cell, or its share of the box it starts in (the
+     * species' particle volume for a point or a source fed only at a rate) */
+    in.vol =
+        (float)(q->count > 0.0 && box > 0.0 ? box / q->count : a->cfg.species[q->species].volume);
+    if (q->fill == PT_FILL_LATTICE) {
+        in.lattice = 1u;
+        in.vol = (float)cell;
+        for (int c = 0; c < 3; ++c) {
+            in.sites[c] = pt_lattice_sites(q->hi[c] - q->lo[c], q->spacing[c]);
+            in.spacing[c] = (float)q->spacing[c];
+        }
+    }
+    if (a->cfg.species[q->species].method != PT_MPM) {
+        in.vol = 0.0f; /* only mpm particles carry a volume */
     }
     return in;
 }
@@ -331,16 +436,43 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         s->h[c] = (float)g->cell[c];
         s->L[c] = (float)((double)g->n[c] * g->cell[c]);
     }
+    /* mpm: the step is at most mpm_cfl cells per crossing of the fastest elastic wave */
+    if (a->cfg.wave_speed > 0.0) {
+        const double hmin = fmin(g->cell[0], fmin(g->cell[1], g->cell[2]));
+        a->cfg.dt_wave = a->cfg.mpm_cfl * hmin / a->cfg.wave_speed;
+        a->cfg.dt = fmin(a->cfg.dt_option, a->cfg.dt_wave);
+        if (g->n[0] < 5 || g->n[1] < 5 || g->n[2] < 5) {
+            snprintf(err, n,
+                     "mpm species need at least 5 cells along each axis of the region (two "
+                     "layers of wall nodes on each side and one inside)");
+            return -1;
+        }
+    }
     s->dt = (float)a->cfg.dt;
     for (int f = 0; f < 6; ++f) {
         s->wall[f] = (uint32_t)a->cfg.wall[f];
+        s->mpm_wall[f] = (uint32_t)a->cfg.mpm_wall[f];
+        s->friction[f] = (float)a->cfg.friction[f];
     }
     s->nspecies = a->cfg.nspecies;
+    s->rho_f = (float)a->cfg.carrier_density;
+    s->mu_f = (float)a->cfg.carrier_viscosity;
     for (int k = 0; k < a->cfg.nspecies; ++k) {
-        s->method[k] = (uint32_t)a->cfg.species[k].method;
-        s->mass[k] = (float)a->cfg.species[k].mass;
-        s->volume[k] = (float)a->cfg.species[k].volume;
+        const PtSpecies *sp = &a->cfg.species[k];
+        s->method[k] = (uint32_t)sp->method;
+        s->mass[k] = (float)sp->mass;
+        s->volume[k] = (float)sp->volume;
+        s->drag[k] = (uint32_t)sp->drag;
+        s->rho_p[k] = (float)sp->density;
+        s->diam[k] = (float)sp->diameter;
+        s->tau_s[k] =
+            (float)(sp->density * sp->diameter * sp->diameter / (18.0 * a->cfg.carrier_viscosity));
+        s->has_mpm |= sp->method == PT_MPM;
+        pt_material(sp, s->mat[k]);
     }
+    const int naux = s->has_mpm ? PT_MPM_AUX : 0;
+    s->two_way = a->droplets && a->setup->coupled_force ? 1u : 0u;
+    s->vol = (float)a->vol;
     a->have_gu = 1;
     if (a->cfg.gravity == PT_GRAVITY_STANDARD) {
         s->g[2] = (float)-STANDARD_G;
@@ -353,16 +485,17 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         }
     }
     a->dep = (float *)calloc(a->ncell * PT_DEPOSIT, sizeof(float));
-    if (!a->dep || pt_store_init(&a->store, a->cfg.cap) != 0) {
+    if (!a->dep || pt_store_init_aux(&a->store, a->cfg.cap, naux) != 0) {
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
-    if (pt_work_init(&a->work, a->cfg.cap, a->ncell) != 0) {
+    if (pt_work_init_aux(&a->work, a->cfg.cap, a->ncell, naux) != 0) {
         pt_store_free(&a->store);
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
     a->have_store = 1;
+    s->grid = a->work.grid;
     /* the sources' particles at the start, binned where they are (outside the region:
      * removed) */
     for (int k = 0; k < a->cfg.nsource; ++k) {
@@ -380,7 +513,15 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     s0.dt = 0.0f;
     s0.carrier = NULL;
     s0.gravity = NULL;
+    s0.carrier_rho = NULL;
+    s0.two_way = 0;
     s0.g[0] = s0.g[1] = s0.g[2] = 0.0f;
+    s0.grid = NULL; /* mpm particles are only kept inside the grid */
+    for (int k = 0; k < s0.nspecies; ++k) {
+        if (s0.method[k] != PT_MPM) {
+            s0.method[k] = PT_TRACER; /* binned where they are: no motion, no drag */
+        }
+    }
     pt_cpu_push(&a->store, &s0, &a->work, a->removed);
     pt_cpu_sort(&a->store, &a->work);
     const int want = a->cfg.device == PT_DEVICE_GPU ||
@@ -417,11 +558,28 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
     (void)w;
     const double end = t + dt;
     const long target = (long)floor(end / a->cfg.dt * (1.0 + 1e-12) + 1e-9);
+    if (a->droplets) {
+        /* the last window's drag is published (if nobody read it yet); this window's starts */
+        if (close_force(a) != 0) {
+            snprintf(err, n, "lagrangian: GPU read failed");
+            return -1;
+        }
+        a->force_open = 1;
+        a->force_win = dt;
+        if (a->gpu) {
+            hem_world_field_pending(a->w, a->f_force);
+            if (a->st.two_way && pt_gpu_set_published(a->gpu, a->work.jpub) != 0) {
+                snprintf(err, n, "lagrangian: GPU upload failed");
+                return -1;
+            }
+        }
+    }
     if (target <= a->steps) {
-        return 0;
+        return a->droplets && !a->gpu ? close_force(a) : 0;
     }
     a->st.carrier = a->f_carrier >= 0 ? hem_world_field_data(a->w, a->f_carrier) : NULL;
     a->st.gravity = a->f_grav >= 0 ? hem_world_field_data(a->w, a->f_grav) : NULL;
+    a->st.carrier_rho = a->f_crho >= 0 ? hem_world_field_data(a->w, a->f_crho) : NULL;
     if (a->gpu && pt_gpu_set_fields(a->gpu, &a->st) != 0) {
         snprintf(err, n, "lagrangian: GPU upload failed");
         return -1;
@@ -460,10 +618,26 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
                 const long added = pt_cpu_inject(&a->store, &inj[k], a->cfg.seed);
                 a->dropped += (long)inj[k].count - added;
             }
+            if (a->st.has_mpm) {
+                /* the grid half reads the cell ranges: new particles binned first */
+                if (ninj > 0) {
+                    pt_cpu_rebin(&a->store, &a->st, &a->work);
+                }
+                pt_cpu_mpm(&a->store, &a->st, &a->work);
+            }
+            if (a->st.two_way) {
+                pt_cpu_exchange(&a->store, &a->st, &a->work);
+            }
             pt_cpu_push(&a->store, &a->st, &a->work, a->removed);
             pt_cpu_sort(&a->store, &a->work);
+            if (a->droplets) {
+                pt_cpu_force(&a->work);
+            }
         }
         ++a->steps;
+    }
+    if (a->droplets && !a->gpu && close_force(a) != 0) {
+        return -1;
     }
     a->dep_fresh = 0;
     if (a->gpu) {
@@ -484,8 +658,8 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
 
 static int pt_provide(void *st, HemWorld *w, int field) {
     (void)w;
-    (void)field;
-    return deposits((Pt *)st);
+    Pt *a = (Pt *)st;
+    return field == a->f_force ? close_force(a) : deposits(a);
 }
 
 /* ------------------------------------------------------------------ checkpoints
@@ -526,7 +700,7 @@ static void put_d(Buf *b, double v) {
 
 static int pt_checkpoint(void *st, void **blob, size_t *size) {
     Pt *a = (Pt *)st;
-    if (sync_store(a) != 0) {
+    if (sync_store(a) != 0 || close_force(a) != 0) {
         return -1;
     }
     Buf b = {0};
@@ -553,6 +727,17 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
         put_d(&b, (double)a->removed[k]);
     }
     put(&b, a->carry, sizeof a->carry);
+    if (a->droplets) {
+        put(&b, a->carrier_impulse, sizeof a->carrier_impulse);
+        put(&b, a->carrier_force, sizeof a->carrier_force);
+        const float *f = hem_world_field_data(a->w, a->f_force);
+        if (!f) {
+            free(b.p);
+            return -1;
+        }
+        put(&b, f, 3u * a->ncell * sizeof(float));
+        put(&b, a->work.jpub, 3u * a->ncell * sizeof(float));
+    }
     const size_t cap = (size_t)a->store.cap, sn = (size_t)a->store.n;
     for (int c = 0; c < 3; ++c) {
         put(&b, a->store.x + (size_t)c * cap, sn * sizeof(float));
@@ -562,6 +747,9 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
     }
     put(&b, a->store.sp, sn * sizeof(uint32_t));
     put(&b, a->store.id, sn * sizeof(uint32_t));
+    for (int k = 0; k < a->store.naux; ++k) {
+        put(&b, a->store.aux + (size_t)k * cap, sn * sizeof(float));
+    }
     for (int i = 0; i < a->nframes; ++i) {
         const PtFrame *f = &a->frames[i];
         put_d(&b, f->time);
@@ -610,31 +798,53 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         get(&r, rem, sizeof rem) != 0 || get(&r, carry, sizeof carry) != 0) {
         return -1;
     }
-    if (head[0] != BLOB_VERSION || head[4] != (double)a->cfg.cap ||
-        head[5] != (double)a->cfg.nspecies || head[6] != (double)a->cfg.nsource ||
-        head[9] != a->cfg.dt || head[10] != (double)a->cfg.seed || head[11] != (double)a->ncell ||
+    /* versions 1 and 2 are version 3 without droplets; version 3 is version 4 without mpm side
+     * arrays and with frames of 5 channels (plastic strain and stress read as 0) */
+    const double ver = head[0];
+    const int version_ok = ver == BLOB_VERSION || (ver == 3.0 && a->store.naux == 0) ||
+                           ((ver == 1.0 || ver == 2.0) && !a->droplets && a->store.naux == 0);
+    const int fch = ver >= 4.0 ? PT_FRAME_CHANNELS : 5;
+    double imp[3] = {0.0, 0.0, 0.0}, frc[3] = {0.0, 0.0, 0.0};
+    float *fd = NULL;
+    const size_t nf3 = 3u * a->ncell;
+    if (version_ok && a->droplets) {
+        fd = (float *)malloc(2u * nf3 * sizeof(float));
+        if (!fd || get(&r, imp, sizeof imp) != 0 || get(&r, frc, sizeof frc) != 0 ||
+            get(&r, fd, 2u * nf3 * sizeof(float)) != 0 || !finite_all(fd, 2u * nf3) ||
+            !isfinite(imp[0] + imp[1] + imp[2] + frc[0] + frc[1] + frc[2])) {
+            free(fd);
+            return -1;
+        }
+    }
+    if (!version_ok || head[4] != (double)a->cfg.cap || head[5] != (double)a->cfg.nspecies ||
+        head[6] != (double)a->cfg.nsource || head[9] != a->cfg.dt ||
+        head[10] != (double)a->cfg.seed || head[11] != (double)a->ncell ||
         !hem_ckpt_count_ok(head[1], (double)LONG_MAX) ||
         !hem_ckpt_count_ok(head[2], (double)a->cfg.cap + 1.0) ||
         !hem_ckpt_count_ok(head[3], 4294967296.0) ||
         !hem_ckpt_count_ok(head[7], (double)LONG_MAX) ||
         !hem_ckpt_count_ok(head[8], (double)a->cfg.max_frames + 1.0) || !isfinite(head[12]) ||
         (head[13] != 0.0 && head[13] != 1.0)) {
+        free(fd);
         return -1;
     }
     for (int k = 0; k < PT_MAX_SPECIES; ++k) {
         if (!hem_ckpt_count_ok(inj[k], (double)LONG_MAX) ||
             !hem_ckpt_count_ok(rem[k], (double)LONG_MAX)) {
+            free(fd);
             return -1;
         }
     }
     for (int k = 0; k < PT_MAX_SOURCES; ++k) {
         if (!(carry[k] >= 0.0 && carry[k] < 1.0)) {
+            free(fd);
             return -1;
         }
     }
     /* read into a fresh store first: a refused blob changes nothing */
     PtStore s;
-    if (pt_store_init(&s, a->cfg.cap) != 0) {
+    if (pt_store_init_aux(&s, a->cfg.cap, a->store.naux) != 0) {
+        free(fd);
         return -1;
     }
     const size_t cap = (size_t)s.cap, sn = (size_t)head[2];
@@ -655,6 +865,15 @@ static int pt_restore(void *st, const void *blob, size_t size) {
     for (size_t i = 0; ok && i < sn; ++i) {
         ok = s.sp[i] < (uint32_t)a->cfg.nspecies;
     }
+    for (int k = 0; ok && k < s.naux; ++k) {
+        ok = get(&r, s.aux + (size_t)k * cap, sn * sizeof(float)) == 0 &&
+             finite_all(s.aux + (size_t)k * cap, sn);
+    }
+    for (size_t i = 0; ok && s.naux >= PT_MPM_AUX && i < sn; ++i) {
+        /* an mpm particle has a volume; any other has its side arrays at zero */
+        const float v0 = s.aux[(size_t)PT_AUX_V0 * cap + i];
+        ok = a->st.method[s.sp[i]] == PT_MPM ? v0 > 0.0f : v0 == 0.0f;
+    }
     const int nf = ok ? (int)head[8] : 0;
     PtFrame *frames = nf > 0 ? (PtFrame *)calloc((size_t)nf, sizeof *frames) : NULL;
     ok = ok && (nf == 0 || frames);
@@ -671,12 +890,20 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         f->time = fh[0];
         f->n = (long)fh[1];
         f->held = (long)fh[2];
-        f->data = (float *)malloc((size_t)(f->n ? f->n : 1) * PT_FRAME_CHANNELS * sizeof(float));
+        f->data = (float *)calloc((size_t)(f->n ? f->n : 1) * PT_FRAME_CHANNELS, sizeof(float));
         f->id = (uint32_t *)malloc((size_t)(f->n ? f->n : 1) * sizeof(uint32_t));
         ok = f->data && f->id &&
-             get(&r, f->data, (size_t)f->n * PT_FRAME_CHANNELS * sizeof(float)) == 0 &&
+             get(&r, f->data, (size_t)f->n * (size_t)fch * sizeof(float)) == 0 &&
              get(&r, f->id, (size_t)f->n * sizeof(uint32_t)) == 0 &&
-             finite_all(f->data, (size_t)f->n * PT_FRAME_CHANNELS);
+             finite_all(f->data, (size_t)f->n * (size_t)fch);
+        /* an older frame: spread its channels out (the new ones stay 0) */
+        for (long q = f->n - 1; ok && fch < PT_FRAME_CHANNELS && q >= 0; --q) {
+            for (int ch = fch - 1; ch >= 0; --ch) {
+                const float val = f->data[(size_t)q * (size_t)fch + (size_t)ch];
+                f->data[(size_t)q * (size_t)fch + (size_t)ch] = 0.0f;
+                f->data[(size_t)q * PT_FRAME_CHANNELS + (size_t)ch] = val;
+            }
+        }
     }
     ok = ok && r.at == r.n;
     if (!ok) {
@@ -686,9 +913,28 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         }
         free(frames);
         pt_store_free(&s);
+        free(fd);
         return -1;
     }
     s.n = (long)sn;
+    if (a->droplets) {
+        float *f = hem_world_field_data(a->w, a->f_force);
+        if (f) {
+            memcpy(f, fd, 3u * a->ncell * sizeof(float));
+        }
+        memcpy(a->carrier_impulse, imp, sizeof imp);
+        memcpy(a->carrier_force, frc, sizeof frc);
+        a->force_open = 0;
+        memcpy(a->work.jpub, fd + nf3, nf3 * sizeof(float));
+        free(fd);
+        if (a->gpu && pt_gpu_take_force(a->gpu, a->work.facc) != 0) {
+            return -1; /* (zeroes the GPU's sums) */
+        }
+        memset(a->work.facc, 0, 3u * a->ncell * sizeof(float));
+        if (a->gpu && a->st.two_way && pt_gpu_set_published(a->gpu, a->work.jpub) != 0) {
+            return -1;
+        }
+    }
     pt_store_free(&a->store);
     a->store = s;
     free_frames(a);
@@ -749,6 +995,11 @@ static void pt_stats(void *st, HemModuleStats *o) {
     o->energy_stored = ke + pe;
     o->bytes = (double)a->cfg.cap * (8.0 * 4.0 + 4.0 * 4.0 + 8.0 * 4.0) +
                (double)a->ncell * (PT_DEPOSIT + 3) * 4.0;
+    if (a->store.naux) {
+        /* side arrays in the store and its gather copy, the affine matrices, the grid */
+        o->bytes +=
+            (double)a->cfg.cap * (2.0 * a->store.naux + 9.0) * 4.0 + (double)a->ncell * 4.0 * 4.0;
+    }
     for (int i = 0; i < a->nframes; ++i) {
         o->bytes += (double)a->frames[i].n * (PT_FRAME_CHANNELS + 1) * 4.0;
     }
@@ -780,6 +1031,50 @@ int pt_module_report(void *state, PtReport *out) {
     totals(a, &out->kinetic, &out->potential, &out->mass, out->momentum);
     if (!a->have_gu) {
         out->potential = 0.0;
+    }
+    if (close_force(a) != 0) {
+        return -1;
+    }
+    out->two_way = a->droplets;
+    out->implicit = (int)a->st.two_way;
+    memcpy(out->carrier_force, a->carrier_force, sizeof a->carrier_force);
+    memcpy(out->carrier_impulse, a->carrier_impulse, sizeof a->carrier_impulse);
+    out->carrier_density = a->cfg.carrier_density;
+    out->carrier_viscosity = a->cfg.carrier_viscosity;
+    out->dt_wave = a->cfg.dt_wave;
+    if (a->store.naux >= PT_MPM_AUX) {
+        const size_t cap = (size_t)a->store.cap;
+        const double hmin = fmin(a->st.h[0], fmin(a->st.h[1], a->st.h[2]));
+        out->J_min = INFINITY;
+        out->J_max = -INFINITY;
+        for (long i = 0; i < a->store.n; ++i) {
+            if (a->st.method[a->store.sp[i]] != PT_MPM) {
+                continue;
+            }
+            double mises, pres, pl, J, v2 = 0.0;
+            mpm_of(a, i, &mises, &pres, &pl, &J);
+            for (int c = 0; c < 3; ++c) {
+                const double v = a->store.v[(size_t)c * cap + (size_t)i];
+                v2 += v * v;
+            }
+            ++out->mpm_held;
+            out->cfl = fmax(out->cfl, sqrt(v2) * a->cfg.dt / hmin);
+            out->plastic_max = fmax(out->plastic_max, pl);
+            out->plastic_mean += pl;
+            out->mises_max = fmax(out->mises_max, mises);
+            out->mises_mean += mises;
+            out->pressure_mean += pres;
+            out->J_min = fmin(out->J_min, J);
+            out->J_max = fmax(out->J_max, J);
+        }
+        if (out->mpm_held > 0) {
+            const double k = 1.0 / (double)out->mpm_held;
+            out->plastic_mean *= k;
+            out->mises_mean *= k;
+            out->pressure_mean *= k;
+        } else {
+            out->J_min = out->J_max = 0.0;
+        }
     }
     return 0;
 }

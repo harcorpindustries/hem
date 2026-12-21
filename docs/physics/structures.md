@@ -167,13 +167,29 @@ warm-started from the last solution.
 
 `K phi = w^2 M phi` on the same bricks, with lumped masses (an eighth of each brick's mass on
 each of its nodes), by [subspace iteration](../standards.md#subspace-iteration): a block of
-`min(2 modes, modes + 8)` vectors is driven towards the lowest modes by solves with `K + s M`
-(conjugate gradients, warm-started), and the Rayleigh–Ritz problem of the block gives the
+`min(2 modes, modes + 8)` vectors is driven towards the lowest modes by solves with `K + s M`,
+and the Rayleigh–Ritz problem of the block gives the
 frequencies and shapes at each step, until the `modes` lowest frequencies change by less than
 1e-9 relatively. The small shift `s` keeps an unsupported body solvable; its six rigid-body
 modes come out at zero frequency. Each mode reports its frequency, participation factor and
 effective mass along x, y and z (the share of the total mass the mode carries in that
 direction); the fields show mode `mode_shown` scaled to a largest displacement of `mode_scale`.
+
+The solves with `K + s M` are direct where the body is small enough: `K + s M` is assembled
+once, with the nodes numbered so the grid's longest axis is the slowest (a brick's unknowns then
+lie within `3 (n_a n_b + n_a + 1) + 2` of one another, `n_a` and `n_b` the two shorter node
+counts), and factored as `L L^T` in that band (Cholesky); each solve is then two triangular
+sweeps. That is used while the band holds at most 16 million numbers (128 MB) and the
+factorisation takes at most 2e10 operations; larger bodies use conjugate gradients with a
+Jacobi preconditioner, warm-started, to a relative residual of 1e-10. On a thin plate `K` is
+badly conditioned and the conjugate gradients take thousands of iterations a solve: the
+Structures view's example (`examples/world/struct_plate_modes.json`, 20 x 20 x 2 bricks, 6
+modes) took 88 s to open in the app on an Apple M3 Pro (Release build, other work running),
+the modes alone 51.6 s; with the factorisation the modes take 1.1 s and the app opens it in
+about 1 s. Both ways
+give the same frequencies to 1e-8 relative (`unit.struct_static`, `test_modes_direct`). The
+module's report says which was used (`hem-cli` and [MCP 2026-07-28](../standards.md#mcp) `struct_report`'s `modal.linear_solver`:
+`banded_cholesky` or `pcg`, with `cg_iterations` 0 for the former).
 
 ## In the app
 
