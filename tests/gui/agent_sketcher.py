@@ -178,6 +178,11 @@ try:
     check(status() == "under", "the rectangle is under-defined")
     time.sleep(0.5)
 
+    # the Scene panel may start collapsed (the preferences are shared with earlier GUI tests)
+    show = find(lambda n: n.get("name") == "Show the Scene panel", wait=1.0)
+    if show is not None:
+        act(show)
+        time.sleep(0.5)
     # fold the scene tree's other groups, so the Design group is in view
     for group in ("Materials", "Objects", "Sources", "Measurement", "World"):
         n = find(lambda n: n.get("role") == "tree_item" and
