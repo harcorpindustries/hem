@@ -4,6 +4,7 @@
  * records the step in the scene's history.
  */
 #include "doc/doc.h"
+#include "doc/feature.h"
 
 #include "acoustics/acoustics_ops.h"
 #include "fluid/fluid_ops.h"
@@ -506,7 +507,8 @@ int hem_operator_run_ctx(const HemOperator *op, cJSON *doc, const cJSON *params,
         empty = cJSON_CreateObject();
         p = empty;
     }
-    const HemOptionSet *set = hem_option_set_find(op->params);
+    const int custom = hem_operator_is_feature(op);
+    const HemOptionSet *set = custom ? NULL : hem_option_set_find(op->params);
     int rc = set ? hem_option_check(set, p, op->name, err, n) : 0;
     if (rc == 0 && op->poll) {
         rc = op->poll(doc, p, err, n);
@@ -514,7 +516,19 @@ int hem_operator_run_ctx(const HemOperator *op, cJSON *doc, const cJSON *params,
     if (rc == 0) {
         /* on a copy: a failure part way leaves the document as it was */
         cJSON *work = cJSON_Duplicate(doc, 1);
-        rc = work ? op->exec(work, p, result, err, n) : oerr(err, n, "out of memory");
+        if (!work) {
+            rc = oerr(err, n, "out of memory");
+        } else if (custom) {
+            /* a custom feature (doc/feature.h): its parameters are checked against its own set */
+            rc = hem_feature_call(work, op->name, p, result, err, n);
+        } else {
+            rc = op->exec(work, p, result, err, n);
+            /* the document's custom features follow what changed (docs/suite/cad.md, C0.6) */
+            if (rc == 0 &&
+                cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(work, "features")) > 0) {
+                rc = hem_features_regenerate(work, err, n) < 0 ? -1 : 0;
+            }
+        }
         if (rc == 0) {
             while (doc->child) {
                 cJSON_Delete(cJSON_DetachItemViaPointer(doc, doc->child));

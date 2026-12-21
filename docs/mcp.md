@@ -447,6 +447,14 @@ as it was.
   object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
   nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
   ...; each domain adds its own). `op_call` records its undo step under the operator's label.
+- Custom features (docs/scene-format.md, "feature_types and features"): a scene's
+  `feature_types` are operators too. `op_list` lists them (with `custom` true, their `scene`
+  and their parameters' JSON Schema; `scene` picks the scene, default the most recent),
+  `options_schema` with `scene` lists their option sets (`feature.<name>`), and `op_call` and
+  `batch` run them by name, checking their parameters as a built-in operator's: each call is
+  added to `features` and evaluated, one undo step under the type's title. Define or change a
+  type with `item_add`, `item_update` or `prop_set` on `feature_types`; every edit evaluates
+  the calls again, so they follow their inputs.
 - Undo history: every edit tool makes one step, `batch` one step for all its calls (labelled
   `label`, else the first call's label and how many more: "Add line and 2 more"), and the
   list tools a step named by what changed ("Add material copper"). `history` lists the steps
