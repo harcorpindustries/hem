@@ -27,7 +27,8 @@
 static const HemOption k_em[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
       "Unique module name; its fields are called name.field (name.loss_density: absorbed power, "
-      "W/m^3).", 0, NULL),
+      "W/m^3; name.e_rms: RMS electric field, V/m; name.j_rms: RMS loss current density, "
+      "A/m^2).", 0, NULL),
     O("kind", HEM_OPT_NAME, "", 0, 31, 0, 1, 0.0, NULL, "em", "Which physics module runs.", 0,
       NULL),
     O("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "domain", NULL,
@@ -68,7 +69,8 @@ static const HemOptionSet k_sets[] = {
     {"module.em", "Electromagnetics", "physics[] (kind em)",
      "Time-harmonic electromagnetics on the scene's domain, materials, objects and continuous-"
      "wave sources: the FDTD solver runs until the fields are periodic and publishes the cycle-"
-     "averaged absorbed power density loss_density (W/m^3); with a temperature coupled in, "
+     "averaged absorbed power density loss_density (W/m^3), the RMS electric field e_rms (V/m) "
+     "and the RMS loss current density j_rms (A/m^2); with a temperature coupled in, "
      "materials take eps_r and sigma at their objects' temperatures.",
      k_em, (int)(sizeof k_em / sizeof k_em[0]), 1, 0},
     {"em.dependence", "Temperature dependence", "physics[].dependence[] (kind em)",
@@ -153,12 +155,14 @@ typedef struct Em {
     HemBackend backend;
     int ndep;
     EmDep *dep;
-    int self, f_loss, f_temp;
+    int self, f_loss, f_erms, f_jrms, f_temp;
     HemWorld *w;
     HemGridSpec grid; /* the domain's */
     size_t ncell;
     double vol;
     double *loss;     /* W/m^3 per cell */
+    double *e2;       /* per component, per cell: cycle mean of E_c^2, (V/m)^2 */
+    double *sig;      /* per cell: effective conductivity of the material at its centre, S/m */
     int *cell_obj;    /* per cell: the object (with a dependent material) it is in, or -1 */
     double *t_solved; /* per object: the mean temperature of the last solve (NAN: none) */
     int solved, solves;
@@ -215,6 +219,8 @@ static void em_destroy(void *st) {
     free(e->scene_json);
     free(e->dep);
     free(e->loss);
+    free(e->e2);
+    free(e->sig);
     free(e->cell_obj);
     free(e->t_solved);
     free(e);
@@ -317,12 +323,15 @@ static int em_create(HemWorld *w, int self, const void *config, void **state, ch
 static int em_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
     Em *e = (Em *)st;
     e->f_loss = hem_world_provide(w, self, "loss_density", "W/m^3", HEM_LOC_CELL, 1);
+    e->f_erms = hem_world_provide(w, self, "e_rms", "V/m", HEM_LOC_CELL, 3);
+    e->f_jrms = hem_world_provide(w, self, "j_rms", "A/m^2", HEM_LOC_CELL, 3);
     if (e->coupled) {
         e->f_temp = hem_world_require(w, self, "temperature", "K", HEM_LOC_CELL, 1);
     }
     (void)err;
     (void)n;
-    return e->f_loss < 0 || (e->coupled && e->f_temp < 0) ? -1 : 0;
+    return e->f_loss < 0 || e->f_erms < 0 || e->f_jrms < 0 || (e->coupled && e->f_temp < 0) ? -1
+                                                                                            : 0;
 }
 
 static const EmDep *dep_of(const Em *e, int object) {
@@ -349,9 +358,11 @@ static int em_setup(void *st, HemWorld *w, char *err, size_t n) {
     const size_t nc = e->ncell ? e->ncell : 1;
     const int nobj = e->scene.n_shapes;
     e->loss = (double *)calloc(nc, sizeof(double));
+    e->e2 = (double *)calloc(3 * nc, sizeof(double));
+    e->sig = (double *)calloc(nc, sizeof(double));
     e->cell_obj = (int *)malloc(nc * sizeof(int));
     e->t_solved = (double *)malloc((size_t)(nobj > 0 ? nobj : 1) * sizeof(double));
-    if (!e->loss || !e->cell_obj || !e->t_solved) {
+    if (!e->loss || !e->e2 || !e->sig || !e->cell_obj || !e->t_solved) {
         snprintf(err, n, "out of memory");
         return -1;
     }
@@ -450,7 +461,11 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
     double *loss = (double *)calloc(e->ncell ? e->ncell : 1, sizeof(double));
     unsigned char *lossy = (unsigned char *)calloc(e->ncell ? e->ncell : 1, 1);
     double *sig_eff = (double *)calloc((size_t)s.n_materials, sizeof(double));
-    int rc = acc && mat && loss && lossy && sig_eff ? 0 : -1;
+    const size_t nc = e->ncell ? e->ncell : 1;
+    double *esum = (double *)calloc(3 * nc, sizeof(double)); /* sums of E_c^2 over cell edges */
+    int *ecount = (int *)calloc(3 * nc, sizeof(int));        /* and how many edges were summed */
+    double *sigc = (double *)calloc(nc, sizeof(double));
+    int rc = acc && mat && loss && lossy && sig_eff && esum && ecount && sigc ? 0 : -1;
     if (rc != 0) {
         snprintf(err, n, "out of memory");
     }
@@ -509,6 +524,7 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
                     }
                 }
                 lossy[q0] = mi >= 0 && mi < s.n_materials && sig_eff[mi] > 0.0;
+                sigc[q0] = mi >= 0 && mi < s.n_materials ? sig_eff[mi] : 0.0;
             }
         }
     }
@@ -526,12 +542,10 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
                 for (int i = 0; i < info.nodes[0]; ++i) {
                     const int mi = mat[(size_t)i + (size_t)info.nodes[0] * j];
                     const double sg = mi >= 0 && mi < s.n_materials ? sig_eff[mi] : 0.0;
-                    if (sg <= 0.0) {
-                        continue;
-                    }
                     const size_t node =
                         (size_t)i + (size_t)info.nodes[0] * ((size_t)j + (size_t)info.nodes[1] * k);
-                    const double qd = sg * acc[(size_t)c * nn + node] / (double)navg;
+                    const double ms = acc[(size_t)c * nn + node] / (double)navg; /* <E_c^2> */
+                    const double qd = sg * ms;
                     double pos[3];
                     hem_solver_node_position(sv, (HemComponent)(HEM_EX + c), i, j, k, pos);
                     const double fc = floor((pos[c] - g->origin[c]) / g->cell[c]);
@@ -567,7 +581,9 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
                         }
                     }
                     for (int t = 0; t < na; ++t) {
-                        if (nl == 0 || lossy[cells[t]]) {
+                        esum[(size_t)c * nc + cells[t]] += ms;
+                        ++ecount[(size_t)c * nc + cells[t]];
+                        if (sg > 0.0 && (nl == 0 || lossy[cells[t]])) {
                             loss[cells[t]] += qd / (double)(nl ? nl : na);
                         }
                     }
@@ -577,6 +593,12 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
     }
     if (rc == 0) {
         memcpy(e->loss, loss, e->ncell * sizeof(double));
+        /* each cell's mean square per component: the mean over the edges of that component
+         * around it (four inside the domain) */
+        for (size_t q = 0; q < 3 * e->ncell; ++q) {
+            e->e2[q] = ecount[q] ? esum[q] / ecount[q] : 0.0;
+        }
+        memcpy(e->sig, sigc, e->ncell * sizeof(double));
         e->solved = 1;
         ++e->solves;
         e->fdtd_steps = nset + navg;
@@ -589,6 +611,9 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
     free(loss);
     free(lossy);
     free(sig_eff);
+    free(esum);
+    free(ecount);
+    free(sigc);
     hem_solver_destroy(sv);
     hem_scene_free(&s);
     return rc;
@@ -598,6 +623,13 @@ static void write_field(Em *e) {
     float *f = hem_world_field_data(e->w, e->f_loss);
     for (size_t q = 0; f && q < e->ncell; ++q) {
         f[q] = (float)e->loss[q];
+    }
+    float *er = hem_world_field_data(e->w, e->f_erms);
+    float *jr = hem_world_field_data(e->w, e->f_jrms);
+    for (size_t q = 0; er && jr && q < 3 * e->ncell; ++q) {
+        const double rms = sqrt(e->e2[q]);
+        er[q] = (float)rms;
+        jr[q] = (float)(e->sig[q % e->ncell] * rms);
     }
 }
 
@@ -665,12 +697,14 @@ static int em_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
 static int em_checkpoint(void *st, void **blob, size_t *size) {
     const Em *e = (const Em *)st;
     const size_t nobj = (size_t)e->scene.n_shapes;
-    const size_t bytes = (8 + e->ncell + nobj) * sizeof(double);
+    /* version 2: the loss, then the object temperatures, then E^2 per component and the
+     * cells' conductivity */
+    const size_t bytes = (8 + e->ncell + nobj + 4 * e->ncell) * sizeof(double);
     double *b = (double *)calloc(1, bytes);
     if (!b) {
         return -1;
     }
-    b[0] = 1.0;
+    b[0] = 2.0;
     b[1] = (double)e->ncell;
     b[2] = (double)nobj;
     b[3] = e->solved;
@@ -680,6 +714,8 @@ static int em_checkpoint(void *st, void **blob, size_t *size) {
     b[7] = (double)e->steps;
     memcpy(b + 8, e->loss, e->ncell * sizeof(double));
     memcpy(b + 8 + e->ncell, e->t_solved, nobj * sizeof(double));
+    memcpy(b + 8 + e->ncell + nobj, e->e2, 3 * e->ncell * sizeof(double));
+    memcpy(b + 8 + 4 * e->ncell + nobj, e->sig, e->ncell * sizeof(double));
     *blob = b;
     *size = bytes;
     return 0;
@@ -688,14 +724,16 @@ static int em_checkpoint(void *st, void **blob, size_t *size) {
 static int em_restore(void *st, const void *blob, size_t size) {
     Em *e = (Em *)st;
     const size_t nobj = (size_t)e->scene.n_shapes;
-    if (size != (8 + e->ncell + nobj) * sizeof(double)) {
+    const size_t v1 = (8 + e->ncell + nobj) * sizeof(double),
+                 v2 = v1 + 4 * e->ncell * sizeof(double);
+    if (size != v1 && size != v2) {
         return -1;
     }
     double head[8];
     const unsigned char *p = (const unsigned char *)blob;
     memcpy(head, p, sizeof head);
-    if (head[0] != 1.0 || head[1] != (double)e->ncell || head[2] != (double)nobj ||
-        !hem_ckpt_count_ok(head[3], (double)INT_MAX) ||
+    if (head[0] != (size == v1 ? 1.0 : 2.0) || head[1] != (double)e->ncell ||
+        head[2] != (double)nobj || !hem_ckpt_count_ok(head[3], (double)INT_MAX) ||
         !hem_ckpt_count_ok(head[4], (double)INT_MAX) ||
         !hem_ckpt_count_ok(head[5], (double)LONG_MAX) ||
         !hem_ckpt_count_ok(head[7], (double)LONG_MAX)) {
@@ -709,6 +747,17 @@ static int em_restore(void *st, const void *blob, size_t size) {
     const size_t loss_at = sizeof head, tobj_at = loss_at + e->ncell * sizeof(double); /* bytes */
     memcpy(e->loss, p + loss_at, e->ncell * sizeof(double));
     memcpy(e->t_solved, p + tobj_at, nobj * sizeof(double));
+    if (size == v2) {
+        const size_t e2_at = tobj_at + nobj * sizeof(double);
+        memcpy(e->e2, p + e2_at, 3 * e->ncell * sizeof(double));
+        memcpy(e->sig, p + e2_at + 3 * e->ncell * sizeof(double), e->ncell * sizeof(double));
+    } else {
+        /* a version 1 state (before e_rms and j_rms): its loss is kept, and the fields are
+         * solved again at the next step for the field strengths */
+        memset(e->e2, 0, 3 * e->ncell * sizeof(double));
+        memset(e->sig, 0, e->ncell * sizeof(double));
+        e->solved = 0;
+    }
     write_field(e);
     return 0;
 }
@@ -717,7 +766,7 @@ static void em_stats(void *st, HemModuleStats *o) {
     const Em *e = (const Em *)st;
     o->energy_out = e->energy_out;
     o->steps = e->steps;
-    o->bytes = (double)e->ncell * sizeof(double);
+    o->bytes = (double)e->ncell * 5 * sizeof(double);
 }
 
 const HemModuleClass hem_em_module = {HEM_MODULE_CLASS_HEADER, .name = "em",

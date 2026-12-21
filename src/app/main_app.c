@@ -1004,7 +1004,24 @@ static void load_new(App *app) {
         "{\"schema_version\":1,\"name\":\"Untitled scene\","
         "\"domain\":{\"min\":[-0.05,-0.05,-0.05],\"max\":[0.05,0.05,0.05],\"cell\":0.002},"
         "\"time\":{\"steps\":1000},\"boundaries\":\"cpml\"}";
-    if (hem_sim_load_text(&app->sim, k_new, "new scene") == 0) {
+    /* File > New project: the template's capabilities, set before the first edit (the scene
+     * opens with them; DESIGN.md "One tool, not a bundle", rule A.6) */
+    char *text = NULL;
+    if (app->new_template[0]) {
+        cJSON *doc = cJSON_Parse(k_new);
+        char err[160];
+        cJSON_ReplaceItemInObjectCaseSensitive(doc, "name", cJSON_CreateString("Untitled project"));
+        if (doc && hem_project_template_apply(doc, app->new_template, err, sizeof err) == 0) {
+            text = cJSON_PrintUnformatted(doc);
+        } else {
+            HEM_WARN("new project: %s", err);
+        }
+        cJSON_Delete(doc);
+        app->new_template[0] = '\0';
+    }
+    const int rc = hem_sim_load_text(&app->sim, text ? text : k_new, "new scene");
+    cJSON_free(text);
+    if (rc == 0) {
         app->path_edit[0] = '\0';
         loaded(app);
         app->current_path[0] = '\0';
@@ -1471,12 +1488,9 @@ static void compute_layout(App *app) {
         }
     }
 
-    /* narrow viewports: the field header goes under the view tabs, the timeline above the
-     * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
+    /* narrow viewports: the field header goes under the view tabs */
     const float vw = app->w->r_view.w;
     app->w->narrow_head = vw < HEM_UI_VIEW_NARROW_W * s;
-    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP) * s <
-                            HEM_UI_TIMELINE_MIN_W * s;
 
     app->w->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -1493,19 +1507,17 @@ static void compute_layout(App *app) {
     const HemRect v = app->w->r_view;
     const float fh =
         app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
-    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap); bottom band: the colour
-     * bar with the timeline beside it, or, narrow, the timeline above it, and over them the
-     * corner label's two lines (plane, field; DESIGN.md "One tool, not a bundle", rule B). The
-     * slice fits between, so nothing covers it at zoom 1. */
+    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap); bottom band: the playback
+     * bar's row, with the corner label's two lines (plane, field; DESIGN.md "One tool, not a
+     * bundle", rule B) at the left and the colour bar's chip at the right above it. The slice
+     * fits between, so nothing covers it at zoom 1. */
     const float tabs_band = HEM_UI_INSET_Y * s + hem_results_tabs_rect(app).h; /* 1 or 2 rows */
     const float above = tabs_band + HEM_UI_S3 * s;
-    const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float colour_chip =
+        (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP + 2 * HEM_UI_COLOUR_CHIP_PAD) * s + fh;
     const float corner = 2 * fh + (2 * HEM_UI_NUDGE + HEM_UI_GAP) * s;
-    const float below =
-        corner +
-        (app->w->narrow_bottom
-             ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
-             : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s);
+    const float below = (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_GAP + HEM_UI_S3) * s +
+                        fmaxf(colour_chip, corner);
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -3671,11 +3683,30 @@ static int timeline_button_check(App *app, int frames) {
     } else if (f == 100 || f == 120) {
         hem_app_toggle_focus(app);
     }
-    const HemRect t = app->w->r_timeline, b = app->w->r_focus_btn;
+    const HemRect t = app->w->r_timeline, b = app->w->r_focus_btn, c = app->w->r_colour_chip;
+    const HemRect v = app->w->r_view;
     if (t.w > 0.0f) {
         ++checked;
         const int inside = b.w > 0.0f && b.x >= t.x - 0.5f && b.y >= t.y - 0.5f &&
                            b.x + b.w <= t.x + t.w + 0.5f && b.y + b.h <= t.y + t.h + 0.5f;
+        /* the bar takes the view's whole width (inside its insets); the colour bar is on its
+         * own chip above it, inside the view (DESIGN.md, "Timeline") */
+        const float inset = HEM_UI_INSET * app->w->scale;
+        const int full =
+            fabsf(t.x - (v.x + inset)) <= 0.5f && fabsf(t.x + t.w - (v.x + v.w - inset)) <= 0.5f;
+        const int chip_ok = c.w <= 0.0f || (c.y + c.h <= t.y + 0.5f && c.x >= v.x - 0.5f &&
+                                            c.x + c.w <= v.x + v.w + 0.5f && c.y >= v.y - 0.5f);
+        if (!full || !chip_ok) {
+            ++fails;
+            if (++logged <= 5) {
+                HEM_FAIL("timeline button check: frame %ld: the bar [%.0f %.0f %.0f %.0f] %s; the "
+                         "colour chip [%.0f %.0f %.0f %.0f] %s",
+                         f, (double)t.x, (double)t.y, (double)t.w, (double)t.h,
+                         full ? "spans the view" : "does not span the view", (double)c.x,
+                         (double)c.y, (double)c.w, (double)c.h,
+                         chip_ok ? "is above it" : "is not above it inside the view");
+            }
+        }
         if (!inside) {
             ++fails;
             if (++logged <= 5) {
@@ -4114,9 +4145,10 @@ static uint8_t *capture_frame(App *app, uint32_t *row_out) {
     return px;
 }
 
-/* The timeline's row across the view's width, 8 px around it, as PNG (a close-up for review). */
+/* The timeline's row across the view's width with the colour bar's chip above it, 8 px
+ * around them, as PNG (a close-up for review). */
 static int timeline_shot(App *app, const char *path) {
-    const HemRect t = app->w->r_timeline, v = app->w->r_view;
+    const HemRect t = app->w->r_timeline, v = app->w->r_view, c = app->w->r_colour_chip;
     if (t.w <= 0.0f || t.h <= 0.0f) {
         HEM_FAIL("timeline shot: no timeline on screen");
         return -1;
@@ -4127,7 +4159,8 @@ static int timeline_shot(App *app, const char *path) {
         return -1;
     }
     const float m = HEM_UI_S2 * app->w->scale;
-    int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
+    const float top = c.w > 0.0f && c.y < t.y ? c.y : t.y;
+    int x0 = (int)(v.x), y0 = (int)(top - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
     x1 = x1 > app->w->fb_w ? app->w->fb_w : x1;
@@ -4612,9 +4645,11 @@ static char *agent_state(App *app) {
     }
     cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
     cJSON_AddStringToObject(v, "particle_color",
-                            app->particle_color == HEM_PART_COLOR_SPECIES ? "species"
-                            : app->particle_color == HEM_PART_COLOR_ID    ? "id"
-                                                                          : "energy");
+                            app->particle_color == HEM_PART_COLOR_SPECIES   ? "species"
+                            : app->particle_color == HEM_PART_COLOR_ID      ? "id"
+                            : app->particle_color == HEM_PART_COLOR_PLASTIC ? "plastic_strain"
+                            : app->particle_color == HEM_PART_COLOR_STRESS  ? "stress"
+                                                                            : "energy");
     cJSON_AddNumberToObject(v, "particle_frame", app->particle_frame);
     {
         /* the particle modules and the frame each shows (docs/physics/particles.md) */
@@ -5631,6 +5666,21 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         } else {
             apply_edits(app); /* like the agent's other edits: applied, one undo step */
         }
+    } else if (strcmp(a, "new_project") == 0) {
+        /* File > New project: an empty scene with a template's capabilities (or none) */
+        const char *tpl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "template"));
+        if (tpl && tpl[0] && !hem_project_template_find(tpl)) {
+            rc = -1;
+            snprintf(err, err_size, "no template '%.40s' (capabilities_get lists them)", tpl);
+        } else if (!app->prefs.read_only && app->sim.has_scene &&
+                   (hem_history_track(&app->hist, &app->sim.scene),
+                    hem_history_unsaved(&app->hist))) {
+            rc = -1;
+            snprintf(err, err_size, "the open scene has unsaved changes: save it first");
+        } else {
+            snprintf(app->new_template, sizeof app->new_template, "%s", tpl ? tpl : "");
+            load_new(app);
+        }
     } else if (strcmp(a, "search") == 0) {
         rc = control_search(app, req, &answer, err, err_size);
     } else if (strcmp(a, "view") == 0) {
@@ -5768,9 +5818,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const char *pc =
             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "particle_color"));
         if (pc) {
-            app->particle_color = strcmp(pc, "species") == 0 ? HEM_PART_COLOR_SPECIES
-                                  : strcmp(pc, "id") == 0    ? HEM_PART_COLOR_ID
-                                                             : HEM_PART_COLOR_ENERGY;
+            app->particle_color = strcmp(pc, "species") == 0          ? HEM_PART_COLOR_SPECIES
+                                  : strcmp(pc, "id") == 0             ? HEM_PART_COLOR_ID
+                                  : strcmp(pc, "plastic_strain") == 0 ? HEM_PART_COLOR_PLASTIC
+                                  : strcmp(pc, "stress") == 0         ? HEM_PART_COLOR_STRESS
+                                                                      : HEM_PART_COLOR_ENERGY;
         }
         const cJSON *pfr = cJSON_GetObjectItemCaseSensitive(req, "particle_frame");
         if (cJSON_IsNumber(pfr)) {
@@ -9106,6 +9158,8 @@ int main(int argc, char **argv) {
             if (args.sheet[7] == ':') {
                 snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);
             }
+        } else if (strcmp(args.sheet, "new_project") == 0) {
+            hem_sheet_open(&app, HEM_SHEET_NEW_PROJECT);
         } else if (strcmp(args.sheet, "validation") == 0) {
             hem_sheet_open(&app, HEM_SHEET_VALIDATION);
         } else {

@@ -139,6 +139,32 @@ Rules:
 - **Terms:** permittivity
 - **Cite as:** IEC 80000-6:2022
 
+<a id="physical-chemistry-quantities"></a>
+
+### Physical chemistry quantities
+
+- **Standard:** ISO 80000-9, *Quantities and units—Part 9: Physical chemistry and molecular physics*
+- **Edition:** ISO 80000-9:2019 (Edition 2) with Amd 1:2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Names, symbols and units for amount of substance, amount-of-substance concentration, mass fraction and mole fraction of the species in a mixture.
+- **Terms:** amount-of-substance concentration
+- **Cite as:** ISO 80000-9:2019
+
+<a id="characteristic-numbers"></a>
+
+### Characteristic numbers
+
+- **Standard:** ISO 80000-11, *Quantities and units—Part 11: Characteristic numbers*
+- **Edition:** ISO 80000-11:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Dimensionless numbers of transport phenomena, such as the Reynolds, Mach, Biot and Knudsen numbers, with their definitions.
+- **Terms:** Biot number, Knudsen number
+- **Cite as:** ISO 80000-11:2019
+
 <a id="radiation-quantities"></a>
 
 ### Light and radiation quantities
@@ -509,10 +535,10 @@ Rules:
 
 ### Material point method (MPM)
 
-- **Standard:** no formal standard. D. Sulsky, Z. Chen and H. L. Schreyer, "A particle method for history-dependent materials", Comput. Methods Appl. Mech. Eng. 118, 179–196 (1994); C. Jiang et al., "The affine particle-in-cell method", ACM Trans. Graph. 34(4), 51 (2015); Y. Hu et al., "A moving least squares material point method with displacement discontinuity and two-way rigid body coupling", ACM Trans. Graph. 37(4), 150 (2018); A. Stomakhin et al., "A material point method for snow simulation", ACM Trans. Graph. 32(4), 102 (2013); G. Klár et al., "Drucker-Prager elastoplasticity for sand animation", ACM Trans. Graph. 35(4), 103 (2016).
+- **Standard:** no formal standard. D. Sulsky, Z. Chen and H. L. Schreyer, "A particle method for history-dependent materials", Comput. Methods Appl. Mech. Eng. 118, 179–196 (1994); C. Jiang et al., "The affine particle-in-cell method", ACM Trans. Graph. 34(4), 51 (2015); Y. Hu et al., "A moving least squares material point method with displacement discontinuity and two-way rigid body coupling", ACM Trans. Graph. 37(4), 150 (2018); A. Stomakhin et al., "A material point method for snow simulation", ACM Trans. Graph. 32(4), 102 (2013); G. Klár et al., "Drucker-Prager elastoplasticity for sand animation", ACM Trans. Graph. 35(4), 103 (2016); A. P. Tampubolon et al., "Multi-species simulation of porous sand and water mixtures", ACM Trans. Graph. 36(4), 105 (2017).
 - **Edition:** 1994 to 2018 papers
 - **Status:** no formal standard
-- **Last checked:** 2026-12-19
+- **Last checked:** 2026-12-20
 - **Clause:** —
 - **Definition:** A continuum as material points that carry mass, velocity, deformation gradient and history; each step moves their momentum to a background grid, solves the momentum equation there, and moves the grid's velocity back to update the points, so very large deformation, fracture and flow of solids (snow, soil, sand) need no remeshing.
 - **Terms:** MPM, material point method, APIC, MLS-MPM, Drucker-Prager, Drucker–Prager
@@ -530,6 +556,19 @@ Rules:
 - **Definition:** A column of dry grains of height H and width (or radius) L released on a rough floor spreads to a final run-out and height that depend, in the experiments, almost only on the aspect ratio a = H/L (for a plane column, run-out ≈ 1.2 a L for a < 1.8 and ≈ 1.9 a^{2/3} L above).
 - **Terms:** column collapse, granular column collapse, sand column collapse
 - **Cite as:** Lube et al. 2005
+
+<a id="mu-i-rheology"></a>
+
+### μ(I) rheology of dense granular flow
+
+- **Standard:** no formal standard. P. Jop, Y. Forterre and O. Pouliquen, "A constitutive law for dense granular flows", Nature 441, 727–730 (2006); S. Dunatunga and K. Kamrin, "Continuum modelling and simulation of granular flows through their many phases", J. Fluid Mech. 779, 483–513 (2015), for its use in the material point method.
+- **Edition:** 2006 and 2015 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A friction coefficient of flowing grains that rises with the inertial number I = γ̇ d / √(p / ρ) from a static value μs to a limit μ2, μ(I) = μs + (μ2 − μs) / (I0 / I + 1); it makes the flow rate dependent, which gives column-collapse run-outs that depend on the grid far less than a constant friction does.
+- **Terms:** μ(I) rheology, mu(I) rheology, inertial number
+- **Cite as:** Jop et al. 2006
 
 <a id="stokes-drag"></a>
 

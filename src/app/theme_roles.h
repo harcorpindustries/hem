@@ -165,10 +165,10 @@
 #define HEM_UI_SPLIT_LEFT_DEF     0.48f   /* the left column's split (fraction of its height) */
 #define HEM_UI_SPLIT_RIGHT_DEF    0.60f   /* the right column's split */
 #define HEM_UI_VIEW_NARROW_W      760.0f /* a view narrower than this puts its header under the tabs */
-#define HEM_UI_TIMELINE_MIN_W     320.0f /* the timeline beside the colour bar, at least */
 #define HEM_UI_COLOUR_BAR_W       180.0f /* the colour bar */
 #define HEM_UI_COLOUR_BAR_H       HEM_UI_S2
 #define HEM_UI_COLOUR_BAR_GAP     HEM_UI_S1 /* the colour bar to its tick labels */
+#define HEM_UI_COLOUR_CHIP_PAD    HEM_UI_S2 /* the colour bar's chip, round its contents */
 #define HEM_UI_SLICE_MARGIN       48.0f /* the slice to the view's sides: ticks and their labels */
 #define HEM_UI_VIEW_TABS_H        28.0f /* the view tabs */
 #define HEM_UI_HEADER_GAP         6.0f  /* the two header lines of the view */

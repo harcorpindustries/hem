@@ -119,7 +119,7 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 
 ### 1.2 Field registry
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001, REQ-WLD-005.
 
 - Every quantity is a named, typed field: `name`, unit, location (centre/face/edge/node), component count, owner module, GPU buffer, optional CPU mirror.
 - Examples: `em.E`, `em.H`, `em.loss_density` (W/m³), `heat.T` (K), `fluid.u` (m/s), `fluid.p` (Pa), `fluid.rho`, `struct.u` (displacement), `species.Y[k]`.
@@ -322,7 +322,7 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 
 ## Phase 6—Particle methods (beyond today's PIC)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002, REQ-PIC-004, REQ-PIC-005, REQ-PART-001, REQ-PART-002, REQ-PART-003, REQ-PART-004, REQ-PART-010, REQ-PART-011, REQ-PART-012, REQ-PART-013, REQ-PART-014, REQ-PART-015.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002, REQ-PIC-004, REQ-PIC-005, REQ-PART-001, REQ-PART-002, REQ-PART-003, REQ-PART-004, REQ-PART-010, REQ-PART-011, REQ-PART-012, REQ-PART-013, REQ-PART-014, REQ-PART-015, REQ-PART-030, REQ-PART-031, REQ-PART-032, REQ-PART-033, REQ-PART-034, REQ-PART-035, REQ-PART-036, REQ-PART-037, REQ-PART-038, REQ-PART-039.
 
 - **PIC upgrades**: Monte Carlo collisions ([Vahedi and Surendra 1995](docs/standards.md#mcc)) (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
 - **DEM** granular (sand, powders) with GPU neighbour search (sorted cells); fluid drag.
@@ -357,6 +357,7 @@ Each item is one pull request (stacked no deeper than three or four), with UI an
 | 6.5 DEM | Spheres with Hertz–Mindlin contacts ([Cundall and Strack 1979](docs/standards.md#dem)), damping from restitution, Coulomb friction ([Stewart 2000](docs/standards.md#rigid-contact)), rolling resistance, walls, the ground and scene objects, GPU contact search on the sorted cells, fluid drag from 6.4 | Normal impact: restitution and Hertz contact time against the analytic values; granular angle of repose ([ISO 4324:1977](docs/standards.md#angle-of-repose)) of a funnel-poured pile against measured angles for glass beads | Pile angle within the stated band; energy budget closes | 6.4 |
 | 6.6 SPH | Weakly compressible SPH ([Monaghan 2005](docs/standards.md#sph)) with a Tait equation of state, Wendland C2 kernel, artificial viscosity and density diffusion, boundary particles, surface tension later | Hydrostatic pressure; dam break ([Martin and Moyce 1952](docs/standards.md#dam-break)) surge front against the measurements (FSV for the curve) | Front position within the stated band; mass conserved exactly | 6.1 |
 | 6.7 MPM | MLS-MPM / APIC transfers ([Sulsky et al. 1994](docs/standards.md#mpm)) on the module's grid, neo-Hookean elasticity, Drucker–Prager sand, snow plasticity, damage for fracture, coupling to the structures and rigid modules | Elastic vibration against the exact frequency; granular column collapse ([Lube et al. 2005](docs/standards.md#column-collapse)) run-out and final height against the measured scaling laws | Run-out within the stated band | 6.1 |
+| 6.7b Granular rheology for MPM | The μ(I) rheology ([Jop et al. 2006](docs/standards.md#mu-i-rheology)) for sand material points (rate-dependent friction from the inertial number, as in the material point form of Dunatunga and Kamrin 2015), with a grid-independent regularisation of the shear bands, beside the Drucker–Prager model of 6.7 | Granular column collapse ([Lube et al. 2005](docs/standards.md#column-collapse)) on three grids at aspect ratios from 0.25 to 6: run-out and final height against the scaling laws, and the change between grids | Run-out converges under grid refinement and stays within the 25 % band at every aspect ratio, with one friction law; the tests no longer pinned to one grid | 6.7 |
 | 6.8 Integration | A cross-domain integration test (droplets in a fluid flow heated by EM loss, or sand poured into water), the benchmark workload `particles` in `bench_workloads`, docs and tutorial | The integration scene's budgets close | Phase 6 complete | 6.1–6.7 |
 
 ---
@@ -1062,7 +1063,7 @@ names below are the planned ones.
 | 12g.15 Pie menus (optional) | Pie menus as an optional mode, off by default (owner decision, 2026-12-19), every item also in the menus, the search and on the keyboard; keyboard-navigable and named for screen readers | `gui.pie_menu`: off by default, on through Settings and MCP, Tab and arrows reach every item; `gui.a11y` | 12g.6 |
 | 12g.16 Cross-domain integration | One project through the whole path | `integration.one_tool`: a template sets Modelling, Electronics, Heat and Project management; a processor selected on the board is selected in 3D; the heat lens shows its temperature; its requirement fails; a task is assigned to the agent through MCP, which changes a variable; the requirement passes; Electronics off leaves no trace (as 12g.2) and on again gives the board back unchanged | 12g.1 to 12g.13 |
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-011, REQ-UI-012, REQ-UI-013, REQ-UI-015, REQ-UI-016.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-011, REQ-UI-012, REQ-UI-013, REQ-UI-015, REQ-UI-016, REQ-UI-017.
 
 Order: 12g.1 to 12g.3 first (they make "everything earns its place" true and are cheap), with
 Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; then 12g.4,
