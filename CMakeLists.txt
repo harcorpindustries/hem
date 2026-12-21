@@ -204,6 +204,8 @@ set(HEM_CORE_SOURCES
   src/cad/sdf.c
   src/cad/nurbs.c
   src/cad/curve2d.c
+  src/cad/sketch.c
+  src/cad/solver.c
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
