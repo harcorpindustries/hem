@@ -25,7 +25,6 @@
 #include <string.h>
 
 #define QE   1.602176634e-19
-#define ME   9.1093837015e-31
 #define R_GA 8.314462618
 
 static double air_c(double T) {
@@ -161,7 +160,7 @@ static void test_pic(void) {
     const double dt = hem_scene_dt(&s);
     hem_scene_free(&s);
     const double wp = 0.2 / dt;
-    const double n_p = wp * wp * HEM_EPS0 * ME / (QE * QE);
+    const double n_p = wp * wp * HEM_EPS0 * HEM_ME / (QE * QE);
     for (int out = 0; out < 2; ++out) {
         snprintf(json, sizeof json,
                  "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.01,\"cell\":%g},\"time\":"
