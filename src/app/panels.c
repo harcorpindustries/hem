@@ -5,11 +5,8 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
-<<<<<<< HEAD
-#include "app/sketch_view.h"
-=======
 #include "app/couplings_ui.h"
->>>>>>> origin/feat/cad-sketcher
+#include "app/sketch_view.h"
 #include "project/recorder.h"
 #include "app/inspect.h"
 #include "app/plot_cols.h"
