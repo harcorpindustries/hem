@@ -1210,8 +1210,8 @@ static int entity_path(const char *path, char *sk, size_t sks, char *ent, size_t
     return !strchr(ent, '/');
 }
 
-int hem_sketch_pick(const HemSelection *sel, const cJSON *doc, HemSkPick *pick, char *sketch_out,
-                    size_t size) {
+int hem_sketch_selection_pick(const HemSelection *sel, const cJSON *doc, HemSkPick *pick,
+                              char *sketch_out, size_t size) {
     memset(pick, 0, sizeof *pick);
     if (sketch_out && size) {
         sketch_out[0] = 0;
@@ -1336,7 +1336,7 @@ static int entities_picked(const HemSelection *sel, const cJSON *doc) {
         return all_entities(sel);
     }
     HemSkPick k;
-    return hem_sketch_pick(sel, doc, &k, NULL, 0) > 0;
+    return hem_sketch_selection_pick(sel, doc, &k, NULL, 0) > 0;
 }
 
 static int constraint_accepts_any(const HemSelection *sel, const cJSON *doc) {
@@ -1344,7 +1344,7 @@ static int constraint_accepts_any(const HemSelection *sel, const cJSON *doc) {
         return all_entities(sel);
     }
     HemSkPick k;
-    if (hem_sketch_pick(sel, doc, &k, NULL, 0) <= 0) {
+    if (hem_sketch_selection_pick(sel, doc, &k, NULL, 0) <= 0) {
         return 0;
     }
     for (int i = 0; i < HEM_SKC_COUNT; ++i) {
@@ -1375,7 +1375,7 @@ static int point_selected(const HemSelection *sel, const cJSON *doc) {
         return all_entities(sel) && sel->count == 1;
     }
     HemSkPick k;
-    return hem_sketch_pick(sel, doc, &k, NULL, 0) == 1 && k.points == 1;
+    return hem_sketch_selection_pick(sel, doc, &k, NULL, 0) == 1 && k.points == 1;
 }
 
 static int variable_selected(const HemSelection *sel, const cJSON *doc) {

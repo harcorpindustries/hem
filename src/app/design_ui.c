@@ -1102,7 +1102,7 @@ static int collect_tools(App *app, const cJSON *doc, Tool *out, int max) {
     }
     const HemSelection sel = {ptrs, np};
     HemSkPick pick;
-    const int npick = hem_sketch_pick(&sel, doc, &pick, NULL, 0);
+    const int npick = hem_sketch_selection_pick(&sel, doc, &pick, NULL, 0);
     int n = 0;
     for (int i = 0; i < hem_operator_count() && n < max; ++i) {
         const HemOperator *op = hem_operator_at(i);
