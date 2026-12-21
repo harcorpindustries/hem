@@ -245,6 +245,20 @@ static void ders_basis(const double *U, int i, double u, int p, int nd, double d
     }
 }
 
+void hem_nurbs_basis_ders(const double *U, int span, double u, int p, int nd, double *out) {
+    double ders[4][MAXP + 1];
+    memset(ders, 0, sizeof ders);
+    if (nd > 3) {
+        nd = 3;
+    }
+    ders_basis(U, span, u, p, nd < p ? nd : p, ders);
+    for (int k = 0; k <= nd; ++k) {
+        for (int j = 0; j <= p; ++j) {
+            out[k * (p + 1) + j] = ders[k][j];
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ evaluation */
 
 void hem_nurbs_eval(const HemNurbs *c, double u, int nd, double *out) {
