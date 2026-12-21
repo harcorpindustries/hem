@@ -27,8 +27,8 @@ typedef struct HemSkPick {
 /* What a selection holds: the entities of one sketch the paths name
  * ("sketches/<sketch>/entities/<entity>"); the sketch (id) is written to sketch_out. Returns
  * the number of entities, 0 when the selection is not entities of one sketch. */
-int hem_sketch_pick(const HemSelection *sel, const cJSON *doc, HemSkPick *pick, char *sketch_out,
-                    size_t size);
+int hem_sketch_selection_pick(const HemSelection *sel, const cJSON *doc, HemSkPick *pick,
+                              char *sketch_out, size_t size);
 /* Does a constraint of this kind accept the selection? */
 int hem_sketch_con_accepts(HemSkCon kind, const HemSkPick *pick);
 
