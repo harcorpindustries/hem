@@ -136,6 +136,91 @@ Notes:
 - A plugin module outside the built-in kinds has no ports: its fields have no quantity and are
   coupled by their own names, with units checked as before.
 
+## Couplings found, not only declared
+
+The world does not wait for every coupling to be written down. From the scene alone (which
+modules are on, their regions, the objects and materials they share, the sources and their
+power) the advisor (`src/world/advisor.c`) finds where two physics interact and puts each
+interaction in one of three classes, as PLAN.md Phase 13b item 13b.1 sets out:
+
+| Class | When | What HEM does |
+| --- | --- | --- |
+| wired | Both modules are on, they share an object, and one publishes a heat source the other reads: EM losses into heat (`em.loss_density` → `heat.source`, time-averaged, conservative), particle impact heat into heat (`particles.wall_heat` → `heat.source`) | The coupler adds the coupling when the world is built, and it reports the energy it carries like any other. Shown in the health list as "Coupled", with **Not now** to keep the two apart (`world.auto_couplings: false` does it for every one). When two providers could feed one heat module, neither is wired; both are proposed. |
+| proposed | Both modules are on and share an object, but whether the coupling matters depends on size | Estimated first and offered with the estimate in words; applied only on a yes (**Couple**), as one undo step. |
+| suggested | The interaction needs a module that is off | "Turn on Heat" (or Structures) with the estimate; HEM never turns a module on by itself ([DESIGN.md](../DESIGN.md), rule A.4). |
+
+The interactions it knows today, with the measure that decides and the threshold:
+
+| Interaction | Class | Estimate | Shown when |
+| --- | --- | --- | --- |
+| EM losses heat an object | wired; suggested with heat off | the power a continuous-wave plane wave deposits: incident intensity `E0² / (2 η0)` on the object's cross-section times the fraction a slab of the object's thickness absorbs at normal incidence (transfer matrix); the object's temperature rise from it | wired: always; suggested: a rise of 1 K or more |
+| Particles heat what they strike | wired; suggested with heat off | the beam power `I V` (current times energy per charge) | wired: always; suggested: a rise of 1 K or more |
+| Heat changes temperature-dependent EM materials | proposed | the relative change of ε_r or σ of a material in the EM module's `dependence` over the expected rise (a resonance moves by about half the permittivity change; [IEC 80000-6:2022](standards.md#em-quantities)) | 1 % or more |
+| Heat causes thermal stress | proposed (static structures); suggested with structures off | `E α ΔT` of a fully restrained part against its yield strength (against 100 MPa when none is given) | 1 % of the yield strength (proposed), 10 % (suggested) |
+| Heat changes the speed of sound | proposed | `Δc / c = ΔT / (2 T)` | 1 % or more |
+| A flow and a heated solid (conjugate heat transfer) | proposed (both couplings in one step, through `fluid.setup` with `conjugate_with`) | the solid's expected rise above its surroundings | 1 K or more, while the heat module's source is free |
+
+The expected temperature rise of the objects a heat module covers is the smaller of
+`P t / (ρ c V)` over the world's `end_time` and the steady rise `P / (h A)` with
+`h = 10 W/(m² K)`, the order of natural convection in air, over the objects' surface, plus the
+distance of the module's initial temperature from the ambient one. `P` adds the module's own
+sources, the EM losses and the beam power. These are first estimates, never the answer: their
+job is to tell whether a coupling is worth running. The tests (`unit.coupling_advice`) check
+that the EM power estimate of the microwave slab is within 10 % of what the coupled run then
+carries (it is the transfer-matrix power, within about 1 %), that each fixture gives the advice
+it must and no other, and that decoupled cases (a lossless slab, a field too weak to warm
+anything, structures that cannot take a temperature or a material that does not expand, a flat
+temperature table, a heat module that neither heats nor starts away from the ambient) give
+none.
+
+Each item has an id (`couple:em.loss_density>heat.source`, `conjugate:heat<>air`,
+`suggest:heat@slab`), the operator calls that apply it (one undo step) and a key, the order of
+magnitude of its estimate. **Not now** stores `{id, key}` in `world.dismissed`; the item stays
+hidden until its estimate changes by an order of magnitude, a new reason. The app shows the items
+under the pre-run checks (the first slice of the health list); MCP gives the same items, calls
+and undo step (`coupling_advice`, `coupling_apply`, `coupling_dismiss`).
+
+Not covered yet: structure and acoustics (no module publishes a wall velocity for the sound
+field to take), the particles' own fields (they run self-consistently on the FDTD grid already),
+and estimates for sources other than a continuous plane wave (a dipole's absorbed power is
+reported by the wired coupling once the run starts, and no suggestion is made without an
+estimate).
+
+## Validity limits
+
+Each physics model states what it assumes, where it holds, the standards it follows and its
+validation evidence: its **model card** (`src/world/validity.c`; MCP `model_card`), the first
+slice of the knowledge layer of PLAN.md Phase 13b item 13b.7. HEM checks the limits it can
+measure and warns, with the numbers, the reason and the model to use instead, when a scene leaves
+a model's range before it runs, or when a world's fields leave it after steps. The app lists the
+warnings under the pre-run checks ("Outside the model: ... Instead: ..."), reading a world's
+fields only while it stands still (paused or done), so a run is never slowed; MCP
+`validity_check` gives the same list for a scene, or with `world` for an open world as well.
+
+| Model | Limit | Holds | Checked | Outside it |
+| --- | --- | --- | --- | --- |
+| Electromagnetics (FDTD) | cells per shortest wavelength in the materials | 10 or more | before the run, by the pre-run checks | smaller cells |
+| | lumped port length / free-space wavelength at the highest frequency | below 0.1 (the lumped-element condition) | before the run | a shorter gap, or a plane wave or distributed source |
+| | cell / skin depth `sqrt(2 / (ω μ σ))` of a good conductor (σ > ω ε0 ε_r) | 1 or less | before the run | a perfect conductor when its loss does not matter, or cells of half the skin depth |
+| Particles ([Birdsall and Langdon](standards.md#pic)) | cell / Debye length `sqrt(ε0 kT / (n e²))` of a plasma | 1 or less (else grid heating) | before the run | cells no larger than the Debye length |
+| | plasma frequency × time step | 0.2 or less (above 2 the leapfrog push is unstable) | before the run | a smaller time step |
+| Acoustics | shortest sound wavelength / cell | 10 or more (about 1 % phase error per wavelength) | before the run | smaller cells |
+| | peak acoustic pressure / (ρ c²) (the acoustic Mach number) | 0.01 or less (about 154 dB in air) | before the run | the compressible flow solver, which steepens waves and forms shocks |
+| Structures | shortest shear wavelength / cell (dynamic analysis) | 10 or more (15 along a free surface) | before the run | smaller cells |
+| | largest von Mises stress / Young's modulus (the strain) | 0.01 or less (small strain) | after steps | a large-deformation model (material point method ([Sulsky et al. 1994](standards.md#mpm)), Phase 6) |
+| | largest von Mises stress / yield strength | 1 or less | after steps | a plasticity model (material point method, Phase 6) |
+| Fluid flow | flow speed / speed of sound (lattice Boltzmann, projection) | below 0.3 (low Mach) | before the run (`velocity_scale`) and after steps (`u`) | the compressible solver |
+| | expansion coefficient × temperature difference (Boussinesq, β = 1/T of a gas) | 0.1 or less | after steps (`T`) | the compressible solver with heat |
+| Heat | temperature against each material's property tables | inside the table (beyond it the end value is held) | after steps | extend the table |
+| | highest temperature / boiling point | below 1 (melting is modelled, boiling is not) | after steps | a two-phase model (planned) |
+| Particles and droplets (Lagrangian) | particle diameter / cell | below 1 (point particles) | documented | resolved bodies |
+| Rigid bodies | distance moved in one step / smallest half size | below 1 (no continuous collision detection) | documented | a smaller time step |
+
+`unit.validity` checks every card (assumptions, standards, evidence and at least one limit for
+every module kind and the FDTD solver) and makes each checked limit fire on a fixture just
+outside it (5 to 20 % past the bound) and stay quiet on the same fixture just inside, with
+nothing else reported.
+
 ## Time: windows, sub-steps and couplings
 
 The world advances in synchronisation **windows** (`hem_world_step(w, dt)`). In each window every

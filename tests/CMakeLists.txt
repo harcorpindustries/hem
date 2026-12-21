@@ -218,6 +218,9 @@ hem_test_exe(test_world unit/test_world.c)
 add_test(NAME unit.world COMMAND test_world)
 hem_test_exe(test_field_catalogue unit/test_field_catalogue.c)
 add_test(NAME unit.field_catalogue COMMAND test_field_catalogue)
+hem_test_exe(test_validity unit/test_validity.c)
+add_test(NAME unit.validity COMMAND test_validity)
+set_tests_properties(unit.validity PROPERTIES LABELS "unit" TIMEOUT 600)
 set_tests_properties(unit.field_catalogue PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_frames unit/test_frames.c)
 add_test(NAME unit.frames COMMAND test_frames)
@@ -244,6 +247,8 @@ hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
 add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
 hem_test_exe(test_cad_sdf unit/test_cad_sdf.c)
 add_test(NAME unit.cad_sdf COMMAND test_cad_sdf)
+hem_test_exe(test_cad_sdf_program unit/test_cad_sdf_program.c)
+add_test(NAME unit.cad_sdf_program COMMAND test_cad_sdf_program)
 hem_test_exe(test_cad_curves unit/test_cad_curves.c)
 add_test(NAME unit.cad_curves COMMAND test_cad_curves)
 hem_test_exe(test_cad_solver unit/test_cad_solver.c)
@@ -391,6 +396,10 @@ hem_test_exe(test_mcp_rigid unit/test_mcp_rigid.c)
 target_link_libraries(test_mcp_rigid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_rigid COMMAND test_mcp_rigid ${CMAKE_BINARY_DIR}/mcp-rigid-out)
 set_tests_properties(unit.mcp_rigid PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_coupling_advice unit/test_coupling_advice.c)
+target_link_libraries(test_coupling_advice PRIVATE hem_mcp)
+add_test(NAME unit.coupling_advice COMMAND test_coupling_advice ${CMAKE_BINARY_DIR}/coupling-advice-out)
+set_tests_properties(unit.coupling_advice PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_lagrangian unit/test_mcp_lagrangian.c)
 target_link_libraries(test_mcp_lagrangian PRIVATE hem_mcp)
 add_test(NAME unit.mcp_lagrangian COMMAND test_mcp_lagrangian ${CMAKE_BINARY_DIR}/mcp-lagrangian-out)
@@ -551,7 +560,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_snap unit.doc_ids unit.graph unit.cad_expr
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_snap unit.doc_ids unit.graph unit.cad_expr
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree unit.cad_sdf
@@ -810,6 +819,11 @@ add_test(NAME gpu.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUB
          $<TARGET_FILE:test_gpu_numerics>)
 set_tests_properties(gpu.numerics gpu.numerics_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
+# signed distance fields in a sparse band on the GPU against the CPU reference
+hem_test_exe(test_gpu_sdf gpu/test_gpu_sdf.c)
+add_test(NAME gpu.cad_sdf COMMAND test_gpu_sdf)
+set_tests_properties(gpu.cad_sdf PROPERTIES LABELS "gpu" TIMEOUT 900)
+
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
 # every pull request: one case of each kind; nightly (.github/workflows/nightly.yml): all of them
