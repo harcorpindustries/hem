@@ -6,7 +6,10 @@
  *
  *     loss_density = <(sigma + omega eps0 eps'') E^2> = 1/2 (sigma + omega eps0 eps'') |E|^2
  *
- * on the cells of the domain, for heat and other slow physics. With a coupling into
+ * on the cells of the domain, for heat and other slow physics, with the root-mean-square
+ * electric field of each component (e_rms, V/m: the cycle mean of E_c^2 over the four edges of
+ * that component around a cell) and the loss current density j_rms = sigma_eff e_rms (A/m^2,
+ * sigma_eff = sigma + omega eps0 eps'' of the material at the cell's centre). With a coupling into
  * <name>.temperature, materials listed in its `dependence` take eps_r and sigma at the mean
  * temperature of each object, and the fields are solved again when an object's temperature
  * has moved by `temperature_update` (a quasi-static loop: EM <-> heat). docs/physics/heat.md.

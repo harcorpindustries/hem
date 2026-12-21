@@ -33,6 +33,9 @@ typedef struct McpHostScene {
     char *(*get_json)(void *user, char *path, size_t path_size);
     /* replace the scene (one undo step in the app); 0 or -1 with a message in err */
     int (*set_json)(void *user, const char *json, char *err, size_t err_size);
+    /* the same, saying what the step is: `step` is JSON {label, calls} (the operator calls
+     * [{op, params}] that made it), so the app's Edit > Undo names it. May be NULL. */
+    int (*set_step)(void *user, const char *json, const char *step, char *err, size_t err_size);
     /* save to `path` (NULL: the scene's own path); 0 or -1 with a message in err */
     int (*save)(void *user, const char *path, char *err, size_t err_size);
     /* drive the app: `request` is a JSON object (action run, pause, reset, step, view, sweep
@@ -63,6 +66,7 @@ typedef struct McpLimits {
     int http_max_conns;      /* HTTP connections served at once (256) */
     long long http_max_body; /* bytes of one HTTP request (256 MiB) */
     int http_read_timeout_s; /* seconds before a stalled HTTP client is dropped (60) */
+    long long max_history;   /* bytes of one scene's undo history (256 MiB) */
 } McpLimits;
 
 /** Every limit at its default. */

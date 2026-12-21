@@ -4,6 +4,7 @@
 
 #include "app/backdrop.h"
 #include "app/design_ui.h"
+#include "doc/doc.h"
 #include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
@@ -88,8 +89,9 @@ typedef struct HemWindow {
     HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
     HemRect r_slice_slider;               /* the Display section's Slice slider, as drawn (tests) */
     int slice_dragging;                   /* that slider is being dragged */
-    HemRect r_focus_btn; /* the focus button beside the view tabs, as drawn (tests) */
-    HemRect r_plot;      /* the Probes panel's plot, as drawn (tests) */
+    HemRect r_focus_btn;   /* the focus button beside the view tabs, as drawn (tests) */
+    HemRect r_colour_chip; /* the colour bar's chip above the playback bar, as drawn (tests) */
+    HemRect r_plot;        /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
@@ -97,7 +99,7 @@ typedef struct HemWindow {
                          side columns and the log floating over it as glass; r_view is its
                          safe area, the part they leave clear (fit, framing, overlays) */
     HemRect r_scene, r_props, r_sim, r_probes, r_agent;
-    int narrow_head, narrow_bottom;
+    int narrow_head;
     int slice_glyphs, slice_dots, slice_names; /* the slice's last markers: glyphs, faint dots
                                                   and names drawn (DESIGN.md "View markers") */
     int menu_open, menu_hot, menu_sub_hot, menu_sub, menu_keyboard, menu_alt_armed;
@@ -155,7 +157,7 @@ typedef struct App {
     /* waiting for input while nothing changes (see wait_or_poll in main_app.c) */
     int idle_ok;         /* 0: always draw frames (smoke tests, tour, recording) */
     double t_active;     /* glfwGetTime of the last input or wake-up */
-    double t_loop_frame; /* glfwGetTime the frame loop last started a frame */
+    double t_wait;       /* glfwGetTime the frame loop last began its wait for events */
     long modal_frames;   /* frames drawn by the modal tick while the loop was held */
     double t_live_drawn; /* glfwGetTime a resize callback last drew a frame */
     /* view pacing while a run goes on (DESIGN.md "Frame pacing during a run"): frames whose
@@ -227,7 +229,15 @@ typedef struct App {
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */
     int request_fix;       /* checks item + 1 whose fix to apply, 0 = none */
 
-    HemHistory hist;        /* undo / redo, saved and applied states */
+    HemHistory hist; /* undo / redo, saved and applied states */
+    /* the project's capabilities (DESIGN.md "One tool, not a bundle", rule A): what is off
+     * leaves no trace; refreshed from the scene as last tracked (hem_app_caps_refresh) */
+    HemCapabilitySet caps;
+    char *caps_src; /* the scene text they were worked out from (NULL: no scene) */
+    int caps_ready;
+    int caps_page_open;     /* the project home's Capabilities page covers the working area */
+    int new_choice;         /* File > New project: the row chosen (0 empty, 1 + template) */
+    char new_template[24];  /* the template the next new project starts from ("": none) */
     char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
     int request_undo, request_redo;
     int confirm_open;       /* "Save changes?" dialog is up */
@@ -393,11 +403,12 @@ typedef enum HemSheet {
     HEM_SHEET_NONE = 0,
     HEM_SHEET_SHORTCUTS,
     HEM_SHEET_ABOUT,
-    HEM_SHEET_OPEN_PATH, /* type the path of a scene to open */
-    HEM_SHEET_SAVE_PATH, /* type the path to save the scene to */
-    HEM_SHEET_PALETTE,   /* the command palette */
-    HEM_SHEET_SETTINGS,  /* File > Settings */
-    HEM_SHEET_VALIDATION /* Help > Validation report (validation_sheet.c) */
+    HEM_SHEET_OPEN_PATH,  /* type the path of a scene to open */
+    HEM_SHEET_SAVE_PATH,  /* type the path to save the scene to */
+    HEM_SHEET_PALETTE,    /* the command palette */
+    HEM_SHEET_SETTINGS,   /* File > Settings */
+    HEM_SHEET_VALIDATION, /* Help > Validation report (validation_sheet.c) */
+    HEM_SHEET_NEW_PROJECT /* File > New project: "What are you making?" */
 } HemSheet;
 
 /** Keys a menu reacts to. */
@@ -515,15 +526,26 @@ typedef struct HemCommand {
     int checked;    /* a setting that is on, or the current choice */
     char path[160]; /* "View > Panels > Log" style path (with the menu's names) */
     char key[24];   /* its shortcut, or "" */
+    /* hem_menu_commands_all: the capability it belongs to when that is off in the project
+     * ("physics.fluid"), else "" */
+    char off[32];
 } HemCommand;
 
-/** Every command of every menu and submenu, in menu order (`max` at most). */
+/** Every command of every menu and submenu, in menu order (`max` at most): what the menus show,
+ *  so nothing of a capability that is off. */
 int hem_menu_commands(App *app, HemCommand *out, int max);
+/** The same with the commands of capabilities that are off as well, each with `off` set (the
+ *  command search lists them dimmed: "Turn on Fluids to use this"). */
+int hem_menu_commands_all(App *app, HemCommand *out, int max);
+/** Run a command of a capability that is off: turn the capability on (one undo step), then run
+ *  it as its menu would. 0, or -1 (a notice says why). */
+int hem_menu_run_off(App *app, const HemCommand *cmd);
 /** Run a command (as picking it from its menu would). */
 void hem_menu_run(App *app, const HemCommand *cmd);
 /** The Insert menu's rows for the Scene panel's Insert list: `labels[i]` with `kinds[i]` a
- *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption. Returns the count. */
-int hem_menu_insert_rows(const char **labels, int *kinds, int max);
+ *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption; only the rows of
+ *  capabilities that are on. Returns the count. */
+int hem_menu_insert_rows(const App *app, const char **labels, int *kinds, int max);
 /** macOS: put the menus in the system menu bar (and take their titles out of the top bar).
  *  Returns 1 when done (app->native_menu); elsewhere 0, and the menus stay in the window. */
 int hem_menu_native_install(App *app);
@@ -707,6 +729,9 @@ int hem_results_tabs_rows(const App *app);
  *  checks, --layout-out); returns how many (8), or 0 before the font is there. */
 int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[9]);
 void hem_results_view(App *app);
+/** The texts drawn over the main window's view in its last frame, with where (the layout
+ *  checks: gui.view_clear). Returns how many (at most `max`). */
+int hem_view_texts(const char **texts, struct nk_rect *rects, int max);
 
 /** Default slice placement for the loaded scene (plane through the first source). */
 void hem_app_default_view(App *app);
@@ -741,6 +766,26 @@ const char *hem_confirm_question(const App *app);
 /** Show a short message over the viewport for a few seconds; warnings and errors from the
  *  log show up here too. `color` is a palette colour. */
 void hem_app_notice(App *app, unsigned color, const char *fmt, ...);
+
+/* ------------------------------------------------------------------ capabilities (capabilities.c)
+ */
+
+/** Work the project's capabilities out again if the scene changed since (cheap otherwise). */
+void hem_app_caps_refresh(App *app);
+/** 1 when capability `id` is on in the open project ("core": always). */
+int hem_app_cap_on(const App *app, const char *id);
+/** Turn a capability on or off through the operator project.capability.set: one undo step,
+ *  the same as MCP. A view of a capability turned off goes back to the Slice. 0, or -1 with a
+ *  message. */
+int hem_app_set_capability(App *app, const char *id, int on, char *err, size_t err_size);
+/** The capability a view mode belongs to (0 Slice, 1 Far field, ... 7 Structures). */
+const char *hem_view_mode_capability(int mode);
+/** The capability an Insert row (a HemAddKind, -1 a mesh) belongs to. */
+const char *hem_add_kind_capability(int kind);
+/** The project home's Capabilities page (capabilities_page.c), drawn over the working area. */
+void hem_capabilities_page(App *app);
+/** A view mode that is on: `mode` itself, or the Slice. */
+int hem_app_view_allowed(const App *app, int mode);
 
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);

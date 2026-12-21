@@ -55,6 +55,7 @@ jobs:
               .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/pull_request_template.md) return 0 ;;
               .github/workflows/docs.yml | .github/workflows/standards-review.yml) return 0 ;;
               tools/check_citations.py | tools/check_docs_updated.py | tools/docs_map.json) return 0 ;;
+              tools/check_constants.py) return 0 ;;
               tools/standards_review.py) return 0 ;;
               *) return 1 ;;
             esac
@@ -76,6 +77,25 @@ jobs:
           if [ "$code" = false ]; then
             echo "Docs-only change: builds and tests are skipped; the required checks pass." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # Committed-secrets review (NISTIR 8397 section 2.4; docs/secure-development.md): every
+  # tracked file on every event, and the history of every branch on pushes to main. Runs on
+  # docs-only changes too, since a credential can land in any file.
+  secrets:
+    name: secrets (committed-secret scan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+      - name: Self-test
+        run: python3 tools/check_secrets.py --self-test
+      - name: Tracked files
+        run: python3 tools/check_secrets.py
+      - name: History of every branch (pushes to main)
+        if: github.event_name == 'push'
+        run: python3 tools/check_secrets.py --history
 
   build:
     name: build (${{ matrix.name }})
@@ -364,7 +384,7 @@ jobs:
           CC: clang
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=OFF -DHEM_WERROR=ON $CCACHE_CMAKE_ARGS
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4 # bounded: an unbounded make -j can exhaust the runner memory under the sanitizers
       - name: ccache statistics and save
         if: ${{ !cancelled() }}
         uses: ./.github/actions/ccache-save
@@ -462,7 +482,7 @@ jobs:
           CC: clang
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=ON -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON $CCACHE_CMAKE_ARGS
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4 # bounded: an unbounded make -j can exhaust the runner memory under the sanitizers
       - name: ccache statistics and save
         if: ${{ !cancelled() }}
         uses: ./.github/actions/ccache-save
@@ -506,7 +526,7 @@ jobs:
           CC: clang
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_TSAN=ON -DHEM_BUILD_APP=OFF -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON $CCACHE_CMAKE_ARGS
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4 # bounded: an unbounded make -j can exhaust the runner memory under the sanitizers
       - name: ccache statistics and save
         if: ${{ !cancelled() }}
         uses: ./.github/actions/ccache-save
@@ -539,7 +559,7 @@ jobs:
           CC: clang
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DHEM_BUILD_APP=ON
       - name: Build (generated headers)
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4 # bounded: an unbounded make -j can exhaust the runner memory under the sanitizers
       - name: clang-tidy (static analyser, bug-prone patterns; report only)
         # Report only: the analyser cannot see invariants established elsewhere (sizes checked
         # by the caller, zeroed wgpu descriptors), so its findings are reviewed, not gated.

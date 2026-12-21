@@ -129,9 +129,16 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `hem_scene_add_species` and `hem_scene_add_particle_source`) runs on either backend; on
   the GPU the particles stay on the device and these calls read them back. During a run,
   `hem_solver_particle_stats` gives the particle count, kinetic and field energy and the
-  charge that left the domain, `hem_solver_collected_charge` the charge each object
-  absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
-  `hem_solver_add_particles` places particles by hand.
+  charge that left the domain (and, with `particles.collisions`, the collisions,
+  ionisations, heat given to the gas and energy spent on thresholds),
+  `hem_solver_collision_counts` the collisions of one species per process,
+  `hem_solver_collected_charge` the charge each object absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
+  `hem_solver_add_particles` places particles by hand. Each particle keeps a permanent id
+  for its life, unique for the run and the same on both backends, which keys the collisions'
+  random numbers: a run repeats bit for bit on either backend, and checkpoints keep the ids
+  (older checkpoints load with ids by slot). `hem_solver_read_particle_ids` reads them in the
+  order of `hem_solver_read_particles`. A run that would make more than 4,261,412,864
+  particles stops with an error rather than reuse ids.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
 - **Tiled field updates.** `HemSolverOptions.gpu_tiling` (0 = `HEM_GPU_TILING`, default
@@ -172,7 +179,9 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
   the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).
 - **Far field.** ([IEEE Std 145-2025](standards.md#far-field)) `hem_solver_rcs` transforms one direction at a time;
-  `hem_solver_write_far_field_csv` transforms each frequency's 362 directions in one batch
+  `hem_solver_rcs_many` takes many directions (`theta[i]`, `phi[i]`, results in `out[3 i]` to
+  `out[3 i + 2]`) in one batch, as `hem_solver_write_far_field_csv` does for each frequency's
+  362 directions
   (complex matrix products, Apple's Accelerate on macOS), much faster. The two agree to about
   1e-13 relative ([numerics.md](numerics.md#far-field-transform)).
 
@@ -234,6 +243,11 @@ A run's state can be saved in a project file and resumed bit for bit with `hem-c
 Not covered: the contents of log messages, the exact numerical results (they can improve
 between releases; the validation suite bounds the error), file output layout beyond the
 documented columns, the GUI, and command-line output formatting.
+
+The experimental world engine (`hem/world.h`, docs/world.md) is outside this guarantee. Its
+field registry names each field's catalogue quantity (`hem_world_field_quantity`: "temperature",
+"heat_source_density", ...), and `hem_world_find_field` accepts a quantity's name in place of a
+module's own field name (`heat.temperature` for `heat.T`).
 
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.

@@ -1,8 +1,9 @@
 /*
  * The design sections of a scene document (HemScene.design; docs/suite/cad.md, "Files and
  * migration"): top-level keys the solvers do not read, kept as one JSON object so the document
- * round-trips through HemScene unchanged. Each key is checked here: the document's ids, and the
- * CAD sections (variables, datums, sketches) by src/cad/design.c.
+ * round-trips through HemScene unchanged. Each key is checked here: the document's ids,
+ * "capabilities" (the project's set of capabilities, doc/doc.h hem_capabilities_*), and
+ * the CAD sections (variables, datums, sketches) by src/cad/design.c.
  */
 #include "scene/scene_design.h"
 
@@ -14,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const k_keys[] = {"ids", "variables", "datums", "sketches"};
+static const char *const k_keys[] = {"ids", "capabilities", "variables", "datums", "sketches"};
 #define N_KEYS ((int)(sizeof k_keys / sizeof k_keys[0]))
 
 static int derr(char *err, size_t n, const char *fmt, ...) {
@@ -58,6 +59,52 @@ static int check_ids(const cJSON *ids, char *err, size_t n) {
     return 0;
 }
 
+/* capabilities: {"on": [ids]} (docs/scene-format.md). Ids are checked for their form only, so
+ * a capability a newer HEM (or a plugin) adds survives a round trip through this one. */
+static int check_capabilities(const cJSON *caps, char *err, size_t n) {
+    if (!cJSON_IsObject(caps)) {
+        return derr(err, n, "capabilities: must be an object {on: [ids]}");
+    }
+    for (const cJSON *it = caps->child; it; it = it->next) {
+        if (strcmp(it->string, "on") != 0 && strcmp(it->string, "dismissed") != 0) {
+            return derr(err, n, "capabilities: unknown key '%s'", it->string);
+        }
+    }
+    const cJSON *dis = cJSON_GetObjectItemCaseSensitive(caps, "dismissed");
+    if (dis && !cJSON_IsArray(dis)) {
+        return derr(err, n, "capabilities.dismissed: must be a list of suggestion keys");
+    }
+    for (const cJSON *it = dis ? dis->child : NULL; it; it = it->next) {
+        if (!cJSON_IsString(it) || !it->valuestring[0] || strlen(it->valuestring) >= 96) {
+            return derr(err, n, "capabilities.dismissed: each key is text of 1 to 95 characters");
+        }
+    }
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(caps, "on");
+    if (on && !cJSON_IsArray(on)) {
+        return derr(err, n, "capabilities.on: must be a list of capability ids");
+    }
+    int i = 0;
+    for (const cJSON *it = on ? on->child : NULL; it; it = it->next, ++i) {
+        const char *id = cJSON_IsString(it) ? it->valuestring : NULL;
+        size_t len = id ? strlen(id) : 0;
+        int ok = len > 0 && len < 48;
+        for (size_t k = 0; ok && k < len; ++k) {
+            ok = (id[k] >= 'a' && id[k] <= 'z') || (id[k] >= '0' && id[k] <= '9') || id[k] == '.' ||
+                 id[k] == '_';
+        }
+        if (!ok) {
+            return derr(err, n,
+                        "capabilities.on[%d]: must be a capability id such as \"physics.heat\"", i);
+        }
+        for (const cJSON *b = on->child; b != it; b = b->next) {
+            if (strcmp(b->valuestring, id) == 0) {
+                return derr(err, n, "capabilities.on: '%s' is listed twice", id);
+            }
+        }
+    }
+    return 0;
+}
+
 int hem_scene_design_key(const char *key) {
     for (int i = 0; key && i < N_KEYS; ++i) {
         if (strcmp(k_keys[i], key) == 0) {
@@ -78,6 +125,10 @@ int hem_scene_design_parse(const cJSON *root, HemScene *s, char *err, size_t n) 
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, k_keys[i]);
         if (!v) {
             continue;
+        }
+        if (strcmp(k_keys[i], "capabilities") == 0 && check_capabilities(v, err, n) != 0) {
+            cJSON_Delete(d);
+            return -1;
         }
         if (strcmp(k_keys[i], "ids") == 0 && check_ids(v, err, n) != 0) {
             cJSON_Delete(d);

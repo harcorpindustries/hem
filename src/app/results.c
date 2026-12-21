@@ -62,20 +62,31 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 /* ------------------------------------------------------------------ view tabs */
 
 /* The tabs in order (view_mode of each: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
- * Sound 5, Flow 6, Structures 7, and Sketch 8 while a sketch is open). Full names always
- * (DESIGN.md, "Results views"). */
+ * Sound 5, Flow 6, Structures 7, and Sketch while a sketch is open). Full names always
+ * (DESIGN.md, "Results views"). Only the views of capabilities that are on are tabs (DESIGN.md
+ * "One tool, not a bundle", rule A.1). */
 static const char *const k_tab_items[9] = {"Slice", "3D",   "Far field",  "S-parameters", "Photons",
                                            "Sound", "Flow", "Structures", "Sketch"};
 static const int k_mode_of_tab[9] = {0, 3, 1, 2, 4, 5, 6, 7, HEM_VIEW_SKETCH};
-static const int k_tab_of_mode[9] = {0, 2, 3, 1, 4, 5, 6, 7, 8};
 
-/* The Sketch tab is there while a sketch is open in this window's view. */
-static int n_tabs(const App *app) {
-    return hem_sketch_editing(app) ? 9 : 8;
+/* The tabs shown: their names and view modes; returns how many. */
+static int shown_tabs(const App *app, const char *names[9], int modes[9]) {
+    int n = 0;
+    for (int t = 0; t < 9; ++t) {
+        /* the Sketch tab is there while a sketch is open in this window's view */
+        const int on = k_mode_of_tab[t] == HEM_VIEW_SKETCH
+                           ? hem_sketch_editing(app)
+                           : hem_app_cap_on(app, hem_view_mode_capability(k_mode_of_tab[t]));
+        if (on) {
+            names[n] = k_tab_items[t];
+            modes[n++] = k_mode_of_tab[t];
+        }
+    }
+    return n;
 }
 
-/* Rows the tabs take: one while all eight fit side by side with their whole names, else two
- * rows of four (the tab bar wraps rather than shortening its names). */
+/* Rows the tabs take: one while all fit side by side with their whole names, else two rows
+ * (the tab bar wraps rather than shortening its names). */
 static int tab_rows(const App *app, float *w_out) {
     const HemRect v = app->w->r_view;
     /* the tabs start at the view's left; in 3D the top-right corner keeps room for the
@@ -88,14 +99,17 @@ static int tab_rows(const App *app, float *w_out) {
         *w_out = avail;
         return 1;
     }
-    const int n = n_tabs(app), half = (n + 1) / 2;
-    const float one = hem_ui_segmented_fit_w(f, k_tab_items, n, scale);
-    if (one <= avail) {
-        *w_out = one;
+    const char *names[9];
+    int modes[9];
+    const int n = shown_tabs(app, names, modes);
+    const float one = hem_ui_segmented_fit_w(f, names, n, scale);
+    if (one <= avail || n < 2) {
+        *w_out = one < avail ? one : avail;
         return 1;
     }
-    const float first = hem_ui_segmented_fit_w(f, k_tab_items, half, scale);
-    const float second = hem_ui_segmented_fit_w(f, k_tab_items + half, n - half, scale);
+    const int half = (n + 1) / 2;
+    const float first = hem_ui_segmented_fit_w(f, names, half, scale);
+    const float second = hem_ui_segmented_fit_w(f, names + half, n - half, scale);
     const float two = first > second ? first : second;
     *w_out = two < avail ? two : avail;
     return 2;
@@ -115,21 +129,29 @@ int hem_results_tabs_rows(const App *app) {
 }
 
 int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[9]) {
+    static const char *shown[9];
+    int modes[9];
     const HemRect t = hem_results_tabs_rect(app);
     const int rows = hem_results_tabs_rows(app);
     const struct nk_user_font *f = app->w->nk ? app->w->nk->style.font : NULL;
-    *names = k_tab_items;
+    const int n = shown_tabs(app, shown, modes);
+    *names = shown;
     if (!f) {
         return 0;
     }
-    const int n = n_tabs(app);
-    hem_ui_segmented_fit_rects(f, k_tab_items, n, rows, nk_rect(t.x, t.y, t.w, t.h), app->w->scale,
-                               seg);
+    hem_ui_segmented_fit_rects(f, shown, n, rows, nk_rect(t.x, t.y, t.w, t.h), app->w->scale, seg);
     return n;
 }
 
 void hem_results_tabs(App *app) {
     struct nk_context *ctx = app->w->nk;
+    const char *names[9];
+    int modes[9];
+    const int n = shown_tabs(app, names, modes);
+    int cur = 0;
+    for (int k = 0; k < n; ++k) {
+        cur = modes[k] == app->w->view_mode ? k : cur;
+    }
     const HemRect t = hem_results_tabs_rect(app);
     const int rows = hem_results_tabs_rows(app);
     const float h = t.h;
@@ -143,11 +165,11 @@ void hem_results_tabs(App *app) {
         hem_ui_glass(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      0);
         hem_ui_glass_text(1);
-        const int tab =
-            hem_ui_segmented_fit(ctx, k_tab_items, n_tabs(app),
-                                 k_tab_of_mode[app->w->view_mode % 9], rows, app->w->scale);
+        const int tab = hem_ui_segmented_fit(ctx, names, n, cur, rows, app->w->scale);
         hem_ui_glass_text(0);
-        app->w->view_mode = k_mode_of_tab[tab];
+        if (tab >= 0 && tab < n) {
+            app->w->view_mode = modes[tab];
+        }
     }
     nk_end(ctx);
     nk_style_pop_vec2(ctx);

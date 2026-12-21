@@ -137,6 +137,9 @@ face sends lands somewhere and the exchange conserves energy exactly, whatever t
 error of the view factors (which only blurs where it lands). Rays use the counter-based
 Philox ([Salmon et al. 2011](../standards.md#philox)) generator with `exchange_seed`, so the view factors, and the run, are deterministic.
 
+Here `sigma` is the Stefan–Boltzmann constant, 5.670374419 × 10⁻⁸ W/(m² K⁴)
+([CODATA 2022](../standards.md#stefan-boltzmann); exact in the 2019 SI, `HEAT_SIGMA`).
+
 Before every step the radiosity of the enclosure, `J = eps sigma T^4 + (1 - eps) G`, is solved by
 Jacobi iteration from the temperatures, and each face then
 radiates towards its irradiation `G` like a radiation boundary: net power in

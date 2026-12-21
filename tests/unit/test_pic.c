@@ -13,6 +13,8 @@
 
 #include "fdtd/fdtd.h"
 #include "fdtd/pic.h"
+#include "fdtd/pic_id.h"
+#include "io/run_state.h"
 #include "scene/checks.h"
 
 #include <math.h>
@@ -576,6 +578,85 @@ static void test_solver_api(void) {
     hem_scene_free(&s);
 }
 
+/* Permanent particle ids (fdtd/pic_id.h): their float encoding keeps every bit (a normal
+ * number), derived ids lie in their own range, a plasma's particles count from 0, compaction
+ * keeps each particle's id, and a run saved before ids existed loads with ids by index. */
+static void test_particle_ids(void) {
+    const uint32_t samples[] = {0u,
+                                1u,
+                                0x7FFFFFu,
+                                0x800000u,
+                                HEM_PIC_ID_HALF - 1u,
+                                HEM_PIC_ID_HALF,
+                                (uint32_t)(HEM_PIC_ID_LIMIT - 1u)};
+    for (size_t i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
+        const float f = hem_pic_id_float(samples[i]);
+        CHECK(isnormal(f));
+        CHECK(hem_pic_id_of_float(f) == samples[i]);
+    }
+    /* every id below the limit has its own bits (spot checks across the range) */
+    int distinct = 1;
+    for (uint64_t id = 0; id + 1 < HEM_PIC_ID_LIMIT; id += 104729u) {
+        distinct &= hem_pic_id_enc((uint32_t)id) != hem_pic_id_enc((uint32_t)id + 1u);
+    }
+    CHECK(distinct);
+
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.004,\"cell\":0.001},"
+                      "\"time\":{\"steps\":10},\"boundaries\":{\"x-\":\"periodic\",\"x+\":"
+                      "\"periodic\",\"y-\":\"periodic\",\"y+\":\"periodic\",\"z-\":\"pec\","
+                      "\"z+\":\"pec\"},\"species\":[{\"name\":\"e\",\"preset\":\"electron\","
+                      "\"weight\":1}],\"particle_sources\":[{\"type\":\"plasma\",\"species\":"
+                      "\"e\",\"box\":{\"min\":0,\"max\":0.004},\"density\":1e11,"
+                      "\"temperature_ev\":50}]}";
+    HemScene s;
+    HemFdtdSetup g;
+    HemFdtdCpu cpu;
+    if (start(txt, &s, &g, &cpu) != 0) {
+        CHECK(0);
+        return;
+    }
+    HemPic *p = cpu.pic;
+    const long n0 = p->n;
+    int ok = n0 > 0 && p->next_id == (uint64_t)n0;
+    for (long i = 0; ok && i < n0; ++i) {
+        ok = p->id[i] == (uint32_t)i;
+    }
+    CHECK(ok);
+    /* hot electrons leave through the PEC faces: the rest keep their ids, in order */
+    hem_fdtd_cpu_run(&cpu, 200);
+    CHECK(p->n < n0 && p->n > 0);
+    ok = 1;
+    for (long i = 1; i < p->n; ++i) {
+        ok &= p->id[i] > p->id[i - 1] && p->id[i] < (uint32_t)n0;
+    }
+    CHECK(ok);
+    /* a state without ids (an older run) loads with ids by index */
+    HemState st, old;
+    hem_state_init(&st);
+    hem_state_init(&old);
+    CHECK(hem_pic_state_get(p, &st, "pic/") == 0);
+    for (int k = 0; k < st.n; ++k) {
+        if (strcmp(st.part[k].name, "pic/ids") != 0 &&
+            strcmp(st.part[k].name, "pic/next_id") != 0) {
+            hem_state_put(&old, "", st.part[k].name, st.part[k].f32, st.part[k].data,
+                          st.part[k].bytes);
+        }
+    }
+    char err[256] = "";
+    CHECK(hem_pic_state_set(p, &old, "pic/", err, sizeof err) == 0);
+    ok = p->next_id == (uint64_t)p->n;
+    for (long i = 0; ok && i < p->n; ++i) {
+        ok = p->id[i] == (uint32_t)i;
+    }
+    CHECK(ok);
+    /* and the ids come back from a state that has them */
+    CHECK(hem_pic_state_set(p, &st, "pic/", err, sizeof err) == 0);
+    CHECK(p->id[p->n - 1] < (uint32_t)n0 && p->next_id == (uint64_t)n0);
+    hem_state_free(&st);
+    hem_state_free(&old);
+    stop(&s, &g, &cpu);
+}
+
 int main(void) {
     RUN_TEST(test_cyclotron);
     RUN_TEST(test_exb_drift);
@@ -585,5 +666,6 @@ int main(void) {
     RUN_TEST(test_scene_format);
     RUN_TEST(test_checks);
     RUN_TEST(test_solver_api);
+    RUN_TEST(test_particle_ids);
     return TEST_EXIT();
 }

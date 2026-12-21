@@ -141,7 +141,7 @@ static const struct {
 
 static void test_operators_undo(void) {
     cJSON *doc = cJSON_Parse(k_base);
-    HemDocHistory *h = hem_doc_history_new(1000);
+    HemDocHistory *h = hem_doc_history_new(0); /* the default memory budget */
     int seen[64] = {0};
     const int n_steps = (int)(sizeof k_steps / sizeof k_steps[0]);
     for (int i = 0; i < n_steps; ++i) {

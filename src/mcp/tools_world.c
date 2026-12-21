@@ -520,6 +520,7 @@ static void add_fields(cJSON *arr, HemWorld *w, int with_stats) {
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "name", fi.name);
         cJSON_AddStringToObject(o, "unit", fi.unit);
+        cJSON_AddStringToObject(o, "quantity", hem_world_field_quantity(w, f));
         cJSON_AddStringToObject(o, "location", locs[fi.location & 3]);
         cJSON_AddNumberToObject(o, "components", fi.components);
         const HemGridSpec *g = hem_world_region_grid(w, fi.region);
@@ -1465,8 +1466,9 @@ const McpTool mcp_tools_world[] = {
      "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_world_status},
     {"world_fields", "World fields",
-     "The field registry: every field's name, unit, location, components, region and grid, "
-     "whether a module publishes or needs it, and its minimum, maximum and mean.",
+     "The field registry: every field's name, unit, catalogue quantity (field_catalogue), "
+     "location, components, region and grid, whether a module publishes or needs it, and its "
+     "minimum, maximum and mean.",
      "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_world_fields},
     {"world_field_read", "Read world field",

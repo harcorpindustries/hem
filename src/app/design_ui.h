@@ -3,7 +3,7 @@
  * "Sketcher"): the Design group of the scene tree (Variables, Datums, Sketches), their pages
  * in Properties, and the design tools (variable, datum and sketch operators) listed by
  * relevance to the selection with their parameters in the panel. Every change is a document
- * operator (src/cad/sketch_ops.c) run through hem_inspect_run, so the app and MCP edit alike.
+ * operator (src/cad/sketch_ops.c) run through hem_inspect_op, so the app and MCP edit alike.
  */
 #ifndef HEM_APP_DESIGN_UI_H
 #define HEM_APP_DESIGN_UI_H
