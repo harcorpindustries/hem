@@ -189,6 +189,7 @@ set(HEM_CORE_SOURCES
   src/world/module_particles.c
   src/world/frames.c
   src/world/quantities.c
+  src/world/advisor.c
   src/doc/capability.c
   src/doc/doc.c
   src/doc/graph.c
@@ -390,6 +391,7 @@ if(HEM_BUILD_APP)
     src/app/flow_view.c
     src/app/struct_model.c
     src/app/struct_view.c
+    src/app/couplings_ui.c
     src/app/world_run.c
     src/app/project_state.c
     src/app/recovery.c
