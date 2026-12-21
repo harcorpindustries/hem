@@ -114,15 +114,20 @@ try:
     st = status()
     panels0 = st.get("panels", {})
     check(st.get("focus") is False and panels0, "starts out of the mode, panels %s" % panels0)
+    def three(st):
+        """The three panels' states (the state lists more of the layout besides)."""
+        p = st.get("panels") or {}
+        return {k: p.get(k) for k in ("scene", "simulation", "log")}
+
     hidden = {"scene": "hidden", "simulation": "hidden", "log": "hidden"}
     for rnd in (1, 2):
         call("app_control", {"action": "layout", "focus": True})
         st = settle(True)
-        check(st.get("focus") is True and st.get("panels") == hidden,
+        check(st.get("focus") is True and three(st) == hidden,
               "round %d: app_control layout focus=true hides every panel" % rnd)
         call("app_control", {"action": "layout", "focus": False})
         st = settle(False)
-        check(st.get("focus") is False and st.get("panels") == panels0,
+        check(st.get("focus") is False and three(st) == three({"panels": panels0}),
               "round %d: app_control layout focus=false brings the panels back" % rnd)
     # the button is on the timeline bar, shown with a recording: run until there is one
     call("app_control", {"action": "run"})
@@ -138,7 +143,7 @@ try:
             break
         call("app_ui_act", {"id": b["id"], "action": "click"})
         st = settle(True)
-        check(st.get("focus") is True and st.get("panels") == hidden,
+        check(st.get("focus") is True and three(st) == hidden,
               "round %d: the button enters the mode" % rnd)
         time.sleep(0.2)
         b = focus_button()
@@ -148,7 +153,7 @@ try:
             break
         call("app_ui_act", {"id": b["id"], "action": "click"})
         st = settle(False)
-        check(st.get("focus") is False and st.get("panels") == panels0,
+        check(st.get("focus") is False and three(st) == three({"panels": panels0}),
               "round %d: the same button leaves the mode, the panels as they were" % rnd)
         time.sleep(0.2)
 except Exception as e:  # report and fail

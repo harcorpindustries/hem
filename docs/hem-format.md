@@ -147,6 +147,7 @@ know are skipped, unless they are marked `required`.
 | `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera with its projection, `perspective` or `orthographic`, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
 | `layout.json` | `json` | no | The workspace layout, as the option set `project.layout` describes it (column sizes, collapsed and hidden panels, focus, view and panel windows) |
 | `thumbnail.png` | `bytes`, stored as is | no | A small PNG of the view |
+| `history.json` | `json` | no | The undo history, only when Save's `history` is on (off by default, so a shared project holds no past edits): see [The undo history](#the-undo-history) |
 | `meshes.json` | `json` | no | The mesh files the scene names, embedded: `[{"file", "chunk", "sha256"}]` (each file once) |
 | `meshes/<n>` | `bytes` | no | A mesh file's bytes, as they are |
 | `run/state.json` | `json` | yes | What the run is: `scene_sha256` (the SHA-256 ([FIPS 180-4](standards.md#sha2)) of the scene it ran, as normalised JSON with each mesh file named by its contents' digest, so a project moved to another folder or machine is the same scene), `em` (`backend` `cpu`, `gpu` or `multi_gpu`, `step`, `steps`) and `world` (`time`) |
@@ -185,6 +186,30 @@ of recent projects can show it at once:
 | `origin` | string | An autosave: the file the work belongs to (empty when it has none yet) |
 
 Every value is checked when it is read: a wrong type or a value out of range reads as absent.
+
+### The undo history
+
+A project saved with `history` (Save's option; in the app Settings > Projects > Keep the undo
+history when saving; off by default) reopens with its undo steps. `history.json` holds:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `version` | integer | 1 |
+| `position` | integer | How many of the steps are done; the rest can be redone |
+| `steps` | array | Oldest first, each `{id, parent, label, site, time, calls, redo, undo}` |
+
+Each step has an `id` (16 hexadecimal digits, unique across sessions), the `parent` step it
+follows (`null` for the first one kept), its `label` ("Add object plate"), `site` (`app` or
+`mcp`), `time` (seconds since 1970-01-01 UTC), the operator `calls` that made it
+(`[{op, params}]`, absent for an edit picked up from the app's editors), and the `redo` and
+`undo` JSON merge patches (RFC 7386) between the scene before
+and after it. A history larger than the JSON chunk limit (64 MiB) keeps its newest steps.
+
+On opening, the steps are taken only if they lead exactly to the saved scene: the undo
+patches from the scene back to the first step, then the redo patches forward again, must give
+the scene unchanged. A scene edited by other software after the save fails this, and the
+project opens without its history and with a warning. Projects without the chunk open exactly
+as before; readers that do not know it skip it.
 
 ### Replaying a recording
 

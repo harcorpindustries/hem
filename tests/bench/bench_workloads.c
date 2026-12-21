@@ -11,6 +11,9 @@
  *                 step per window
  *   acoustics     a room, 120 x 100 x 60 cells, acoustics on the GPU
  *   fluid_cavity  a lid-driven cubic cavity, 64^3 cells, lattice Boltzmann on the GPU
+ *   pic_diode     a diode with a space-charge-limited cathode, a 2 keV beam and a proton
+ *                 plasma, particle-in-cell on the GPU (the fields' digest covers the particles'
+ *                 current)
  *   photons       the double slit (examples/double_slit.json) with its photon detector: the
  *                 FDTD run on the GPU, then each CPU stage of the detector timed on its own
  *                 (DFT readback, flux map, sampling 1e6 and 1e7 events, histogram, CSV export)
@@ -87,6 +90,8 @@ static const Workload k_workloads[] = {
      "room, 120 x 100 x 60 cells, acoustics (GPU)"},
     {"fluid_cavity", "tests/bench/workloads/fluid_cavity.json", KIND_WORLD, 0,
      "lid-driven cavity, 64^3 cells, lattice Boltzmann (GPU)"},
+    {"pic_diode", "tests/bench/workloads/pic_diode.json", KIND_FDTD, 300,
+     "diode, 33^3 nodes: cathode emission, a beam and a plasma, particle-in-cell (GPU)"},
     {"photons", "examples/double_slit.json", KIND_PHOTONS, 0,
      "double slit, 300 x 4 x 240 cells, FDTD (GPU) and its photon detector (CPU)"},
 };

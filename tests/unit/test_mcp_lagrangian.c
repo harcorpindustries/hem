@@ -2,7 +2,10 @@
  * MCP particle tools (src/mcp/tools_lagrangian.c), end to end in memory: lagrangian_setup on a
  * scene's region, options edited by their paths (and refused out of range), a world opened and
  * run, lagrangian_report (counts, species, budgets), lagrangian_particles (paged, by species),
- * lagrangian_frames (the list and one frame), refusals.
+ * lagrangian_frames (the list and one frame), refusals; droplets two-way coupled to a fluid
+ * (density_from, force_to, the drag in the reports); a sand block of material points (mpm):
+ * its options by path, the report's mpm fields (step limit, plastic strain, stress), the
+ * particles' and frames' extra columns.
  *
  * usage: test_mcp_lagrangian OUT_DIR
  */
@@ -191,6 +194,152 @@ static void test_tools(McpServer *srv, Cap *c) {
     call0(srv, c, "lagrangian_report", args, 0); /* closed */
 }
 
+/* Droplets through MCP: a fluid in a periodic box, droplets thrown through it with the flow's
+ * velocity and density coupled in and their drag sent back (density_from, force_to), the
+ * report's drag information and the fluid's coupled force. */
+static const char k_spray[] =
+    "{\"schema_version\":2,\"name\":\"spray\",\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},"
+    "\"time\":{\"steps\":1},"
+    "\"materials\":[{\"name\":\"goo\",\"eps_r\":1,\"fluid\":{\"density\":1000,"
+    "\"viscosity\":250}}],"
+    "\"regions\":[{\"name\":\"box\",\"min\":[0,0,0],\"max\":[0.4,0.4,0.4],\"cell\":0.05}],"
+    "\"physics\":[{\"name\":\"flow\",\"kind\":\"fluid\",\"region\":\"box\",\"background\":\"goo\","
+    "\"device\":\"cpu\",\"time_step\":0.001,\"velocity_scale\":1,"
+    "\"boundaries\":[{\"where\":\"all\",\"type\":\"periodic\"}]}],"
+    "\"world\":{\"window\":0.01,\"end_time\":0.05}}";
+
+static void test_droplets(McpServer *srv, Cap *c) {
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "id", "spray");
+    cJSON_AddItemToObject(a, "json", cJSON_Parse(k_spray));
+    cJSON *resp = NULL;
+    call(srv, c, "scene_open", a, 1, &resp);
+    cJSON_Delete(resp);
+    call0(srv, c, "lagrangian_setup",
+          "{\"scene\":\"spray\",\"region\":\"box\",\"name\":\"drops\","
+          "\"carrier_from\":\"flow.u\",\"density_from\":\"flow.rho\","
+          "\"force_to\":\"flow.force_density\",\"options\":{\"device\":\"cpu\","
+          "\"gravity\":\"none\",\"time_step\":0.001,\"carrier_viscosity\":250,"
+          "\"species\":[{\"name\":\"d\",\"method\":\"droplet\",\"drag\":\"stokes\","
+          "\"density\":10000,\"diameter\":0.004,\"weight\":100}],"
+          "\"sources\":[{\"species\":\"d\",\"min\":[0,0,0],\"max\":[0.4,0.4,0.2],"
+          "\"count\":300,\"velocity\":[1,0,0]}],"
+          "\"boundaries\":[{\"where\":\"all\",\"type\":\"periodic\"}]}}",
+          1);
+    /* the drag law and the carrier by their paths, checked against the schema */
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"spray\",\"path\":\"physics/drops/species/0/drag\",\"value\":"
+          "\"schiller_naumann\"}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"spray\",\"path\":\"physics/drops/species/0/drag\",\"value\":\"newton\"}",
+          0);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"spray\",\"path\":\"physics/drops/carrier_viscosity\",\"value\":0}", 0);
+    const cJSON *d = call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"spray\"}"), 1, &resp);
+    const int world = (int)num(d, "world");
+    cJSON_Delete(resp);
+    char args[256];
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_run", args, 1);
+    d = call(srv, c, "lagrangian_report", cJSON_Parse(args), 1, &resp);
+    const cJSON *m0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "modules"), 0);
+    const cJSON *sp = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(m0, "species"), 0);
+    const cJSON *cr = cJSON_GetObjectItemCaseSensitive(m0, "carrier");
+    const cJSON *imp = cJSON_GetObjectItemCaseSensitive(cr, "drag_impulse");
+    const double tau = num(sp, "relaxation_time");
+    const double ix = cJSON_IsArray(imp) ? cJSON_GetArrayItem(imp, 0)->valuedouble : NAN;
+    const char *drag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sp, "drag"));
+    const char *meth = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sp, "method"));
+    printf("  lagrangian_report (droplets): drag %s, relaxation time %.4e s, carrier density "
+           "%g, impulse to the carrier %.6f N s\n",
+           drag ? drag : "?", tau, num(cr, "density"), ix);
+    CHECK(meth && strcmp(meth, "droplet") == 0);
+    CHECK(drag && strcmp(drag, "schiller_naumann") == 0);
+    CHECK(fabs(tau - 10000.0 * 0.004 * 0.004 / (18.0 * 250.0)) < 1e-12);
+    CHECK(cr != NULL && num(cr, "viscosity") == 250.0 && ix > 0.0);
+    const char *ex = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cr, "exchange"));
+    CHECK(ex && strcmp(ex, "two_way_implicit") == 0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(cr, "drag_force")) == 3);
+    cJSON_Delete(resp);
+    d = call(srv, c, "fluid_report", cJSON_Parse(args), 1, &resp);
+    const cJSON *f0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "modules"), 0);
+    const cJSON *mom = cJSON_GetObjectItemCaseSensitive(f0, "momentum_kg_m_s");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(f0, "coupled_force_n")) == 3);
+    CHECK(cJSON_IsArray(mom) && cJSON_GetArrayItem(mom, 0)->valuedouble > 0.0);
+    cJSON_Delete(resp);
+    call0(srv, c, "world_close", args, 1);
+}
+
+static void test_mpm(McpServer *srv, Cap *c) {
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "id", "sand");
+    cJSON_AddItemToObject(a, "json", cJSON_Parse(k_scene));
+    cJSON *resp = NULL;
+    call(srv, c, "scene_open", a, 1, &resp);
+    cJSON_Delete(resp);
+    call0(srv, c, "lagrangian_setup",
+          "{\"scene\":\"sand\",\"region\":\"room\",\"name\":\"sand\",\"options\":{"
+          "\"gravity\":\"standard\",\"device\":\"cpu\","
+          "\"species\":[{\"name\":\"sand\",\"method\":\"mpm\",\"model\":\"sand\","
+          "\"density\":1600,\"youngs_modulus\":1e5}],"
+          "\"sources\":[{\"species\":\"sand\",\"fill\":\"lattice\",\"spacing\":0.25,"
+          "\"min\":[1.5,1.5,0.75],\"max\":[2.5,2.5,2.75]}],"
+          "\"boundaries\":[{\"where\":\"all\",\"mpm_wall\":\"separate\"}]}}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"sand\",\"path\":\"physics/sand/species/0/friction_angle\","
+          "\"value\":35}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"sand\",\"path\":\"physics/sand/boundaries/0/friction\",\"value\":0.4}", 1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"sand\",\"path\":\"physics/sand/species/0/poisson_ratio\",\"value\":0.6}",
+          0);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"sand\",\"path\":\"physics/sand/boundaries/0/mpm_wall\",\"value\":\"glue\"}",
+          0);
+    const cJSON *d = call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"sand\"}"), 1, &resp);
+    const int world = (int)num(d, "world");
+    cJSON_Delete(resp);
+    char args[256];
+    snprintf(args, sizeof args, "{\"world\":%d,\"until\":0.2}", world);
+    call0(srv, c, "world_run", args, 1);
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    d = call(srv, c, "lagrangian_report", cJSON_Parse(args), 1, &resp);
+    const cJSON *m0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "modules"), 0);
+    const cJSON *mp = cJSON_GetObjectItemCaseSensitive(m0, "mpm");
+    const cJSON *s0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(m0, "species"), 0);
+    const double c_wave = sqrt((1e5 * 0.7 / (1.3 * 0.4) / 1.0) / 1600.0);
+    printf("  mpm report: %g points, step %.4g s (limit %.4g s, wave %.4g m/s), plastic strain "
+           "up to %.4g, stress up to %.4g Pa, J %.4g to %.4g\n",
+           num(mp, "held"), num(m0, "time_step"), num(mp, "time_step_limit"), num(mp, "wave_speed"),
+           num(mp, "plastic_strain_max"), num(mp, "stress_max"), num(mp, "J_min"),
+           num(mp, "J_max"));
+    CHECK(num(mp, "held") == 4.0 * 4.0 * 8.0);
+    CHECK(fabs(num(mp, "wave_speed") - c_wave) < 1e-9 * c_wave);
+    CHECK(fabs(num(mp, "time_step_limit") - 0.3 * 0.5 / c_wave) < 1e-9);
+    CHECK(num(m0, "time_step") == fmin(0.001, num(mp, "time_step_limit")));
+    CHECK(num(mp, "stress_max") > 0.0 && num(mp, "J_min") > 0.0);
+    CHECK(num(mp, "plastic_strain_max") >= 0.0);
+    const cJSON *model = cJSON_GetObjectItemCaseSensitive(s0, "model");
+    CHECK(cJSON_IsString(model) && strcmp(model->valuestring, "sand") == 0);
+    CHECK(fabs(num(m0, "mass") - 1600.0 * 2.0) < 1e-3);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d,\"limit\":3}", world);
+    d = call(srv, c, "lagrangian_particles", cJSON_Parse(args), 1, &resp);
+    const cJSON *p0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
+    CHECK(cJSON_GetArraySize(p0) == 12 && cJSON_GetArrayItem(p0, 11)->valuedouble > 0.0);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d,\"frame\":0,\"limit\":2}", world);
+    d = call(srv, c, "lagrangian_frames", cJSON_Parse(args), 1, &resp);
+    p0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
+    CHECK(cJSON_GetArraySize(p0) == 8);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_close", args, 1);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: test_mcp_lagrangian OUT_DIR\n");
@@ -213,6 +362,12 @@ int main(int argc, char **argv) {
         const int before = hem_test_failures;
         test_tools(srv, &c);
         printf("[%s] test_tools\n", hem_test_failures == before ? " OK " : "FAIL");
+        const int before2 = hem_test_failures;
+        test_droplets(srv, &c);
+        printf("[%s] test_droplets\n", hem_test_failures == before2 ? " OK " : "FAIL");
+        const int before3 = hem_test_failures;
+        test_mpm(srv, &c);
+        printf("[%s] test_mpm\n", hem_test_failures == before3 ? " OK " : "FAIL");
         mcp_server_destroy(srv);
     }
     cJSON_Delete(c.msgs);

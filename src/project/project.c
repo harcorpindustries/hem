@@ -50,6 +50,7 @@ void hem_project_free(HemProject *p) {
     free(p->scene);
     cJSON_Delete(p->settings);
     cJSON_Delete(p->layout);
+    cJSON_Delete(p->history);
     free(p->thumbnail);
     hem_project_init(p);
 }
@@ -144,6 +145,22 @@ int hem_project_check_layout(const cJSON *layout, char *err, size_t n) {
     const cJSON *wins = cJSON_GetObjectItemCaseSensitive(layout, "windows");
     if (wins && cJSON_GetArraySize(wins) > 6) {
         say(err, n, "layout: at most 6 windows");
+        return -1;
+    }
+    return 0;
+}
+
+int hem_project_check_history(const cJSON *history, char *err, size_t n) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(history, "version");
+    const cJSON *pos = cJSON_GetObjectItemCaseSensitive(history, "position");
+    const cJSON *steps = cJSON_GetObjectItemCaseSensitive(history, "steps");
+    if (!cJSON_IsObject(history) || !cJSON_IsNumber(v) || v->valuedouble != 1.0) {
+        say(err, n, "history: not a version 1 history");
+        return -1;
+    }
+    if (!cJSON_IsArray(steps) || !cJSON_IsNumber(pos) || pos->valuedouble < 0.0 ||
+        pos->valuedouble > (double)cJSON_GetArraySize(steps)) {
+        say(err, n, "history: 'position' must be a step number within 'steps'");
         return -1;
     }
     return 0;
@@ -289,6 +306,11 @@ static HemFileWriter *add_contents(HemFileWriter *w, const HemProject *p, char *
         rc = t ? hem_file_add_json(w, HEM_PROJECT_LAYOUT, t, 0, err, n) : -1;
         cJSON_free(t);
     }
+    if (rc == 0 && p->history) {
+        char *t = cJSON_PrintUnformatted(p->history);
+        rc = t ? hem_file_add_json(w, HEM_PROJECT_HISTORY, t, 0, err, n) : -1;
+        cJSON_free(t);
+    }
     if (rc == 0 && p->thumbnail && p->thumbnail_size) {
         const HemFileSpec s = {HEM_PROJECT_THUMBNAIL,
                                HEM_FILE_BYTES,
@@ -417,6 +439,7 @@ int hem_project_read(HemFile *f, HemProject *out, char *warning, size_t wn, char
     }
     out->settings = optional_json(f, HEM_PROJECT_SETTINGS, hem_project_check_settings, warning, wn);
     out->layout = optional_json(f, HEM_PROJECT_LAYOUT, hem_project_check_layout, warning, wn);
+    out->history = optional_json(f, HEM_PROJECT_HISTORY, hem_project_check_history, warning, wn);
     const int ti = hem_file_find(f, HEM_PROJECT_THUMBNAIL);
     if (ti >= 0) {
         char why[256] = "";
