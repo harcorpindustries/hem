@@ -55,6 +55,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/pic_mcc.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
+  shaders/sdf.wgsl
   data/materials/library.json
 )
 # the material library's names as a constant table
@@ -204,6 +205,7 @@ set(HEM_CORE_SOURCES
   src/cad/sdf.c
   src/cad/nurbs.c
   src/cad/curve2d.c
+  src/cad/sdf_gpu.c
   src/cad/sketch.c
   src/cad/solver.c
   src/project/project.c
