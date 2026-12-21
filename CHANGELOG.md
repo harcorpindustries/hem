@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   when it cannot solve. Tested on a library of reference sketches (`unit.cad_solver`), timed
   by `bench.cad`.
 
+### Changed
+
+- Fuzz build image (docs/testing.md, "Fuzzing"): the pinned base builder moves to its
+  current digest (3559aac); the fuzz targets and their sanitizers are unchanged.
+
 ## [1.13.0] - 2026-12-20
 
 ### Added

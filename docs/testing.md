@@ -181,7 +181,7 @@ The fuzz build compiles the core library, the MCP library and cJSON with the fuz
 instrumentation. wgpu-native is linked but never started: no GPU is needed. Its image
 (`.clusterfuzzlite/Dockerfile`) is the OSS-Fuzz base builder pinned by its SHA-256 digest,
 with CMake from its release archive checked against its SHA-256; Dependabot proposes each new
-digest as a pull request.
+digest as a pull request; the digest in use is the one in the Dockerfile's `FROM` line.
 
 To fix a crash the fuzzers found:
 
