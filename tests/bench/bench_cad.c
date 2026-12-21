@@ -1,15 +1,17 @@
 /*
  * CAD kernel benchmark (label "bench"): the exact geometric predicates (src/cad/predicates.c)
  * on general inputs, which the floating-point filter decides, and on degenerate inputs, which
- * need the exact stage; curve intersections and tessellation (src/cad/curve2d.c).
+ * need the exact stage; curve intersections and tessellation (src/cad/curve2d.c); the sketch
+ * solver; the sketch editing operations (src/cad/sketch_edit.c) on a 200-curve sketch.
  *
  * usage: bench_cad
  * Prints "BENCH <case> <rate> <unit>".
  */
 #include "cad/curve2d.h"
 #include "cad/predicates.h"
-#include "cad/sketch.h"
 #include "cad/sdf.h"
+#include "cad/sketch.h"
+#include "cad/sketch_edit.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -207,6 +209,65 @@ int main(void) {
         ++calls;
     }
     report("solve_900_rectangles_7200_entities", calls, now() - t0, sum);
+    /* editing: a 101 x 101 grid of lines (202 curves, every operation checks every curve);
+     * trim the middle of a line, offset a closed 200-piece zigzag, a 10-copy pattern */
+    {
+        HemSketch g;
+        hem_sketch_init(&g);
+        for (int i = 0; i <= 100; ++i) {
+            const int a = hem_sketch_point(&g, 0.01 * i, -0.01),
+                      b = hem_sketch_point(&g, 0.01 * i, 1.01);
+            hem_sketch_line(&g, a, b);
+            const int c = hem_sketch_point(&g, -0.01, 0.01 * i),
+                      d = hem_sketch_point(&g, 1.01, 0.01 * i);
+            hem_sketch_line(&g, c, d);
+        }
+        HemSkEditCtx ctx;
+        hem_sk_edit_ctx_init(&ctx);
+        const int reps_e = 20;
+        long esum = 0;
+        double et0 = now();
+        for (int r = 0; r < reps_e; ++r) {
+            HemSketch w;
+            hem_sketch_copy(&w, &g);
+            esum += hem_sketch_trim(&w, &ctx, 2, 0.505, NULL) == 0;
+            hem_sketch_free(&w);
+        }
+        report("edit_trim_202_curves", reps_e, now() - et0, esum);
+        hem_sketch_free(&g);
+
+        /* a closed zigzag of 200 lines */
+        hem_sketch_init(&g);
+        int pts[200], lines[200];
+        for (int i = 0; i < 200; ++i) {
+            const double ang = 2.0 * 3.14159265358979323846 * i / 200.0;
+            const double rr = i % 2 ? 1.0 : 0.9;
+            pts[i] = hem_sketch_point(&g, rr * cos(ang), rr * sin(ang));
+        }
+        for (int i = 0; i < 200; ++i) {
+            lines[i] = hem_sketch_line(&g, pts[i], pts[(i + 1) % 200]);
+        }
+        esum = 0;
+        et0 = now();
+        for (int r = 0; r < reps_e; ++r) {
+            HemSketch w;
+            hem_sketch_copy(&w, &g);
+            esum +=
+                hem_sketch_offset(&w, &ctx, lines, 200, -0.001, HEM_SK_CORNER_ARC, 0, NULL) == 0;
+            hem_sketch_free(&w);
+        }
+        report("edit_offset_200_lines", reps_e, now() - et0, esum);
+        esum = 0;
+        et0 = now();
+        for (int r = 0; r < reps_e; ++r) {
+            HemSketch w;
+            hem_sketch_copy(&w, &g);
+            esum += hem_sketch_linear_pattern(&w, &ctx, lines, 200, 3.0, 0.0, 10, NULL) == 0;
+            hem_sketch_free(&w);
+        }
+        report("edit_pattern_200x10", reps_e, now() - et0, esum);
+        hem_sketch_free(&g);
+    }
     /* a sphere's field sampled into 64^3 cells, 4^3 samples in the cells it crosses */
     {
         HemSdf sp = {HEM_SDF_SPHERE, {0, 0, 0}, 1.0, 0, {0, 0, 0}, 0, NULL, NULL, 0};

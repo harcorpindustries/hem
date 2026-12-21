@@ -100,6 +100,41 @@ void hem_sketch_free(HemSketch *s) {
     memset(s, 0, sizeof *s);
 }
 
+int hem_sketch_copy(HemSketch *dst, const HemSketch *src) {
+    hem_sketch_init(dst);
+    for (int i = 0; i < src->n_ent; ++i) {
+        if (hem_sketch_add_entity(dst, &src->ent[i]) < 0) {
+            hem_sketch_free(dst);
+            return -1;
+        }
+    }
+    for (int i = 0; i < src->n_con; ++i) {
+        if (hem_sketch_add_constraint(dst, &src->con[i]) < 0) {
+            hem_sketch_free(dst);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int hem_sketch_find(const HemSketch *s, uint64_t id) {
+    for (int i = 0; id && i < s->n_ent; ++i) {
+        if (s->ent[i].id == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int hem_sketch_find_constraint(const HemSketch *s, uint64_t id) {
+    for (int i = 0; id && i < s->n_con; ++i) {
+        if (s->con[i].id == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 int hem_sketch_add_entity(HemSketch *s, const HemSkEntity *e) {
     if (s->n_ent == s->cap_ent) {
         const int cap = s->cap_ent ? 2 * s->cap_ent : 16;
@@ -550,6 +585,13 @@ static int check_con(const HemSketch *s, int i, char *err, size_t n) {
     }
 #undef NEED
     return 0;
+}
+
+int hem_sketch_check_constraint(const HemSketch *s, int i, char *err, size_t n) {
+    if (i < 0 || i >= s->n_con) {
+        return serr(err, n, "no constraint %d", i);
+    }
+    return check_con(s, i, err, n);
 }
 
 int hem_sketch_check(const HemSketch *s, char *err, size_t n) {
