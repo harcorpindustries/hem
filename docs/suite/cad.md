@@ -229,6 +229,14 @@ the Tools tab with constant tables only:
 In the app, picking a tool shows its option set in the Tools tab with OK and Cancel (the
 default), unless the tool registers an app hook: an interactive tool (`HEM_OPF_MODAL`, such as
 drawing a line) gets `start`, `preview` and `cancel` calls and ends in one operator call.
+Built (12g.5, 12g.6): `HemAppTool {op, start, preview, cancel}` in `src/app/app.h`; a domain
+adds a table of them to `k_app_tool_tables` in `src/app/tools_tab.c`
+(`hem_sketch_app_tools`), and an interactive tool ends with `hem_app_tool_run(app, op, params,
+err, n)`: one undo step, the capabilities' gate, Recent tools. `hem_app_selection_paths` gives
+the selection as document paths. Shortcuts are checked against the menus' keys by
+`hem --keymap-check` (`gui.keymap_clash`): F (Fit view), H (Hide), I, O, M, V, B, R, the
+digits, `[` and `]` are taken, so the Sketcher's single-letter keys must be others or apply
+only in its own selection kinds.
 
 A tool's parameters are its operator's option set, so they open in the Tools tab of the left
 panel, drawn by the same inspector code as any other options, never in a dialog over the view.

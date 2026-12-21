@@ -35,6 +35,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `examples/world/particles_dam_break.json`; requirements REQ-PART-020 to REQ-PART-029; tests
   `unit.lagrangian_sph`, `unit.cli_lagrangian_sph`, SPH cases in `gpu.lagrangian` and
   `unit.mcp_lagrangian`.
+- The left panel's tabs and the Tools tab (PLAN.md Phase 12g items 12g.5 and 12g.6; DESIGN.md
+  "One tool, not a bundle", rule B): **Project** (the scene tree) and **Tools**, the tab kept in
+  `prefs.txt`. The Tools tab lists the tools for what is selected ("1 object selected": its
+  physics set-ups, rename, remove; nothing selected: the ways to create), each with its one
+  line and shortcut, then Your recent (this session), Favourites (pinned, kept in
+  `prefs.txt`) and All tools by category, folded. Picking a tool opens its settings in the
+  panel, filled from the selection, with OK and Cancel (Enter and Esc); never a dialog over the
+  view. The command search finds every tool, those of a capability that is off with "Turn on
+  X to use this". Interactive tools (the Sketcher's) register a hook (`HemAppTool`).
+  `hem --keymap-check` fails when a tool's shortcut clashes with a menu key. The generic list
+  and property edits (`item.update`, `item.remove`, `item.duplicate`, `property.set`,
+  `property.unset`) are internal now: agents and the inspector use them, the Tools tab does not
+  list them. MCP ([MCP 2026-07-28](docs/standards.md#mcp)):
+  `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
+  `gui.tools_panel`, `gui.keymap_clash`.
 - CAD sketch editing operations (PLAN.md Phase C1.6, docs/suite/cad.md): `src/cad/sketch_edit.c`
   trims, extends and splits curves, offsets chains of lines and arcs (arcs or extended lines at
   the corners), mirrors (optionally with symmetric constraints), moves, rotates, scales and
