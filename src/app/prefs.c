@@ -142,6 +142,15 @@ void hem_prefs_load(HemPrefs *p) {
                    pref_mode(line, "increase_contrast", &p->increase_contrast) ||
                    pref_mode(line, "reduce_motion", &p->reduce_motion)) {
             continue;
+        } else if (pref_int(line, "side_tab", &iv) && iv >= 0 && iv <= 1) {
+            p->side_tab = iv;
+        } else if (strncmp(line, "tool_fav=", 9) == 0 && p->n_fav < HEM_FAV_MAX) {
+            const char *nm = line + 9;
+            size_t n = strcspn(nm, "\r\n");
+            if (n > 0 && n < HEM_FAV_NAME) {
+                memcpy(p->fav[p->n_fav], nm, n);
+                p->fav[p->n_fav++][n] = '\0';
+            }
         } else if (strncmp(line, "grid3d=", 7) == 0) {
             p->grid3d = line[7] == '1';
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
@@ -248,6 +257,10 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);
     fprintf(f, "welcome_motion=%d\n", p->welcome_motion ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);
+    fprintf(f, "side_tab=%d\n", p->side_tab);
+    for (int i = 0; i < p->n_fav && i < HEM_FAV_MAX; ++i) {
+        fprintf(f, "tool_fav=%s\n", p->fav[i]);
+    }
     for (int i = 0; i < p->n_wins && i < HEM_PREFS_WINS; ++i) {
         fprintf(f, "window=%d,%d,%d,%d,%d,%d\n", p->wins[i][0], p->wins[i][1], p->wins[i][2],
                 p->wins[i][3], p->wins[i][4], p->wins[i][5]);
