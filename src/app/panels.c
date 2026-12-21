@@ -11,6 +11,7 @@
 #include "app/plot_cols.h"
 #include "app/ui_drawdata.h"
 #include "doc/doc.h"
+#include "doc/tools.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "io/si_units.h"
@@ -752,8 +753,20 @@ static void edit_options(App *app, const HemOptionSet *set, void *owner) {
 
 /* Apply one value (NULL: remove the key) through the document operators (app/inspect.c); a
  * refused edit leaves the scene as it was and says why under the editors. Takes `value`. */
+static cJSON *g_tool_params;
+
 static void json_commit(App *app, const char *path, cJSON *value) {
     char err[256] = "";
+    if (g_tool_params && strncmp(path, "params/", 7) == 0) {
+        /* a tool's settings: its parameters, not the scene (applied on OK) */
+        if (value) {
+            hem_doc_set(g_tool_params, path + 7, value, err, sizeof err);
+        } else {
+            hem_doc_unset(g_tool_params, path + 7, err, sizeof err);
+        }
+        cJSON_Delete(value);
+        return;
+    }
     if (hem_inspect_set(&app->sim.scene, path, value, err, sizeof err) == 0) {
         app->inspect_error[0] = 0;
         app->scene_dirty = 1;
@@ -1755,6 +1768,279 @@ static void panel_end(App *app) {
 
 static void world_tree(App *app);
 
+/* ------------------------------------------------------------ side panel tabs */
+
+/* The left panel's tabs (DESIGN.md "One tool, not a bundle", rule B): Project (the scene tree)
+ * and Tools; Library and Tasks join them once they have content (rule A.1). The collapse
+ * button sits at the row's end. Returns 1 when the collapse button was pressed. */
+static int side_tabs(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    static const char *const tabs[2] = {"Project", "Tools"};
+    /* the panel's title and its collapse button first, as every panel has them, then the tabs
+     * on their own row (the Tab order: title button, tabs, content; WCAG 2.2 2.4.3) */
+    const int collapse = section_button(app, tabs[app->prefs.side_tab == 1], HEM_ICON_CHEVRON_LEFT,
+                                        "Collapse the side panel (" MOD "1 hides it)");
+    if (app->win_index > 0) {
+        return collapse;
+    }
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    hem_a11y_ui_name_next(ctx, "Side panel");
+    const int tab = hem_ui_segmented(ctx, tabs, 2, app->prefs.side_tab == 1, app->w->scale);
+    if (tab != (app->prefs.side_tab == 1)) {
+        app->prefs.side_tab = tab;
+        hem_prefs_save(&app->prefs);
+    }
+    return collapse;
+}
+
+/* One tool row: its name, its one line and its shortcut, a button for the keyboard and screen
+ * readers (WCAG 2.2 2.1.1, 4.1.2), at least 24 px high (2.5.8). Returns 1 when picked. */
+static int tool_row(App *app, const HemOperator *op) {
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *sf = hem_theme_font_small() ? hem_theme_font_small() : f;
+    const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW) + sf->height + S(HEM_UI_S1), 1);
+    struct nk_rect b;
+    const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale); /* keeps its place in Tab order */
+        return 0;
+    }
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, b);
+    if (hover) {
+        nk_fill_rect(cv, b, ring_r, hem_nk(HEM_COL_HOVER, 255));
+    }
+    const char *key = hem_operator_shortcut(op);
+    float right = b.x + b.w - S(HEM_UI_S2);
+    if (key[0]) { /* the shortcut, right-aligned in dim mono text */
+        const float kw = m->width(m->userdata, m->height, key, (int)strlen(key));
+        hem_ui_text_bottom(cv, m, right - kw, b.y + S(HEM_UI_S1) + m->height, key,
+                           HEM_COL_TEXT_DIM);
+        right -= kw + S(HEM_UI_S3);
+    }
+    char name[96], line[192];
+    snprintf(name, sizeof name, "%s", op->title);
+    snprintf(line, sizeof line, "%s", op->description);
+    const float tx = b.x + S(HEM_UI_S2);
+    hem_ui_fit_text(f, name, sizeof name, right - tx);
+    hem_ui_fit_text(sf, line, sizeof line, b.x + b.w - S(HEM_UI_S2) - tx);
+    hem_ui_text_bottom(cv, f, tx, b.y + S(HEM_UI_S1) + f->height, name,
+                       hover ? HEM_COL_TITLE : HEM_COL_TEXT);
+    hem_ui_text_bottom(cv, sf, tx, b.y + b.h - S(HEM_UI_S1), line, HEM_COL_TEXT_DIM);
+    int pick = hem_ui_clicked(ctx, b) || hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, op->title, b);
+    if (ak) {
+        snprintf(ak->description, sizeof ak->description, "%s%s%s", op->description,
+                 key[0] ? " Shortcut: " : "", key);
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        pick |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+    }
+    return pick;
+}
+
+/* A dim group caption with a count, folding its group (All tools). Returns 1 while open. */
+static int tools_group(App *app, int bit, const char *title, int count) {
+    struct nk_context *ctx = app->w->nk;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    struct nk_rect b;
+    const unsigned mask = bit < 32 ? 1u << (unsigned)bit : 0u;
+    const int open = (app->tools_open & mask) != 0;
+    const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+        return open;
+    }
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, b);
+    const struct nk_color c = hem_nk(hover ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 255);
+    const float cx = b.x + S(HEM_UI_TREE_CHEVRON_X), cy = b.y + b.h * 0.5f, t = S(HEM_UI_S1);
+    if (open) {
+        nk_fill_triangle(cv, cx - t, cy - t * 0.6f, cx + t, cy - t * 0.6f, cx, cy + t * 0.8f, c);
+    } else {
+        nk_fill_triangle(cv, cx - t * 0.6f, cy - t, cx + t * 0.8f, cy, cx - t * 0.6f, cy + t, c);
+    }
+    char buf[96];
+    snprintf(buf, sizeof buf, "%s  %d", title, count);
+    hem_ui_text_bottom(cv, f, b.x + S(HEM_UI_TREE_TEXT_X), b.y + (b.h + f->height) * 0.5f, buf,
+                       hover ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
+    int toggle = hem_ui_clicked(ctx, b) || hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, buf, b);
+    if (ak) {
+        ak->expanded = (signed char)open;
+        ak->actions |= HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+        toggle |= hem_a11y_ui_take(
+            ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL);
+    }
+    if (toggle) {
+        app->tools_open ^= mask;
+    }
+    return open;
+}
+
+static int tool_cap_on(const char *capability, void *user) {
+    return hem_app_cap_on((const App *)user, capability);
+}
+
+/* The open tool's settings: the option set's editors on its parameters, OK and Cancel. */
+static void tool_settings(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    const HemOperator *op = app->tool_op;
+    const struct nk_user_font *f =
+        hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
+        hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, op->title, b);
+        hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(HEM_UI_S1), op->title,
+                           HEM_COL_TITLE);
+    }
+    note(app, op->description, HEM_COL_TEXT_DIM);
+    const HemAppTool *hook = hem_app_tool_find(op->name);
+    /* OK and Cancel under the tool's line, so they stay in view above long settings */
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+    const int cancel = hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                                     HEM_COL_ACCENT, app->w->scale);
+    const int ok =
+        !(hook && hook->start) &&
+        hem_ui_button(ctx, "OK", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT, app->w->scale);
+    if (hook && hook->start) {
+        note(app, "Working in the view; Esc stops.", HEM_COL_TEXT_DIM);
+    } else if (app->tool_params) {
+        const HemOptionSet *set = hem_option_set_find(op->params);
+        cJSON *doc = hem_inspect_doc(&app->sim.scene);
+        char before[512];
+        char *pb = cJSON_PrintUnformatted(app->tool_params);
+        snprintf(before, sizeof before, "%s", pb ? pb : "");
+        cJSON_free(pb);
+        g_tool_params = app->tool_params;
+        if (set) {
+            edit_json_options(app, set, doc, app->tool_params, "params", 0);
+        }
+        g_tool_params = NULL;
+        cJSON_Delete(doc);
+        char *pa = cJSON_PrintUnformatted(app->tool_params);
+        if (hook && hook->preview && pa && strcmp(pa, before) != 0) {
+            hook->preview(app, app->tool_params);
+        }
+        cJSON_free(pa);
+    }
+    if (app->tool_error[0]) {
+        char err[300];
+        snprintf(err, sizeof err, "Error: %s", app->tool_error);
+        note(app, err, HEM_COL_ALERT);
+    }
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    nk_bool fav = hem_app_tool_favourite(app, op->name);
+    if (hem_ui_toggle(ctx, "In Favourites", &fav, app->w->scale)) {
+        hem_app_tool_favourite_toggle(app, op->name);
+    }
+    if (ok || app->request_tool_ok) {
+        app->request_tool_ok = 0;
+        hem_app_tool_ok(app);
+    } else if (cancel) {
+        hem_app_tool_cancel(app);
+    }
+}
+
+/* A section title of the Tools tab, a heading for screen readers and agents too. */
+static void tools_heading(App *app, const char *title) {
+    struct nk_context *ctx = app->w->nk;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return;
+    }
+    hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, title, b);
+    hem_ui_text_bottom(nk_window_get_canvas(ctx), ctx->style.font, b.x,
+                       b.y + (b.h + ctx->style.font->height) * 0.5f, title, HEM_COL_TEXT_DIM);
+}
+
+/* 1 when the operator names the selection's kind itself (not only "any selection"). */
+static int names_kind(const HemOperator *op, const char *kind) {
+    const HemOperatorInfo *in = hem_operator_info(op);
+    return in && in->kinds && strstr(in->kinds, kind) != NULL;
+}
+
+void hem_tools_tab(App *app) {
+    if (app->tool_op) {
+        tool_settings(app);
+        return;
+    }
+    if (!app->sim.has_scene) {
+        note(app, "Open a scene to see its tools.", HEM_COL_TEXT_DIM);
+        return;
+    }
+    const HemOpContext tctx = {tool_cap_on, NULL, app};
+    const char *paths[1];
+    char pbuf[160], title[96];
+    const int np = hem_app_selection_paths(app, paths, 1, pbuf, sizeof pbuf);
+    const HemSelection sel = {paths, np};
+    hem_selection_title(&sel, NULL, title, sizeof title);
+    if (np == 0) {
+        snprintf(title, sizeof title, "Nothing selected: create");
+    }
+    tools_heading(app, title);
+    static const HemOperator *list[256];
+    const int n = hem_tools_for_selection(&sel, NULL, &tctx, list, 256);
+    const char *kind = hem_selection_kind_id(&sel, NULL);
+    for (int pass = 0; pass < 2; ++pass) { /* the tools made for this kind first */
+        for (int i = 0; i < n && i < 256; ++i) {
+            if (names_kind(list[i], kind) == !pass && tool_row(app, list[i])) {
+                hem_app_tool_pick(app, list[i]->name);
+                return;
+            }
+        }
+    }
+    if (n == 0) {
+        note(app, "No tools for this selection.", HEM_COL_TEXT_DIM);
+    }
+    if (app->n_tool_recent > 0) {
+        tools_heading(app, "Your recent");
+        for (int i = 0; i < app->n_tool_recent; ++i) {
+            const HemOperator *op = hem_operator_find(app->tool_recent[i]);
+            if (op && hem_tool_capability_on(op, &tctx) && tool_row(app, op)) {
+                hem_app_tool_pick(app, op->name);
+                return;
+            }
+        }
+    }
+    if (app->prefs.n_fav > 0) {
+        tools_heading(app, "Favourites");
+        for (int i = 0; i < app->prefs.n_fav; ++i) {
+            const HemOperator *op = hem_operator_find(app->prefs.fav[i]);
+            if (op && hem_tool_capability_on(op, &tctx) && tool_row(app, op)) {
+                hem_app_tool_pick(app, op->name);
+                return;
+            }
+        }
+    }
+    tools_heading(app, "All tools");
+    const int na = hem_tools_all(&tctx, list, 256);
+    int group = 0;
+    for (int i = 0; i < na && i < 256;) {
+        char ba[64], bb[64];
+        const char *cat = hem_tool_category_title(hem_operator_category(list[i]), ba, sizeof ba);
+        int j = i;
+        while (j < na && j < 256 &&
+               strcmp(hem_tool_category_title(hem_operator_category(list[j]), bb, sizeof bb),
+                      cat) == 0) {
+            ++j;
+        }
+        if (tools_group(app, group++, cat, j - i)) {
+            for (int k = i; k < j; ++k) {
+                if (tool_row(app, list[k])) {
+                    hem_app_tool_pick(app, list[k]->name);
+                    return;
+                }
+            }
+        }
+        i = j;
+    }
+}
+
 static void scene_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
@@ -1762,9 +2048,13 @@ static void scene_panel(App *app) {
         panel_end(app);
         return;
     }
-    if (section_button(app, "Scene", HEM_ICON_CHEVRON_LEFT,
-                       "Collapse the Scene panel (" MOD "1 hides it)")) {
+    if (side_tabs(app)) {
         hem_app_set_panel(app, 0, HEM_PANEL_COLLAPSED);
+    }
+    if (app->prefs.side_tab == 1) {
+        hem_tools_tab(app);
+        panel_end(app);
+        return;
     }
     /* opening, saving, undo and redo are in the File and Edit menus and their shortcuts */
     if (sim->error[0]) {
