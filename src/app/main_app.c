@@ -49,6 +49,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app/layouts.h"
 #include "doc/tools.h"
 #include "embed/demo_tactical_json.h"
 
@@ -4756,6 +4757,19 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(lay, "simulation", states[L->right % 3]);
         cJSON_AddStringToObject(lay, "log", states[L->log % 3]);
         cJSON_AddStringToObject(lay, "side_tab", app->prefs.side_tab == 1 ? "tools" : "project");
+        /* Layout: the one last applied, the presets offered and the person's own */
+        cJSON_AddStringToObject(lay, "layout", app->layout_current);
+        cJSON *offered = cJSON_AddArrayToObject(lay, "presets");
+        hem_app_caps_refresh(app);
+        for (int i = 0; i < hem_layout_preset_count(); ++i) {
+            if (hem_layout_preset_offered(hem_layout_preset_at(i), &app->caps)) {
+                cJSON_AddItemToArray(offered, cJSON_CreateString(hem_layout_preset_at(i)->name));
+            }
+        }
+        cJSON *yours = cJSON_AddArrayToObject(lay, "yours");
+        for (int i = 0; i < app->prefs.n_layouts; ++i) {
+            cJSON_AddItemToArray(yours, cJSON_CreateString(app->prefs.layouts[i].name));
+        }
         cJSON_AddBoolToObject(lay, "capabilities_page", app->caps_page_open);
     }
     if (app->tool_op) { /* the tool whose settings are open in the Tools tab */
@@ -5339,6 +5353,19 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         }
         const cJSON *fo = cJSON_GetObjectItemCaseSensitive(req, "focus");
         const cJSON *fs = cJSON_GetObjectItemCaseSensitive(req, "fullscreen");
+        const char *preset = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "preset"));
+        const char *save_as =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "save_as"));
+        const char *remove = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "remove"));
+        if (preset && hem_app_layout_use(app, preset, err, err_size) != 0) {
+            rc = -1; /* Layout > a preset, or one of the person's own */
+        }
+        if (rc == 0 && save_as && hem_app_layout_save(app, save_as, err, err_size) != 0) {
+            rc = -1;
+        }
+        if (rc == 0 && remove && hem_app_layout_remove(app, remove, err, err_size) != 0) {
+            rc = -1;
+        }
         const char *tab = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "side_tab"));
         if (tab && (strcmp(tab, "project") == 0 || strcmp(tab, "tools") == 0)) {
             app->prefs.side_tab = tab[0] == 't'; /* the left panel's tab */
