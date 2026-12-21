@@ -185,6 +185,14 @@ try:
                  wait=0.0)
         if n is not None:
             act(n, "collapse")
+    # open the Design group and its Sketches when they start folded (a fresh preferences
+    # folder folds the groups it has not seen)
+    for group in ("Design", "Sketches"):
+        n = find(lambda n: n.get("role") == "tree_item" and
+                 (n.get("name") or "").startswith(group + "  "), wait=2.0)
+        if n is not None and "expanded" not in n.get("states", []):
+            act(n, "expand")
+            time.sleep(0.3)
     # Edit sketch, as a screen reader would
     row = named("Plate ")
     if row is None:  # say what the scene panel holds, to see why
