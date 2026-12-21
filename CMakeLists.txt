@@ -199,16 +199,11 @@ set(HEM_CORE_SOURCES
   src/doc/ops.c
   src/cad/snap.c
   src/cad/predicates.c
-<<<<<<< origin/feat/cad-solver
+  src/cad/sdf.c
   src/cad/nurbs.c
   src/cad/curve2d.c
   src/cad/sketch.c
   src/cad/solver.c
-=======
-  src/cad/sdf.c
-  src/cad/nurbs.c
-  src/cad/curve2d.c
->>>>>>> origin/main
   src/project/project.c
   src/project/project_options.c
   src/project/run.c

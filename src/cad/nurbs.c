@@ -245,7 +245,6 @@ static void ders_basis(const double *U, int i, double u, int p, int nd, double d
     }
 }
 
-<<<<<<< origin/feat/cad-solver
 void hem_nurbs_basis_ders(const double *U, int span, double u, int p, int nd, double *out) {
     double ders[4][MAXP + 1];
     memset(ders, 0, sizeof ders);
@@ -260,8 +259,6 @@ void hem_nurbs_basis_ders(const double *U, int span, double u, int p, int nd, do
     }
 }
 
-=======
->>>>>>> origin/main
 /* ------------------------------------------------------------------ evaluation */
 
 void hem_nurbs_eval(const HemNurbs *c, double u, int nd, double *out) {
