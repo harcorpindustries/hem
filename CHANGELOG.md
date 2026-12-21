@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   view, and never changes the document. MCP: `app_control` `layout` `preset`, `save_as`,
   `remove`; the state's `panels.layout`, `presets` and `yours`. `unit.layout_presets`,
   `gui.layout_presets`.
+- CAD sketch editing operations (PLAN.md Phase C1.6, docs/suite/cad.md): `src/cad/sketch_edit.c`
+  trims, extends and splits curves, offsets chains of lines and arcs (arcs or extended lines at
+  the corners), mirrors (optionally with symmetric constraints), moves, rotates, scales and
+  copies, makes linear and circular patterns, fillets and chamfers corners, and builds
+  polylines, rectangles, slots and regular polygons with the constraints they imply. Kept
+  pieces keep their ids and new pieces record their origin (persistent naming,
+  [Kripac 1997](docs/standards.md#persistent-naming)); constraints that still hold survive and
+  the ones removed are reported with the reason. A refused operation leaves the sketch
+  unchanged and says why. Tested by `unit.cad_edit`, timed by `bench.cad`.
 - Validity limits (docs/world.md): every physics model has a model card (assumptions, limits,
   standards, validation evidence), and HEM warns when a scene or a world leaves a limit, with
   the numbers and the model to use instead: lumped ports longer than a tenth of the
