@@ -382,7 +382,7 @@ typedef struct HemParticles {
 #define HEM_MAX_OUTPUTS         64
 #define HEM_MAX_FRAMES          63
 #define HEM_FIELD_NAME_MAX      (2 * HEM_NAME_MAX) /* "module.field" */
-#define HEM_ACOUSTIC_POLES      4 /* relaxation processes of an acoustic material */
+#define HEM_ACOUSTIC_POLES      4   /* relaxation processes of an acoustic material */
 #define HEM_DISMISSED_MAX       192 /* "id|key" of a dismissed coupling advice */
 #define HEM_MAX_DISMISSED       64
 
