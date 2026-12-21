@@ -998,7 +998,24 @@ static void load_new(App *app) {
         "{\"schema_version\":1,\"name\":\"Untitled scene\","
         "\"domain\":{\"min\":[-0.05,-0.05,-0.05],\"max\":[0.05,0.05,0.05],\"cell\":0.002},"
         "\"time\":{\"steps\":1000},\"boundaries\":\"cpml\"}";
-    if (hem_sim_load_text(&app->sim, k_new, "new scene") == 0) {
+    /* File > New project: the template's capabilities, set before the first edit (the scene
+     * opens with them; DESIGN.md "One tool, not a bundle", rule A.6) */
+    char *text = NULL;
+    if (app->new_template[0]) {
+        cJSON *doc = cJSON_Parse(k_new);
+        char err[160];
+        cJSON_ReplaceItemInObjectCaseSensitive(doc, "name", cJSON_CreateString("Untitled project"));
+        if (doc && hem_project_template_apply(doc, app->new_template, err, sizeof err) == 0) {
+            text = cJSON_PrintUnformatted(doc);
+        } else {
+            HEM_WARN("new project: %s", err);
+        }
+        cJSON_Delete(doc);
+        app->new_template[0] = '\0';
+    }
+    const int rc = hem_sim_load_text(&app->sim, text ? text : k_new, "new scene");
+    cJSON_free(text);
+    if (rc == 0) {
         app->path_edit[0] = '\0';
         loaded(app);
         app->current_path[0] = '\0';
@@ -5616,6 +5633,21 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         } else {
             apply_edits(app); /* like the agent's other edits: applied, one undo step */
         }
+    } else if (strcmp(a, "new_project") == 0) {
+        /* File > New project: an empty scene with a template's capabilities (or none) */
+        const char *tpl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "template"));
+        if (tpl && tpl[0] && !hem_project_template_find(tpl)) {
+            rc = -1;
+            snprintf(err, err_size, "no template '%.40s' (capabilities_get lists them)", tpl);
+        } else if (!app->prefs.read_only && app->sim.has_scene &&
+                   (hem_history_track(&app->hist, &app->sim.scene),
+                    hem_history_unsaved(&app->hist))) {
+            rc = -1;
+            snprintf(err, err_size, "the open scene has unsaved changes: save it first");
+        } else {
+            snprintf(app->new_template, sizeof app->new_template, "%s", tpl ? tpl : "");
+            load_new(app);
+        }
     } else if (strcmp(a, "search") == 0) {
         rc = control_search(app, req, &answer, err, err_size);
     } else if (strcmp(a, "view") == 0) {
@@ -9061,6 +9093,8 @@ int main(int argc, char **argv) {
             if (args.sheet[7] == ':') {
                 snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);
             }
+        } else if (strcmp(args.sheet, "new_project") == 0) {
+            hem_sheet_open(&app, HEM_SHEET_NEW_PROJECT);
         } else if (strcmp(args.sheet, "validation") == 0) {
             hem_sheet_open(&app, HEM_SHEET_VALIDATION);
         } else {

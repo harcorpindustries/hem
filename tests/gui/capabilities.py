@@ -15,6 +15,11 @@ home    gui.capabilities_page: File > Project capabilities opens the page over t
         too; a material with thermal properties gives one suggestion, "Turn on Heat" and "Not
         now", and nothing turns on by itself; Not now keeps it dismissed; a template sets its
         capabilities; Back to design closes the page.
+new     gui.new_project: File > New project asks "What are you making?" (each kind of project
+        a choice named by it and described by the capabilities it turns on); choosing
+        Electronics cooling and Create opens an empty project with exactly Heat, Fluids and
+        World on; app_control new_project does the same with a template's id, and refuses one
+        that does not exist.
 search  gui.search_disabled_tool: with Fluids off, the command search (opened on "flow") lists
         View > Flow dimmed with "Turn on Fluids to use this", for screen readers too; choosing
         it (app_control search run) turns Fluids on in one undo step and shows the Flow view;
@@ -47,6 +52,7 @@ SCENES = {
     "mcp": ("world/fluid_cylinder.json", []),
     "off": ("world/fluid_heated_plate.json", ["--capabilities", "all"]),
     "home": ("plane_wave_sphere.json", []),
+    "new": ("plane_wave_sphere.json", []),
     "search": ("world/fluid_cylinder.json", ["--capabilities", "none", "--sheet", "palette:flow"]),
 }
 scene, extra = SCENES[mode]
@@ -297,6 +303,49 @@ try:
             call("app_ui_act", {"id": back["id"], "action": "click"})
         check(status().get("panels", {}).get("capabilities_page") is False,
               "Back to design closes the page")
+    elif mode == "new":
+        def node(t, pred):
+            return next((n for n in walk(t) if pred(n)), None)
+
+        def act(n):
+            return call("app_ui_act", {"id": n["id"], "action": "click"})
+
+        bar = tree()
+        file_menu = node(bar, lambda n: n.get("role") == "menu_item" and n.get("name") == "File")
+        if file_menu:
+            act(file_menu)
+        item = node(tree(), lambda n: n.get("role") == "menu_item" and
+                    n.get("name", "").startswith("New project"))
+        check(item is not None, "File > New project is in the File menu")
+        if item:
+            act(item)
+        t = tree()
+        dlg = node(t, lambda n: n.get("role") == "dialog")
+        check(dlg is not None and dlg.get("name") == "What are you making?",
+              "the question opens (%s)" % (dlg or {}).get("name"))
+        cool = node(t, lambda n: n.get("role") == "radio_button" and
+                    n.get("name") == "Electronics cooling")
+        check(cool is not None and "Heat" in cool.get("description", "") and
+              "Fluids" in cool.get("description", ""),
+              "Electronics cooling is a choice that names its capabilities")
+        if cool:
+            act(cool)
+        create = node(tree(), lambda n: n.get("role") == "button" and n.get("name") == "Create")
+        if create:
+            act(create)
+        st = status()
+        check(sorted(st.get("capabilities", [])) ==
+              ["core", "physics.fluid", "physics.heat", "world"],
+              "the new project has Heat, Fluids and World on (%s)" % st.get("capabilities"))
+        check(st.get("scene_name") == "Untitled project", "an empty project (%s)"
+              % st.get("scene_name"))
+        res, _, _ = call("app_control", {"action": "new_project", "template": "antenna"})
+        st = status()
+        check(not res.get("isError") and
+              sorted(st.get("capabilities", [])) == ["core", "physics.em"],
+              "app_control new_project with a template (%s)" % st.get("capabilities"))
+        res, _, _ = call("app_control", {"action": "new_project", "template": "spaceship"})
+        check(res.get("isError"), "an unknown template is refused")
     else:  # search
         st = status()
         check("physics.fluid" not in st.get("capabilities", []), "Fluids is off (--capabilities none)")

@@ -466,7 +466,8 @@ as it was.
   `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`
   is Not now) and the project `templates` (`op_call project.template.apply {template}` sets
   exactly a template's capabilities). `app_control` `layout` `capabilities_page` opens or
-  closes the Capabilities page.
+  closes the Capabilities page; `app_control` `new_project` with `template` opens an empty
+  project with that template's capabilities (File > New project).
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's

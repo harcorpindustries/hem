@@ -1352,15 +1352,18 @@ document; a capability that is off leaves no view tab, scene-tree group, menu it
 or shortcut hint, and the command search lists its commands dimmed with "Turn on X to use
 this"; with Electromagnetics off the Probes panel and the electromagnetic pre-run checks go
 too, and the Simulation panel takes the right column; **File > Capabilities** and MCP set them
-with one operator), and rule A.4's
+with one operator), rule A.4's
 **Capabilities page** (File > Project capabilities…: a page over the working area like the
 welcome page, titled with the project's name and "· Capabilities", with Back to design (Esc); a line on what
 off means; Apply a template; the suggestions, each one sentence with **Turn on X** (primary)
 and **Not now**; then Design, Simulation and Further, each capability a switch named by it
-with its one line and "Used by this project." where the contents use it). Ask the agent and
-File > New project's "What are you making?" come next. These rules set
-with one operator). Also built: rule B's corner label for the slice (its header and hint line no longer sit at the
-view's top; `gui.view_clear`). These rules set
+with its one line and "Used by this project." where the contents use it), rule A.6's
+**File > New project…** (a sheet titled "What are you making?" with one choice per kind of
+project: Empty scene, then each template, its capabilities named under its title; Create
+(primary) and Cancel; Create asks to save the open scene first, as New scene does, and opens an
+empty project with exactly the template's capabilities), and rule B's corner label for the
+slice (its header and hint line no longer sit at the view's top; `gui.view_clear`).
+Describing the project in words to a linked agent, and Ask the agent, come next. These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1827,7 +1830,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
+| File | New scene, New project… ("What are you making?"), Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
