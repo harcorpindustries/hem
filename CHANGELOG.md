@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   list them. MCP ([MCP 2026-07-28](docs/standards.md#mcp)):
   `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
   `gui.tools_panel`, `gui.keymap_clash`.
+- Layout in the top bar (PLAN.md Phase 12g item 12g.8; DESIGN.md "One tool, not a bundle",
+  rule C.1): workspaces as layout presets, Simulate, Model and Results, offered as the
+  project's capabilities allow, and layouts of one's own saved by name (Save current layout,
+  Remove), kept in `prefs.txt`. A layout arranges the panels, the left panel's tab and the
+  view, and never changes the document. MCP: `app_control` `layout` `preset`, `save_as`,
+  `remove`; the state's `panels.layout`, `presets` and `yours`. `unit.layout_presets`,
+  `gui.layout_presets`.
 - CAD sketch editing operations (PLAN.md Phase C1.6, docs/suite/cad.md): `src/cad/sketch_edit.c`
   trims, extends and splits curves, offsets chains of lines and arcs (arcs or extended lines at
   the corners), mirrors (optionally with symmetric constraints), moves, rotates, scales and

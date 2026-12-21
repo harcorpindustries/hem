@@ -15,6 +15,10 @@ tools   gui.tools_panel: through app_ui_act only, the left panel's Tools tab: an
         one line; picking one opens its settings in the panel (filled from the selection, no
         sheet over the view), Cancel leaves the document unchanged; OK runs it as one undo
         step or says why not in the panel; the tab is kept in the state.
+layouts gui.layout_presets: Layout's presets follow the capabilities (a flow project offers
+        Results with the Flow view); applying one sets the panels, the tab and the view and
+        leaves the scene and its undo steps as they were; a layout of one's own is saved,
+        applied and removed by name.
 home    gui.capabilities_page: File > Project capabilities opens the page over the working area;
         every capability is a switch named by it with its line; a switch turns one on for MCP
         too; a material with thermal properties gives one suggestion, "Turn on Heat" and "Not
@@ -30,7 +34,7 @@ search  gui.search_disabled_tool: with Fluids off, the command search (opened on
         it (app_control search run) turns Fluids on in one undo step and shows the Flow view;
         undo turns it off again.
 
-usage: capabilities.py HEM_EXE EXAMPLES_DIR mcp|off|search|tools|home|new
+usage: capabilities.py HEM_EXE EXAMPLES_DIR mcp|off|search|tools|layouts|home|new
 Standard library only. Needs a display (CI: xvfb).
 """
 import json
@@ -57,6 +61,7 @@ SCENES = {
     "mcp": ("world/fluid_cylinder.json", []),
     "off": ("world/fluid_heated_plate.json", ["--capabilities", "all"]),
     "tools": ("world/heat_board.json", []),
+    "layouts": ("world/fluid_cylinder.json", []),
     "home": ("plane_wave_sphere.json", []),
     "new": ("plane_wave_sphere.json", []),
     "search": ("world/fluid_cylinder.json", ["--capabilities", "none", "--sheet", "palette:flow"]),
@@ -265,6 +270,38 @@ try:
                 with open(shot, "wb") as f:
                     f.write(base64.b64decode(c["data"]))
                 print("screenshot: %s" % shot, flush=True)
+    elif mode == "layouts":
+        st = status()
+        pan = st.get("panels", {})
+        check(pan.get("presets") == ["Simulate", "Model", "Results"],
+              "the presets offered: %s" % pan.get("presets"))
+        scene0 = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
+                            sort_keys=True)
+        undo0 = st.get("can_undo")
+        res, _, _ = call("app_control", {"action": "layout", "preset": "Results"})
+        st = status()
+        check(not res.get("isError") and st.get("view", {}).get("mode") == "flow",
+              "Results shows the Flow view")
+        check(st.get("panels", {}).get("scene") == "collapsed" and
+              st.get("panels", {}).get("layout") == "Results", "and folds the scene tree")
+        call("app_control", {"action": "layout", "preset": "Model"})
+        st = status()
+        check(st.get("view", {}).get("mode") == "3d" and
+              st.get("panels", {}).get("side_tab") == "tools", "Model: 3D and the Tools tab")
+        scene1 = json.dumps(call("scene_get", {"scene": "app"})[1].get("json", {}),
+                            sort_keys=True)
+        check(scene0 == scene1 and st.get("can_undo") == undo0,
+              "a preset changes no document data and adds no undo step")
+        res, _, _ = call("app_control", {"action": "layout", "save_as": "Review"})
+        check(not res.get("isError") and "Review" in status().get("panels", {}).get("yours", []),
+              "a layout of one's own is saved by name")
+        call("app_control", {"action": "layout", "preset": "Simulate"})
+        call("app_control", {"action": "layout", "preset": "Review"})
+        check(status().get("view", {}).get("mode") == "3d", "and applied by name")
+        call("app_control", {"action": "layout", "remove": "Review"})
+        check("Review" not in status().get("panels", {}).get("yours", []), "and removed")
+        res, _, text = call("app_control", {"action": "layout", "preset": "Nonsense"})
+        check(res.get("isError"), "an unknown layout is refused")
     elif mode == "tools":
         def node(t, pred):
             return next((n for n in walk(t) if pred(n)), None)

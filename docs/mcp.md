@@ -472,6 +472,9 @@ as it was.
   `app_control` `layout` takes `side_tab` (`project` or `tools`), and the app's state gives
   `panels.side_tab`, the tool whose settings are open (`tool`: its `op`, `params` and the
   `error` of a refused OK) and the open `sheet` (0: none).
+- Layout presets: `app_control` `layout` with `preset` (Simulate, Model, Results, as the
+  capabilities offer them, or a saved layout's name), `save_as` and `remove`; a layout changes
+  the panels, the side panel's tab and the view, never the scene.
   follows its contents and refuses nothing, as before. `capabilities_get` also lists the
   `suggestions` (a capability that is off and what in the design it would help with:
   `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`

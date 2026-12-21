@@ -442,6 +442,11 @@ add_test(NAME unit.capability_suggest COMMAND test_capabilities ${CMAKE_SOURCE_D
                                               ${CMAKE_CURRENT_BINARY_DIR} suggest)
 set_tests_properties(unit.capabilities unit.capability_suggest PROPERTIES LABELS "unit"
                      TIMEOUT 120)
+# layout presets: described, following the capabilities, never a view that is off
+hem_test_exe(test_layout_presets unit/test_layout_presets.c ${CMAKE_SOURCE_DIR}/src/app/layouts.c)
+target_link_libraries(test_layout_presets PRIVATE hem_cjson)
+add_test(NAME unit.layout_presets COMMAND test_layout_presets)
+set_tests_properties(unit.layout_presets PROPERTIES LABELS "unit" TIMEOUT 120)
 # the tools registry: the Tools tab's lists for every selection kind, and the one keymap
 hem_test_exe(test_tools unit/test_tools.c)
 target_link_libraries(test_tools PRIVATE hem_cjson)
@@ -1656,9 +1661,11 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search tools home new)
+    foreach(mode mcp off search tools layouts home new)
       set(name gui.capabilities_mcp)
-      if(mode STREQUAL "tools")
+      if(mode STREQUAL "layouts")
+        set(name gui.layout_presets)
+      elseif(mode STREQUAL "tools")
         set(name gui.tools_panel)
       elseif(mode STREQUAL "new")
         set(name gui.new_project)
