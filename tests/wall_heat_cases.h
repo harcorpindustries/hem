@@ -60,7 +60,7 @@ static inline WallHeatResult wall_heat_case(HemBackend backend) {
     double *heat = (double *)calloc(nn, sizeof(double));
     r.ok = in.backend == backend && heat != NULL;
     /* 2 keV electrons: 40 up into the anode, 40 down into the z = 0 wall */
-    const double c = HEM_C0, me = 9.1093837015e-31, ek = 2000.0 * HEM_QE;
+    const double c = HEM_C0, me = HEM_ME, ek = 2000.0 * HEM_QE;
     const double gam = 1.0 + ek / (me * c * c), u = c * sqrt(gam * gam - 1.0);
     for (int i = 0; r.ok && i < 80; ++i) {
         const double pos[3] = {0.006 + 0.0001 * (i % 40), 0.007 + 0.00005 * (i % 40), 0.01};

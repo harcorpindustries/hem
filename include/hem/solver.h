@@ -256,11 +256,22 @@ typedef struct HemParticleStats {
     double kinetic_energy; /* J, sum of (gamma - 1) m c^2 over the real particles */
     double field_energy;   /* J, electric and magnetic energy on the grid */
     double escaped_charge; /* C, carried out through the domain boundary */
-    double reserved[8];    /* zero; room for new fields within 1.x */
+    /* collisions with the background gas (particles.collisions; since 1.13) */
+    double collisions;       /* collision events so far (all species and processes) */
+    double ionisations;      /* of them, ionisations (each made an electron and an ion) */
+    double gas_heat;         /* J the gas gained as heat (elastic recoil, ion exchange) */
+    double inelastic_energy; /* J spent on excitation and ionisation thresholds */
+    double reserved[4];      /* zero; room for new fields within 1.x */
 } HemParticleStats;
 
 /** Particle totals. -1 when the scene has no particles. */
 HEM_API int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out);
+/** Collisions with the gas of one species so far, per process: counts[k] for k < the return
+ *  value (at most `max`), kinds[k] (0 elastic, 1 excitation, 2 ionisation, 3 isotropic, 4
+ *  charge exchange; may be NULL). Returns the number of processes (0 when the species does not
+ *  collide), or -1 when the scene has no particles or no such species. */
+HEM_API int hem_solver_collision_counts(HemSolver *sv, int species, double *counts, int *kinds,
+                                        int max);
 /** Charge absorbed so far by scene object `object` (its index), C. -1 when the scene has no
  *  particles or no such object. */
 HEM_API int hem_solver_collected_charge(const HemSolver *sv, int object, double *charge);
@@ -274,6 +285,10 @@ HEM_API int hem_solver_read_wall_heat(HemSolver *sv, double *out, size_t count, 
  *  particle) and species indices; any output may be NULL. Returns the number copied, or -1. */
 HEM_API long hem_solver_read_particles(HemSolver *sv, float *pos, float *mom, int *species,
                                        long max);
+/** The permanent ids of up to `max` particles, in the order hem_solver_read_particles gives
+ *  them (each id is unique for the run and keys the particle's collision random numbers; the
+ *  same particle has the same id on the CPU and the GPU). Returns the number copied, or -1. */
+HEM_API long hem_solver_read_particle_ids(HemSolver *sv, uint32_t *ids, long max);
 /** Add `count` particles of a species at positions `pos` (m) with momenta `mom` (gamma v,
  *  m/s), 3 values each. Particles with a non-finite value, outside the particle region, inside
  *  metal, or past particles.max are skipped. Returns the number added, or -1. */
