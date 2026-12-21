@@ -268,7 +268,7 @@ static const HemOption k_object[] = {
 
 /* clang-format off */
 #define LISTS "materials|objects|sources|probes|monitors|ports|species|particle_sources|" \
-              "regions|physics|couplings|outputs|frames"
+              "regions|physics|couplings|outputs|frames|feature_types|features"
 static const HemOption k_op_patch[] = {
     OPT("patch", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
         "JSON merge patch (RFC 7386) for the top level: objects merge, values replace, null "
@@ -436,6 +436,32 @@ static const HemOption k_output[] = {
         .count = (n), .strict = (st)                                                               \
     }
 
+/* custom features (docs/suite/cad.md, C0.6; src/doc/feature.h) */
+static const HemOption k_feature_type[] = {
+    OPT("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+        "The type's name: the operator op_call runs, and what each call's type names."),
+    OPT("title", HEM_OPT_STRING, "", 0, 95, 0, 0, 0.0, NULL, NULL,
+        "What people see: the operator's title and its undo label."),
+    OPT("description", HEM_OPT_STRING, "", 0, 1023, 0, 0, 0.0, NULL, NULL,
+        "One line on what it makes, as op_list shows it."),
+    OPT("options", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "Its parameters: a list of options in the schema language options_schema uses (key, "
+        "type number, integer, boolean, string, enum, vec3 or name, unit, min, max, default, "
+        "choices, description)."),
+    OPT("body", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "A node graph: nodes (parameter, read and the node kinds) linked by their inputs, and "
+        "outputs that write node values to property paths ({key} fills in a parameter)."),
+    OPT("id", HEM_OPT_STRING, "", 0, 16, 0, 0, 0.0, NULL, NULL, "Stable id (read only)."),
+};
+
+static const HemOption k_feature[] = {
+    OPT("type", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+        "The feature type this call runs (a name of feature_types)."),
+    OPT("params", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "The call's parameters, checked against its type's options."),
+    OPT("id", HEM_OPT_STRING, "", 0, 16, 0, 0, 0.0, NULL, NULL, "Stable id (read only)."),
+};
+
 static const HemOptionSet k_sets[] = {
     S("material.thermal", "Thermal", "materials[].thermal",
       "Heat conduction and radiation properties of a material.", k_thermal, N(k_thermal), 1),
@@ -503,6 +529,12 @@ static const HemOptionSet k_sets[] = {
     S("object", "Object placement", "objects[]",
       "Version 2 keys of an object (its electromagnetic keys are in docs/scene-format.md).",
       k_object, N(k_object), 0),
+    S("feature_type", "Feature type", "feature_types[]",
+      "An operator the document defines: its parameters and a node-graph body.", k_feature_type,
+      N(k_feature_type), 1),
+    S("feature", "Feature", "features[]",
+      "A call of a feature type, evaluated again whenever the document changes.", k_feature,
+      N(k_feature), 1),
     S("module.relaxation", "Relaxation store", "physics[] (kind relaxation)",
       "Needs source (W/m^3), publishes u (J/m^3) with du/dt = source - u / tau, solved exactly. "
       "A reference module for building and testing couplings.",
