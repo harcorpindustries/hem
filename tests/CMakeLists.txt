@@ -1162,6 +1162,7 @@ if(HEM_BUILD_APP)
   # with a menu key or another tool's in a context
   add_test(NAME gui.keymap_clash COMMAND hem --smoke-test 6 --size 1280x800 --keymap-check)
   set_tests_properties(gui.keymap_clash PROPERTIES LABELS "gui" TIMEOUT 300
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # File > New project: the question with its kinds of project
   add_test(NAME gui.smoke_new_project
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet new_project
