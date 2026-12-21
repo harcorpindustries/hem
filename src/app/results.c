@@ -61,30 +61,49 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 /* ------------------------------------------------------------------ view tabs */
 
 /* The tabs in order (view_mode of each: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
- * Sound 5, Flow 6, Structures 7). Full names always (DESIGN.md, "Results views"). */
+ * Sound 5, Flow 6, Structures 7). Full names always (DESIGN.md, "Results views"). Only the
+ * views of capabilities that are on are tabs (DESIGN.md "One tool, not a bundle", rule A.1). */
 static const char *const k_tab_items[8] = {"Slice",   "3D",    "Far field", "S-parameters",
                                            "Photons", "Sound", "Flow",      "Structures"};
 static const int k_mode_of_tab[8] = {0, 3, 1, 2, 4, 5, 6, 7};
-static const int k_tab_of_mode[8] = {0, 2, 3, 1, 4, 5, 6, 7};
 
-/* Rows the tabs take: one while all eight fit side by side with their whole names, else two
- * rows of four (the tab bar wraps rather than shortening its names). */
+/* The tabs shown: their names and view modes; returns how many. */
+static int shown_tabs(const App *app, const char *names[8], int modes[8]) {
+    int n = 0;
+    for (int t = 0; t < 8; ++t) {
+        if (hem_app_cap_on(app, hem_view_mode_capability(k_mode_of_tab[t]))) {
+            names[n] = k_tab_items[t];
+            modes[n++] = k_mode_of_tab[t];
+        }
+    }
+    return n;
+}
+
+/* Rows the tabs take: one while all fit side by side with their whole names, else two rows
+ * (the tab bar wraps rather than shortening its names). */
 static int tab_rows(const App *app, float *w_out) {
     const HemRect v = app->w->r_view;
-    const float avail = v.w - 2 * S(HEM_UI_INSET);
+    /* the tabs start at the view's left; in 3D the top-right corner keeps room for the
+     * navigation gizmo at its smallest (DESIGN.md, "3D view navigation") */
+    const float corner = app->w->view_mode == 3 ? S(HEM_UI_GIZMO_MIN + HEM_UI_GAP) : 0.0f;
+    const float avail = v.w - 2 * S(HEM_UI_INSET) - corner;
     const struct nk_user_font *f = app->w->nk ? app->w->nk->style.font : NULL;
     const float scale = app->w->scale;
     if (!f) {
         *w_out = avail;
         return 1;
     }
-    const float one = hem_ui_segmented_fit_w(f, k_tab_items, 8, scale);
-    if (one <= avail) {
-        *w_out = one;
+    const char *names[8];
+    int modes[8];
+    const int n = shown_tabs(app, names, modes);
+    const float one = hem_ui_segmented_fit_w(f, names, n, scale);
+    if (one <= avail || n < 2) {
+        *w_out = one < avail ? one : avail;
         return 1;
     }
-    const float first = hem_ui_segmented_fit_w(f, k_tab_items, 4, scale);
-    const float second = hem_ui_segmented_fit_w(f, k_tab_items + 4, 4, scale);
+    const int half = (n + 1) / 2;
+    const float first = hem_ui_segmented_fit_w(f, names, half, scale);
+    const float second = hem_ui_segmented_fit_w(f, names + half, n - half, scale);
     const float two = first > second ? first : second;
     *w_out = two < avail ? two : avail;
     return 2;
@@ -94,7 +113,7 @@ HemRect hem_results_tabs_rect(const App *app) {
     const HemRect v = app->w->r_view;
     float w = 0.0f;
     const int rows = tab_rows(app, &w);
-    return (HemRect){v.x + v.w - w - S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), w,
+    return (HemRect){v.x + S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), w,
                      (float)rows * S(HEM_UI_VIEW_TABS_H)};
 }
 
@@ -104,20 +123,29 @@ int hem_results_tabs_rows(const App *app) {
 }
 
 int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[8]) {
+    static const char *shown[8];
+    int modes[8];
     const HemRect t = hem_results_tabs_rect(app);
     const int rows = hem_results_tabs_rows(app);
     const struct nk_user_font *f = app->w->nk ? app->w->nk->style.font : NULL;
-    *names = k_tab_items;
+    const int n = shown_tabs(app, shown, modes);
+    *names = shown;
     if (!f) {
         return 0;
     }
-    hem_ui_segmented_fit_rects(f, k_tab_items, 8, rows, nk_rect(t.x, t.y, t.w, t.h), app->w->scale,
-                               seg);
-    return 8;
+    hem_ui_segmented_fit_rects(f, shown, n, rows, nk_rect(t.x, t.y, t.w, t.h), app->w->scale, seg);
+    return n;
 }
 
 void hem_results_tabs(App *app) {
     struct nk_context *ctx = app->w->nk;
+    const char *names[8];
+    int modes[8];
+    const int n = shown_tabs(app, names, modes);
+    int cur = 0;
+    for (int k = 0; k < n; ++k) {
+        cur = modes[k] == app->w->view_mode ? k : cur;
+    }
     const HemRect t = hem_results_tabs_rect(app);
     const int rows = hem_results_tabs_rows(app);
     const float h = t.h;
@@ -131,10 +159,11 @@ void hem_results_tabs(App *app) {
         hem_ui_glass(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      0);
         hem_ui_glass_text(1);
-        const int tab = hem_ui_segmented_fit(
-            ctx, k_tab_items, 8, k_tab_of_mode[app->w->view_mode % 8], rows, app->w->scale);
+        const int tab = hem_ui_segmented_fit(ctx, names, n, cur, rows, app->w->scale);
         hem_ui_glass_text(0);
-        app->w->view_mode = k_mode_of_tab[tab];
+        if (tab >= 0 && tab < n) {
+            app->w->view_mode = modes[tab];
+        }
     }
     nk_end(ctx);
     nk_style_pop_vec2(ctx);
@@ -760,13 +789,20 @@ void hem_results_view(App *app) {
     if (nk_begin(ctx, "results", rr(v), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         const struct nk_user_font *tf =
             hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
-        /* the title shares the tabs' row while there is room beside them, else goes under */
+        /* the title shares the tabs' row, right of them, while there is room, else goes
+         * under them */
         const HemRect tabs = hem_results_tabs_rect(app);
-        if (tabs.x - v.x < S(HEM_UI_RESULTS_TABS_MIN)) {
+        const float room = v.x + v.w - S(HEM_UI_INSET) - (tabs.x + tabs.w + S(HEM_UI_GAP));
+        if (room < S(HEM_UI_RESULTS_TABS_MIN)) {
             nk_layout_row_dynamic(ctx, tabs.h, 1);
             nk_spacing(ctx, 1);
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
+        } else {
+            nk_layout_row_begin(ctx, NK_STATIC, S(HEM_UI_ROW_TITLE), 2);
+            nk_layout_row_push(ctx, tabs.x + tabs.w + S(HEM_UI_GAP) - (v.x + S(HEM_UI_S4)));
+            nk_spacing(ctx, 1);
+            nk_layout_row_push(ctx, room);
         }
-        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
         struct nk_rect tb;
         if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {
             text_at(nk_window_get_canvas(ctx), tf, tb.x, tb.y + tb.h * 0.5f,
@@ -777,6 +813,9 @@ void hem_results_view(App *app) {
                     : app->w->view_mode == 7 ? "Structures"
                                              : "S-parameters",
                     HEM_COL_TITLE, 0);
+        }
+        if (room >= S(HEM_UI_RESULTS_TABS_MIN)) {
+            nk_layout_row_end(ctx);
         }
         const struct nk_rect area = nk_window_get_content_region(ctx);
         if (app->w->view_mode == 1) {

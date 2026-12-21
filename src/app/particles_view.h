@@ -17,8 +17,11 @@
 #define HEM_PART_OBJECTS  6      /* metal objects whose collected current is plotted */
 
 typedef enum HemParticleColor {
-    HEM_PART_COLOR_ENERGY = 0, /* kinetic energy, on a log scale */
-    HEM_PART_COLOR_SPECIES     /* one colour per species */
+    HEM_PART_COLOR_ENERGY = 0, /* kinetic energy, on a log scale (particle modules: speed) */
+    HEM_PART_COLOR_SPECIES,    /* one colour per species */
+    HEM_PART_COLOR_ID,         /* one colour per particle (particle modules: by id) */
+    HEM_PART_COLOR_PLASTIC,    /* material points: plastic strain (PIC: energy) */
+    HEM_PART_COLOR_STRESS      /* material points: von Mises stress (PIC: energy) */
 } HemParticleColor;
 
 typedef struct HemParticleView {
@@ -88,7 +91,19 @@ void hem_particles_draw_slice(struct App *app, struct nk_command_buffer *cv);
  *  height (0 when nothing is shown). */
 float hem_particles_draw_legend(struct App *app, struct nk_command_buffer *cv,
                                 const struct nk_user_font *f, float bottom);
-/** Hand the sample to the 3D view (call every frame in 3D). */
+/** The one particle renderer of the 3D view (call every frame in 3D): the charged particles'
+ *  sample and the frame shown (app->particle_frame) of every particle module of the scene's
+ *  world (the lagrangian module, docs/physics/particles.md), coloured alike, as one set of
+ *  points. */
 void hem_particles_to_3d(struct App *app);
+/** The frame of a particle module the views show: app->particle_frame clamped to its frames
+ *  (-1: its latest), or -1 when it has none. */
+int hem_particles_frame_shown(const struct App *app, void *module_state);
+/** Particle modules of the app's world: count, and the i-th module's state and name. */
+int hem_particles_module_count(struct App *app);
+void *hem_particles_module_at(struct App *app, int i, const char **name);
+/** Step the frame shown: delta -1 / +1 (from the latest when following it), 0 back to the
+ *  latest. */
+void hem_particles_step_frame(struct App *app, int delta);
 
 #endif

@@ -139,6 +139,32 @@ Rules:
 - **Terms:** permittivity
 - **Cite as:** IEC 80000-6:2022
 
+<a id="physical-chemistry-quantities"></a>
+
+### Physical chemistry quantities
+
+- **Standard:** ISO 80000-9, *Quantities and units—Part 9: Physical chemistry and molecular physics*
+- **Edition:** ISO 80000-9:2019 (Edition 2) with Amd 1:2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Names, symbols and units for amount of substance, amount-of-substance concentration, mass fraction and mole fraction of the species in a mixture.
+- **Terms:** amount-of-substance concentration
+- **Cite as:** ISO 80000-9:2019
+
+<a id="characteristic-numbers"></a>
+
+### Characteristic numbers
+
+- **Standard:** ISO 80000-11, *Quantities and units—Part 11: Characteristic numbers*
+- **Edition:** ISO 80000-11:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Dimensionless numbers of transport phenomena, such as the Reynolds, Mach, Biot and Knudsen numbers, with their definitions.
+- **Terms:** Biot number, Knudsen number
+- **Cite as:** ISO 80000-11:2019
+
 <a id="radiation-quantities"></a>
 
 ### Light and radiation quantities
@@ -177,6 +203,19 @@ Rules:
 - **Definition:** Names, symbols and units for sound pressure, sound particle velocity, acoustic impedance, sound power and the levels derived from them.
 - **Terms:** sound pressure, acoustic impedance
 - **Cite as:** ISO 80000-8:2020
+
+<a id="codata"></a>
+
+### Fundamental physical constants (CODATA)
+
+- **Standard:** CODATA Task Group on Fundamental Constants, *CODATA Recommended Values of the Fundamental Physical Constants: 2022*, P. J. Mohr, D. B. Newell, B. N. Taylor and E. Tiesinga, Rev. Mod. Phys. 97, 025002 (2025), doi:10.1103/RevModPhys.97.025002; values as published by NIST at physics.nist.gov/cuu/Constants (the complete listing `Table/allascii.txt`, "2022 CODATA adjustment", read 2026-12-20)
+- **Edition:** CODATA 2022 adjustment (released by NIST in May 2024)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The internationally recommended values of the fundamental constants. Since the 2019 SI, h, e, k, N_A and c are exact, so constants built only from them (R = N_A k, σ, F) are exact too; the measured ones (μ₀, ε₀, the particle masses, α) change between adjustments. HEM uses CODATA 2022 values in code (`include/hem/scene.h`, `src/heat/heat.h`, `src/thermo/thermo.h`, `src/pic/mcc.c`, `shaders/fdtd.wgsl`), and `tools/check_constants.py` fails CI on a citation or a changed value of an older adjustment.
+- **Terms:** CODATA
+- **Cite as:** CODATA 2022
 
 <a id="stefan-boltzmann"></a>
 
@@ -362,6 +401,188 @@ Rules:
 - **Terms:** Child–Langmuir, Child-Langmuir, space-charge-limited
 - **Cite as:** Child 1911, Langmuir 1913
 
+<a id="philox"></a>
+
+### Counter-based random numbers (Philox)
+
+- **Standard:** no formal standard. J. K. Salmon, M. A. Moraes, R. O. Dror and D. E. Shaw, "Parallel random numbers: as easy as 1, 2, 3", Proc. SC11, ACM (2011).
+- **Edition:** 2011 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A random-number generator with no state: a counter and a key go through a fixed number of rounds of a bijection and give random words, so any thread can make the words of any (counter, key) and a run is reproducible whatever the thread count.
+- **Terms:** Philox, Philox4x32-10, counter-based random numbers
+- **Cite as:** Salmon et al. 2011
+
+<a id="mcc"></a>
+
+### Monte Carlo collisions (null-collision method)
+
+- **Standard:** no formal standard. C. K. Birdsall, "Particle-in-cell charged-particle simulations, plus Monte Carlo collisions with neutral atoms, PIC-MCC", IEEE Trans. Plasma Sci. 19(2), 65–85 (1991); V. Vahedi and M. Surendra, "A Monte Carlo collision model for the particle-in-cell method: applications to argon and oxygen discharges", Comput. Phys. Commun. 87, 179–198 (1995).
+- **Edition:** 1991 and 1995 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Charged macro-particles collide with a background gas at random: each step a particle collides with probability 1 − exp(−ν_max Δt) for the largest total collision frequency, and the process is picked by its share of ν_max (the rest is a null collision), so the cross-sections set the rates exactly without checking every particle against every process.
+- **Terms:** Monte Carlo collisions, MCC, PIC-MCC, null collision, null-collision
+- **Cite as:** Vahedi and Surendra 1995
+
+<a id="lxcat"></a>
+
+### LXCat cross-section data
+
+- **Standard:** no formal standard. L. C. Pitchford et al., "LXCat: an open-access, web-based platform for data needed for modeling low temperature plasmas", Plasma Process. Polym. 14, 1600098 (2017); E. Carbone et al., "Data needs for modeling low-temperature non-equilibrium plasmas: the LXCat project, history, perspectives and a tutorial", Atoms 9(1), 16 (2021).
+- **Edition:** 2017 and 2021 papers; the text download format of the LXCat site (<https://www.lxcat.net>)
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A community database of electron and ion scattering cross-sections and swarm data for low-temperature plasmas, each database kept by its contributors under its own terms of use, with a plain-text format of blocks (ELASTIC, EFFECTIVE, EXCITATION, IONIZATION, ATTACHMENT) of energy and cross-section pairs.
+- **Terms:** LXCat
+- **Cite as:** Pitchford et al. 2017
+
+<a id="phelps-argon"></a>
+
+### Argon cross-sections from analytic fits (Phelps)
+
+- **Standard:** no formal standard. A. V. Phelps, collision data compilation, JILA, University of Colorado (unpublished; formerly ftp://jila.colorado.edu/collision_data/): file `electronneutral/ELECTRON.TXT`, argon, "Analytic cross sections" (corrected 2002-04-27), the fits Qmel (elastic momentum transfer), Qex (total excitation, threshold 11.5 eV) and Qion (ionisation, threshold 15.8 eV); file `ionneutral/IONATOM.TXT`, "Argon ions elastic" (updated 2005-08-20), Qi = 21.6 / Erel^0.5 and Qb = 52 / Erel^0.08 / (1 + 0.08 / Erel) / (1 + Erel / 1000)^0.3 (10⁻²⁰ m², centre-of-mass energy in eV), revising A. V. Phelps, "The application of scattering cross sections to ion flux models in discharge sheaths", J. Appl. Phys. 76, 747–753 (1994), doi:10.1063/1.357820. Read from the web archive's copies of those files (2018 and 2010 captures).
+- **Edition:** files as corrected 2002 (electrons) and updated 2005 (ions)
+- **Status:** no formal standard; Phelps asks that unpublished material be cited as "A. V. Phelps, unpublished"; to be cross-checked against, or replaced by, the peer-reviewed A. V. Phelps and Z. Lj. Petrović, Plasma Sources Sci. Technol. 8, R21 (1999), doi:10.1088/0963-0252/8/3/201
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Analytic fits of the electron–argon elastic momentum-transfer, total excitation and ionisation cross-sections (the set Phelps used in two-term Boltzmann calculations whose ionisation coefficients are within 15 % of Kruithof's measurements from 30 to 300 Td) and of the Ar⁺–Ar isotropic and backward (charge-transfer) cross-sections; HEM tabulates them as its built-in argon set.
+- **Terms:** Phelps argon fits
+- **Cite as:** Phelps, unpublished (JILA compilation)
+
+<a id="argon-swarm"></a>
+
+### Electron swarm data in argon
+
+- **Standard:** no formal standard. Y. Nakamura and M. Kurachi, "Electron transport parameters in argon and its momentum transfer cross section", J. Phys. D 21, 718–723 (1988), doi:10.1088/0022-3727/21/5/008 (drift velocity at 300 K); J. Dutton, "A survey of electron swarm data", J. Phys. Chem. Ref. Data 4, 577–856 (1975), doi:10.1063/1.555525 (Tables 1.5 and 2.3); A. V. Phelps, unpublished tabulation `electronneutral/eletrans.txt` (two-term Boltzmann transport coefficients of the analytic argon set).
+- **Edition:** 1988 paper; 1975 survey
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured electron drift velocity in argon against the reduced field E/N (1 Td = 10⁻²¹ V m²), and the mean energy computed from the same analytic cross-sections, the references of HEM's argon swarm validation.
+- **Terms:** swarm data
+- **Cite as:** Nakamura and Kurachi 1988
+
+<a id="paschen"></a>
+
+### Paschen's law and Townsend breakdown
+
+- **Standard:** no formal standard. F. Paschen, "Ueber die zum Funkenübergang in Luft, Wasserstoff und Kohlensäure bei verschiedenen Drucken erforderliche Potentialdifferenz", Ann. Phys. 273(5), 69–96 (1889); M. A. Lieberman and A. J. Lichtenberg, *Principles of Plasma Discharges and Materials Processing*, 2nd ed., Wiley (2005), section 14.3; Yu. P. Raizer, *Gas Discharge Physics*, Springer (1991), chapter 7.
+- **Edition:** 1889 paper; 2005 and 1991 books
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The breakdown voltage of a gas gap between parallel electrodes depends on the product of pressure and gap, V_b = B p d / ln(A p d / ln(1 + 1/γ)), from the Townsend ionisation coefficient α/p = A exp(−B p / E) and the secondary emission yield γ of the cathode; the curve has a minimum (the Paschen minimum).
+- **Terms:** Paschen, Paschen curve, Paschen's law, Townsend breakdown, Townsend coefficient
+- **Cite as:** Paschen 1889, Lieberman and Lichtenberg 2005
+
+<a id="dem"></a>
+
+### Discrete element method (DEM)
+
+- **Standard:** no formal standard. P. A. Cundall and O. D. L. Strack, "A discrete numerical model for granular assemblies", Géotechnique 29(1), 47–65 (1979); contact force laws after H. Hertz (1882), R. D. Mindlin and H. Deresiewicz (1953) and L. E. Silbert et al., Phys. Rev. E 64, 051302 (2001).
+- **Edition:** 1979 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** Granular material as many rigid grains that touch through soft contacts: each contact pushes the grains apart with a force from their overlap (Hertz) and damping, resists sliding with friction (Mindlin, Coulomb) and rolling with a rolling resistance, and the grains move by Newton's laws.
+- **Terms:** DEM, discrete element method, discrete element
+- **Cite as:** Cundall and Strack 1979
+
+<a id="angle-of-repose"></a>
+
+### Angle of repose
+
+- **Standard:** ISO 4324, *Surface active agents—Powders and granules—Measurement of the angle of repose*
+- **Edition:** ISO 4324:1977 (reviewed and confirmed 2024)
+- **Status:** current (confirmed)
+- **Last checked:** 2026-12-19
+- **Clause:** the fixed-funnel method
+- **Definition:** The angle to the horizontal of the side of a cone of a powder or granules poured through a funnel at a fixed height onto a flat base, measured from the cone's height and base diameter.
+- **Terms:** angle of repose
+- **Cite as:** ISO 4324:1977
+
+<a id="sph"></a>
+
+### Smoothed particle hydrodynamics (SPH)
+
+- **Standard:** no formal standard. Robert A. Gingold and Joseph J. Monaghan, Mon. Not. R. Astron. Soc. 181, 375–389 (1977); L. B. Lucy, Astron. J. 82, 1013–1024 (1977); Joseph J. Monaghan, "Smoothed particle hydrodynamics", Rep. Prog. Phys. 68, 1703–1759 (2005); H. Wendland, Adv. Comput. Math. 4, 389–396 (1995) for the kernel.
+- **Edition:** 2005 review
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A fluid as particles that carry mass and velocity; density, pressure forces and viscosity at a particle are sums over its neighbours weighted by a smoothing kernel, so free surfaces, splashes and breaking waves need no mesh.
+- **Terms:** SPH, smoothed particle hydrodynamics, WCSPH
+- **Cite as:** Monaghan 2005
+
+<a id="dam-break"></a>
+
+### Dam break (collapse of a liquid column)
+
+- **Standard:** no formal standard. J. C. Martin and W. J. Moyce, "Part IV. An experimental study of the collapse of liquid columns on a rigid horizontal plane", Phil. Trans. R. Soc. Lond. A 244, 312–324 (1952).
+- **Edition:** 1952 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A column of water of width a and height 2a (or other ratios) released at rest on a dry floor: the position of the surge front against time, in units of a and (a/g)^½, is the measured reference for free-surface flow solvers.
+- **Terms:** dam break, dam-break, Martin and Moyce
+- **Cite as:** Martin and Moyce 1952
+
+<a id="mpm"></a>
+
+### Material point method (MPM)
+
+- **Standard:** no formal standard. D. Sulsky, Z. Chen and H. L. Schreyer, "A particle method for history-dependent materials", Comput. Methods Appl. Mech. Eng. 118, 179–196 (1994); C. Jiang et al., "The affine particle-in-cell method", ACM Trans. Graph. 34(4), 51 (2015); Y. Hu et al., "A moving least squares material point method with displacement discontinuity and two-way rigid body coupling", ACM Trans. Graph. 37(4), 150 (2018); A. Stomakhin et al., "A material point method for snow simulation", ACM Trans. Graph. 32(4), 102 (2013); G. Klár et al., "Drucker-Prager elastoplasticity for sand animation", ACM Trans. Graph. 35(4), 103 (2016); A. P. Tampubolon et al., "Multi-species simulation of porous sand and water mixtures", ACM Trans. Graph. 36(4), 105 (2017).
+- **Edition:** 1994 to 2018 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A continuum as material points that carry mass, velocity, deformation gradient and history; each step moves their momentum to a background grid, solves the momentum equation there, and moves the grid's velocity back to update the points, so very large deformation, fracture and flow of solids (snow, soil, sand) need no remeshing.
+- **Terms:** MPM, material point method, APIC, MLS-MPM, Drucker-Prager, Drucker–Prager
+- **Cite as:** Sulsky et al. 1994
+
+<a id="column-collapse"></a>
+
+### Granular column collapse
+
+- **Standard:** no formal standard. G. Lube, H. E. Huppert, R. S. J. Sparks and M. A. Hallworth, "Axisymmetric collapses of granular columns", J. Fluid Mech. 508, 175–199 (2004); G. Lube et al., "Collapses of two-dimensional granular columns", Phys. Rev. E 72, 041301 (2005); E. Lajeunesse, A. Mangeney-Castelnau and J. P. Vilotte, "Spreading of a granular mass on a horizontal plane", Phys. Fluids 16, 2371–2381 (2004).
+- **Edition:** 2004 and 2005 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** A column of dry grains of height H and width (or radius) L released on a rough floor spreads to a final run-out and height that depend, in the experiments, almost only on the aspect ratio a = H/L (for a plane column, run-out ≈ 1.2 a L for a < 1.8 and ≈ 1.9 a^{2/3} L above).
+- **Terms:** column collapse, granular column collapse, sand column collapse
+- **Cite as:** Lube et al. 2005
+
+<a id="mu-i-rheology"></a>
+
+### μ(I) rheology of dense granular flow
+
+- **Standard:** no formal standard. P. Jop, Y. Forterre and O. Pouliquen, "A constitutive law for dense granular flows", Nature 441, 727–730 (2006); S. Dunatunga and K. Kamrin, "Continuum modelling and simulation of granular flows through their many phases", J. Fluid Mech. 779, 483–513 (2015), for its use in the material point method.
+- **Edition:** 2006 and 2015 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A friction coefficient of flowing grains that rises with the inertial number I = γ̇ d / √(p / ρ) from a static value μs to a limit μ2, μ(I) = μs + (μ2 − μs) / (I0 / I + 1); it makes the flow rate dependent, which gives column-collapse run-outs that depend on the grid far less than a constant friction does.
+- **Terms:** μ(I) rheology, mu(I) rheology, inertial number
+- **Cite as:** Jop et al. 2006
+
+<a id="stokes-drag"></a>
+
+### Stokes drag and drag correlations
+
+- **Standard:** no formal standard. George G. Stokes, "On the effect of the internal friction of fluids on the motion of pendulums", Trans. Camb. Phil. Soc. 9, 8–106 (1851); L. Schiller and A. Naumann, "Über die grundlegenden Berechnungen bei der Schwerkraftaufbereitung", Z. Ver. Dtsch. Ing. 77, 318–320 (1933); C. T. Crowe, J. D. Schwarzkopf, M. Sommerfeld and Y. Tsuji, *Multiphase Flows with Droplets and Particles*, 2nd ed., CRC Press (2011).
+- **Edition:** 1851 and 1933 papers; 2011 book
+- **Status:** no formal standard
+- **Last checked:** 2026-12-19
+- **Clause:** —
+- **Definition:** The drag on a small sphere at low Reynolds number is F = 3π μ d (u − v); it settles at the terminal velocity v_t = (ρ_p − ρ_f) g d² / (18 μ) after the relaxation time τ_p = ρ_p d² / (18 μ). Above Re ≈ 1 the Schiller–Naumann factor 1 + 0.15 Re^0.687 corrects it up to Re ≈ 1000.
+- **Terms:** Stokes drag, Stokes settling, Schiller–Naumann, Schiller-Naumann, terminal velocity
+- **Cite as:** Stokes 1851, Schiller and Naumann 1933
+
 ## Verification, validation and uncertainty
 
 <a id="vv-20"></a>
@@ -455,6 +676,32 @@ Rules:
 - **Terms:** —
 - **Cite as:** NASA-STD-7009B
 
+<a id="gum"></a>
+
+### Expression of uncertainty in measurement (GUM)
+
+- **Standard:** JCGM 100:2008, *Evaluation of measurement data: Guide to the expression of uncertainty in measurement* (GUM 1995 with minor corrections), Joint Committee for Guides in Metrology, published by the BIPM, doi:10.59161/JCGM100-2008E
+- **Edition:** JCGM 100:2008 (September 2008)
+- **Status:** current (the BIPM's publications page, read 2026-12-20, lists no replacement; it lists JCGM GUM-1:2023, the introduction to the GUM series, and JCGM 100:2008/Amd.1:2026, *Nonlinearity in measurement models*, which HEM has not yet reviewed)
+- **Last checked:** 2026-12-20
+- **Clause:** 2.3 (terms), 4.2 (Type A evaluation), 4.3 (Type B evaluation), 5.1 (combined standard uncertainty, uncorrelated inputs), 6 (expanded uncertainty), 7 (reporting)
+- **Definition:** A standard uncertainty is an uncertainty written as a standard deviation, evaluated by statistics (Type A) or by other means (Type B); the combined standard uncertainty is their root sum square through the sensitivity coefficients; the expanded uncertainty U = k u_c defines an interval with a stated coverage. docs/validation.md ("Measurement uncertainty") applies it to every u in V&V 20's u_val.
+- **Terms:** standard uncertainty, combined standard uncertainty, expanded uncertainty, coverage factor, GUM
+- **Cite as:** JCGM 100:2008 (GUM)
+
+<a id="nist-tn-1297"></a>
+
+### NIST guidelines for expressing uncertainty
+
+- **Standard:** B. N. Taylor and C. E. Kuyatt, *Guidelines for Evaluating and Expressing the Uncertainty of NIST Measurement Results*, NIST Technical Note 1297, doi:10.6028/NIST.TN.1297
+- **Edition:** 1994 Edition (dated September 1994 in NIST's record; supersedes the January 1993 edition)
+- **Status:** current (NIST's TN 1297 pages, read 2026-12-20, show no later edition)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 2 to 6 (components, Type A and Type B evaluation, combined and expanded uncertainty), 7 (reporting); the NIST policy of coverage factor k = 2
+- **Definition:** NIST's statement of the GUM for its own results: report the expanded uncertainty U = k u_c with k = 2 unless stated otherwise, list the components and say how each was evaluated.
+- **Terms:** TN 1297
+- **Cite as:** NIST TN 1297 (1994)
+
 ## Thermodynamic properties
 
 <a id="iapws-if97"></a>
@@ -526,12 +773,12 @@ Rules:
 
 ### NIST reference data
 
-- **Standard:** NIST Standard Reference Data: REFPROP (SRD 23), Chemistry WebBook (SRD 69), NIST-JANAF Thermochemical Tables (4th ed., 1998), CODATA constants
-- **Edition:** REFPROP 10; WebBook online; JANAF 4th ed. (1998)
+- **Standard:** NIST Standard Reference Data (SRD). The databases HEM's data come from or are checked against: the *NIST Chemistry WebBook*, NIST Standard Reference Database Number 69, P. J. Linstrom (general editor) and W. G. Mallard (editor emeritus), doi:10.18434/T4D303, its "Thermophysical Properties of Fluid Systems" section (data computed from the reference equations of state, for water IAPWS-95); the *Fundamental Physical Constants* (CODATA 2022, see [CODATA 2022](#codata)). Planned, not yet used: REFPROP (SRD 23) and the NIST-JANAF Thermochemical Tables (4th ed., 1998, J. Phys. Chem. Ref. Data Monograph 9).
+- **Edition:** Chemistry WebBook: the site shows no release number; its pages read "Last update to data: 2025" and "Last update to the site: March, 2025" (read 2026-12-20)
 - **Status:** current
-- **Last checked:** 2026-12-10
+- **Last checked:** 2026-12-20
 - **Clause:** —
-- **Definition:** Evaluated reference values for fluid properties and thermochemistry that HEM's property and chemistry modules are checked against.
+- **Definition:** Evaluated reference values for fluid properties, thermochemistry and constants. Where HEM's numbers come from a NIST database, the citation names the database, its SRD number, the release or update date shown and the date it was read; the uses are listed in docs/conformance.md ("NIST reference data").
 - **Terms:** —
 - **Cite as:** NIST SRD
 
@@ -1423,6 +1670,58 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** SSDF
 - **Cite as:** NIST SP 800-218 (SSDF 1.1)
 
+<a id="nistir-8397"></a>
+
+### Developer verification of software
+
+- **Standard:** P. E. Black, B. Guttman and V. Okun, *Guidelines on Minimum Standards for Developer Verification of Software*, NISTIR 8397, NIST, doi:10.6028/NIST.IR.8397
+- **Edition:** October 2021 (final, with the October 2021 errata)
+- **Status:** current (the CSRC page, read 2026-12-20, lists only the October 2021 final)
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (the eleven techniques, 2.1 threat modeling to 2.11 included software), section 3 (background)
+- **Definition:** The minimum verification a developer does: threat modeling, automated testing, static analysis, a review for hardcoded secrets, language-provided checks and protections, black box, code-based and historical test cases, fuzzing, web application scanning where it applies, and checking included software. docs/secure-development.md maps each to what HEM does.
+- **Terms:** NISTIR 8397
+- **Cite as:** NISTIR 8397 (2021)
+
+<a id="ai-rmf"></a>
+
+### AI Risk Management Framework
+
+- **Standard:** NIST AI 100-1, *Artificial Intelligence Risk Management Framework (AI RMF 1.0)*, doi:10.6028/NIST.AI.100-1
+- **Edition:** 1.0 (January 2023)
+- **Status:** revision in progress (the AI RMF page, read 2026-12-20, announces an initial public draft of its first update, NIST SP 2400-101, released 9 December 2026 with comments due 8 February 2027; AI RMF 1.0 applies until a final successor is published)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 5.1 to 5.4 (the Govern, Map, Measure and Manage functions)
+- **Definition:** A voluntary framework for managing the risks of AI systems through four functions: Govern (policies, roles, accountability), Map (context and risks), Measure (assess and track them) and Manage (prioritise and act). docs/ai-risk.md applies it to agents that use HEM over MCP.
+- **Terms:** AI RMF
+- **Cite as:** NIST AI 100-1 (AI RMF 1.0)
+
+<a id="genai-profile"></a>
+
+### Generative AI Profile
+
+- **Standard:** NIST AI 600-1, *Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile*, doi:10.6028/NIST.AI.600-1
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (twelve risks unique to or made worse by generative AI), section 3 (suggested actions by AI RMF subcategory)
+- **Definition:** The AI RMF's profile for generative AI: its twelve risks (among them confabulation, information security, human–AI configuration and value chain and component integration) and actions to manage them.
+- **Terms:** Generative AI Profile
+- **Cite as:** NIST AI 600-1 (2024)
+
+<a id="ssdf-ai"></a>
+
+### SSDF community profile for AI models
+
+- **Standard:** NIST SP 800-218A, *Secure Software Development Practices for Generative AI and Dual-Use Foundation Models: An SSDF Community Profile*, doi:10.6028/NIST.SP.800-218A
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** SSDF practices added for those who produce, train or fine-tune AI models. HEM trains, fine-tunes and ships no model, so the profile does not apply; HEM's agent interface is covered by SSDF 1.1 and docs/ai-risk.md.
+- **Terms:** SP 800-218A
+- **Cite as:** NIST SP 800-218A (2024)
+
 <a id="slsa"></a>
 
 ### SLSA
@@ -1697,6 +1996,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Practical rules for writing numbers with units: a space before the unit symbol, upright symbols, no plural symbols.
 - **Terms:** SP 811
 - **Cite as:** NIST SP 811 (2008)
+
+<a id="nist-sp-330"></a>
+
+### NIST edition of the SI Brochure
+
+- **Standard:** NIST Special Publication 330, *The International System of Units (SI)*, D. B. Newell and E. Tiesinga (eds.), doi:10.6028/NIST.SP.330-2019; the United States edition of the BIPM SI Brochure ([SI Brochure 9th ed.](#si-units)), with NIST SP 811 giving the rules for writing quantities with it
+- **Edition:** 2019 edition (supersedes the 2008 edition)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** Chapter 2 (the defining constants and the base units), Chapter 3 (prefixes), Chapter 5 (writing unit symbols and names)
+- **Definition:** The SI as revised in 2019: seven defining constants with exact values, the base and derived units built on them, the prefixes and the rules for unit symbols. HEM's units and the exact constants in its code follow it.
+- **Terms:** SP 330
+- **Cite as:** NIST SP 330 (2019)
 
 <a id="iso-690"></a>
 
@@ -2263,6 +2575,149 @@ Planned uses in Part C and Phase 13 of PLAN.md; HEM does not implement these yet
 - **Terms:** —
 - **Cite as:** Bendsøe and Sigmund 2003
 
+<a id="iso-astm-52900"></a>
+
+### Additive manufacturing terminology
+
+- **Standard:** ISO/ASTM 52900, *Additive manufacturing—General principles—Fundamentals and vocabulary*
+- **Edition:** ISO/ASTM 52900:2021 (Edition 2)
+- **Status:** current (reviewed and confirmed 2025)
+- **Last checked:** 2026-12-20
+- **Clause:** Clause 3 (terms and definitions)
+- **Definition:** The vocabulary of additive manufacturing: the seven process categories (powder bed fusion, directed energy deposition, material extrusion and the others), build orientation, layer, support and related terms; HEM's manufacturing text uses its terms (Phases C3 and C15).
+- **Terms:** —
+- **Cite as:** ISO/ASTM 52900:2021
+
+<a id="iso-13314"></a>
+
+### Compression test for porous and cellular metals
+
+- **Standard:** ISO 13314, *Mechanical testing of metals—Ductility testing—Compression test for porous and cellular metals*
+- **Edition:** ISO 13314:2011 (Edition 1)
+- **Status:** current (reviewed and confirmed 2022)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Quasi-static compression of porous and cellular metal specimens (porosity of 50 % or more) to measure plateau stress, first maximum compressive strength and energy absorption; HEM compares its lattice results with data measured this way (Phase C15).
+- **Terms:** —
+- **Cite as:** ISO 13314:2011
+
+<a id="am-bench"></a>
+
+### Additive manufacturing benchmark measurements
+
+- **Standard:** no formal standard. L. Levine et al., "Outcomes and conclusions from the 2018 AM-Bench measurements, challenge problems, modeling submissions, and conference", Integrating Materials and Manufacturing Innovation 9, 1–15 (2020), doi:10.1007/s40192-019-00164-1; the measurement data published by NIST
+- **Edition:** 2018 benchmark set
+- **Status:** no formal standard (published benchmark)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured part distortion, residual stress and melt-pool data from laser powder bed fusion builds, published as challenge problems for model validation; HEM validates its print distortion prediction against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Levine et al. 2020
+
+<a id="tpms"></a>
+
+### Triply periodic minimal surfaces
+
+- **Standard:** no formal standard. A. H. Schoen, *Infinite periodic minimal surfaces without self-intersections*, NASA Technical Note TN D-5541 (1970)
+- **Edition:** 1970
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Surfaces of zero mean curvature that repeat in three directions (the gyroid, Schwarz P and D surfaces and others), used as sheet and network lattices; HEM approximates them by level sets of trigonometric functions (Phase C15).
+- **Terms:** —
+- **Cite as:** Schoen 1970
+
+<a id="aperiodic-tilings"></a>
+
+### Aperiodic tilings and quasicrystals
+
+- **Standard:** no formal standard. N. G. de Bruijn, "Algebraic theory of Penrose's non-periodic tilings of the plane", Indagationes Mathematicae 84(1), 39–66 (1981); D. Smith, J. S. Myers, C. S. Kaplan and C. Goodman-Strauss, "An aperiodic monotile", Combinatorial Theory 4(1), 6 (2024); D. Shechtman, I. Blech, D. Gratias and J. W. Cahn, "Metallic phase with long-range orientational order and no translational symmetry", Phys. Rev. Lett. 53, 1951–1953 (1984)
+- **Edition:** 1981, 2024, 1984
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Tilings that cover the plane with no translational period (Penrose tilings by the pentagrid and cut-and-project methods, single-tile aperiodic sets) and their three-dimensional quasi-crystalline counterparts; HEM generates them as patterns and lattices (Phase C15).
+- **Terms:** —
+- **Cite as:** de Bruijn 1981; Smith et al. 2024; Shechtman et al. 1984
+
+<a id="rotation-minimising-frames"></a>
+
+### Rotation-minimising frames
+
+- **Standard:** no formal standard. W. Wang, B. Jüttler, D. Zheng and Y. Liu, "Computation of rotation minimizing frames", ACM Trans. Graph. 27(1), 2 (2008), doi:10.1145/1330511.1330513
+- **Edition:** 2008
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Moving frames along a curve that do not twist about the tangent, computed by the double-reflection method; HEM uses them for sweeps along splines (Phase C15).
+- **Terms:** —
+- **Cite as:** Wang et al. 2008
+
+<a id="level-sets"></a>
+
+### Level sets and narrow-band signed distance fields
+
+- **Standard:** no formal standard. S. Osher and R. Fedkiw, *Level Set Methods and Dynamic Implicit Surfaces*, Springer (2003), doi:10.1007/b98879; D. Adalsteinsson and J. A. Sethian, "A fast level set method for propagating interfaces", J. Comput. Phys. 118(2), 269–277 (1995)
+- **Edition:** 2003, 1995
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A surface held as the zero level of a signed distance function, stored and updated only in a thin band of cells around the surface; the basis of HEM's field geometry kernel (Phase C15).
+- **Terms:** —
+- **Cite as:** Osher and Fedkiw 2003; Adalsteinsson and Sethian 1995
+
+<a id="fast-sweeping"></a>
+
+### Fast sweeping for distance fields
+
+- **Standard:** no formal standard. H. Zhao, "A fast sweeping method for eikonal equations", Math. Comp. 74(250), 603–627 (2005), doi:10.1090/S0025-5718-04-01678-3
+- **Edition:** 2005
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Solving the eikonal equation |∇d| = 1 by Gauss–Seidel sweeps in alternating directions, used to restore a true distance field after an operation; HEM's re-distancing step (Phase C15).
+- **Terms:** —
+- **Cite as:** Zhao 2005
+
+<a id="isosurface-extraction"></a>
+
+### Isosurface extraction
+
+- **Standard:** no formal standard. W. E. Lorensen and H. E. Cline, "Marching cubes: a high resolution 3D surface construction algorithm", Computer Graphics 21(4), 163–169 (1987); T. Ju, F. Losasso, S. Schaefer and J. Warren, "Dual contouring of Hermite data", ACM Trans. Graph. 21(3), 339–346 (2002)
+- **Edition:** 1987, 2002
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Building a triangle mesh of a field's zero level from its samples, with sharp edges and corners kept when the field's gradients are used; HEM's mesh output and the first step of field to B-rep conversion (Phase C15).
+- **Terms:** —
+- **Cite as:** Lorensen and Cline 1987; Ju et al. 2002
+
+<a id="homogenisation"></a>
+
+### Homogenisation of periodic structures
+
+- **Standard:** no formal standard. A. Bensoussan, J.-L. Lions and G. Papanicolaou, *Asymptotic Analysis for Periodic Structures*, North-Holland (1978); B. Hassani and E. Hinton, "A review of homogenization and topology optimization I", Computers & Structures 69(6), 707–717 (1998)
+- **Edition:** 1978, 1998
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Effective properties of a periodic material (stiffness, conductivity, permeability) computed from unit-cell problems with periodic boundary conditions; HEM computes lattice properties this way (Phase C15).
+- **Terms:** —
+- **Cite as:** Bensoussan et al. 1978; Hassani and Hinton 1998
+
+<a id="cellular-solids"></a>
+
+### Cellular solids
+
+- **Standard:** no formal standard. L. J. Gibson and M. F. Ashby, *Cellular Solids: Structure and Properties*, 2nd ed., Cambridge University Press (1997), doi:10.1017/CBO9781139878326
+- **Edition:** 2nd ed. (1997)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Scaling laws for the stiffness and strength of foams and lattices with relative density (bending- and stretching-dominated structures); HEM checks its lattice results against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Gibson and Ashby 1997
+
 ## Electronics design, manufacturing and EMC
 
 Planned uses in Phases C4, C5, C5b and C5c of PLAN.md; HEM does not implement these yet.
@@ -2643,6 +3098,649 @@ Planned uses in Phases C4, C5, C5b and C5c of PLAN.md; HEM does not implement th
 - **Definition:** Standard immunity test set-ups and levels (ESD, radiated and conducted RF, fast transients, surges); HEM plans simulated immunity set-ups from them (Part C).
 - **Terms:** —
 - **Cite as:** IEC 61000-4
+
+<a id="power-electronics"></a>
+
+### Power converter design
+
+- **Standard:** no formal standard. R. W. Erickson and D. Maksimović, *Fundamentals of Power Electronics*, 3rd ed., Springer (2020), doi:10.1007/978-3-030-43881-4
+- **Edition:** 3rd edition (2020)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Steady-state and small-signal analysis and design of switched-mode converters (buck, boost, buck-boost, isolated topologies), their magnetics and control; HEM's power-stage generator uses its design equations (Phase C15).
+- **Terms:** —
+- **Cite as:** Erickson and Maksimović 2020
+
+<a id="microwave-engineering"></a>
+
+### Microwave circuit design
+
+- **Standard:** no formal standard. D. M. Pozar, *Microwave Engineering*, 4th ed., Wiley (2012)
+- **Edition:** 4th edition (2012)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** Chapters 5 (impedance matching and tuning, including the Bode–Fano criterion) and 8 (microwave filters)
+- **Definition:** Impedance matching networks, multi-section transformers and tapers, and filter synthesis from low-pass prototypes; HEM's filter and matching-network generators follow its procedures (Phase C15).
+- **Terms:** —
+- **Cite as:** Pozar 2012
+
+<a id="klopfenstein-taper"></a>
+
+### Optimum transmission-line taper
+
+- **Standard:** no formal standard. R. W. Klopfenstein, "A transmission line taper of improved design", Proceedings of the IRE 44(1), 31–35 (1956), doi:10.1109/JRPROC.1956.274847
+- **Edition:** 1956
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The impedance taper with the lowest reflection in its pass band for a given length; HEM uses it as the reference for optimised tapers (Phase C15).
+- **Terms:** —
+- **Cite as:** Klopfenstein 1956
+
+<a id="em-inverse-design"></a>
+
+### Electromagnetic inverse design
+
+- **Standard:** no formal standard. C. M. Lalau-Keraly, S. Bhargava, O. D. Miller and E. Yablonovitch, "Adjoint shape optimization applied to electromagnetic design", Optics Express 21(18), 21693–21701 (2013), doi:10.1364/OE.21.021693; S. Molesky, Z. Lin, A. Y. Piggott, W. Jin, J. Vučković and A. W. Rodriguez, "Inverse design in nanophotonics", Nature Photonics 12, 659–670 (2018), doi:10.1038/s41566-018-0246-9
+- **Edition:** 2013, 2018
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Gradient-based design of electromagnetic and photonic devices with the adjoint method, which gives the derivative of an objective with respect to every design parameter from two field solves; HEM plans it on its adjoint FDTD (Phases 13 and C15).
+- **Terms:** —
+- **Cite as:** Lalau-Keraly et al. 2013; Molesky et al. 2018
+
+<a id="metamaterials"></a>
+
+### Metamaterials and metasurfaces
+
+- **Standard:** no formal standard. D. R. Smith, W. J. Padilla, D. C. Vier, S. C. Nemat-Nasser and S. Schultz, "Composite medium with simultaneously negative permeability and permittivity", Phys. Rev. Lett. 84(18), 4184–4187 (2000), doi:10.1103/PhysRevLett.84.4184; N. Yu, P. Genevet, M. A. Kats, F. Aieta, J.-P. Tetienne, F. Capasso and Z. Gaburro, "Light propagation with phase discontinuities: generalized laws of reflection and refraction", Science 334(6054), 333–337 (2011), doi:10.1126/science.1210713
+- **Edition:** 2000, 2011
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Structured materials whose sub-wavelength cells give effective properties not found in their constituents, and thin layers of such cells that shape a wave's phase; HEM plans generators for both (Phase C15).
+- **Terms:** —
+- **Cite as:** Smith et al. 2000; Yu et al. 2011
+
+<a id="frequency-selective-surfaces"></a>
+
+### Frequency-selective surfaces
+
+- **Standard:** no formal standard. B. A. Munk, *Frequency Selective Surfaces: Theory and Design*, Wiley (2000), doi:10.1002/0471723770
+- **Edition:** 2000
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Periodic arrays of conducting elements or apertures that pass or reflect bands of frequencies; HEM plans their generation and unit-cell analysis (Phase C15).
+- **Terms:** —
+- **Cite as:** Munk 2000
+
+<a id="ebg"></a>
+
+### Electromagnetic band-gap surfaces
+
+- **Standard:** no formal standard. D. Sievenpiper, L. Zhang, R. F. J. Broas, N. G. Alexópolous and E. Yablonovitch, "High-impedance electromagnetic surfaces with a forbidden frequency band", IEEE Transactions on Microwave Theory and Techniques 47(11), 2059–2074 (1999), doi:10.1109/22.798001
+- **Edition:** 1999
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Periodic textured surfaces (the mushroom structure) with a band of frequencies in which surface waves do not propagate, used to isolate antennas and suppress noise between planes; HEM plans their generation (Phase C15).
+- **Terms:** —
+- **Cite as:** Sievenpiper et al. 1999
+
+<a id="aperiodic-arrays"></a>
+
+### Random and aperiodic antenna arrays
+
+- **Standard:** no formal standard. Y. T. Lo, "A mathematical theory of antenna arrays with randomly spaced elements", IEEE Transactions on Antennas and Propagation 12(3), 257–268 (1964), doi:10.1109/TAP.1964.1138220; V. Pierro, V. Galdi, G. Castaldi, I. M. Pinto and L. B. Felsen, "Radiation properties of planar antenna arrays based on certain categories of aperiodic tilings", IEEE Transactions on Antennas and Propagation 53(2), 635–644 (2005)
+- **Edition:** 1964, 2005
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Arrays whose elements are not on a periodic lattice, which avoid the grating lobes of periodic arrays at large element spacing at the cost of a raised average side-lobe level; HEM plans their generation (Phase C15).
+- **Terms:** —
+- **Cite as:** Lo 1964; Pierro et al. 2005
+
+## Integrated circuits and multiscale device simulation
+
+Planned uses in Phase C5d of PLAN.md; HEM does not implement these yet.
+
+<a id="vhdl"></a>
+
+### VHDL
+
+- **Standard:** IEEE 1076, *IEEE Standard for VHDL Language Reference Manual* (also IEC 61691-1-1:2023)
+- **Edition:** IEEE 1076-2019
+- **Status:** revision in progress (IEEE P1076, PAR approved 2026-03-26; the 2019 edition applies)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The VHSIC hardware description language for describing, simulating and synthesising digital hardware; HEM plans an editor, simulation and synthesis for it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1076-2019
+
+<a id="verilog"></a>
+
+### Verilog
+
+- **Standard:** IEEE 1364, *IEEE Standard for Verilog Hardware Description Language*
+- **Edition:** IEEE 1364-2005
+- **Status:** superseded (merged into IEEE 1800 from IEEE 1800-2009; IEEE 1800-2023 is the current text)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The hardware description language that IEEE 1800 SystemVerilog now contains; HEM reads designs written to it through its IEEE 1800 support (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1364-2005
+
+<a id="upf"></a>
+
+### Power intent (UPF)
+
+- **Standard:** IEEE 1801, *IEEE Standard for Design and Verification of Low-Power, Energy-Aware Electronic Systems* (the Unified Power Format)
+- **Edition:** IEEE 1801-2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A format for the power intent of a design: power domains, supply networks, isolation, retention and level shifting; HEM plans to read, write and check it through the chip flow (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1801-2024
+
+<a id="ip-xact"></a>
+
+### IP-XACT
+
+- **Standard:** IEEE 1685, *IEEE Standard for IP-XACT, Standard Structure for Packaging, Integrating, and Reusing IP within Tool Flows* (also IEC 62014-4:2025)
+- **Edition:** IEEE 1685-2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** XML descriptions of intellectual-property blocks for integration: components, bus interfaces, address maps and registers; HEM plans to read and write them (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1685-2022
+
+<a id="sdf"></a>
+
+### Standard Delay Format
+
+- **Standard:** IEEE 1497, *IEEE Standard for Standard Delay Format (SDF) for the Electronic Design Process*; adopted as IEC/IEEE 61523-3:2004
+- **Edition:** IEEE 1497-2001 (as IEC/IEEE 61523-3:2004)
+- **Status:** inactive-reserved under its own number (2021-03-25); the dual-logo IEC/IEEE 61523-3 is active
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A text format for the delays and timing checks of a netlist, used to back-annotate logic simulation and timing analysis; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1497
+
+<a id="spef"></a>
+
+### Delay and power calculation, parasitic exchange
+
+- **Standard:** IEEE 1481, *IEEE Standard for Integrated Circuit (IC) Open Library Architecture (OLA)* (contains the Standard Parasitic Exchange Format); also IEC 61523-1:2023
+- **Edition:** IEEE 1481-2019
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A library architecture for delay and power calculation, and the text format for a chip's extracted resistances, capacitances and inductances; HEM plans parasitic output in it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1481-2019
+
+<a id="jtag"></a>
+
+### Boundary scan (test access port)
+
+- **Standard:** IEEE 1149.1, *IEEE Standard for Test Access Port and Boundary-Scan Architecture*
+- **Edition:** IEEE 1149.1-2013
+- **Status:** inactive-reserved (2024-03-21); no newer edition published, so the 2013 edition applies
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The test access port, its controller and the boundary-scan register for testing chips and their board connections; HEM plans boundary-scan insertion and description (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1149.1-2013
+
+<a id="ieee-1500"></a>
+
+### Embedded core test
+
+- **Standard:** IEEE 1500, *IEEE Standard Testability Method for Embedded Core-based Integrated Circuits*
+- **Edition:** IEEE 1500-2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Test wrappers and a core test language for testing embedded cores inside a system on chip; HEM plans core wrapper insertion (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1500-2022
+
+<a id="ijtag"></a>
+
+### Embedded instrument access (IJTAG)
+
+- **Standard:** IEEE 1687, *IEEE Standard for Access and Control of Instrumentation Embedded within a Semiconductor Device*
+- **Edition:** IEEE 1687-2014
+- **Status:** inactive-reserved (2025-03-27); revision in progress (IEEE P1687), so the 2014 edition applies
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A network and description languages for reaching on-chip instruments through a test access port; HEM plans instrument networks and their descriptions (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 1687-2014
+
+<a id="oasis"></a>
+
+### OASIS mask layout format
+
+- **Standard:** SEMI P39, *Specification for OASIS®—Open Artwork System Interchange Standard*
+- **Edition:** SEMI P39-0416
+- **Status:** current (a revision was proposed in 2024; P39-0416 applies)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A compact binary format for hierarchical integrated-circuit mask layout; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** SEMI P39-0416
+
+<a id="ucie"></a>
+
+### UCIe (chiplet interconnect)
+
+- **Standard:** UCIe Consortium, *Universal Chiplet Interconnect Express (UCIe) Specification*
+- **Edition:** version 4.0 (2026-11)
+- **Status:** current (published specification of an industry consortium, available on request)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A die-to-die interconnect for chiplets in one package: physical layer, protocols, bump maps and management; HEM plans die-to-die interfaces checked against it (Phase C5d).
+- **Terms:** —
+- **Cite as:** UCIe 4.0
+
+<a id="ieee-2401"></a>
+
+### Chip, package and board co-design format
+
+- **Standard:** IEEE 2401, *IEEE Standard Format for LSI-Package-Board Interoperable Design* (also IEC 63055:2023)
+- **Edition:** IEEE 2401-2019
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A common format for the netlist, components, rules and geometry of a chip, its package and its board, for co-design across them; HEM plans to read and write it (Phase C5d).
+- **Terms:** —
+- **Cite as:** IEEE 2401-2019
+
+<a id="jedec-jep122"></a>
+
+### JEDEC JEP122 (semiconductor failure mechanisms)
+
+- **Standard:** JEDEC, *JEP122, Failure Mechanisms and Models for Semiconductor Devices*
+- **Edition:** JEP122H (2016)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Failure mechanisms of chips (electromigration, stress migration, dielectric breakdown, bias-temperature instability, hot carriers and others) with their models and acceleration factors; HEM plans reliability and aging signoff on them (Phase C5d).
+- **Terms:** —
+- **Cite as:** JEDEC JEP122H
+
+<a id="irds"></a>
+
+### IRDS (device roadmap)
+
+- **Standard:** IEEE, *International Roadmap for Devices and Systems (IRDS)*, More Moore chapter
+- **Edition:** 2024 Edition
+- **Status:** no formal standard (roadmap published by IEEE)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Projected logic and memory device parameters (dimensions, supply voltages, currents) for future technology generations; HEM plans its device sets as short-channel simulation benchmarks (Phase C5d).
+- **Terms:** —
+- **Cite as:** IRDS 2024
+
+<a id="iscas-85"></a>
+
+### ISCAS-85 benchmark circuits
+
+- **Standard:** no formal standard. F. Brglez and H. Fujiwara, "A neutral netlist of 10 combinational benchmark circuits and a target translator in Fortran", *Proc. IEEE Int. Symp. Circuits and Systems* (1985)
+- **Edition:** 1985
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ten published combinational circuits used to compare logic simulation, test-pattern generation and fault coverage; HEM plans to validate its test flow on them (Phase C5d).
+- **Terms:** —
+- **Cite as:** Brglez and Fujiwara 1985
+
+<a id="dft"></a>
+
+### Density functional theory
+
+- **Standard:** no formal standard. P. Hohenberg and W. Kohn, "Inhomogeneous electron gas", *Phys. Rev.* 136, B864 (1964), doi:10.1103/PhysRev.136.B864; W. Kohn and L. J. Sham, "Self-consistent equations including exchange and correlation effects", *Phys. Rev.* 140, A1133 (1965), doi:10.1103/PhysRev.140.A1133; W. Kohn, "Nobel Lecture: Electronic structure of matter—wave functions and density functionals", *Rev. Mod. Phys.* 71, 1253 (1999), doi:10.1103/RevModPhys.71.1253 (the exponential cost of exact many-electron wave functions); K. Lejaeghere et al., "Reproducibility in density functional theory calculations of solids", *Science* 351, aad3000 (2016), doi:10.1126/science.aad3000 (the Δ gauge)
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ground-state electronic structure from the electron density through the Kohn–Sham equations; HEM plans it for small systems (Phase 8e) and as level 1 of its multiscale chip simulation (Phase C5d), checked with the Δ gauge.
+- **Terms:** —
+- **Cite as:** Hohenberg and Kohn 1964; Kohn and Sham 1965
+
+<a id="tight-binding"></a>
+
+### Tight-binding band structure
+
+- **Standard:** no formal standard. J. C. Slater and G. F. Koster, "Simplified LCAO method for the periodic potential problem", *Phys. Rev.* 94, 1498 (1954), doi:10.1103/PhysRev.94.1498; P. Vogl, H. P. Hjalmarson and J. D. Dow, "A semi-empirical tight-binding theory of the electronic structure of semiconductors", *J. Phys. Chem. Solids* 44, 365 (1983), doi:10.1016/0022-3697(83)90064-1 (the sp3s\* parameters)
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Band structures from a few atomic orbitals per atom with fitted hopping parameters; HEM plans it for atomistic device transport (Phases 8e and C5d).
+- **Terms:** —
+- **Cite as:** Slater and Koster 1954
+
+<a id="negf"></a>
+
+### Non-equilibrium Green's functions and ballistic conductance
+
+- **Standard:** no formal standard. S. Datta, *Quantum Transport: Atom to Transistor*, Cambridge University Press (2005), doi:10.1017/CBO9781139164313; B. J. van Wees et al., "Quantized conductance of point contacts in a two-dimensional electron gas", *Phys. Rev. Lett.* 60, 848 (1988), doi:10.1103/PhysRevLett.60.848
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Quantum transport through a device between contacts from its Green's functions and self-energies; a perfect channel conducts 2e²/h per mode (Landauer); HEM plans it for single devices (Phase C5d).
+- **Terms:** —
+- **Cite as:** Datta 2005
+
+<a id="ballistic-mosfet"></a>
+
+### Ballistic MOSFET limit
+
+- **Standard:** no formal standard. K. Natori, "Ballistic metal-oxide-semiconductor field effect transistor", *J. Appl. Phys.* 76, 4879 (1994), doi:10.1063/1.357263; M. Lundstrom, "Elementary scattering theory of the Si MOSFET", *IEEE Electron Device Lett.* 18(7), 361 (1997), doi:10.1109/55.596937
+- **Edition:** as cited
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The drain current of a transistor with no scattering in its channel, and how scattering reduces it; HEM plans it as a validation case for its device levels (Phase C5d).
+- **Terms:** —
+- **Cite as:** Natori 1994; Lundstrom 1997
+
+<a id="stillinger-weber"></a>
+
+### Stillinger–Weber potential
+
+- **Standard:** no formal standard. F. H. Stillinger and T. A. Weber, "Computer simulation of local order in condensed phases of silicon", *Phys. Rev. B* 31, 5262 (1985), doi:10.1103/PhysRevB.31.5262
+- **Edition:** 1985
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A two- and three-body interatomic potential for silicon; HEM plans it for molecular dynamics of silicon processing and its validation (Phases 8e and C5d).
+- **Terms:** —
+- **Cite as:** Stillinger and Weber 1985
+
+<a id="kinetic-monte-carlo"></a>
+
+### Kinetic Monte Carlo
+
+- **Standard:** no formal standard. A. B. Bortz, M. H. Kalos and J. L. Lebowitz, "A new algorithm for Monte Carlo simulation of Ising spin systems", *J. Comput. Phys.* 17, 10 (1975), doi:10.1016/0021-9991(75)90060-1
+- **Edition:** 1975
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Rejection-free simulation of rare atomic events chosen in proportion to their rates, with the clock advanced by the total rate; HEM plans it for growth, diffusion and etch at atomic scale (Phase C5d).
+- **Terms:** —
+- **Cite as:** Bortz, Kalos and Lebowitz 1975
+
+<a id="deal-grove"></a>
+
+### Deal–Grove oxidation
+
+- **Standard:** no formal standard. B. E. Deal and A. S. Grove, "General relationship for the thermal oxidation of silicon", *J. Appl. Phys.* 36, 3770 (1965), doi:10.1063/1.1713945
+- **Edition:** 1965
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The linear–parabolic law for the growth of thermal silicon dioxide; HEM plans it as an oxidation model and validation case (Phase C5d).
+- **Terms:** —
+- **Cite as:** Deal and Grove 1965
+
+<a id="scharfetter-gummel"></a>
+
+### Scharfetter–Gummel discretisation
+
+- **Standard:** no formal standard. D. L. Scharfetter and H. K. Gummel, "Large-signal analysis of a silicon Read diode oscillator", *IEEE Trans. Electron Devices* 16(1), 64 (1969), doi:10.1109/T-ED.1969.16566
+- **Edition:** 1969
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The exponentially fitted discretisation of the drift–diffusion current that keeps carrier densities positive; HEM plans its device solver on it (Phases 8b and C5d).
+- **Terms:** —
+- **Cite as:** Scharfetter and Gummel 1969
+
+<a id="semiconductor-devices"></a>
+
+### Semiconductor device physics
+
+- **Standard:** no formal standard. S. M. Sze, Yiming Li and Kwok K. Ng, *Physics of Semiconductor Devices*, 4th ed., Wiley (2021)
+- **Edition:** 4th ed. (2021)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The standard analytic results for diodes, MOS capacitors and transistors used as device validation references (Phase C5d).
+- **Terms:** —
+- **Cite as:** Sze, Li and Ng 2021
+
+<a id="silicon-gap"></a>
+
+### Silicon band gap
+
+- **Standard:** no formal standard. W. Bludau, A. Onton and W. Heinke, "Temperature dependence of the band gap of silicon", *J. Appl. Phys.* 45, 1846 (1974), doi:10.1063/1.1663501
+- **Edition:** 1974
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The measured indirect band gap of silicon over temperature, 1.170 eV at 0 K; HEM plans it as an ab-initio validation reference (Phase C5d).
+- **Terms:** —
+- **Cite as:** Bludau et al. 1974
+
+<a id="hopkins-imaging"></a>
+
+### Partially coherent imaging
+
+- **Standard:** no formal standard. Harold H. Hopkins, "On the diffraction theory of optical images", *Proc. R. Soc. Lond. A* 217, 408 (1953), doi:10.1098/rspa.1953.0071
+- **Edition:** 1953
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Image formation under partially coherent illumination through the transmission cross-coefficients; HEM plans lithography simulation on it (Phase C5d).
+- **Terms:** —
+- **Cite as:** Hopkins 1953
+
+<a id="black-electromigration"></a>
+
+### Black's equation (electromigration)
+
+- **Standard:** no formal standard. J. R. Black, "Electromigration—A brief survey and some recent results", *IEEE Trans. Electron Devices* 16(4), 338 (1969), doi:10.1109/T-ED.1969.16754
+- **Edition:** 1969
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Median time to failure of a conductor from electromigration as a power of current density and an Arrhenius factor of temperature; HEM plans electromigration signoff on it (Phase C5d).
+- **Terms:** —
+- **Cite as:** Black 1969
+
+<a id="quantum-simulation"></a>
+
+### Simulating physics with quantum computers
+
+- **Standard:** no formal standard. R. P. Feynman, "Simulating physics with computers", *Int. J. Theor. Phys.* 21, 467 (1982), doi:10.1007/BF02650179
+- **Edition:** 1982
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The proposal that quantum systems are simulated efficiently by computers built from quantum parts; HEM plans an optional, networked quantum-computer backend for selected calculations (Phases C5d and 15).
+- **Terms:** —
+- **Cite as:** Feynman 1982
+
+<a id="mos-matching"></a>
+
+### Transistor matching
+
+- **Standard:** no formal standard. M. J. M. Pelgrom, A. C. J. Duinmaijer and A. P. G. Welbers, "Matching properties of MOS transistors", IEEE Journal of Solid-State Circuits 24(5), 1433–1440 (1989), doi:10.1109/JSSC.1989.572629
+- **Edition:** 1989
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The mismatch between nominally identical transistors falls with the square root of their area; HEM checks generated analogue cells against it (Phase C15).
+- **Terms:** —
+- **Cite as:** Pelgrom et al. 1989
+
+## Cross-domain design, systems and lifecycle
+
+<a id="model-reduction"></a>
+
+### Projection-based model reduction
+
+- **Standard:** no formal standard. P. Benner, S. Gugercin and K. Willcox, "A survey of projection-based model reduction methods for parametric dynamical systems", SIAM Review 57(4), 483–531 (2015), doi:10.1137/130932715
+- **Edition:** 2015
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Small models projected from large simulations that stay accurate over a range of parameters, with error estimates; HEM plans reduced models with stated error bounds (Phase 13b).
+- **Terms:** —
+- **Cite as:** Benner et al. 2015
+
+<a id="fmi"></a>
+
+### Functional Mock-up Interface
+
+- **Standard:** Modelica Association Project FMI, *Functional Mock-up Interface for Model Exchange, Co-Simulation and Scheduled Execution*
+- **Edition:** FMI 3.0.2 (2024-11-27)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** An open standard for exchanging dynamic models as packaged units with a C interface and a model description, for model exchange, co-simulation and scheduled execution; HEM plans import and export (Phase 13b).
+- **Terms:** —
+- **Cite as:** FMI 3.0.2
+
+<a id="modelica"></a>
+
+### Modelica language
+
+- **Standard:** Modelica Association, *Modelica Language Specification*
+- **Edition:** Version 3.7 (2026-05)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** An open, equation-based, object-oriented language for modelling physical and control systems; HEM plans to read system models written in it (Phase 13b).
+- **Terms:** —
+- **Cite as:** Modelica 3.7
+
+<a id="iso-14040"></a>
+
+### Life cycle assessment: principles and framework
+
+- **Standard:** ISO 14040, *Environmental management—Life cycle assessment—Principles and framework*
+- **Edition:** ISO 14040:2006 (Edition 2) with Amd 1:2020
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The phases of a life-cycle assessment (goal and scope, inventory analysis, impact assessment, interpretation) and their principles; HEM's lifecycle studies follow it (Phase 13b).
+- **Terms:** —
+- **Cite as:** ISO 14040:2006
+
+<a id="iso-14044"></a>
+
+### Life cycle assessment: requirements and guidelines
+
+- **Standard:** ISO 14044, *Environmental management—Life cycle assessment—Requirements and guidelines*
+- **Edition:** ISO 14044:2006 (Edition 1) with Amd 1:2017 and Amd 2:2020
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The requirements of each life-cycle assessment phase: functional unit, system boundary, data quality, allocation, impact categories, critical review; HEM records these for every lifecycle study (Phase 13b).
+- **Terms:** —
+- **Cite as:** ISO 14044:2006
+
+<a id="digital-twin"></a>
+
+### Digital twins
+
+- **Standard:** ISO/IEC 30173, *Digital twin—Concepts and terminology*; ISO 23247-1, *Automation systems and integration—Digital twin framework for manufacturing—Part 1: Overview and general principles*
+- **Edition:** ISO/IEC 30173:2023 (Edition 1); ISO 23247-1:2021 (Edition 1)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A digital model of a real thing kept in step with it by measured data; the terms and, for manufacturing, the reference framework; HEM's digital twins use these terms (Phase 13b).
+- **Terms:** —
+- **Cite as:** ISO/IEC 30173:2023; ISO 23247-1:2021
+
+<a id="fatigue-damage"></a>
+
+### Cumulative fatigue damage
+
+- **Standard:** no formal standard. M. A. Miner, "Cumulative damage in fatigue", Journal of Applied Mechanics 12(3), A159–A164 (1945)
+- **Edition:** 1945
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The linear damage rule: a part fails when the sum over load levels of cycles applied divided by cycles to failure reaches one; HEM's fatigue estimates use it (Phase 13b).
+- **Terms:** —
+- **Cite as:** Miner 1945
+
+<a id="heat-transfer-textbook"></a>
+
+### Heat transfer fundamentals
+
+- **Standard:** no formal standard. T. L. Bergman, A. S. Lavine, F. P. Incropera and D. P. DeWitt, *Fundamentals of Heat and Mass Transfer*, 8th ed., Wiley (2017)
+- **Edition:** 8th edition (2017)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** Chapter 3 (extended surfaces: fin solutions and efficiency)
+- **Definition:** Analytic conduction and convection results, including the temperature and heat rate of fins; HEM checks its heat-sink generator against them (Phase C15).
+- **Terms:** —
+- **Cite as:** Bergman et al. 2017
+
+<a id="ducts-and-mufflers"></a>
+
+### Duct acoustics and mufflers
+
+- **Standard:** no formal standard. M. L. Munjal, *Acoustics of Ducts and Mufflers*, 2nd ed., Wiley (2014)
+- **Edition:** 2nd edition (2014)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Plane-wave theory of ducts, expansion chambers, resonators and perforated elements, with transmission loss; HEM checks its muffler and absorber generators against it (Phase C15).
+- **Terms:** —
+- **Cite as:** Munjal 2014
+
+<a id="compliant-mechanisms"></a>
+
+### Compliant mechanism design
+
+- **Standard:** no formal standard. O. Sigmund, "On the design of compliant mechanisms using topology optimization", Mechanics of Structures and Machines 25(4), 493–524 (1997), doi:10.1080/08905459708945415
+- **Edition:** 1997
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Mechanisms that move by elastic deformation instead of joints, designed by topology optimisation, with the force-inverter benchmark; HEM uses that benchmark (Phase C15).
+- **Terms:** —
+- **Cite as:** Sigmund 1997
+
+<a id="crash-structures"></a>
+
+### Crushing of thin-walled tubes
+
+- **Standard:** no formal standard. T. Wierzbicki and W. Abramowicz, "On the crushing mechanics of thin-walled structures", Journal of Applied Mechanics 50(4a), 727–734 (1983), doi:10.1115/1.3167137
+- **Edition:** 1983
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The mean crushing force of thin-walled tubes from a folding mechanism; HEM checks its crash-structure generator against it (Phase C15).
+- **Terms:** —
+- **Cite as:** Wierzbicki and Abramowicz 1983
+
+<a id="reaction-engineering"></a>
+
+### Chemical reaction engineering
+
+- **Standard:** no formal standard. O. Levenspiel, *Chemical Reaction Engineering*, 3rd ed., Wiley (1999)
+- **Edition:** 3rd edition (1999)
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Ideal reactors (batch, plug flow, mixed flow), conversion and residence time; HEM checks its reactor generators against the analytic results (Phase C15).
+- **Terms:** —
+- **Cite as:** Levenspiel 1999
 
 ## Release, requirements, identity and integration
 

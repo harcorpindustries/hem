@@ -86,6 +86,8 @@ extern const McpTool mcp_tools_particles[];
 extern const int mcp_tools_particles_count;
 extern const McpTool mcp_tools_world[];
 extern const int mcp_tools_world_count;
+extern const McpTool mcp_tools_couplings[];
+extern const int mcp_tools_couplings_count;
 /** A tool's input schema as JSON (caller deletes): written out, or made from an option set
  *  ("@<set id>|<extra properties>"). NULL when it does not parse. */
 cJSON *mcp_tool_schema(const McpTool *t);
@@ -99,6 +101,8 @@ extern const McpTool mcp_tools_struct[];
 extern const int mcp_tools_struct_count;
 extern const McpTool mcp_tools_rigid[];
 extern const int mcp_tools_rigid_count;
+extern const McpTool mcp_tools_lagrangian[];
+extern const int mcp_tools_lagrangian_count;
 extern const McpTool mcp_tools_validation[];
 extern const int mcp_tools_validation_count;
 extern const McpTool mcp_tools_doc[];
@@ -229,7 +233,6 @@ struct McpServer {
     char **subs;             /* subscribed resource URIs (resources/subscribe) */
     McpListener **listeners; /* subscriptions/listen streams */
     int n_listeners;
-    struct HemDocHistory *host_hist; /* undo history of the app's scene */
     int n_subs;
     struct McpWorld **worlds; /* open worlds (tools_world.c) */
     int n_worlds, next_world;
@@ -274,13 +277,20 @@ int mcp_scene_is_host(McpServer *srv, const char *id);
 typedef int (*McpEditFn)(cJSON *doc, const cJSON *args, McpResult *r, cJSON **item_out);
 int mcp_scene_edit(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit, const char *list);
 /** Store an edited document of scene `id` (checked by the scene loader) and record the step
- *  `label` (before -> stored) in its undo history. Returns the stored scene (caller deletes). */
+ *  (before -> stored) in its undo history: `label` (NULL: named by what changed) and the
+ *  operator `calls` that made it ([{op, params}] or NULL). The app's scene is recorded by the
+ *  app, in its own history. Returns the stored scene (caller deletes). */
 cJSON *mcp_scene_commit(McpServer *srv, const char *id, cJSON *doc, const cJSON *before,
-                        const char *label, char resolved[64], McpResult *r);
+                        const char *label, const cJSON *calls, char resolved[64], McpResult *r);
 /** Undo (undo = 1) or redo `steps` steps of scene `id`; fills r with what was done. */
 int mcp_scene_undo(McpCall *c, const char *id, int undo, int steps, McpResult *r);
 /** The undo history of scene `id` as JSON, or NULL. */
 cJSON *mcp_scene_history(McpServer *srv, const char *id);
+/** Scene id's undo history as the .hem chunk keeps it (NULL: none; caller deletes). */
+cJSON *mcp_scene_history_save(McpServer *srv, const char *id);
+/** Take a saved undo history for scene id (a project just opened). 0, or -1 with the reason. */
+int mcp_scene_history_load(McpServer *srv, const char *id, const cJSON *saved, char *err,
+                           size_t err_size);
 void mcp_scene_history_free(McpServer *srv);
 /** Apply operator calls [{op, params}] to scene `scene` as one transaction (all or nothing,
  *  one undo step labelled `label`); fills r with the results and the history (tools_doc.c). */

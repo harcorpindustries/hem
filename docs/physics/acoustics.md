@@ -103,7 +103,7 @@ Each source has a signal of peak 1 times its amplitude (the shared signals of
 `gaussian_derivative`, `ricker`, `sine` (ramped on over `ramp_cycles`), `tone_burst`
 (`cycles` in a Hann window), `chirp` (a linear sweep from `frequency` to `frequency_end` over
 `duration`, with 5 % tapers), `impulse` (one step: impulse responses), `noise` (white
-Gaussian, standard deviation 1/3, from counter-based random numbers so every run and machine
+Gaussian, standard deviation 1/3, from counter-based random numbers ([Salmon et al. 2011](../standards.md#philox)) so every run and machine
 gives the same noise) and `wav` (a recording: PCM 8/16/24/32-bit or 32/64-bit float, any
 channel, resampled linearly to the solver's times, times `gain`). Every signal starts after
 `delay`. A source may sit on an `entity` (its position is then an offset from the object's

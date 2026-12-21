@@ -41,6 +41,10 @@ static const HemOption k_save[] = {
       "embed: mesh files go into the project, so it opens on any machine; reference: the "
       "project names their paths.",
       NULL),
+    P("history", HEM_OPT_BOOL, "", 0, 0, 0.0, NULL, NULL,
+      "Keep the undo history, so the project reopens with its undo steps (off: a shared "
+      "project holds no past edits). The app's default is Settings > Projects.",
+      NULL),
     P("level", HEM_OPT_INTEGER, "1", 1, 19, 3.0, NULL, NULL,
       "Zstandard compression level: higher is smaller and slower to save (any level opens "
       "equally fast).",
@@ -95,6 +99,10 @@ static const HemOption k_camera[] = {
     P("pitch", HEM_OPT_NUMBER, "rad", -2.0, 2.0, 0.0, NULL, NULL, "Tilt of the 3D view.", NULL),
     P("distance", HEM_OPT_NUMBER, "m", 0.0, BIG, 1.0, NULL, NULL,
       "Distance of the 3D camera from its target.", NULL),
+    P("projection", HEM_OPT_ENUM, "", 0, 0, 0.0, "perspective", "perspective|orthographic",
+      "The 3D view's projection (orthographic keeps the perspective view's height at the "
+      "target).",
+      NULL),
 };
 
 static const HemOption k_volume[] = {

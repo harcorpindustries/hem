@@ -53,6 +53,10 @@ void hem_agent_ui_changed(struct App *app);
 int hem_app_agent_ui(struct App *app, const char *request, int first, char **out, char *err,
                      size_t err_size);
 
+/** While a HEM_AGENT_SET request is carried out: what its step is, as JSON {label, calls}
+ *  (MCP op_call and batch say), or NULL. */
+const char *hem_agent_step(void);
+
 /** Carried out on the main thread (main_app.c). `out` receives malloc'd text or PNG bytes. */
 int hem_app_agent_request(struct App *app, HemAgentKind kind, const char *in, char **out,
                           size_t *out_size, char *path, size_t path_size, char *err,

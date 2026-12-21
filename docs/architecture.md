@@ -80,6 +80,27 @@ the data to keep in sync. The graph is kept whole in three ways:
    before it is stored. A document with a reference to nothing (a region naming a removed
    object, a coupling naming a missing module) is refused, and nothing changes.
 
+The graph also exists as a data structure, `src/doc/graph.c` (`HemGraph`). `hem_graph_from_doc`
+builds it from a scene document with the option schema: every reference option (a region's
+`entity`, a module's `region`, a frame's `parent`, any item's `frame`) and every field option
+(the `module.field` of couplings and outputs) is an edge that runs from the item referred to
+towards the item that refers, and so is an object's `material`. Items are nodes named by their path
+(`regions/r1`, `couplings/0`). The graph gives:
+
+- an order in which each item comes after everything it depends on (Kahn's algorithm);
+- cycles, named along their edges (`frames/b -> frames/a -> frames/b`), for the whole graph,
+  for the part below some changed items, and before an edge is added;
+- the dirty set: the changed items and everything downstream, each once, in order;
+- the dependants of an item, which is what a rename must update and a remove must remove.
+  `unit.graph` checks that the dependants of an object are exactly what `entity.remove`
+  removes (its regions, the modules on them, and their couplings and outputs).
+
+The same module evaluates **node graphs** (`HemNodeGraph`): nodes of a kind with typed input
+and output sockets (number, vector, curve, sketch, body, mesh, field, list), linked output to
+input when the types match and no cycle forms. Evaluation runs only the nodes that changed
+and what is downstream of them. The built-in kinds are `number` and `add` for now; sketches,
+fields and features add theirs (docs/suite/cad.md).
+
 The graph will grow as aspects are added: sketches driving parts, boards referencing outlines,
 renders reading simulated fields. The three rules stay the same.
 
@@ -102,9 +123,47 @@ yet.
   own table instead of growing a single file: `heat.setup`, `acoustics.setup`, `fluid.setup`
   and `struct.setup` each live with their module.
 - Every operator's parameters are an option set (`op.*`), so `op_list` gives agents a JSON
-  Schema for each one, and the app can build its dialog from the same description.
-- There is one history per document. The app, MCP and scripts all record steps in it, and
-  `batch` records several operators as one step.
+  Schema for each one, and the app can build its parameter panel from the same description.
+- Every operator has metadata (`HemOperatorInfo`, `src/doc/capability.c`): the project
+  capability it belongs to, its category, default shortcut, undo label, flags and a rule for
+  when it is relevant to the selection. Operators that need nothing beyond the defaults (the
+  capability and category follow the name's first part: `heat.setup` belongs to
+  `physics.heat`) have no row. `hem_operator_run_ctx` refuses an operator whose capability the
+  caller has turned off and tells a usage hook about each operator that ran, so the app can
+  keep Recent tools. A document's own set of capabilities (the `capabilities` section, or what
+  its contents use when it has none) is read with `hem_capabilities_get` and changed by the
+  operator `project.capability.set`; `hem_capabilities_context` gives the context that refuses
+  the operators of what is off, which MCP's `op_call` and `batch` and the app use.
+  `hem_capabilities_suggest` runs each capability's detector (a material group, a load) while
+  that capability is off and leaves out what the document dismissed (`project.capability.dismiss`);
+  `hem_project_template_apply` (operator `project.template.apply`) sets a kind of project's
+  capabilities. The tools registry (`src/doc/tools.h`) builds on it: selection kinds
+  (what a selected path is; each domain registers a constant table), the operators each kind
+  gets (an operator names its kinds in `HemOperatorInfo.kinds`), the Tools tab's lists (for
+  the selection, all tools by category, the command search with the tools of capabilities that
+  are off marked "Turn on X to use this") and the one keymap's clash check (`unit.tools_context`,
+  `unit.keymap_clash`). CI (`unit.operator_parity`) checks the registry is complete and that MCP
+  `op_call` gives the same result as a direct call for every operator.
+- There is one history per document, one type for the app and hem-mcp (`HemDocHistory`,
+  `src/doc/history.c`). Each step records its label, the operator calls that made it
+  (`[{op, params}]`, or none for an edit the app picked up from its editors), its site and
+  time, the step it follows (so steps form a tree, ready for branches and merges later), and
+  the redo and undo merge patches. `batch` records several operators as one step. The memory
+  is counted in bytes: past a budget (256 MiB by default: the app's Settings > Projects,
+  hem-mcp `--max-history`) the oldest steps fold into a base snapshot. MCP edits of the app's
+  scene are steps of the app's history, so Edit > Undo and MCP `undo` take the same steps.
+  The `.hem` chunk `history.json` keeps the steps when Save is asked to (off by default).
+  Measured on three examples (`unit.history`, 100 one-value steps): the old history held the
+  whole scene per step, 986 to 1586 bytes; a step now holds 238 bytes, its record included.
+
+## Identity
+
+Design items get a stable id beside their name (`hem_doc_mint_id`): 16 hex digits from the
+document's seed and counter (`ids`), unique in the document and, with a random seed per
+document, across copies edited apart. References between design items are stored by id, so a
+rename changes one key. Paths accept an id wherever they accept a name. The scene keeps the
+design sections the solvers do not read in `HemScene.design` (`src/scene/scene_design.c`), so
+a document round-trips through the struct, the app's history and `.hem` files unchanged.
 
 ## One selection
 
@@ -242,6 +301,7 @@ flowchart TB
     ac["acoustics<br/>src/acoustics"]
     st["structures<br/>src/struct"]
     rb["rigid bodies<br/>src/rigid"]
+    pt["particles<br/>src/particles"]
     fl["fluid flow<br/>src/fluid"]
     thermo["thermodynamic properties<br/>src/thermo"]
     num["GPU numerics<br/>src/numerics"]
@@ -264,6 +324,7 @@ flowchart TB
   world --> ac
   world --> st
   world --> rb
+  world --> pt
   world --> fl
   heat --> thermo
   fl --> thermo
@@ -271,6 +332,7 @@ flowchart TB
   heat --> num
   ac --> num
   st --> num
+  pt --> num
   fl --> num
   num --> gpu
   em --> gpu
@@ -355,7 +417,10 @@ instead of stretching them, with its `contentsScale` kept equal to the window's 
 scale so frames show at their real size on Retina displays, and presents in step with the
 window's edge during a live resize (DESIGN.md "Resizing a window").
 `hem_glfw_surface_scales` reads both scales back for `--layout-out`, so the HiDPI checks
-(docs/testing.md "HiDPI displays") can compare them. A menu held open, a window
+(docs/testing.md "HiDPI displays") can compare them. Full screen on macOS is the window's
+own (`hem_glfw_toggle_native_fullscreen`, `toggleFullScreen:`; `hem_glfw_native_fullscreen`
+reads the state back each frame), never a monitor video mode: a mode switch reconfigures
+the displays and stalled the app for seconds (DESIGN.md, "Layout"). A menu held open, a window
 moved or an open or save panel also runs the system's own loop: a timer that loop runs too
 (`src/platform/modal_tick.c`: a CFRunLoop timer in the common modes on macOS, a window timer
 on Windows) steps the solver and draws the frame while the frame loop is held, so a run never
@@ -405,6 +470,20 @@ to 32 x 4 x 4 nodes, each brick contiguous) was measured against it on an Apple 
 stand-alone Yee update of 7.1 M and 16.8 M nodes: the best brick ran at 91.5 steps/s against
 93.3 for the x-fastest order with a 32 x 8 x 1 workgroup at 16.8 M nodes, and within 2 % at
 7.1 M nodes, so it was not adopted.
+
+The FDTD material indices are packed on the GPU (`src/fdtd/mat_pack.c`; docs/numerics.md
+"Material indices on the GPU"): each node's six coefficient indices take 1, 2, 5 or 8 bits
+each, as few as the scene's coefficient entries need, so a scene with up to four entries
+(vacuum, PEC and two more) needs 26 bytes per node for its fields and indices instead of 32.
+The kernels unpack them to the same words, so results are bit-identical (`gpu.mat_pack`;
+every `bench_workloads` and `bench_gpu` digest unchanged). Measured on an Apple M3 Pro (Metal;
+Release builds of this change and its base, alternated, `bench_workloads --repeat 5
+fdtd_demo fdtd_large` and `bench_gpu rcs pw box plasma`, 10 to 15 rounds each, the machine busy
+with other work: medians of the per-round ratio): `fdtd_large` (9.66 M nodes, two bits per
+index) ran 4.9 % faster (93.6 against 97.9 steps/s by median), `fdtd_demo` 3.1 %, `box` 2.6 to
+4.0 %, `rcs` and `pw` within their noise (-9 to +3 % and -1 to +2 % across two series). The
+peak memory of `hem-cli run` on a 31.9 M-node scene with one dielectric fell from 1700 MB to
+1350 MB.
 
 The device asks for the subgroups feature where the adapter offers it (wgpu-native names it
 as its own feature on Metal). Reduction shaders then compile with subgroup operations in place

@@ -75,7 +75,15 @@ static const Shortcut k_view[] = {
     {"[  ]", "Previous, next slice"},
     {"V", "Slice or 3D view"},
     {"B", "3D volume: off, cloud, isosurface, both"},
-    {"F", "Fit the view"},
+    {"F", "Fit the view (3D: frame all)"},
+    {"Alt+1  3  7", "3D: from the front, right, top"},
+    {MOD "Alt+1  3  7", "3D: from the back, left, bottom"},
+    {"Alt+5", "3D: perspective or orthographic"},
+    {"Home", "3D: frame all"},
+    {"Shift+F", "3D: frame the selection"},
+    {"Alt+G", "3D: the ground grid"},
+    {"Keypad 1 3 7 5 .", "3D views, as with Alt"},
+    {"Drag the gizmo", "Orbit; click a circle: look from it"},
     {"H  I", "Hide, isolate the selected object"},
     {"Left  Right", "Step through the recording"},
     {"I  O", "Loop in, out (Shift: clear)"},
@@ -277,6 +285,101 @@ static void about_sheet(App *app) {
     nk_layout_space_end(ctx);
 }
 
+/* File > New project (DESIGN.md "One tool, not a bundle", rule A.6): "What are you making?"
+ * One row per kind of project (an empty scene, then each template with the capabilities it
+ * turns on, in words), Create and Cancel. The answer sets the capabilities, which the
+ * Capabilities page changes at any time later. */
+static void new_project_sheet(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    const int n = 1 + hem_project_template_count();
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *sf = hem_theme_font_small() ? hem_theme_font_small() : f;
+    const float row = S(HEM_UI_ROW) + sf->height;
+    const struct nk_rect c =
+        hem_sheet_card(app, S(HEM_UI_PATH_W),
+                       S(HEM_UI_SHEET_PAD) * 3 + S(HEM_UI_ROW_TITLE) + row * (float)n +
+                           S(HEM_UI_BUTTON_LG_H) + S(HEM_UI_S6));
+    const float top = hem_sheet_title(app, c, "What are you making?");
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
+    float y = top + S(HEM_UI_S3);
+    if (app->new_choice < 0 || app->new_choice >= n) {
+        app->new_choice = 0;
+    }
+    for (int i = 0; i < n; ++i) {
+        const HemProjectTemplate *t = i ? hem_project_template_at(i - 1) : NULL;
+        char title[96], line[256];
+        snprintf(title, sizeof title, "%s", t ? t->title : "Empty scene");
+        if (t) { /* what it turns on, by the capabilities' names */
+            size_t len = 0;
+            line[0] = '\0';
+            for (int k = 1; k < hem_capability_count(); ++k) {
+                const char *id = hem_capability_at(k)->id;
+                const size_t m = strlen(id);
+                int on = 0;
+                for (const char *at = strstr(t->capabilities, id); at; at = strstr(at + 1, id)) {
+                    on |= (at == t->capabilities || at[-1] == ' ') && (at[m] == ' ' || !at[m]);
+                }
+                if (on && len + 40 < sizeof line) {
+                    len += (size_t)snprintf(line + len, sizeof line - len, "%s%s", len ? ", " : "",
+                                            hem_capability_at(k)->title);
+                }
+            }
+        } else {
+            snprintf(line, sizeof line, "The capabilities follow what you add");
+        }
+        const struct nk_rect r = nk_rect(c.x + S(HEM_UI_S4), y, c.w - S(HEM_UI_S8), row);
+        const int chosen = i == app->new_choice;
+        if (chosen) {
+            nk_fill_rect(cv, r, ring_r, hem_nk(HEM_COL_PRESSED, 255));
+        }
+        hem_ui_fit_text(f, title, sizeof title, r.w - S(HEM_UI_S4));
+        hem_ui_fit_text(sf, line, sizeof line, r.w - S(HEM_UI_S4));
+        hem_ui_text_bottom(cv, f, r.x + S(HEM_UI_S2), r.y + S(HEM_UI_S1) + f->height, title,
+                           chosen ? HEM_COL_TITLE : HEM_COL_TEXT);
+        hem_ui_text_bottom(cv, sf, r.x + S(HEM_UI_S2), r.y + r.h - S(HEM_UI_S1), line,
+                           chosen ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
+        int pick = hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, ring_r, app->w->scale);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_RADIO, title, r);
+        if (ak) {
+            snprintf(ak->description, sizeof ak->description, "%s", line);
+            ak->toggled = (signed char)chosen;
+            ak->selected = (unsigned char)chosen;
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pick |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        if (pick) {
+            app->new_choice = i;
+        }
+        y += row;
+    }
+    const float bh = S(HEM_UI_BUTTON_LG_H), by = c.y + c.h - S(HEM_UI_SHEET_PAD) - bh,
+                bw = S(HEM_UI_SHEET_BUTTON_W);
+    int hit = -1;
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(HEM_UI_S6) - bw, by, bw, bh));
+    if (hem_ui_button(ctx, "Create", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
+        hit = 0;
+    }
+    nk_layout_space_push(ctx,
+                         nk_rect(c.x + c.w - S(HEM_UI_S6) - 2 * bw - S(HEM_UI_S2), by, bw, bh));
+    if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
+        hit = 1;
+    }
+    nk_layout_space_end(ctx);
+    if (hit == 0) {
+        const HemProjectTemplate *t =
+            app->new_choice > 0 ? hem_project_template_at(app->new_choice - 1) : NULL;
+        snprintf(app->new_template, sizeof app->new_template, "%s", t ? t->id : "");
+        app->sheet = HEM_SHEET_NONE;
+        app->request_new = 1; /* asks to save the open scene first, as New scene does */
+    } else if (hit == 1) {
+        app->sheet = HEM_SHEET_NONE;
+    }
+}
+
 static void path_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     const int open = app->sheet == HEM_SHEET_OPEN_PATH;
@@ -384,16 +487,27 @@ static const char *last_part(const char *path) {
     return name;
 }
 
+/* A row that can be chosen: a command that can run, or one of a capability that is off (it
+ * turns the capability on, then runs if it can). */
+static int can_pick(const HemCommand *c) {
+    return c->enabled || c->off[0];
+}
+
 static void palette_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     static HemCommand all[PALETTE_MAX];
     static int shown[PALETTE_MAX];
     static char last_query[96] = "\x01";
-    const int n_all = hem_menu_commands(app, all, PALETTE_MAX);
+    /* every command, those of capabilities that are off as well: they are listed dimmed with
+     * "Turn on X to use this", and choosing one turns X on and runs it (DESIGN.md "One tool,
+     * not a bundle", rule A.5); they come after the ones that can run */
+    const int n_all = hem_menu_commands_all(app, all, PALETTE_MAX);
     int n = 0;
-    for (int i = 0; i < n_all; ++i) {
-        if (matches(all[i].path, app->palette_query)) {
-            shown[n++] = i;
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < n_all; ++i) {
+            if ((all[i].off[0] != 0) == pass && matches(all[i].path, app->palette_query)) {
+                shown[n++] = i;
+            }
         }
     }
     if (strcmp(last_query, app->palette_query) != 0) {
@@ -401,7 +515,7 @@ static void palette_sheet(App *app) {
         snprintf(last_query, sizeof last_query, "%s", app->palette_query);
         app->palette_hot = -1;
         for (int i = 0; i < n && app->palette_hot < 0; ++i) {
-            if (all[shown[i]].enabled) {
+            if (can_pick(&all[shown[i]])) {
                 app->palette_hot = i;
             }
         }
@@ -415,7 +529,7 @@ static void palette_sheet(App *app) {
         /* the arrow keys: the next match that can run, below (2) or above (3) */
         const int dir = app->palette_run == 2 ? 1 : -1;
         for (int i = app->palette_hot + dir; i >= 0 && i < n; i += dir) {
-            if (all[shown[i]].enabled) {
+            if (can_pick(&all[shown[i]])) {
                 app->palette_hot = i;
                 break;
             }
@@ -482,14 +596,27 @@ static void palette_sheet(App *app) {
         const HemCommand *cmd = &all[shown[i]];
         const struct nk_rect r = nk_rect(list.x, y, list.w, row);
         const int hover = over && nk_input_is_mouse_hovering_rect(in, r);
-        if (hover && moved && cmd->enabled) {
+        const int pick = can_pick(cmd);
+        char hint[96] = "";
+        if (cmd->off[0]) {
+            const HemCapability *cap = hem_capability_find(cmd->off);
+            snprintf(hint, sizeof hint, "Turn on %s to use this", cap ? cap->title : cmd->off);
+        }
+        {
+            /* each row for screen readers and agents: what it is, and what choosing it does */
+            HemA11yNode *nd = hem_a11y_ui_add(ctx, HEM_A11Y_BUTTON, cmd->path, r);
+            if (nd && hint[0]) {
+                snprintf(nd->description, sizeof nd->description, "%s", hint);
+            }
+        }
+        if (hover && moved && pick) {
             app->palette_hot = i;
         }
-        if (i == app->palette_hot && cmd->enabled) {
+        if (i == app->palette_hot && pick) {
             nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(HEM_COL_PRESSED, 255));
         }
-        if (hover && cmd->enabled && hem_ui_clicked(ctx, r)) {
+        if (hover && pick && hem_ui_clicked(ctx, r)) {
             run = i;
         }
         /* a dot for a setting that is on, the path with the command's own name brighter,
@@ -507,9 +634,13 @@ static void palette_sheet(App *app) {
         }
         float right = r.x + r.w - S(HEM_UI_S3);
         /* label-3 is below 4.5:1 on a fill: on the chosen row dim text steps up to label-2 */
-        const int hot = i == app->palette_hot && cmd->enabled;
+        const int hot = i == app->palette_hot && pick;
         const unsigned dim = hot ? HEM_COL_TEXT : HEM_COL_TEXT_DIM;
-        if (cmd->key[0]) {
+        if (hint[0]) { /* in place of the shortcut, which does nothing while it is off */
+            const float hw = f->width(f->userdata, f->height, hint, (int)strlen(hint));
+            hem_ui_text_bottom(cv, f, right - hw, by, hint, dim);
+            right -= hw + S(HEM_UI_S6);
+        } else if (cmd->key[0]) {
             const int kn = (int)strlen(cmd->key);
             const float kw = m->width(m->userdata, m->height, cmd->key, kn);
             hem_ui_text_bottom(cv, m, right - kw, cy + m->height * 0.5f, cmd->key, dim);
@@ -520,9 +651,9 @@ static void palette_sheet(App *app) {
         const float tx = r.x + S(HEM_UI_PALETTE_TEXT_X);
         hem_ui_fit_text(f, text, sizeof text, right - tx);
         const char *name = last_part(text);
-        const unsigned name_col = !cmd->enabled           ? HEM_COL_TEXT_DIM
-                                  : i == app->palette_hot ? HEM_COL_TITLE
-                                                          : HEM_COL_TEXT;
+        const unsigned name_col = !cmd->enabled || cmd->off[0] ? HEM_COL_TEXT_DIM
+                                  : i == app->palette_hot      ? HEM_COL_TITLE
+                                                               : HEM_COL_TEXT;
         if (name != text) {
             char head[160];
             snprintf(head, sizeof head, "%.*s", (int)(name - text), text);
@@ -536,11 +667,15 @@ static void palette_sheet(App *app) {
     hem_ui_text_bottom(cv, f, c.x + S(HEM_UI_SHEET_PAD), c.y + c.h - S(HEM_UI_S4),
                        "\xe2\x86\x91 \xe2\x86\x93 to choose, Enter to run, Esc to close",
                        HEM_COL_TEXT_DIM);
-    if (run >= 0 && run < n && all[shown[run]].enabled) {
+    if (run >= 0 && run < n && can_pick(&all[shown[run]])) {
         const HemCommand cmd = all[shown[run]];
         app->sheet = HEM_SHEET_NONE; /* the command may open a sheet of its own */
         hem_ui_cancel_press();
-        hem_menu_run(app, &cmd);
+        if (cmd.off[0]) {
+            hem_menu_run_off(app, &cmd); /* turns its capability on, then runs it */
+        } else {
+            hem_menu_run(app, &cmd);
+        }
     }
 }
 
@@ -878,6 +1013,34 @@ static void settings_page(App *app, int tab) {
         settings_toggle(app, "Keep the recording when saving", &app->prefs.save_recording, 1);
         settings_note(app, "The timeline's frames and every probe, so a finished run replays "
                            "and scrubs without running again.");
+        {
+            /* the undo history's memory budget (MCP app_control history budget_bytes) */
+            static const char *const sizes[7] = {"16 MiB",  "64 MiB", "128 MiB", "256 MiB",
+                                                 "512 MiB", "1 GiB",  "4 GiB"};
+            static const long long mib[7] = {16, 64, 128, 256, 512, 1024, 4096};
+            int cur = 3;
+            for (int i = 0; i < 7; ++i) {
+                cur = mib[i] << 20 == app->prefs.history_bytes ? i : cur;
+            }
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Undo memory", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const float uw = nk_widget_width(ctx);
+            const int next = hem_ui_combo(ctx, sizes, 7, cur, (int)S(HEM_UI_ROW),
+                                          nk_vec2(uw, S(HEM_UI_LIST_ROW) * 7 + S(HEM_UI_S3)));
+            if (next != cur) {
+                app->prefs.history_bytes = mib[next] << 20;
+                hem_history_set_budget(&app->hist, (size_t)app->prefs.history_bytes);
+                hem_prefs_save(&app->prefs);
+            }
+            settings_note(app, "Undo keeps every step it can within this memory; past it the "
+                               "oldest steps can no longer be undone.");
+        }
+        settings_toggle(app, "Keep the undo history when saving", &app->prefs.save_history, 1);
+        settings_note(app, "The project then reopens with its undo steps. Off by default, so "
+                           "a project you share holds none of your past edits.");
         static const char *const prec[2] = {"Exact (lossless)", "Within an error bound"};
         const int bounded = app->prefs.rec_error_e > 0.0 || app->prefs.rec_error_h > 0.0;
         nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
@@ -1082,6 +1245,9 @@ void hem_sheet_frame(App *app) {
             break;
         case HEM_SHEET_SETTINGS:
             settings_sheet(app);
+            break;
+        case HEM_SHEET_NEW_PROJECT:
+            new_project_sheet(app);
             break;
         case HEM_SHEET_VALIDATION:
             hem_validation_sheet(app);

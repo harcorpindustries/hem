@@ -45,12 +45,17 @@ enum {
     HEM_PK_INJECT_PRE,
     HEM_PK_INJECT,
     HEM_PK_EMIT,
+    HEM_PK_EMIT_COUNT, /* pic_emit_count: the particles each emitter cell releases */
+    HEM_PK_EMIT_SCAN,  /* pic_emit_scan: their first ids, in cell order */
+    HEM_PK_IDS_PRE,    /* pic_ids_pre, pic_ids_inject: the id counter after an injection */
+    HEM_PK_IDS_INJECT,
     HEM_PK_UPDATE_E, /* update_e_pic: the E update with the particle current */
     HEM_PK_HOLD,
     HEM_PK_COUNT
 };
 
 struct HemPic;
+struct HemPicCollisions;
 typedef struct HemGpuReduce HemGpuReduce; /* gpu_reduce.c */
 
 /* Charged particles on the GPU (pic_gpu.c). The particle arrays live on the GPU; beams and
@@ -58,6 +63,8 @@ typedef struct HemGpuReduce HemGpuReduce; /* gpu_reduce.c */
  * numbers) and uploaded once per batch; the counters come back after each batch. */
 typedef struct HemPicGpu {
     WGPUBuffer params, px, pu, ph, pj, pec, state, args, inj, emit, carry;
+    WGPUBuffer ecnt;  /* emitter cells: particles released this step, then their first id */
+    uint64_t ids;     /* particle ids handed out so far (fdtd/pic_id.h); 32 bits on the GPU */
     uint64_t inj_cap; /* vec4 entries the injection buffer holds */
     WGPUComputePipeline pipe[HEM_PK_COUNT];
     WGPUBindGroup bind0[HEM_PK_COUNT], bind1[HEM_PK_COUNT];
@@ -72,9 +79,10 @@ typedef struct HemPicGpu {
     uint64_t hold_items;  /* edges in the held-voltage region (0: none) */
     uint64_t state_words; /* words in the state buffer */
     long removed, dropped, emitted;
-    long saturated;    /* current deposits clamped to the fixed-point range */
-    double escaped;    /* C */
-    double *collected; /* [scene objects] C */
+    long saturated;           /* current deposits clamped to the fixed-point range */
+    double escaped;           /* C */
+    double *collected;        /* [scene objects] C */
+    struct HemPicMccGpu *mcc; /* collisions with a gas (shaders/pic_mcc.wgsl), NULL without */
 } HemPicGpu;
 
 typedef struct HemFdtdGpu {
@@ -96,6 +104,7 @@ typedef struct HemFdtdGpu {
     uint32_t wg[3];     /* field update workgroup shape */
     int tiling;         /* field updates through workgroup memory (8 x 8 x 4) */
     int half;           /* E and H stored as 16-bit floats, H as 256 H (the preview precision) */
+    HemMatPack mat;     /* layout of mat_e / mat_h on the GPU (mat_pack.c) */
     WGPUBuffer mon_tab; /* every DFT monitor (one dispatch, z = monitor) */
     /* multi-GPU halo exchange: (kind, word) lists, the packed words (sent, then received)
      * and each pass's (count, first word) */
@@ -125,6 +134,8 @@ uint16_t hem_float_to_half(float f);
 const char *hem_fdtd_preview_refusal(const HemFdtdSetup *s);
 /** `wgsl` (fdtd.wgsl or reduce.wgsl) with 16-bit field storage (malloc'd). */
 char *hem_fdtd_half_variant(const char *wgsl);
+/** `wgsl` (fdtd.wgsl or reduce.wgsl) reading material indices in layout `f` (malloc'd). */
+char *hem_fdtd_mat_variant(const char *wgsl, HemMatPack f);
 
 /** -1 on failure with the reason in g->error (kept after the cleanup). */
 int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s);
@@ -178,10 +189,15 @@ void hem_fdtd_gpu_pic_counts(const HemFdtdGpu *g, HemPicGpuStats *out);
  *  nearest node: out[node] for every node (NULL: only reset). Summed in float on the GPU. Waits
  *  for it. 0 or -1. */
 int hem_fdtd_gpu_pic_wall_heat(HemFdtdGpu *g, double *out, int reset);
+/** Totals of the collisions with the gas, as of the last batch (no GPU work). -1 without
+ *  particles. */
+int hem_fdtd_gpu_pic_collisions(const HemFdtdGpu *g, struct HemPicCollisions *out);
 /** Charge collected by scene object `object`, C. -1 without particles or no such object. */
 int hem_fdtd_gpu_pic_collected(const HemFdtdGpu *g, int object, double *charge);
 /** Copy up to `max` live particles: positions in m, momenta gamma v, species. -1 on error. */
 long hem_fdtd_gpu_pic_read(HemFdtdGpu *g, float *pos, float *mom, int *species, long max);
+/** The ids of up to `max` live particles, in the order of hem_fdtd_gpu_pic_read. -1 on error. */
+long hem_fdtd_gpu_pic_read_ids(HemFdtdGpu *g, uint32_t *ids, long max);
 /** Queue a particle (position m, momentum gamma v); it enters before the next step. 0 when
  *  queued, -1 when outside the particle region or in metal. */
 int hem_fdtd_gpu_pic_add(HemFdtdGpu *g, int species, const double pos[3], const double u[3]);

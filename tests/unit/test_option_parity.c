@@ -156,7 +156,10 @@ static const char *k_base =
     "\"sources\":[{\"kind\":\"force\"}],\"loads\":[{\"kind\":\"force\"}],"
     "\"probes\":[{\"name\":\"rx\"}]},"
     "{\"name\":\"rb\",\"kind\":\"rigid\",\"region\":\"r\","
-    "\"bodies\":[{\"entity\":\"ob\"}],\"joints\":[{\"kind\":\"ball\",\"body\":\"ob\"}]}],"
+    "\"bodies\":[{\"entity\":\"ob\"}],\"joints\":[{\"kind\":\"ball\",\"body\":\"ob\"}]},"
+    "{\"name\":\"lg\",\"kind\":\"lagrangian\",\"region\":\"r\","
+    "\"species\":[{\"name\":\"sp\"}],\"sources\":[{\"species\":\"sp\",\"min\":0,"
+    "\"max\":0}],\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
 
@@ -205,6 +208,10 @@ static const struct {
     {"module.rigid", "physics/rb"},
     {"rigid.body", "physics/rb/bodies/0"},
     {"rigid.joint", "physics/rb/joints/0"},
+    {"module.lagrangian", "physics/lg"},
+    {"lagrangian.species", "physics/lg/species/0"},
+    {"lagrangian.source", "physics/lg/sources/0"},
+    {"lagrangian.boundary", "physics/lg/boundaries/0"},
     {"units", "physics/a/units"},
     {"coupling", "couplings/0"},
     {"output", "outputs/0"},
@@ -628,6 +635,18 @@ static void test_bound_sets(McpServer *srv, Cap *c) {
     hem_scene_add_monitor(&s, &mon);
     s.plane_wave.enabled = 1;
     s.far_field.enabled = 1;
+    /* charged particles with collisions with a gas: an electron set that ionises */
+    HemSpecies sp;
+    hem_species_preset("electron", 1, 0.0, &sp);
+    snprintf(sp.name, sizeof sp.name, "e");
+    hem_scene_add_species(&s, &sp);
+    hem_species_preset("ion", 1, 39.948, &sp);
+    snprintf(sp.name, sizeof sp.name, "ion1");
+    hem_scene_add_species(&s, &sp);
+    HemCollisionSet cset;
+    hem_collision_set_defaults(&cset, HEM_COLL_ELECTRON);
+    hem_scene_add_collision_set(&s, &cset);
+    HemCollisions *col = hem_scene_collisions(&s);
     struct {
         const char *id;
         void *owner;
@@ -646,11 +665,18 @@ static void test_bound_sets(McpServer *srv, Cap *c) {
         {"solver", &s, "solver"},
         {"material", &s.materials[mi], "materials/0"},
         {"pole", &s.materials[mi].poles[0], "materials/0/poles/0"},
+        {"collisions", col, "particles/collisions"},
+        {"collision_set", &col->sets[0], "particles/collisions/sets/0"},
     };
     const int nmap = (int)(sizeof map / sizeof map[0]);
     for (int k = 0; k < nmap; ++k) {
         set_all(hem_option_set_find(map[k].id), map[k].owner);
     }
+    /* the set must name species that exist, and the built-in data needs no file */
+    snprintf(col->sets[0].species, sizeof col->sets[0].species, "e");
+    snprintf(col->sets[0].ion_species, sizeof col->sets[0].ion_species, "ion1");
+    col->sets[0].kind = HEM_COLL_ELECTRON;
+    col->sets[0].data = HEM_XS_ARGON;
     s.monitors[0].type = HEM_MONITOR_DFT_PLANE;
     s.monitors[1].type = HEM_MONITOR_PHOTON_DETECTOR;
     s.materials[mi].pec = 0;
