@@ -108,6 +108,10 @@ typedef struct HemPic {
     double *x;         /* [3 cap] position, grid units */
     double *u;         /* [3 cap] gamma v, m/s */
     uint8_t *sp;       /* [cap] species */
+    uint32_t *id;      /* [cap] permanent ids (fdtd/pic_id.h): they key the collisions'
+                        * random numbers */
+    uint64_t next_id;  /* the next id (every particle made so far, stored or not) */
+    int ids_exhausted; /* more than HEM_PIC_ID_LIMIT particles were to be made: the run stops */
     float *hold;       /* [3 cap] H^{n-1/2} at x^n */
     double *carry;     /* [nsrc] beams: fraction of a macro-particle not yet injected */
     double *ecarry;    /* [emit_cells] emitters: the same per cell */
@@ -167,10 +171,11 @@ int hem_pic_into_wall(const HemPicSetup *ps, const double x[3]);
 /** Step 2b (after hem_pic_advance's push and removal, called from it): the collisions of every
  *  particle with the gas in step `step`, and the pairs ionisation makes. */
 void hem_pic_collide(HemPic *p, uint32_t step);
-/** Secondary emission (pic/see.h): the impact of a particle of species s that moved from x_old
- *  to xn (grid units) with momentum u and ended in `hit` (absorbed()), in step `step`. The
- *  electrons it releases wait in the list until hem_pic_see_flush. */
-void hem_pic_see_impact(HemPic *p, int s, const double x_old[3], const double xn[3],
+/** Secondary emission (pic/see.h): the impact of the particle of id `pid` and species s that
+ *  moved from x_old to xn (grid units) with momentum u and ended in `hit` (absorbed()), in step
+ *  `step`. Its id keys the random numbers (as on the GPU). The electrons it releases wait in the
+ *  list until hem_pic_see_flush. */
+void hem_pic_see_impact(HemPic *p, int s, uint32_t pid, const double x_old[3], const double xn[3],
                         const double u[3], int hit, uint32_t step);
 /** Add the waiting electrons at their emission points, with the current of their move from the
  *  charge's place on the surface (so the discrete Gauss law holds), into J. */

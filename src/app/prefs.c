@@ -105,6 +105,7 @@ void hem_prefs_defaults(HemPrefs *p) {
     p->save_run = 1;
     p->save_recording = 1;
     p->autosave_minutes = 5;
+    p->history_bytes = HEM_HISTORY_BYTES_DEFAULT;
     hem_volume_settings_default(&p->volume);
 }
 
@@ -152,6 +153,15 @@ void hem_prefs_load(HemPrefs *p) {
         } else if (strncmp(line, "autosave_minutes=", 17) == 0) {
             int m = 5;
             p->autosave_minutes = hem_parse_int(line + 17, 0, 60, &m) == 0 ? m : 5;
+        } else if (pref_int(line, "save_history", &iv)) {
+            p->save_history = iv != 0;
+        } else if (strncmp(line, "history_bytes=", 14) == 0) {
+            double d = 0.0;
+            p->history_bytes = hem_parse_double(line + 14, (double)HEM_HISTORY_BYTES_MIN,
+                                                (double)HEM_HISTORY_BYTES_MAX, &d) == 0 &&
+                                       d == (double)(long long)d
+                                   ? (long long)d
+                                   : HEM_HISTORY_BYTES_DEFAULT;
         } else if (strncmp(line, "save_recording=", 15) == 0) {
             p->save_recording = line[15] != '0';
         } else if (strncmp(line, "rec_error_e=", 12) == 0) {
@@ -234,6 +244,7 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "reference_meshes=%d\n", p->reference_meshes ? 1 : 0);
     fprintf(f, "save_run=%d\nsave_recording=%d\n", p->save_run ? 1 : 0, p->save_recording ? 1 : 0);
     fprintf(f, "rec_error_e=%.17g\nrec_error_h=%.17g\n", p->rec_error_e, p->rec_error_h);
+    fprintf(f, "save_history=%d\nhistory_bytes=%lld\n", p->save_history ? 1 : 0, p->history_bytes);
     fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);
     fprintf(f, "welcome_motion=%d\n", p->welcome_motion ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);

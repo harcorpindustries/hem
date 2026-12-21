@@ -137,6 +137,7 @@
 #define HEM_UI_START_RULE_H     10.0f     /* the brand line's divider, above and below its centre */
 #define HEM_UI_START_TOGGLE_W   148.0f    /* Show at startup */
 #define HEM_UI_START_MAX_W      1180.0f   /* the column's greatest width */
+#define HEM_UI_HOME_BACK_W      168.0f    /* the project home's Back to design */
 #define HEM_UI_START_MARGIN     HEM_UI_S8 /* the column to the window's sides, at least */
 #define HEM_UI_START_SIDE_W     320.0f    /* the side column */
 #define HEM_UI_START_CARD_MIN_W 232.0f    /* an example card's least width for three columns */
@@ -164,10 +165,10 @@
 #define HEM_UI_SPLIT_LEFT_DEF     0.48f   /* the left column's split (fraction of its height) */
 #define HEM_UI_SPLIT_RIGHT_DEF    0.60f   /* the right column's split */
 #define HEM_UI_VIEW_NARROW_W      760.0f /* a view narrower than this puts its header under the tabs */
-#define HEM_UI_TIMELINE_MIN_W     320.0f /* the timeline beside the colour bar, at least */
 #define HEM_UI_COLOUR_BAR_W       180.0f /* the colour bar */
 #define HEM_UI_COLOUR_BAR_H       HEM_UI_S2
 #define HEM_UI_COLOUR_BAR_GAP     HEM_UI_S1 /* the colour bar to its tick labels */
+#define HEM_UI_COLOUR_CHIP_PAD    HEM_UI_S2 /* the colour bar's chip, round its contents */
 #define HEM_UI_SLICE_MARGIN       48.0f /* the slice to the view's sides: ticks and their labels */
 #define HEM_UI_VIEW_TABS_H        28.0f /* the view tabs */
 #define HEM_UI_HEADER_GAP         6.0f  /* the two header lines of the view */

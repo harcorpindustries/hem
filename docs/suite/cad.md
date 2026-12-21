@@ -190,9 +190,17 @@ anything a row leaves out takes a default:
 
 Built (C0.1): the metadata table and accessors, the capability registry, `hem_operator_run_ctx`
 (capability gating and the usage hook), `op_list` with capabilities, metadata and relevance to
-a selection, and `unit.operator_parity`. Turning capabilities on and off in a project, and the
-interface that hides what is off, land with the app's Tools tab and capabilities (with the
-owner's interface decisions), so no setting appears before both the app and MCP can change it.
+a selection, and `unit.operator_parity`.
+
+Built (PLAN.md 12g.1 to 12g.3): the project's capabilities in the document (the `capabilities`
+design section, docs/scene-format.md; `hem_capabilities_get`, `_used`, `_set`), the operator
+`project.capability.set` (core, so it is never refused), the app's File > Capabilities and the
+interface that hides what is off, MCP `capabilities_get`, and the gate: while a document
+names its set, `op_call`, `batch`, every MCP tool built on them and the app refuse an
+operator of a capability that is off (`hem_capabilities_context`). A document that names no set
+has what its contents use and refuses nothing, as before. The Sketcher's operators belong to
+`modelling`, which its sections (`sketches`, `datums`, `variables`) turn on in a document that
+names no set.
 
 **The tools registry** (`src/doc/tools.h`, PLAN.md Phase 12g item 12g.6) is what the Tools tab,
 the command search and `op_list` build on, so the Sketcher (C1.7) and every later domain join
@@ -278,6 +286,16 @@ That gives three things at once:
 The `.hem` project keeps the history in a chunk of its own (optional, off by default for
 sharing), so a project reopens with its undo steps and named versions.
 
+Built (C0.2): `HemDocHistory` in `src/doc/history.c` with the step record above (id, parent,
+label, time, site, calls, patches) kept as compact JSON text so the bytes counted are the bytes
+held; the byte budget with folding into the base snapshot (`unit.history`: never over budget,
+undo after folding restores exactly); the app's history on it, with labels from the operator
+or from what changed and Edit > Undo naming the step; MCP edits of the app's scene recorded in
+the app's history; the budget as a preference (Settings > Projects, `app_control` `history`,
+hem-mcp `--max-history`); the `.hem` chunk `history.json` (Save's `history`, off by default),
+taken on opening only when its steps lead exactly to the saved scene. Branches, named versions
+and merging come with Phase C14; nothing here sends anything over a network.
+
 ### The dependency graph (C0.4)
 
 `src/doc/graph.c` is one directed graph over document items, built from the document:
@@ -327,6 +345,15 @@ client.
   another point, extension of a line. Priority order and tolerance are options. The Sketcher
   is the first client; the 3D view's move, rotate and scale handles and measure tool
   (Phase 12.1, later steps) use the same module.
+- Built (C0.5, snapping): `src/cad/snap.c`. Every enabled kind proposes candidates within
+  the pointer's reach; the first kind in the priority order wins and, within it, the nearest
+  candidate. The default order is end point, intersection, midpoint (by length, so an
+  ellipse's midpoint halves its length), centre, quadrant, tangent and perpendicular (from the
+  tool's start point), extension, nearest, alignment, then the grid, which applies wherever the
+  pointer is. `unit.cad_snap` checks each kind on reference configurations, the default and a
+  custom order, kinds turned off, the reach at three zooms (6 px at 1 µm, 1 mm and 1 m per
+  pixel: just inside snaps, just outside does not) and the nearest candidate winning. The
+  selection service and its MCP tools come with the app work.
 - **Precise input**: every length or angle field takes an expression with units
   (`25 mm`, `width/2 + 3 mm`, `30 deg`), parsed by `src/cad/expr.c` (C1.3), also for transform
   input in the 3D view.
@@ -368,10 +395,72 @@ voxelising. NURBS also get knot insertion, degree elevation, and conversion of e
 an exact rational form, so later surfaces and STEP ([ISO 10303](../standards.md#step)) export
 need one representation.
 
+Built (C1.2): `src/cad/nurbs.c` (2D and 3D NURBS: span and basis functions, derivatives of
+rational curves, knot insertion and removal, degree elevation through Bezier pieces, split,
+reversal, exact circular arcs) and `src/cad/curve2d.c` (the four curve kinds and every
+operation above). How each operation works:
+
+- **Intersections.** Two segments are decided with the exact predicates, so touching ends and
+  one-ulp misses come out right; collinear overlaps are reported as a stretch. A line or an arc
+  against an arc is solved in closed form, with a tangency counted once. Anything else is
+  found by subdividing Bezier pieces of the curves' rational forms (a piece lies inside its
+  control hull) and refining each candidate with damped Newton steps on the curves themselves;
+  near a tangency, where the curves stay within the tolerance over a stretch, the candidates
+  merge into one contact.
+- **Offsets.** Exact for lines and arcs (an arc's radius changes); for ellipses and NURBS, the
+  offset points are interpolated by a cubic B-spline (global interpolation with chord-length
+  parameters and averaged knots) with more points until the fit is within the tolerance at four
+  points between every pair of samples. Cusps where the offset distance exceeds the radius of
+  curvature are left for the trim operators (C1.6).
+- **Tessellation.** Arcs get the exact segment count for the chord tolerance; ellipses and
+  NURBS are subdivided until three interior points of each piece lie within the chord
+  tolerance and the tangent turns by at most the angle tolerance.
+
+`unit.cad_curves` checks The NURBS Book's Example 2.3, rational arcs on their circle within
+1e-15 relative, derivatives against central differences, unchanged curves after insertion,
+removal, elevation, split and reversal (within 1e-13), the ellipse perimeter with semi-axes 2
+and 1 (9.688448220547675) within 1e-12, closest points against dense sampling, intersections
+(crossing, touching, one ulp apart, parallel, overlapping, tangent, circle pairs, ellipse with
+line and circle, a spline with a line), offsets within tolerance and tessellation within its
+chord tolerance. `bench.cad`, same laptop: line with circle 2.7 million intersections per
+second, ellipse with circle 3 800 per second, an ellipse tessellated to 1 µm (4 097 points) 318
+times per second.
+
 Tolerances: the model's linear resolution is 1 nm (lengths are metres in binary64; HEM
 designs range from micrometres to kilometres, and 1 nm keeps 1 km parts within binary64's
 relative precision with ample margin); angular resolution 1e-12 rad. Both are document
 options, checked against the model's size.
+
+### Expressions and variables (C1.3)
+
+`src/cad/expr.c` evaluates what people and agents type into length and angle fields, and the
+document's variables. Built.
+
+- **Grammar**: `+ - * /`, unary minus, `^` (right-associative, binding tighter than unary
+  minus: `-2^2` is −4), parentheses, numbers with exponents (`1.5e3`), function calls and
+  names. A unit follows a number only (`25 mm`, `25mm`), with an optional whole power bound to
+  the unit (`2 mm^2` is 2 mm², while `(2 mm)^2` is 4 mm²).
+- **Units**: lengths nm, um (µm), mm, cm, m, km, in, ft; angles rad, deg (°). Results are in
+  SI units (metres, radians) with their dimension as powers of length and angle, so
+  `30 deg / 1 rad` is a number and `6 m^2 / 2 m` a length.
+- **Dimensions are checked** while evaluating, and errors give the 1-based byte position:
+  `1 m + 30 deg` gives "at 5: cannot add an angle to a length". A length can only be raised to
+  a whole power.
+- **Functions**: sin, cos, tan (of an angle, or of a number in radians); asin, acos, atan (to
+  an angle); atan2(y, x) (two values of one kind, to an angle); sqrt (even powers of length);
+  abs; min and max (values of one kind); floor, ceil and round (numbers only); the constant
+  `pi`.
+- **Refused**: division by zero, a function outside its domain, a negative number to a
+  fractional power, any result that is not finite, text over 4096 bytes, nesting deeper than
+  64 levels, names over 64 characters. The text is untrusted input and is fuzzed
+  (`fuzz_expr`).
+- **Variables**: a list of names and expressions, evaluated in dependency order through the
+  document's graph (C0.4). A cycle is refused and named along its edges
+  ("variables form a cycle: c -> b -> a -> c"); a variable that fails, or uses one that failed,
+  gets its own message and the others are still evaluated. Names are letters, digits and `_`,
+  not starting with a digit, and not `pi`.
+
+The `variables` section of the document and its operators come with C1.5.
 
 ### The Sketcher's data (C1.5, editing operators C1.6)
 
@@ -603,6 +692,21 @@ C15.25–C15.44): power stages, filters and board layouts on the exact geometry 
 C5, analogue cells on the mask geometry of Phase C5d, and heat sinks, absorbers, metasurfaces,
 compliant mechanisms and reactor channels on this kernel. A generator in one domain can feed one
 in another (PLAN.md Phase 13b).
+
+Built (C1.8, CPU part): `src/cad/sdf.c`. Fields are small trees of nodes: sphere, box,
+cylinder and torus; a closed 2D profile (loops of sketch curves, holes by the even-odd rule)
+extruded or revolved; and union, intersection and subtraction, sharp or smooth. Profile
+distances come from the curves' exact closest points; inside or outside from the even-odd rule
+on a polygon of the profile within its tolerance, each edge's side decided by the exact
+predicates. `hem_sdf_fill` gives each simulation cell its volume fraction (cells the field is
+far from by their centre, the others from s³ samples). `unit.cad_sdf` checks the primitives
+against closed forms (1e-15), an extruded square against the box field and a revolved
+rectangle against the cylinder field (1e-12 at 2 000 random points each), a D-shaped profile
+with a square hole (signs and distances exact), the bounds of sharp and smooth booleans, and
+volumes: a unit sphere on 48³ cells within 1e-4 of 4π/3 (measured 2.6e-5) and the extruded D
+with its hole within 5e-4 of π/2 − 0.04 (measured 1.4e-4). `bench.cad`: 10.8 million cells
+per second for a sphere on 64³ cells with 4³ samples in boundary cells. The GPU version, tested
+against this one, and field nodes in the dependency graph follow with C1.5.
 
 ## Files and migration
 

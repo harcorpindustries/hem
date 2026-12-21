@@ -204,6 +204,33 @@ static int run_op(cJSON *doc, const char *name, cJSON *params, cJSON **result, c
     return rc;
 }
 
+int hem_inspect_op(HemScene *s, const char *op, const cJSON *params, cJSON **result, char *err,
+                   size_t n) {
+    const HemOperator *o = hem_operator_find(op);
+    if (!o) {
+        return ierr(err, n, "no operator '%s'", op ? op : "");
+    }
+    cJSON *doc = hem_inspect_doc(s);
+    if (!doc) {
+        return ierr(err, n, "out of memory");
+    }
+    HemCapabilitySet caps;
+    hem_capabilities_get(doc, &caps);
+    const HemOpContext ctx = hem_capabilities_context(&caps);
+    cJSON *res = cJSON_CreateObject();
+    int rc = hem_operator_run_ctx(o, doc, params, res, &ctx, err, n);
+    if (rc == 0) {
+        rc = commit(s, doc, err, n);
+    }
+    if (rc == 0 && result) {
+        *result = res;
+    } else {
+        cJSON_Delete(res);
+    }
+    cJSON_Delete(doc);
+    return rc;
+}
+
 int hem_inspect_set(HemScene *s, const char *path, const cJSON *value, char *err, size_t n) {
     cJSON *doc = hem_inspect_doc(s);
     if (!doc) {

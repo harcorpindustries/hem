@@ -22,7 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SK_SNAPSHOT = 0, SK_TAG, SK_COLLECT, SK_SPAWN, SK_COUNT };
+enum { SK_SNAPSHOT = 0, SK_TAG, SK_COLLECT, SK_SPAWN, SK_IDS, SK_COUNT };
 #define SS_HEAD 4u /* free-stack height, pending, lost, spare */
 
 typedef struct GpuSeeParams {
@@ -159,7 +159,7 @@ int hem_pic_see_gpu_init(HemFdtdGpu *g, uint32_t jscale_bits) {
         return hem_fdtd_gpu_fail(g, "the emission shader did not compile");
     }
     static const char *const entry[SK_COUNT] = {"see_snapshot", "see_tag", "see_collect",
-                                                "see_spawn"};
+                                                "see_spawn", "see_ids"};
     for (int k = 0; k < SK_COUNT; ++k) {
         WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
         pd.label = hem_sv(entry[k]);
@@ -183,6 +183,8 @@ int hem_pic_see_gpu_init(HemFdtdGpu *g, uint32_t jscale_bits) {
     m->bind[SK_TAG] = hem_fdtd_gpu_bind(g, m->pipe[SK_TAG], 0, bt, 4);
     m->bind[SK_COLLECT] = hem_fdtd_gpu_bind(g, m->pipe[SK_COLLECT], 0, bc, 8);
     m->bind[SK_SPAWN] = hem_fdtd_gpu_bind(g, m->pipe[SK_SPAWN], 0, bp, 7);
+    const HemGpuBindSpec bi[] = {{0, m->params}, {3, pg->state}, {7, m->state}};
+    m->bind[SK_IDS] = hem_fdtd_gpu_bind(g, m->pipe[SK_IDS], 0, bi, 3);
     for (int k = 0; k < SK_COUNT; ++k) {
         if (!m->bind[k]) {
             return hem_fdtd_gpu_fail(g, "emission bind group %d failed", k);
@@ -213,6 +215,7 @@ void hem_pic_see_gpu_encode_post(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
      * entries; the spawn loops over the list with that many threads */
     run(g, pass, SK_COLLECT, 1);
     run(g, pass, SK_SPAWN, 1);
+    run(g, pass, SK_IDS, 0); /* the electrons' ids come before the pairs' (fdtd/pic_id.h) */
 }
 
 int hem_pic_see_gpu_after(HemFdtdGpu *g) {

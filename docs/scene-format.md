@@ -71,6 +71,7 @@ refuses (and writes nothing) when a name set through the C API is not UTF-8.
 | `particle_sources` | array | none | Particle beams and plasmas. See [particle_sources](#particle_sources). |
 | `particles` | object | defaults below | Particle settings. See [particles](#particles). |
 | `ids` | object | none | The document's id seed and counter for stable ids of design items. See [ids](#ids). |
+| `capabilities` | object | none | The project's capabilities, when it names them. See [capabilities](#capabilities). |
 
 ## domain
 
@@ -724,6 +725,37 @@ Operators add and advance it; it is not edited by hand. A path segment (MCP `pro
 16-digit id made only of digits is an id, not an index. A document without design items has no
 `ids` and is written exactly as before.
 
+## capabilities
+
+A project shows only the capabilities it has turned on (DESIGN.md, "One tool, not a bundle"):
+Modelling, Electronics, Drawings, Project management, each physics (`physics.em`,
+`physics.particles`, `physics.heat`, `physics.acoustics`, `physics.fluid`,
+`physics.structures`), World, Generate and Content. Turning one off hides it in the app and
+refuses its operators; nothing in the document is deleted.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `on` | array of strings | The capability ids that are on, besides `core`, which every project has. |
+| `dismissed` | array of strings | Suggestions the person answered with Not now, by their key (the capability and its reason, `physics.heat:thermal:copper`); a suggestion comes back only when its reason changes. |
+
+```json
+"capabilities": { "on": ["physics.heat", "physics.fluid", "world", "project"] }
+```
+
+A document without `capabilities` has the capabilities its contents use: sources, ports, probes,
+monitors, a plane wave, a far-field box or an S-parameter sweep (or no world modules at all,
+as every scene made before the world engine) give `physics.em`; particle species, particle
+sources or photon detectors `physics.particles`; each world module its physics (`heat`,
+`acoustics`, `fluid`, `struct` and `rigid`: Structures, `em`, `particles`); frames or an
+environment `world`. So every existing scene and project opens with what it uses, and nothing
+disappears.
+
+The key is changed by the operator `project.capability.set` (File > Capabilities in the app,
+MCP `op_call`). It is written only while the set differs from what the contents use: turning a
+capability off and on again gives the document back byte for byte. Ids are checked for their
+form (lower-case letters, digits, `.` and `_`), so a capability a newer HEM or a plugin adds is
+kept by this one. `.hem` projects keep it in their scene chunk.
+
 ## Version 2: world and material physics
 
 Version 2 keeps every version 1 key and adds what the world engine needs (docs/world.md):
@@ -830,8 +862,11 @@ acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `
 `analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
 docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
 `bodies`, `joints`, ...; docs/physics/rigid.md) and `lagrangian` (particles: `time_step`,
-`gravity`, `device`, `seed`, `max_particles`, `species` (method `tracer`, `ballistic` or
-`droplet`, `drag`), `sources`, `boundaries`, `carrier_density`, `carrier_viscosity`,
+`gravity`, `device`, `seed`, `max_particles`, `mpm_cfl`, `species` (method `tracer`,
+`ballistic`, `droplet` or `mpm`, `drag`, and for the material point method
+([Sulsky et al. 1994](standards.md#mpm)) `model`, `youngs_modulus`, `poisson_ratio`,
+`friction_angle`, ...), `sources` (`fill` random or `lattice` with `spacing`), `boundaries`
+(`type`, `mpm_wall`, `friction`), `carrier_density`, `carrier_viscosity`,
 `record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 

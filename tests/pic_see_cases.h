@@ -33,7 +33,13 @@ typedef struct SeeCaseResult {
     double mean_ev, mean_cos; /* the released electrons alive at the end */
     long electrons;
     double gauss_rel; /* max |eps0 div E - (rho - rho0)| over the largest |rho - rho0| */
+    long dup_ids;     /* live particles that share an id with another (none) */
 } SeeCaseResult;
+
+static inline int see_case_id_cmp(const void *a, const void *b) {
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
 
 /* Charge density at the nodes from particle positions (m) of one charge per macro-particle qw:
  * x and y periodic, z bounded. */
@@ -195,6 +201,17 @@ static inline SeeCaseResult see_case(HemBackend backend, int kind) {
                     }
                 }
             }
+            /* every live particle's id is its own (the released electrons take theirs too) */
+            uint32_t *ids = ok && n1 > 0 ? (uint32_t *)malloc((size_t)n1 * sizeof *ids) : NULL;
+            if (ids && hem_solver_read_particle_ids(sv, ids, n1) == n1) {
+                qsort(ids, (size_t)n1, sizeof *ids, see_case_id_cmp);
+                for (long p = 1; p < n1; ++p) {
+                    r.dup_ids += ids[p] == ids[p - 1];
+                }
+            } else if (n1 > 0) {
+                ok = 0;
+            }
+            free(ids);
             if (ok) {
                 r.ok = 1;
                 r.gauss_rel = scale > 0.0 ? worst / scale : 1.0;

@@ -11,6 +11,7 @@
 #include "fdtd/fdtd_multi.h"
 #include "fdtd/nf2ff.h"
 #include "fdtd/pic.h"
+#include "fdtd/pic_id.h"
 #include "pic/mcc_setup.h"
 #include "pic/see.h"
 #include "fdtd/photons.h"
@@ -454,6 +455,13 @@ long hem_solver_step(HemSolver *sv, long n) {
         } else {
             hem_fdtd_cpu_run(&sv->cpu, (uint32_t)n);
         }
+    }
+    if (sv->cpu.pic && sv->cpu.pic->ids_exhausted) {
+        return FAIL(sv,
+                    "particles: the run has made more than %llu particles, the most that can "
+                    "have distinct ids; split it into shorter runs or make fewer "
+                    "macro-particles (a larger weight)",
+                    (unsigned long long)HEM_PIC_ID_LIMIT);
     }
     return hem_solver_steps_done(sv);
 }
@@ -1454,6 +1462,23 @@ long hem_solver_read_particles(HemSolver *sv, float *pos, float *mom, int *speci
             species[i] = p->sp[i];
         }
     }
+    return n;
+}
+
+long hem_solver_read_particle_ids(HemSolver *sv, uint32_t *ids, long max) {
+    if (!has_particles(sv)) {
+        return sv ? FAIL(sv, "the scene has no particles") : -1;
+    }
+    if (max < 0 || !ids) {
+        return FAIL(sv, "no output");
+    }
+    const HemPic *p = solver_pic(sv);
+    if (!p) {
+        const long n = hem_fdtd_gpu_pic_read_ids(&sv->g, ids, max);
+        return n < 0 ? FAIL(sv, "GPU: %s", sv->g.error) : n;
+    }
+    const long n = p->n < max ? p->n : max;
+    memcpy(ids, p->id, (size_t)n * sizeof *ids);
     return n;
 }
 

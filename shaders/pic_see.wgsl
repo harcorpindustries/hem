@@ -10,7 +10,10 @@
 //                 the push), the yield; the electrons go to a pending list
 //   see_spawn     the pending electrons stored with the free-stack protocol of pic_alloc /
 //                 pic_store, each with the current of its move from the impact's charge on the
-//                 surface to its starting point (as the CPU, so the discrete Gauss law holds)
+//                 surface to its starting point (as the CPU, so the discrete Gauss law holds),
+//                 and its id: the counter plus its rank in the order of the impacting particles'
+//                 ids and its number within an impact (src/fdtd/pic_id.h), as the CPU
+//   see_ids       one thread: the id counter moves on by the electrons listed
 // Tallies (impacts per surface and species, electrons released per surface and species) are
 // summed with integer atomics and read back after each batch.
 
@@ -52,6 +55,7 @@ const PS_FREE: u32 = 1u;
 const PS_DROPPED: u32 = 3u;
 const PS_EMITTED: u32 = 4u;
 const PS_SAT: u32 = 6u;
+const PS_NEXT_ID: u32 = 7u;
 // sstate words
 const SS_F0: u32 = 0u;   // free-stack height before the push
 const SS_PEND: u32 = 1u; // pending electrons listed
@@ -95,8 +99,23 @@ fn u01(x: u32) -> f32 {
     return f32(x >> 8u) * (1.0 / 16777216.0);
 }
 
-// see_randoms: the counter (impact, step, block, 0), the key (seed, SEE_KEY); the GPU numbers an
-// impact by its slot
+// Particle ids as a normal float's bits (src/fdtd/pic_id.h; id_enc in shaders/pic_mcc.wgsl)
+const ID_HALF: u32 = 2130706432u; // 254 * 2^23
+
+fn id_enc(id: u32) -> f32 {
+    let sign = select(0u, 0x80000000u, id >= ID_HALF);
+    let r = select(id, id - ID_HALF, id >= ID_HALF);
+    return bitcast<f32>(sign | (((r >> 23u) + 1u) << 23u) | (r & 0x7FFFFFu));
+}
+
+fn id_dec(f: f32) -> u32 {
+    let b = bitcast<u32>(f);
+    let r = ((((b >> 23u) & 0xFFu) - 1u) << 23u) | (b & 0x7FFFFFu);
+    return select(r, r + ID_HALF, (b & 0x80000000u) != 0u);
+}
+
+// see_randoms: the counter (impact, step, block, 0), the key (seed, SEE_KEY); an impact is
+// numbered by the impacting particle's id, as on the CPU
 fn rand4(impact: u32, step: u32, block: u32) -> vec4<f32> {
     let w = philox(vec4<u32>(impact, step, block, 0u), vec2<u32>(P.offs.w, SEE_KEY));
     return vec4<f32>(u01(w.x), u01(w.y), u01(w.z), u01(w.w));
@@ -446,10 +465,11 @@ fn see_collect(@builtin(global_invocation_id) g: vec3<u32>,
     // the impact energy from the momentum before the push (the push does not write a removed
     // slot's momentum; one step's change)
     let u = pu[slot].xyz;
+    let pid = id_dec(pu[slot].w); // the push keeps a removed slot's id too
     let b2 = dot(u, u) / C2;
     let e_ev = P.sp[s].w * C2 * (b2 / (sqrt(1.0 + b2) + 1.0)) / QE;
     let step = counter[0] - 1u;
-    let rr = rand4(slot, step, 0u);
+    let rr = rand4(pid, step, 0u);
     let want = yield_of(r0, r1, e_ev) * P.spw[s].x / P.spw[es].x;
     if (!(want > 0.0)) {
         return;
@@ -477,14 +497,14 @@ fn see_collect(@builtin(global_invocation_id) g: vec3<u32>,
             atomicAdd(&sstate[SS_LOST], 1u);
             continue;
         }
-        let rk = rand4(slot, step, 1u + k);
+        let rk = rand4(pid, step, 1u + k);
         let e = emit_energy(r0, r1, rk.x, rk.y);
         let v = sqrt(2.0 * max(e, 0.0) * QE / me) * cosine_dir(nrm, rk.z, rk.w);
         let ug = v / sqrt(max(1.0 - dot(v, v) / C2, 1e-12));
         let at = P.misc.x + 3u * q;
         sbuf[at] = vec4<f32>(xo, f32(es));
-        sbuf[at + 1u] = vec4<f32>(ug, f32(f));
-        sbuf[at + 2u] = vec4<f32>(src0, 0.0);
+        sbuf[at + 1u] = vec4<f32>(ug, f32(f * MAX_EMIT + k));
+        sbuf[at + 2u] = vec4<f32>(src0, id_enc(pid));
     }
 }
 
@@ -498,14 +518,14 @@ fn alloc_slot() -> u32 {
 }
 
 // Store one particle (fdtd.wgsl: pic_store); false when the store is full
-fn store(x: vec3<f32>, s: f32, u: vec3<f32>) -> bool {
+fn store(x: vec3<f32>, s: f32, u: vec3<f32>, id: f32) -> bool {
     let slot = alloc_slot();
     if (slot >= P.misc.x) {
         atomicAdd(&pstate[PS_DROPPED], 1u);
         return false;
     }
     px[slot] = vec4<f32>(x, s);
-    pu[slot] = vec4<f32>(u, 0.0);
+    pu[slot] = vec4<f32>(u, id);
     atomicAdd(&pstate[PS_EMITTED], 1u);
     return true;
 }
@@ -520,11 +540,27 @@ fn see_spawn(@builtin(global_invocation_id) g: vec3<u32>, @builtin(num_workgroup
         let b = sbuf[at + 1u];
         let c = sbuf[at + 2u];
         let es = u32(a.w);
-        if (!store(a.xyz, a.w, b.xyz)) {
+        // the rank of (impacting id, number within the impact) among the electrons listed: one
+        // impact's electrons are listed together in their order, so the rank is the electrons
+        // of smaller impacting ids plus the number
+        let pid = id_dec(c.w);
+        let fk = u32(b.w);
+        var rank = fk % MAX_EMIT;
+        for (var j = 0u; j < n; j = j + 1u) {
+            rank = rank + select(0u, 1u, id_dec(sbuf[P.misc.x + 3u * j + 2u].w) < pid);
+        }
+        let id = id_enc(atomicLoad(&pstate[PS_NEXT_ID]) + rank);
+        if (!store(a.xyz, a.w, b.xyz, id)) {
             atomicAdd(&sstate[SS_LOST], 1u);
             continue;
         }
         deposit(c.xyz, a.xyz, P.sp[es].xyz);
-        atomicAdd(&sstate[P.walls.y + P.offs.y * P.misc.w + u32(b.w) * P.misc.w + es], 1u);
+        atomicAdd(&sstate[P.walls.y + P.offs.y * P.misc.w + (fk / MAX_EMIT) * P.misc.w + es], 1u);
     }
+}
+
+// After the spawn: the id counter moves on by the electrons listed (stored or not, as the CPU)
+@compute @workgroup_size(1)
+fn see_ids() {
+    atomicAdd(&pstate[PS_NEXT_ID], min(atomicLoad(&sstate[SS_PEND]), P.offs.z));
 }

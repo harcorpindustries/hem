@@ -11,8 +11,8 @@
  *
  * Random numbers: Philox4x32-10 (src/numerics/philox.h) with the counter (impact, step, block,
  * 0) and the key (seed, SEE_KEY). Block 0: r[0] rounds the expected number of electrons; block
- * 1 + k: the energy (r[0], r[1]) and the direction (r[2], r[3]) of electron k. The CPU numbers
- * impacts in the order it removes particles, the GPU by the impacting particle's slot.
+ * 1 + k: the energy (r[0], r[1]) and the direction (r[2], r[3]) of electron k. Both devices
+ * number an impact by the impacting particle's permanent id (src/fdtd/pic_id.h).
  */
 #ifndef HEM_PIC_SEE_H
 #define HEM_PIC_SEE_H

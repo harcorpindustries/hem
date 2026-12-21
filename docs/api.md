@@ -136,7 +136,12 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   `hem_solver_emission` the impacts and released electrons of one surface (an object, or a
   face of the domain after the objects) and species,
   `hem_solver_collected_charge` the charge each object absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
-  `hem_solver_add_particles` places particles by hand. `hem_breakdown_analyse` judges a
+  `hem_solver_add_particles` places particles by hand. Each particle keeps a permanent id
+  for its life, unique for the run and the same on both backends, which keys the collisions'
+  random numbers: a run repeats bit for bit on either backend, and checkpoints keep the ids
+  (older checkpoints load with ids by slot). `hem_solver_read_particle_ids` reads them in the
+  order of `hem_solver_read_particles`. A run that would make more than 4,261,412,864
+  particles stops with an error rather than reuse ids. `hem_breakdown_analyse` judges a
   series (a particle count, an ionisation or emission rate) as growing, steady or decaying
   from a fit of its logarithm over the later half: sustained exponential growth is
   breakdown.
@@ -244,6 +249,11 @@ A run's state can be saved in a project file and resumed bit for bit with `hem-c
 Not covered: the contents of log messages, the exact numerical results (they can improve
 between releases; the validation suite bounds the error), file output layout beyond the
 documented columns, the GUI, and command-line output formatting.
+
+The experimental world engine (`hem/world.h`, docs/world.md) is outside this guarantee. Its
+field registry names each field's catalogue quantity (`hem_world_field_quantity`: "temperature",
+"heat_source_density", ...), and `hem_world_find_field` accepts a quantity's name in place of a
+module's own field name (`heat.temperature` for `heat.T`).
 
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
