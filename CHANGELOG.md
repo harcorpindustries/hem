@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Custom features (PLAN.md C0.6, docs/scene-format.md "feature_types and features"): a
+  document can define its own operators in `feature_types`, each with parameters written in
+  the same JSON ([RFC 8259](docs/standards.md#json)) schema language as the built-in option sets (checked the same way) and a body
+  that is a node graph reading parameters and document values and writing values into the
+  document. Calls are kept in `features` and evaluated again in dependency order whenever an
+  operator changes the document, a cycle refused. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` and `options_schema` (with
+  `scene`) describe them and `op_call` runs them; in the app they are listed under World >
+  Feature types and Features, where a call's parameters are edited like any other option.
+  Bodies are node graphs only; script bodies wait for a licence-checked choice of language.
+  Tested by `unit.custom_feature`.
+
 ## [1.13.0] - 2026-12-20
 
 ### Added
@@ -198,16 +211,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Examples `examples/world/particles_hopper.json` and
   `examples/world/particles_cavity_tracers.json`; requirements REQ-PART-001 to REQ-PART-004;
   tests `unit.lagrangian`, `gpu.lagrangian`, `unit.mcp_lagrangian`, `unit.cli_lagrangian`.
-- Custom features (PLAN.md C0.6, docs/scene-format.md "feature_types and features"): a
-  document can define its own operators in `feature_types`, each with parameters written in
-  the same JSON ([RFC 8259](docs/standards.md#json)) schema language as the built-in option sets (checked the same way) and a body
-  that is a node graph reading parameters and document values and writing values into the
-  document. Calls are kept in `features` and evaluated again in dependency order whenever an
-  operator changes the document, a cycle refused. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` and `options_schema` (with
-  `scene`) describe them and `op_call` runs them; in the app they are listed under World >
-  Feature types and Features, where a call's parameters are edited like any other option.
-  Bodies are node graphs only; script bodies wait for a licence-checked choice of language.
-  Tested by `unit.custom_feature`.
 - The Monte Carlo collision engine for charged particles (PLAN.md 6.2, first part; not yet
   wired into the particle-in-cell ([Birdsall and Langdon](docs/standards.md#pic)) solver): the null-collision method
   ([Vahedi and Surendra 1995](docs/standards.md#mcc)) with electron elastic, excitation and
