@@ -2623,6 +2623,17 @@ right after a load or a fix.
 - **Wording:** say what is wrong and what it does to the result, in one or two short
   sentences, with numbers and units. No jargon where a plain word works ("absorbing
   boundary", not "CPML").
+- **Coupling advice** (`src/app/couplings_ui.c`, the first slice of rule C.9's health list and
+  of rule A.4's suggestions): under the checks, each place where two physics of the scene
+  interact (docs/world.md, "Couplings found, not only declared") is one note that starts with
+  what it is in words ("Coupled:", "Proposed coupling:", "Suggestion:"), then the title, the
+  estimate with numbers and units, and the reason. Below it, indented like a fix, its secondary
+  buttons: the action ("Couple", "Couple both ways", "Turn on Heat") for a proposal or a
+  suggestion, and **Not now**. A coupling that is wired already has only **Not now**, in dim
+  text, since nothing is wrong. Each button's name for screen readers adds the item's title
+  ("Not now: EM losses heat 'slab'"; WCAG 2.2 4.1.2). A button changes the scene as one undo
+  step; Not now hides the item until its estimate changes by an order of magnitude. Nothing is
+  ever applied, and no module is ever turned on, without the button.
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
   and a very soft edge falloff. The 3D view has the card plain, with no dot grid: a grid fixed

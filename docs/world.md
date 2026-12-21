@@ -136,6 +136,56 @@ Notes:
 - A plugin module outside the built-in kinds has no ports: its fields have no quantity and are
   coupled by their own names, with units checked as before.
 
+## Couplings found, not only declared
+
+The world does not wait for every coupling to be written down. From the scene alone (which
+modules are on, their regions, the objects and materials they share, the sources and their
+power) the advisor (`src/world/advisor.c`) finds where two physics interact and puts each
+interaction in one of three classes, as PLAN.md Phase 13b item 13b.1 sets out:
+
+| Class | When | What HEM does |
+| --- | --- | --- |
+| wired | Both modules are on, they share an object, and one publishes a heat source the other reads: EM losses into heat (`em.loss_density` → `heat.source`, time-averaged, conservative), particle impact heat into heat (`particles.wall_heat` → `heat.source`) | The coupler adds the coupling when the world is built, and it reports the energy it carries like any other. Shown in the health list as "Coupled", with **Not now** to keep the two apart (`world.auto_couplings: false` does it for every one). When two providers could feed one heat module, neither is wired; both are proposed. |
+| proposed | Both modules are on and share an object, but whether the coupling matters depends on size | Estimated first and offered with the estimate in words; applied only on a yes (**Couple**), as one undo step. |
+| suggested | The interaction needs a module that is off | "Turn on Heat" (or Structures) with the estimate; HEM never turns a module on by itself ([DESIGN.md](../DESIGN.md), rule A.4). |
+
+The interactions it knows today, with the measure that decides and the threshold:
+
+| Interaction | Class | Estimate | Shown when |
+| --- | --- | --- | --- |
+| EM losses heat an object | wired; suggested with heat off | the power a continuous-wave plane wave deposits: incident intensity `E0² / (2 η0)` on the object's cross-section times the fraction a slab of the object's thickness absorbs at normal incidence (transfer matrix); the object's temperature rise from it | wired: always; suggested: a rise of 1 K or more |
+| Particles heat what they strike | wired; suggested with heat off | the beam power `I V` (current times energy per charge) | wired: always; suggested: a rise of 1 K or more |
+| Heat changes temperature-dependent EM materials | proposed | the relative change of ε_r or σ of a material in the EM module's `dependence` over the expected rise (a resonance moves by about half the permittivity change; [IEC 80000-6:2022](standards.md#em-quantities)) | 1 % or more |
+| Heat causes thermal stress | proposed (static structures); suggested with structures off | `E α ΔT` of a fully restrained part against its yield strength (against 100 MPa when none is given) | 1 % of the yield strength (proposed), 10 % (suggested) |
+| Heat changes the speed of sound | proposed | `Δc / c = ΔT / (2 T)` | 1 % or more |
+| A flow and a heated solid (conjugate heat transfer) | proposed (both couplings in one step, through `fluid.setup` with `conjugate_with`) | the solid's expected rise above its surroundings | 1 K or more, while the heat module's source is free |
+
+The expected temperature rise of the objects a heat module covers is the smaller of
+`P t / (ρ c V)` over the world's `end_time` and the steady rise `P / (h A)` with
+`h = 10 W/(m² K)`, the order of natural convection in air, over the objects' surface, plus the
+distance of the module's initial temperature from the ambient one. `P` adds the module's own
+sources, the EM losses and the beam power. These are first estimates, never the answer: their
+job is to tell whether a coupling is worth running. The tests (`unit.coupling_advice`) check
+that the EM power estimate of the microwave slab is within 10 % of what the coupled run then
+carries (it is the transfer-matrix power, within about 1 %), that each fixture gives the advice
+it must and no other, and that decoupled cases (a lossless slab, a field too weak to warm
+anything, structures that cannot take a temperature or a material that does not expand, a flat
+temperature table, a heat module that neither heats nor starts away from the ambient) give
+none.
+
+Each item has an id (`couple:em.loss_density>heat.source`, `conjugate:heat<>air`,
+`suggest:heat@slab`), the operator calls that apply it (one undo step) and a key, the order of
+magnitude of its estimate. **Not now** stores `{id, key}` in `world.dismissed`; the item stays
+hidden until its estimate changes by an order of magnitude, a new reason. The app shows the items
+under the pre-run checks (the first slice of the health list); MCP gives the same items, calls
+and undo step (`coupling_advice`, `coupling_apply`, `coupling_dismiss`).
+
+Not covered yet: structure and acoustics (no module publishes a wall velocity for the sound
+field to take), the particles' own fields (they run self-consistently on the FDTD grid already),
+and estimates for sources other than a continuous plane wave (a dipole's absorbed power is
+reported by the wired coupling once the run starts, and no suggestion is made without an
+estimate).
+
 ## Time: windows, sub-steps and couplings
 
 The world advances in synchronisation **windows** (`hem_world_step(w, dt)`). In each window every
