@@ -1169,7 +1169,7 @@ int hem_design_constraint_key(App *app, int key, int shift) {
         }
         const HemSelection sel = {ptrs, np};
         HemSkPick pick;
-        const int ok = hem_sketch_pick(&sel, doc, &pick, NULL, 0) > 0 &&
+        const int ok = hem_sketch_selection_pick(&sel, doc, &pick, NULL, 0) > 0 &&
                        hem_sketch_con_accepts((HemSkCon)k, &pick);
         cJSON_Delete(doc);
         if (ok) {
