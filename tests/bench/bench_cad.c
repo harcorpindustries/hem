@@ -267,6 +267,7 @@ int main(void) {
         }
         report("edit_pattern_200x10", reps_e, now() - et0, esum);
         hem_sketch_free(&g);
+    }
     /* a sphere's field sampled into 64^3 cells, 4^3 samples in the cells it crosses */
     {
         HemSdf sp = {HEM_SDF_SPHERE, {0, 0, 0}, 1.0, 0, {0, 0, 0}, 0, NULL, NULL, 0};
