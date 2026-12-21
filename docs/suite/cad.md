@@ -558,8 +558,44 @@ face) and stores its geometry in the plane's 2D coordinates, in metres:
    `over_conflicting`, `failed`), the DOF, iterations, the largest residual, the redundant and
    conflicting constraints, and the free points. MCP returns the same block.
 
-A dragged point in the app is solved with the point's target position as a weak goal, so
-dragging moves the free geometry smoothly and stops where constraints hold it.
+A dragged point in the app is first held at the pointer; when that cannot hold, the sketch is
+solved from there without it, so the point stops as close as the constraints allow and the
+free geometry moves as little as possible.
+
+Built (C1.4): `src/cad/sketch.c` (the in-memory sketch: entities, constraints, checks, and the
+side or ends a non-smooth constraint keeps, chosen from the geometry when it is made) and
+`src/cad/solver.c`. Details beyond the outline above:
+
+- **Equations.** Residuals are written once over dual numbers that carry derivatives only for
+  the unknowns a constraint touches, so the Jacobian is exact and cheap. Angle-like rows
+  (parallel, perpendicular, tangent directions, angles) are compared with the angular
+  resolution, the rest with the linear one. Tangency where a line or arc ends on another arc
+  uses the perpendicular-radius form at the shared point (its root is simple, where the
+  distance form's is double), and arcs carry one internal equation each.
+- **Linear algebra.** The Jacobian is kept by rows; J J^T is formed from the overlaps of rows
+  and factored by an envelope Cholesky (each row from its first nonzero), which is narrow for
+  sketches drawn in order. Once within the tolerances, up to three more steps take the
+  residual to rounding level while they still reduce it.
+- **Diagnosis.** The same factorisation in row order finds the dependent rows: a pivot below
+  1e-12 of its diagonal (an independent part under 1e-6 of the row's length) marks the row
+  dependent. An entity's own free DOF is |E| − rank(J) + rank(J without E's columns), worked
+  out only for components that are not fully defined.
+
+`unit.cad_solver` checks a library of reference sketches: a free point (2 DOF) and the
+minimum-movement case (a point 2 m from a fixed origin, held at 1 m, moves straight in to
+(1, 0)); a rectangle (4 DOF, then 1 with only the top edge's points free up and down, then
+fully defined at 30 × 20 mm, then a fifth length redundant, then a wrong fifth length
+conflicting and named, with the geometry left as it was); a triangle whose third side breaks the
+triangle inequality (all three distances named); a circle tangent to a line on the side it was
+drawn; a fillet arc tangent to two perpendicular lines (centre and tangent points exact to
+1e-12 m); concentric, equal and externally tangent circles; angle, equal-length,
+symmetric, midpoint, perpendicular, parallel and collinear constraints; a driven dimension
+that measures without constraining; a point on an ellipse and a line tangent to it; two cubic
+splines joined with G2 (tangent directions within 1e-12, curvatures within 1e-9) and a point on
+a spline; dragging (held where it cannot go, following the free circle where it can); checks
+of bad sketches; and a 201-entity chain solved fully defined. `bench.cad` on the same laptop:
+the 201-entity chain solves in 3.7 ms on average (worst 3.9 ms, 8 iterations); 900 separate
+rectangles (7 200 entities, 900 components) in 50 to 80 ms.
 
 Performance target: a 200-entity sketch solves in under 10 ms on a CI runner, measured by a
 benchmark in `tests/bench/`.
@@ -723,6 +759,77 @@ volumes: a unit sphere on 48³ cells within 1e-4 of 4π/3 (measured 2.6e-5) and 
 with its hole within 5e-4 of π/2 − 0.04 (measured 1.4e-4). `bench.cad`: 10.8 million cells
 per second for a sphere on 64³ cells with 4³ samples in boundary cells. The GPU version, tested
 against this one, and field nodes in the dependency graph follow with C1.5.
+
+Built (C1.8, GPU part, the start of the sparse field kernel): `src/cad/sdf_gpu.c` with
+`shaders/sdf.wgsl`, through the shared GPU numerics context. The CPU code above stays the
+reference and the fallback: `hem_sdf_gpu_create` returns NULL with a message when there is no
+usable GPU, and callers use `hem_sdf_fill`.
+
+- **Programs.** A node tree is flattened into a postfix list of 16-word instructions
+  (primitives; union, intersection and subtraction with a smoothing radius; offset `d − a`;
+  shell `|d| − a/2`; extrusion and revolution of a profile) run with a stack of 16. Profiles go
+  to the GPU as exact segments and arcs (other curves as segments within the profile's
+  tolerance) plus the even-odd polygon of the CPU reference. The offset and shell nodes were
+  added to `src/cad/sdf.c` as well, so the reference covers every instruction. Opcodes 20 to 63
+  are reserved for the later primitives of Phase C15: beam-and-node lattices, triply periodic
+  surfaces, sweeps along splines with frames, and thickness modulated by a function or a
+  channel.
+- **Sparse narrow band.** A grid stores the field only in bricks of 8³ cells whose centre is
+  within the band (3 cells by default) plus the brick's half diagonal and one cell of the
+  surface. Each brick holds the signed distance at its cell centres and up to 15 extra scalar
+  channels (a vector is three) on the same cells. A brick table with one entry per brick gives
+  each brick's slot in the pool, or the side it lies on. That table is a one-level page table;
+  the hash table of C15.2 replaces it for unbounded grids behind the same calls. Bricks are
+  classified from the field at their centre: fields here are 1-Lipschitz, so a brick whose
+  centre is farther than that threshold holds no band cell. Each stored value is written by
+  exactly one invocation, so values are bit-identical run to run (slot order may differ, values
+  never do).
+- **Operations that never fail.** Union, intersection and subtraction (sharp, or smooth: a
+  blend), offset and shell make a new grid from the operands' programs, evaluated only in the
+  new band. So coincident surfaces, zero thickness and offsets wider than the band all give
+  the exact field. Sharp booleans classify only the bricks in their operands' bands; the
+  others take their side from the operands' tables. Re-distancing, sampling and extraction
+  come with C15.2.
+- **Floating origin.** Node centres are made relative to the grid's origin in binary64 before
+  they are rounded to binary32, and cell positions are integer index × h, so no binary32 value
+  holds a world coordinate.
+- **Fill.** `hem_sdf_grid_fill` gives each cell the same volume fraction as `hem_sdf_fill`:
+  cells of inactive bricks by their side, band cells by the stored centre distance, and cells
+  the surface may cross by s³ samples.
+
+Tolerance (binary32, never loosened): a GPU distance may differ from the binary64 reference by
+δ = 64 u L, with u = 2⁻²⁴ and L the grid's diagonal plus the largest distance of a node centre
+from the grid origin, plus the profile's polygon tolerance where a profile is used. A cell's
+sample count may differ from the reference's only by samples whose reference distance is
+within that tolerance. `gpu.cad_sdf` (software adapters in CI) checks, against the reference:
+
+- every stored distance, every volume fraction, and that every band cell is stored, on spheres,
+  boxes, cylinders, tori, an extruded and a revolved profile with holes, and smooth and sharp
+  booleans;
+- offset and shell nodes, and the same operations on grids: offsets wider than the band, inward
+  and outward;
+- sharp booleans equal to the operands' minimum and maximum bit for bit, and repeat
+  evaluations bit-identical;
+- degenerate operations that must not fail: a union of coincident surfaces, a body minus
+  itself, a shell of zero thickness and an offset past the centre (empty, 0 bricks);
+- a grid 2 km from the world origin, and channels written and read back exactly.
+
+`unit.cad_sdf_program` (CPU) checks the flattened programs against the trees within 1e-12 m.
+
+Measured with `test_gpu_sdf --bench N` on an Apple M3 Pro laptop (Metal), for a sphere of
+radius 0.4 with two holes cut by smooth subtraction in a unit cube, 4³ samples per boundary
+cell. The CPU reference runs on one core; GPU times include the readback of the dense
+fractions.
+
+| Cells | Bricks stored | Sparse memory | Dense memory | CPU fractions | GPU band | GPU fractions |
+| --- | --- | --- | --- | --- | --- | --- |
+| 128³ | 1 688 of 4 096 | 3.5 MB (41.5 %) | 8.4 MB | 2.2 M cells/s | 6 ms | 35 M cells/s |
+| 256³ | 7 190 of 32 768 | 14.9 MB (22.2 %) | 67.1 MB | 4.0 M cells/s | 8 ms | 44 M cells/s |
+| 512³ | 29 442 of 262 144 | 61.5 MB (11.4 %) | 536.9 MB | 5.5 M cells/s | 43 ms | 62 M cells/s |
+
+Errors measured: stored distances within 1.2e-7 m of the reference on 1 m grids (δ is about
+1e-5 m), 9.8e-9 m on the grid 2 km away (δ 8e-7 m), and no cell's volume fraction differs
+from the reference in any case tested.
 
 ## Files and migration
 

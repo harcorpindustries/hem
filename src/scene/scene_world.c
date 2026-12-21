@@ -322,7 +322,7 @@ int hem_scene_has_world(const HemScene *s) {
     const HemWorldScene *w = s->world;
     if (w->n_regions || w->n_physics || w->n_couplings || w->n_outputs || w->end_time > 0.0 ||
         w->window > 0.0 || (w->playback_rate > 0.0 && w->playback_rate != 1.0) ||
-        w->time_offset != 0.0 || hem_scene_frames_used(s)) {
+        w->time_offset != 0.0 || w->auto_couplings || w->n_dismissed || hem_scene_frames_used(s)) {
         return 1;
     }
     for (int i = 0; i < w->n_materials; ++i) { /* physics of a material still in the scene */
@@ -384,6 +384,7 @@ void hem_scene_world_free(HemWorldScene *w) {
     free(w->couplings);
     free(w->outputs);
     free(w->materials);
+    free(w->dismissed);
     hem_scene_frames_free(w);
     free(w);
 }
@@ -738,6 +739,42 @@ int hem_scene_world_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
             num_of(wo, "time_offset", &w->time_offset, "world", err, n) < 0) {
             return -1;
         }
+        const cJSON *ac = cJSON_GetObjectItemCaseSensitive(wo, "auto_couplings");
+        if (ac && !cJSON_IsBool(ac)) {
+            return ferr(err, n, "world: 'auto_couplings' must be true or false");
+        }
+        w->auto_couplings = !ac ? 0 : cJSON_IsTrue(ac) ? 1 : 2;
+        const cJSON *dl = cJSON_GetObjectItemCaseSensitive(wo, "dismissed");
+        if (dl) {
+            if (!cJSON_IsArray(dl) || cJSON_GetArraySize(dl) > HEM_MAX_DISMISSED) {
+                return ferr(err, n, "world: 'dismissed' must be a list of at most %d entries",
+                            HEM_MAX_DISMISSED);
+            }
+            free(w->dismissed);
+            w->n_dismissed = 0;
+            w->dismissed = (char(*)[HEM_DISMISSED_MAX])calloc(
+                (size_t)(cJSON_GetArraySize(dl) > 0 ? cJSON_GetArraySize(dl) : 1),
+                HEM_DISMISSED_MAX);
+            if (!w->dismissed) {
+                return ferr(err, n, "out of memory");
+            }
+            const cJSON *it;
+            cJSON_ArrayForEach(it, dl) {
+                const cJSON *id = cJSON_GetObjectItemCaseSensitive(it, "id");
+                const cJSON *key = cJSON_GetObjectItemCaseSensitive(it, "key");
+                if (!cJSON_IsString(id) || !id->valuestring[0] || strchr(id->valuestring, '|') ||
+                    (key && !cJSON_IsString(key)) ||
+                    strlen(id->valuestring) + 2 + (key ? strlen(key->valuestring) : 1) >
+                        HEM_DISMISSED_MAX) {
+                    return ferr(err, n,
+                                "world: each 'dismissed' entry is {id, key} with an id of at most "
+                                "%d characters and no '|'",
+                                HEM_DISMISSED_MAX - 20);
+                }
+                snprintf(w->dismissed[w->n_dismissed++], HEM_DISMISSED_MAX, "%s|%s",
+                         id->valuestring, key ? key->valuestring : "-");
+            }
+        }
     }
     if (parse_regions(root, w, err, n) != 0 || attach_regions(s, w, err, n) != 0 ||
         parse_physics(root, w, err, n) != 0 || parse_couplings(root, w, err, n) != 0 ||
@@ -1024,7 +1061,8 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
     static const char *const transfers[2] = {"trilinear", "conservative"};
     hem_scene_frames_write(root, s);
     if (w->end_time > 0.0 || w->window > 0.0 ||
-        (w->playback_rate > 0.0 && w->playback_rate != 1.0) || w->time_offset != 0.0) {
+        (w->playback_rate > 0.0 && w->playback_rate != 1.0) || w->time_offset != 0.0 ||
+        w->auto_couplings || w->n_dismissed) {
         cJSON *o = cJSON_AddObjectToObject(root, "world");
         if (w->end_time > 0.0) {
             cJSON_AddNumberToObject(o, "end_time", w->end_time);
@@ -1037,6 +1075,22 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
         }
         if (w->time_offset != 0.0) {
             cJSON_AddNumberToObject(o, "time_offset", w->time_offset);
+        }
+        if (w->auto_couplings) {
+            cJSON_AddBoolToObject(o, "auto_couplings", w->auto_couplings == 1);
+        }
+        if (w->n_dismissed) {
+            cJSON *a = cJSON_AddArrayToObject(o, "dismissed");
+            for (int i = 0; i < w->n_dismissed; ++i) {
+                const char *d = w->dismissed[i];
+                const char *bar = strchr(d, '|');
+                cJSON *e = cJSON_CreateObject();
+                char id[HEM_DISMISSED_MAX];
+                snprintf(id, sizeof id, "%.*s", (int)(bar ? bar - d : (long)strlen(d)), d);
+                cJSON_AddStringToObject(e, "id", id);
+                cJSON_AddStringToObject(e, "key", bar ? bar + 1 : "-");
+                cJSON_AddItemToArray(a, e);
+            }
         }
     }
     if (w->n_regions) {
