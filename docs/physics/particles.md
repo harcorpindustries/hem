@@ -12,13 +12,13 @@ marked *planned* describe work not merged yet.
 | Method | What it models | Where it lives | Status |
 | --- | --- | --- | --- |
 | Particle-in-cell | Charged macro-particles pushed by the FDTD fields, current deposited back (beams, plasmas, emitters) | `src/fdtd/pic*`, world module `particles` | Shipped (v1.0 and later) |
-| Monte Carlo collisions | Electron–neutral and ion–neutral collisions of PIC particles with a background gas: elastic, excitation, ionisation, charge exchange ([Vahedi and Surendra 1995](../standards.md#mcc)) | `src/pic/` with hooks in the PIC solver | Planned (6.2) |
+| Monte Carlo collisions | Electron–neutral and ion–neutral collisions of PIC particles with a background gas: elastic, excitation, ionisation, charge exchange ([Vahedi and Surendra 1995](../standards.md#mcc)) | `src/pic/`, called by the PIC solver (`src/fdtd/pic.c`, `shaders/pic_mcc.wgsl`) | Shipped (6.2) |
 | Breakdown and secondary emission | Ionisation avalanches and ion-induced electron emission at cathodes: gas breakdown ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) | `src/pic/` | Planned (6.3) |
 | Tracers and ballistic points | Massless points that follow a flow (streaklines, mixing, residence time); point masses under gravity | `src/particles/`, world module `lagrangian`, methods `tracer` and `ballistic` | Shipped (6.1) |
 | Droplets and aerosols | Inertial particles with drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity and buoyancy, one- or two-way coupled to a fluid; evaporation planned | `lagrangian`, method `droplet` | Shipped (6.4) |
 | Discrete elements | Grains with Hertz–Mindlin contacts, friction and rolling resistance ([Cundall and Strack 1979](../standards.md#dem)), walls and the ground, fluid drag | `lagrangian`, method `dem` | Shipped (6.5) |
-| Smoothed particle hydrodynamics | Free-surface liquids as particles ([Monaghan 2005](../standards.md#sph)) | `lagrangian`, method `sph` | Planned (6.6) |
-| Material point method | Elastic and plastic continua on a background grid: snow, soil, sand, fracture ([Sulsky et al. 1994](../standards.md#mpm)) | `lagrangian`, method `mpm` | Planned (6.7) |
+| Smoothed particle hydrodynamics | Free-surface liquids as particles ([Monaghan 2005](../standards.md#sph)): weakly compressible, Wendland C2 kernel, fixed boundary particles | `lagrangian`, methods `sph` and `sph_boundary` | Shipped (6.6) |
+| Material point method | Elastic and plastic continua on a background grid: snow, soil, sand ([Sulsky et al. 1994](../standards.md#mpm)); fracture planned | `lagrangian`, method `mpm` | Shipped (6.7) |
 
 Charged particles stay inside the electromagnetic solver because their push is interleaved
 with the Yee update at every FDTD step. Every other method is a **species** of one world module
@@ -39,14 +39,17 @@ with 32-bit indices and ids (the f32 / 32-bit default of HEM):
 | `v` (3) | velocity, m/s |
 | `species` | index into the module's species list |
 | `id` | unique 32-bit id, never reused within a run; it keys the particle's random numbers |
-| method side arrays | radius and angular velocity (DEM ([Cundall and Strack 1979](../standards.md#dem))), density and pressure (SPH), deformation gradient, affine velocity matrix and plastic state (MPM), diameter and temperature (droplets) |
+| method side arrays | with mpm species: deformation gradient, affine velocity matrix, initial volume and plastic state (MPM); with grains: radius, angular velocity, contact force and torque, and 12 contact history slots (DEM ([Cundall and Strack 1979](../standards.md#dem))); with sph species, last: density (kg/m^3) and pressure (Pa) of SPH particles (0 for other methods); sorted, gathered, recorded in frames and checkpointed with the rest; planned: diameter and temperature (droplets) |
 
-Each species (`species[]`) has a name, a method (`tracer`, `ballistic` or `droplet` so far), a material
+Each species (`species[]`) has a name, a method (`tracer`, `ballistic`, `droplet`, `mpm`, `sph`, `sph_boundary` or `dem`), a material
 density, a diameter and a weight (real particles per computational particle), which give the
 mass and volume of one computational particle (`weight ρ π d³ / 6`, `weight π d³ / 6`). Particles are added by sources (`sources[]`: a box, or a point when `min` equals `max`,
 filled with `count` particles at the start and fed at `rate` particles per second between
 `start` and `stop`, each particle uniformly placed in the box with the source's `velocity`
-plus a uniform spread of up to `velocity_spread` per component) and removed by absorbing faces;
+plus a uniform spread of up to `velocity_spread` per component; with `fill` `lattice` the box
+is instead filled at the start with particles on a regular lattice of `spacing` (for SPH
+species, the module's `sph_spacing` on an axis given none): cell centres from the low corner,
+one layer on `min` of a flat axis) and removed by absorbing faces;
 removal happens in the sort, so the order of the remaining particles never depends on the
 thread count. When the store holds `max_particles`, further particles are dropped and
 counted.
@@ -108,13 +111,17 @@ The `lagrangian` module follows the module interface of [world.md](../world.md):
   any fluid solver; `lagrangian.setup` with `carrier_from` makes the coupling),
   `carrier_density` (kg/m^3, a flow's `rho`; `density_from`) and `gravity` (m/s^2) from the
   environment when `gravity` is `environment`.
-- **Steps** at its own `time_step`, sub-cycled inside the world's windows (later methods add
-  their limits: CFL on the bin grid, contact time for DEM, sound speed for SPH, elastic wave
-  speed for MPM).
+- **Steps** at its own `time_step`, sub-cycled inside the world's windows. A method with a
+  stability limit bounds the step: the material point method's elastic wave limit shortens
+  `time_step` itself; SPH splits each `time_step` into equal sub-steps within its acoustic
+  and force limits (below); DEM's contact time is planned. Sources feed the first sub-step;
+  frames and fields follow the whole step.
 - **Devices**: `device` `cpu`, `gpu` or `auto` (the GPU from 65,536 particles of capacity on,
   when there is one). On the GPU nothing is read back while it steps: the GPU counts the
   particles it holds, and the fields are read back when someone looks at them.
-- **Checkpoint and restore** carry the whole store, the sources' carries and the counters, so a
+- **Checkpoint and restore** carry the whole store (side arrays included: blob version 6;
+  versions 1 to 5 still load into modules without grains, and versions 1 to 4, from before
+  SPH, into modules without sph species), the sources' carries and the counters, so a
   restarted run equals the continuous run bit for bit, and `.hem` projects
   ([hem-format.md](../hem-format.md)) save, resume and replay particle runs.
 - **Budgets**: particles injected, held, removed and dropped per species
@@ -127,9 +134,10 @@ The `lagrangian` module follows the module interface of [world.md](../world.md):
 
 One point renderer in the 3D view draws every particle source: the PIC sample of the
 electromagnetic solver and every `lagrangian` module (DESIGN.md, "Charged particles"), as
-crosses coloured by energy (for modules, the speed), by species or by particle (its id).
+crosses coloured by energy (for modules, the speed), by species, by particle (its id) or by
+pressure (SPH).
 Each module records frames: an even sample of up to `record_particles` particles of the sorted
-store (position, speed, species, id) every `record_interval` (0: at the end of every window),
+store (position, speed, species, density, pressure, id) every `record_interval` (0: at the end of every window),
 at most `max_frames`. The frames are part of the module's checkpoint, so `.hem` projects keep
 them; the 3D view shows the latest frame or steps back through them (Display > Particles),
 and MCP ([MCP 2026-07-28](../standards.md#mcp)) reads them with `lagrangian_frames`.
@@ -146,36 +154,210 @@ recorded frames (`lagrangian_frames`). `hem-cli world` takes `--lagrangian KEY=V
 `--lg-device` and `--lg-csv FILE.csv`, and prints each module's report. The app's Display >
 Particles menu and the legend's module lines show the colouring and the frame shown.
 
-Examples: `examples/world/particles_hopper.json` (sand poured into a box and a smoke plume)
-and `examples/world/particles_cavity_tracers.json` (tracers carried by a lid-driven cavity's
-flow).
+Examples: `examples/world/particles_hopper.json` (sand poured into a box and a smoke plume),
+`examples/world/particles_cavity_tracers.json` (tracers carried by a lid-driven cavity's
+flow) and `examples/world/particles_dam_break.json` (the SPH dam break of [Martin and Moyce 1952](../standards.md#dam-break) below).
 
-## Monte Carlo collisions (6.2, in progress)
+## Smoothed particle hydrodynamics (6.6)
 
-`src/pic/mcc.c` is the collision engine the particle-in-cell solver will call after each push
-(the next pull request wires it into the PIC solver on the CPU and the GPU and into the scene):
+Method `sph` is a liquid of weakly compressible smoothed particle hydrodynamics (WCSPH,
+[Monaghan 2005](../standards.md#sph)); method `sph_boundary` is a fixed wall particle the
+liquid presses on. Both share the store, the sort and the neighbour bins of every other
+species; tracers and ballistic particles in the same module neither feel nor push the liquid.
+
+### Theory
+
+A field `A` is carried by the particles as `A_i ≈ Σ_j (m_j / ρ_j) A_j W(x_i − x_j, h)`, with
+`W` the Wendland C2 kernel of smoothing length `h` (reach `2h`, `q = r / h`):
+
+- `W = α_d (1 − q/2)^4 (2q + 1)` for `q < 2`, with `α_d = 7 / (4π h²)` in two dimensions and
+  `21 / (16π h³)` in three;
+- `∇_i W = F (x_i − x_j)`, `F = −5 α_d (1 − q/2)³ / h²`.
+
+The liquid is weakly compressible: the Tait equation of state
+`p = B ((ρ / ρ0)^7 − 1)`, `B = ρ0 c0² / 7`, with a reference sound speed `c0` at least ten
+times the fastest flow keeps the density within about 1 % of `ρ0` (Mach 0.1). The equations of
+each liquid particle `i` over its neighbours `j` (liquid and wall):
+
+- **Density**, continuity (default):
+  `dρ_i/dt = Σ_j m_j (v_i − v_j) · ∇_i W + D_i`, with the density diffusion of delta-SPH
+  `D_i = δ h c0 Σ_j (m_j / ρ_j) 2 (ρ_j − ρ_i − ρ^H_ji) (x_j − x_i) · ∇_i W / (r² + η²)`
+  between liquid particles, from which the hydrostatic part `ρ^H_ji = −ρ0 g · (x_i − x_j) / c0²`
+  (linearised from the equation of state) is taken out, so a liquid at rest under gravity
+  stays at rest; `η² = 0.01 h²`. With `sph_density` `summation`, `ρ_i = Σ_j m_j W_ij`
+  (itself included) instead, then the pressures, then the forces.
+- **Momentum**:
+  `dv_i/dt = −Σ_j m_j (p_i / ρ_i² + p_j / ρ_j² + Π_ij) ∇_i W + g`, with Monaghan's
+  artificial viscosity `Π_ij = −α c0 μ_ij / ρ̄_ij`, `μ_ij = h v_ij · r_ij / (r² + η²)` for
+  approaching pairs (`v_ij · r_ij < 0`), else 0.
+- **Walls**: `sph_boundary` particles do not move; their density follows the continuity
+  equation from the liquid around them (never below `ρ0`) and their pressure the equation of
+  state, so liquid approaching a wall raises its pressure and is pushed back (dynamic boundary
+  particles). Three layers of spacing `dx` cover the kernel's reach `2h = 3 dx`. Faces of the
+  region behind them (`reflect`) keep any particle in the region.
+
+Each particle's mass is `ρ0 dx³` (three dimensions) or `ρ0 dx²` per unit depth in two, where
+the deposited mass is `ρ0 dx² D` with `D` the region's depth, so `mass_density` stays in kg/m^3.
+
+### Numerics
+
+- **Neighbours** are the particles of the 27 bins around a particle's bin (9 in two
+  dimensions, where the region is one cell deep), read from the cell ranges of the last sort.
+  The bins are the region's cells, which must be at least `2h` (`h = sph_smoothing × dx`,
+  1.5 dx by default); periodic faces wrap the bins and take the nearest image, with at least
+  3 cells across. Each particle sums its own neighbours in a fixed order (bin shifts z, then y,
+  then x, each −1, 0, 1; within a bin the sorted order), in binary32, on the CPU and the GPU
+  (`pt_sph_density`, `pt_sph_apply` and `pt_sph_rates` in `shaders/particles.wgsl`). The sums do not depend
+  on threads, and the GPU follows the CPU to rounding.
+- **Time**: a symplectic Euler step in three passes over the neighbours' sums. First the
+  density, `ρ ← ρ + Δt dρ/dt` from the velocities at the start of the sub-step (or the
+  kernel sum), and `p ← p(ρ)`; then the acceleration from the new pressures; then kick and
+  drift, `v ← v + Δt (dv/dt)`, `x ← x + Δt v`. Updating the density before the velocity makes
+  the pair a symplectic step of the acoustic waves, which grow without bound when both are
+  updated from the old state.
+- **Step limit**: `Δt ≤ C h / c0` (`sph_courant` C = 0.2 by default) and `Δt ≤ 0.25 sqrt(h / g)`
+  ([Monaghan 2005](../standards.md#sph)). The module's fixed `time_step` is split into
+  `n = ceil(time_step / Δt_max)` equal sub-steps; the report gives the sub-step, `n`, the
+  largest speed and Mach number, so a run whose flow reaches Mach 0.1 shows it.
+- **Sound speed**: `sph_sound_speed` 0 (the default) takes ten times the fastest speed the
+  liquid's sources can reach: `2 sqrt(g H)` for a box of height `H` along gravity (the front
+  speed of a collapsing column) plus their velocity and spread.
+- **Start**: a lattice source of liquid under uniform gravity starts hydrostatic, with
+  `p = ρ0 |g| (s_top − s)` below its top `s_top` (the highest particle plus `dx / 2` along
+  `−g`) and the density of the equation of state; wall particles start at `ρ0`.
+- **Mass** is exactly conserved: particles are neither made nor lost inside closed walls and
+  each keeps its mass; the report's mass is the count per species times the particle mass.
+
+Options of `module.lagrangian`: `sph_spacing` (m), `sph_smoothing` (h / dx, 1 to 3),
+`sph_sound_speed` (m/s, 0 automatic), `sph_viscosity` (α, 0.02), `sph_density_diffusion`
+(δ, 0.1), `sph_density` (`continuity` or `summation`), `sph_dimensions` (3, or 2 for a flow in
+the x-z plane on a region one cell deep), `sph_courant` (0.2). Sources take `fill` (`random`
+or `lattice`) and `spacing`. MCP `lagrangian_report` returns an `sph` object (smoothing
+length, sound speed, sub-step, sub-steps, largest speed, Mach number, largest density error
+and pressure range); `lagrangian_particles` and `lagrangian_frames` give each particle's
+density and pressure (frames in their last two channels); `hem-cli world` prints the SPH line of the report and writes density and
+pressure to `--lg-csv`; the app colours particles by pressure.
+
+### Validation
+
+All cases run in CI on the CPU (`unit.lagrangian_sph`) and the GPU against the CPU
+(`gpu.lagrangian`), in two dimensions with `dx = a / 20`, `h = 1.5 dx`, the automatic sound
+speed, `α = 0.02` and `δ = 0.1`. Numbers measured on the local development machine (Release build):
+
+| Case | Reference | Tolerance (stated in the test) | Result |
+| --- | --- | --- | --- |
+| Kernel | `∫W dV = 1`; `∇W` against a central difference | 1e-3 | integral 1.000000 (2D, 3D); gradient within 6e-5 |
+| Still tank 0.1 m deep, 400 liquid particles, after 1 s | `ρ0 g (H − z)` | rms 2 %, largest 5 % of `ρ0 g H`; bottom row 2 %; settled below 1 % of `sqrt(g H)` | rms 0.3 %, largest 1.0 %, bottom row +0.4 % |
+| Dam break, `n² = 2`, `a` = 0.06 m, 800 liquid particles | Surge front `Z = z / a` against `T = t sqrt(2 g / a)`, table 2 of [Martin and Moyce 1952](../standards.md#dam-break) (`a` = 1⅛ in, mean of the records, `T` 0.41 to 3.33) | every point within 0.25 `a` on the measurements' time origin (they set `T` = 1.19 at `Z` = 1.44); FSV GDM "good" or better | largest difference 0.17 `a` (0.27 `a` on the raw time origin, the computed front ahead); FSV ([IEEE Std 1597.1-2022](../standards.md#cem-validation)) ADM 0.048, FDM 0.040, GDM 0.067: all "excellent" |
+| Dam break, Ritter's dry-bed front | `Z = 1 + 2 T` (shallow water, no resistance: an upper bound) | computed front behind it | behind it at every step |
+| Mass | particles kept, mass at the start | exact | exact (1418 particles, no removal) |
+| GPU against CPU, 30 ms (750 sub-steps) | the CPU reference | position 1e-3 `dx`, density 1e-4 `ρ0`, pressure 1e-3 of the largest | 1.7e-5 `dx`, 3.1e-7 `ρ0`, 0.18 Pa of 3.7 kPa; front at `T` = 1.5 equal to 4 digits |
+| Checkpoint in the middle | the run that never stopped | bit for bit | bit for bit (CPU and GPU), densities, pressures and frames included |
+
+The measured times in the paper are normalized (the instant of release was not recorded), so
+the comparison takes the measurements' own time origin; on the raw origin the computed front
+leads by about 0.2 in `T`, as weakly compressible SPH of an instant release usually does.
+Because the reading of the table from the scanned paper is the reference, its 15 points are
+listed in the test. The analytic early-time Ritter solution is the secondary check above.
+Uncertainty in the sense of [ASME V&V 20-2009 (R2021)](../standards.md#vv-20) is not yet
+estimated: one resolution runs in CI.
+
+### Limits
+
+- Weakly compressible: the density varies by about `(Mach)²`; the default sound speed keeps
+  it near 1 %, at the price of a small step (`C h / c0`).
+- Surface tension and turbulence models are not included; the artificial viscosity is a
+  numerical damping, not the liquid's viscosity.
+- Wall particles are fixed (no moving walls yet); walls are built from `sph_boundary`
+  lattice sources, three layers thick.
+- Summation density lowers the density at a free surface (missing neighbours) and so its
+  pressure; continuity, the default, does not.
+- One smoothing length per module; all `sph` species share `c0`, `h` and the step.
+- A particle injected at a rate joins its neighbours' sums from the next sub-step.
+
+## Monte Carlo collisions (6.2)
+
+Charged particles of the particle-in-cell solver collide with a uniform background gas
+(`particles.collisions`, [scene-format.md](../scene-format.md#particlescollisions)). The
+collision engine is `src/pic/mcc.c`; `src/pic/mcc_setup.c` builds each species' tables from the
+scene; the CPU solver calls it in `src/fdtd/pic.c` and the GPU runs `shaders/pic_mcc.wgsl`.
 
 - **Null collisions** ([Vahedi and Surendra 1995](../standards.md#mcc)): for each charged
   species, `ν_max = n_g max_E (v(E) Σ_k σ_k(E))` over the cross-section tables (piecewise
   linear in energy, zero below a process's threshold, the last value held past the last
-  point). Each step a particle collides with probability `1 − exp(−ν_max Δt)`; the process is
-  picked by the cumulative shares `ν_k(E) / ν_max`, the rest being a null collision. The random
-  numbers are passed in (Philox words keyed by particle and step), so the CPU and the GPU can
-  make the same choices.
-- **Kinematics** (non-relativistic): electron elastic scattering, isotropic, losing
-  `2 (m / M)(1 − cos χ) E`; excitation loses its threshold; ionisation loses its threshold and
-  shares the rest uniformly between the scattered and the new electron, with a new ion at the
-  velocity of a gas atom; ion isotropic scattering in the centre-of-mass frame against a gas
-  atom drawn from the Maxwellian at the gas temperature; charge exchange gives the ion the gas
-  atom's velocity. Every collision reports the energy given to the gas.
-- **Cross-section data**: tables in the LXCat text format
+  point). Each step, after the push and the removal of absorbed particles and before beams are
+  injected, a particle collides with probability `P = 1 − exp(−ν_max Δt)`; the process is
+  picked by the cumulative shares `ν_k(E) / ν_max`, the rest being a null collision. Keep
+  `ν_max Δt` below about 0.1 (the rate is low by about `ν_max Δt / 2`, as `unit.mcc` shows):
+  the step is the field solver's, so a denser gas needs smaller cells.
+- **Random numbers**: twelve per test, three Philox blocks
+  ([Salmon et al. 2011](../standards.md#philox)) with the counter (id, step, block, 0) and the
+  key (seed, "MCC1"); the second and third blocks are made only for the about `P` of the
+  particles whose first number passes. The id is the particle's permanent id
+  (`src/fdtd/pic_id.h`), unique for the run: every id comes from one counter in an order that is
+  the same on every run and on both devices (a plasma in loading order; particles added through
+  the API when added; then each step the pairs ionisation makes, in the order of their
+  parents' ids, electron then ion; the beams' particles; cathode emission cell by cell). On the
+  GPU the pairs' ids come from a stable radix sort of the pairs by parent id (eight passes of
+  four bits, cost proportional to the number of pairs) and the cathodes' from a prefix sum over
+  the cells, so a
+  run repeats bit for bit whatever order the GPU's threads store and free particles in; the
+  CPU's result does not depend on the thread count (the energy totals are summed per thread and
+  may differ in the last bits); and the same particle has the same id and draws the same random
+  stream on both devices. A particle that is not stored still takes its id. The counter allows
+  4,261,412,864 particles per run: a run that would make more stops with an error (no id is
+  ever reused). On the GPU the id is the fourth word of the particle's momentum, kept as a
+  normal float's bits; checkpoints saved before ids existed load with ids by slot (or by index
+  on the CPU).
+- **Kinematics** (non-relativistic: `u = γ v` is turned into `v` and back): electron elastic
+  scattering, isotropic, losing `2 (m / M)(1 − cos χ) E`; excitation loses its threshold;
+  ionisation loses its threshold and shares the rest uniformly between the scattered and the
+  new electron; ion isotropic scattering in the centre-of-mass frame against a gas atom drawn
+  from the Maxwellian at the gas temperature; charge exchange gives the ion the gas atom's
+  velocity.
+- **Ionisation** makes an electron of the colliding species and an ion of `ion_species`, both at
+  the colliding electron's position, so the pair is neutral and the discrete Gauss law still
+  holds; the ion takes the velocity of a gas atom. The scene check requires the ion's charge
+  times weight to be the opposite of the electron's. On the CPU the pairs are added after the
+  collision tests, in particle order; on the GPU the tests write them to a list and a second
+  pass stores them with the same free-slot protocol as injection. A pair that does not fit in
+  `particles.max` is counted as dropped (each particle on its own), so held = start + injected −
+  removed − dropped stays exact.
+- **Energy**: the heat the gas gains (elastic recoil, the energy ions lose or gain in isotropic
+  and charge-exchange collisions, minus the kinetic energy of the gas atoms that became ions) and
+  the energy spent on thresholds are summed per species (the GPU sums the heat in 64-bit fixed
+  point, 2⁻³² eV per unit, and gets the threshold energy from the counts). With the particles'
+  kinetic and field energy they close the energy budget. Ion bombardment of walls stays on the
+  wall-heat path of the solver.
+- **Results**: the solver API's `HemParticleStats` (collisions, ionisations, gas heat, threshold
+  energy) and `hem_solver_collision_counts` (per species and process); the MCP `particles`
+  tool; the `particles.csv` columns of `hem-cli run`. Checkpoints keep the totals.
+
+### Cross-section data
+
+- **Built-in argon** (`cross_sections: "argon"`): tables of 500 points on a logarithmic grid,
+  computed when the run starts from the analytic fits of A. V. Phelps
+  ([Phelps, unpublished (JILA compilation)](../standards.md#phelps-argon)), copied term by term (`src/pic/mcc_argon.c`):
+  the electron elastic momentum-transfer cross-section Qmel (10⁻⁴ eV to 10 keV, with the
+  Ramsauer minimum near 0.21 eV), the total excitation Qex (threshold 11.5 eV) and the
+  ionisation Qion (threshold 15.8 eV), the set Phelps used in two-term Boltzmann calculations
+  whose ionisation coefficients are within 15 % of Kruithof's measurements from 30 to 300 Td;
+  and for Ar⁺ in argon the isotropic Qi = 21.6 / Erel^0.5 and backward (charge-transfer)
+  Qb = 52 / Erel^0.08 / (1 + 0.08/Erel) / (1 + Erel/1000)^0.3 (10⁻²⁰ m², Erel the
+  centre-of-mass energy, half the ion's energy against an atom at rest), Phelps's revision of
+  the model of J. Appl. Phys. 76, 747 (1994). Elastic electron scattering is treated as
+  isotropic with the momentum-transfer cross-section, the usual choice for swarm conditions.
+  These fits are not peer reviewed: a later step cross-checks them against, or replaces them
+  with, the analytic set of the peer-reviewed Phelps and Petrović (1999); until then, load
+  your own LXCat ([Pitchford et al. 2017](../standards.md#lxcat)) file for other data.
+- **LXCat files** (`cross_sections: "lxcat"`, electrons): tables in the LXCat text format
   ([Pitchford et al. 2017](../standards.md#lxcat)) are read by `mcc_parse_lxcat` (ELASTIC,
-  EFFECTIVE, EXCITATION and IONIZATION blocks; ATTACHMENT is refused for now). LXCat's terms
-  of use do not allow third parties to redistribute its data, so HEM ships no LXCat tables:
-  the user downloads the database they choose from the LXCat site (accepting its terms) and
-  points HEM at the file. Which data, if any, HEM bundles for argon is an open decision
-  (cross-sections computed from published formulas, or NIST data whose licence is checked
-  first), recorded in PLAN.md item 6.2.
+  EFFECTIVE, EXCITATION and IONIZATION blocks of the chosen target; ATTACHMENT is refused for
+  now); the set's switches keep or drop each kind. Do not combine an EFFECTIVE (total
+  momentum-transfer) block with the inelastic blocks of the same set: the inelastic momentum
+  transfer would count twice. LXCat's terms of use do not allow third parties to redistribute
+  its data, so HEM ships no LXCat tables: download the database you choose from the LXCat site
+  (accepting its terms) and put the file next to the scene.
 
 Verification (`unit.mcc`, statistical checks within four standard deviations, fixed seeds):
 
@@ -186,6 +368,45 @@ Verification (`unit.mcc`, statistical checks within four standard deviations, fi
 | Excitation and ionisation | the threshold lost exactly; equal cross-sections, equal counts |
 | Charge exchange at 500 K | mean ion energy `3/2 k T`: 1.0418e-20 J measured, 1.0355e-20 J exact (sd 3.8e-23 J) |
 | LXCat reader | a sample file read; other targets, ATTACHMENT, decreasing energies and unclosed tables refused |
+
+Through the particle-in-cell solver (`unit.pic_backends` on the CPU, `gpu.pic` on the GPU, both
+against the same tolerances; `tests/pic_mcc_cases.h`; Apple M3 Pro, December 2026):
+
+| Case | Reference and tolerance | CPU | GPU |
+| --- | --- | --- | --- |
+| Elastic cooling, 20000 electrons at 10 eV, `M = 100 m`, constant `ν` from an LXCat file, `ν Δt` = 0.01, `ν t` = 25 | `E/E0 = exp(−2 (m/M) ν t)` = 0.60653 within 1 % | 0.60836 (0.30 %) | 0.60837 (0.30 %) |
+| the same: collisions | `N steps (1 − exp(−ν Δt))` = 497508, within 1 % + 5σ | 497403 | 497403 |
+| the same: kinetic energy lost − gas heat | 0 within 10⁻³ of E0 | 4.6e-5 | 4.5e-5 |
+| Ionisation: 4000 electrons at 30 eV and 4000 ions at 1 eV in argon at 1 Torr, 400 steps | held = start + 2 ionisations − dropped, exactly; kinetic + field + gas heat + thresholds constant within 10⁻³ | 8000 → 15550, 3775 ionisations; budget 1.8e-4 | 8000 → 15594, 3797 ionisations; budget 1.8e-4 |
+| the same with `max` 9000 | count budget exact with drops | 5180 dropped | 5220 dropped |
+| GPU against CPU, counts per process (elastic, excitation, ionisation; ion isotropic, charge exchange) | within 5 standard deviations of the difference | 28796, 2478, 3775; 89, 106 | 28804, 2448, 3797; 92, 103 |
+
+The elastic-cooling energy ratio is high by 0.3 %, the expected discretisation error of a
+collision probability of `1 − exp(−ν Δt)` per step (about `ν Δt / 2` of the exponent).
+
+Electron swarm in argon (`val_argon_swarm --gpu --full`, 50000 electrons, N = 8.8 × 10²² m⁻³,
+about 0.1 null-collision tests per step; 200000 steps averaged after the swarm relaxed; standard
+errors from 20 batch means), against the drift velocity measured by
+[Nakamura and Kurachi 1988](../standards.md#argon-swarm) (linear between their points) and the
+mean energy of Phelps's two-term Boltzmann tabulation of the same cross-sections:
+
+| E/N (Td) | W (m/s) | measured | error | mean energy (eV) | two-term |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 10094 ± 125 | 9560 | +5.6 % | 5.33 | 5.37 |
+| 15 | 15144 ± 130 | 14180 | +6.8 % | 5.46 | |
+| 20 | 19291 ± 103 | 18800 | +2.6 % | 5.60 | |
+| 25 | 23528 ± 97 | 22950 | +2.5 % | 5.71 | |
+| 30 | 27428 ± 113 | 27100 | +1.2 % | 5.81 | 5.88 |
+| 35 | 30846 ± 102 | 30625 | +0.7 % | 5.92 | |
+| 40 | 34435 ± 139 | 34150 | +0.8 % | 6.02 | |
+| 50 | 41599 ± 83 | 41200 | +1.0 % | 6.21 | |
+
+Tolerances: 12 % on W and 15 % on the mean energy (stated in the test). FSV
+([IEEE Std 1597.1-2022](../standards.md#cem-validation)) of the drift-velocity curve, both curves
+resampled to 41 fields from 10 to 50 Td: ADM 0.013, FDM 0.007, GDM 0.015, all "Excellent" (the
+test requires GDM "Good" or better). The nightly CPU run checks 30 and 50 Td with 1000
+electrons. Below 10 Td the swarm needs millions of steps of the field solver to relax, so those
+fields are not run; the W of Phelps's fits there is untested.
 
 ## Droplets and aerosols (6.4)
 
@@ -237,8 +458,10 @@ order on the CPU (`pt_droplet_step`) and the GPU (`shaders/particles.wgsl`).
 The carrier's velocity comes from `carrier_velocity` (couple a flow's `u`; without it the
 carrier is at rest), its density from `carrier_density` (couple a flow's `rho`; without it the
 `carrier_density` option) and its viscosity from the `carrier_viscosity` option. The defaults
-are dry air at 20 °C and 101.325 kPa: 1.2041 kg/m³ and 1.8205 × 10⁻⁵ Pa s
-([NIST SRD](../standards.md#nist-data)).
+are dry air at 20 °C and 101.325 kPa: 1.2041 kg/m³ (the ideal-gas density with
+M = 0.0289647 kg/mol and R from [CODATA 2022](../standards.md#codata)) and 1.8205 × 10⁻⁵ Pa s.
+The viscosity's source database and release were not recorded when it was added; it is listed
+as a gap in docs/conformance.md until it is traced to a named reference.
 
 Each droplet's drag impulse over a step, `J = m (Δv − (1 − ρ_f / ρ_p) g Δt)`, acts on the
 carrier with the opposite sign. Without a coupling that takes `force_density` (one-way) the
@@ -342,9 +565,9 @@ never loosened, compared after [ASME V&V 20-2009 (R2021)](../standards.md#vv-20)
 | Two-way coupling: 1500 droplets thrown at 1 m/s through still fluid in a periodic box, 0.2 s; lattice Boltzmann and projection solvers | Droplets plus fluid momentum (plus the last window's drag still to be handed over) equal the initial momentum, every component | 10⁻⁵ of the initial momentum | 4.0 × 10⁻⁹ (lattice Boltzmann), 4.3 × 10⁻⁹ (projection); 93 % of the momentum moved to the fluid |
 | Two-way restart from a checkpoint at 0.05 s | The run that never stopped | bit for bit | bit for bit |
 | Mass-loaded relaxation and settling: in every cell of a periodic box, droplets thrown at 1 m/s under gravity with a mass loading of 0.1, 1, 10 and 100, Δt / τ = 450 and 0.28, 5 windows, two-way (implicit) | The exact two-phase solution (slip `r_∞ + (r_0 − r_∞) e^−λt`, centre of mass `κ (v_0 + g' t)`) and the momentum budget | 10⁻⁴ m/s (both solvers); budget 10⁻⁵ | both solvers: droplets at most 1.3 × 10⁻⁷, fluid 1.3 × 10⁻⁶ m/s; budget at most 1.6 × 10⁻⁷ |
-| The same on the GPU (loadings 1 and 100) | As above | As above | lattice Boltzmann: droplets 3.0 × 10⁻⁷, fluid 1.6 × 10⁻⁶ m/s; projection: 1.2 × 10⁻⁷ and 1.3 × 10⁻⁶ m/s; budget at most 7.6 × 10⁻⁷ |
+| The same on the GPU (loadings 1 and 100) | As above | As above | lattice Boltzmann: droplets at most 3.0 × 10⁻⁷, fluid 1.7 × 10⁻⁶ m/s; projection: 1.2 × 10⁻⁷ and 1.3 × 10⁻⁶ m/s; budget at most 1.4 × 10⁻⁶ (Metal, Direct3D WARP and Vulkan lavapipe) |
 | Air spray: a dense mist (up to 17 times the air's mass in a cell) in a chamber of air, lattice Boltzmann and projection, 0.1 s (`unit.lagrangian`, `unit.cli_spray_air_lbm`, `unit.cli_spray_air_projection`) | Runs within the solvers' limits | the air below half the Mach and Courant limits (1 m/s) | stable on both; largest mass loading of a cell 16.9 (lattice Boltzmann) and 17.2 (projection); the air up to 0.41 and 0.45 m/s; 7586 and 7567 droplets on the floor |
-| GPU: Stokes settling (step 0.26 τ); Schiller–Naumann at Re 43 against the CPU; two-way on the GPU against the CPU | Exact; the CPU | 10⁻⁵ v_t; 10⁻⁵ relative; imbalance 10⁻⁴ (the GPU fluid's distributions are binary32), 10⁻⁴ of the momentum from the CPU | 1.2 × 10⁻⁷ of v_t; 6.5 × 10⁻⁶; imbalance 2.5 × 10⁻⁶, droplets equal to the CPU's to 10⁻⁷ and fluid to 2.6 × 10⁻⁶ |
+| GPU: Stokes settling (step 0.26 τ); Schiller–Naumann at Re 43 against the CPU; two-way on the GPU against the CPU | Exact; the CPU | 10⁻⁵ v_t; 10⁻⁵ relative; imbalance 10⁻⁴ (the GPU fluid's distributions are binary32), 10⁻⁴ of the momentum from the CPU | 1.2 × 10⁻⁷ of v_t; 6.5 × 10⁻⁶; imbalance at most 2.5 × 10⁻⁶, droplets equal to the CPU's to 10⁻⁷ and fluid to 2.6 × 10⁻⁶ |
 
 ### Evaporation (planned)
 
@@ -502,7 +725,27 @@ water, two-way coupled).
 
 ### Validation
 
-__DEMVAL__
+Measured on the CPU and on the GPU (Apple M3 Pro, Metal) in binary32; the tolerances are the
+tests' (`unit.dem`, `gpu.lagrangian`, `nightly.dem_pile`).
+
+| Case | Reference | Tolerance | CPU | GPU |
+| --- | --- | --- | --- | --- |
+| Normal impact of two grains, `e` 1, 0.8, 0.5 | restitution asked for; Johnson's Hertz contact time ([Johnson 1985](../standards.md#dem-contact)), damped: the dimensionless impact's duration | 1 % each | `e` within 0.15 %, contact time within 0.07 % | the same to the digits shown |
+| Normal impact on a wall, `e` 1, 0.8, 0.5 | as above, `R* = r`, `m* = m` | 1 % each | `e` within 0.07 %, contact time within 0.46 % | the same |
+| Sphere on an incline, rolling without slipping | `5/7 g sin θ` | 1 % (travel and speed) | +0.006 %, +0.009 % | — |
+| Sphere on an incline, sliding | `g (sin θ − μ cos θ)` | 1 % | +0.011 %, +0.020 % | — |
+| Rolling resistance, `tan θ = 0.8 μ_r` | at rest | travel below 0.1 mm, speed below 1 mm/s | travel 5.0 µm, speed 1 × 10⁻⁸ m/s | — |
+| Rolling resistance, `tan θ = 2 μ_r` | `5/7 g (sin θ − μ_r cos θ)` | 1 % | −0.005 % | — |
+| Settling in water, 0.1 mm (Stokes) and 1 mm (Schiller–Naumann) | terminal velocity of the drag law ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity less buoyancy | 0.5 % | −0.041 %, +0.001 % | — |
+| Energy budget of 320 poured grains (damping and friction) | closes | residual below 1 % of the energy lost | 0.13 % | single impacts: 0.31 % and 0.47 % |
+| Elastic frictionless grains, closed box | energy kept | 0.1 % | −0.062 % | — |
+| Grains in a periodic box | momentum kept | 10⁻⁵ of it | 4.5 × 10⁻⁷ | — |
+| Grains two-way coupled to water | momentum of grains and fluid | 10⁻⁵ | 4.6 × 10⁻⁸ | — |
+| GPU against the CPU: an oblique pair, a grain at the ground, a poured cluster | the CPU, grain by grain | position 10⁻⁶ m, velocity 10⁻⁵ m/s (cluster 10⁻⁴), angular velocity 10⁻³ rad/s | — | pair: 0 m, 4.5 × 10⁻⁸ m/s, 2.1 × 10⁻⁵ rad/s; ground: 7.5 × 10⁻⁹ m, 3.6 × 10⁻⁶ m/s, 2.1 × 10⁻⁴ rad/s; cluster: 1.2 × 10⁻⁷ m, 1.7 × 10⁻⁵ m/s |
+| Restart from a checkpoint | the run that never stopped | bit for bit | bit for bit | bit for bit |
+| Sub-step | at most `1/contact_steps` of the Hertz time and `rayleigh_fraction` of the Rayleigh time | exact | exact | — |
+| Coarse pile, 600 grains on a disc of 8 diameters | an angle of repose of glass beads | smoke band 15° to 35° | 21.9° | — |
+| Pile poured onto a disc of 20 diameters, measured as [ISO 4324:1977](../standards.md#angle-of-repose) does | measured angle of repose of millimetre glass beads, 20° to 25° ([Elekes and Parteli 2021](../standards.md#repose-glass-beads)) | the measured band | 24.1° (6239 grains held, coordination 4.44, largest overlap 0.027 of a diameter) | — |
 
 ### Limits
 
@@ -518,6 +761,164 @@ __DEMVAL__
   grains push apart violently. Pour from points (one grain per point per `time_step`, moving more
   than a diameter in it) or from boxes sparse enough, as the examples do.
 
+## Material point method (6.7)
+
+A species of method `mpm` is a continuum (an elastic solid, sand, snow) sampled by material
+points: the material point method ([Sulsky et al. 1994](../standards.md#mpm)) in its moving
+least squares form (MLS-MPM, Hu et al. 2018) with affine particle-in-cell transfers (APIC,
+Jiang et al. 2015). Each point carries its mass, velocity, the affine velocity matrix `C`, the
+deformation gradient `F` and its plastic state; each step moves their momentum to the region's
+grid, solves the momentum equation there and moves the grid's velocity back. Large
+deformation, flow and separation need no mesh.
+
+### Grid and transfers
+
+The grid is the module's region: one node at the centre of each cell (the same cells that bin
+the store and carry the deposited fields). Weights are quadratic B-splines, so a point
+touches the 3 × 3 × 3 nodes around it and a node sees the points of the 27 cells around it.
+With `D = diag(h²/4)` the inertia tensor of those weights, one step of length `Δt` is:
+
+1. **Stress.** Each point's Kirchhoff stress `τ(F)` from its material and
+   `Q = m C − Δt V₀ τ D⁻¹` (`V₀` its initial volume, `m = ρ V₀`).
+2. **Particle to grid.** Each node gathers `mᵢ = Σ w m` and `pᵢ = Σ w (m v + Q (xᵢ − x))` over
+   the points of the 27 cells around it, cell by cell in the sorted order of the store. No
+   floating-point atomics: every sum runs in one fixed order, so the CPU and the GPU add the
+   same terms in the same order and a run is reproducible.
+3. **Grid.** `vᵢ = pᵢ / mᵢ + Δt g` (standard, environment or no gravity; the environment's is
+   read at the node), then the faces (below).
+4. **Grid to particle.** `v = Σ w vᵢ`, `C = Σ w vᵢ (xᵢ − x)ᵀ D⁻¹`, `x ← x + Δt v`,
+   `F ← (I + Δt C) F`, then the plastic return of the material.
+
+The side arrays (`F` and `C`, 9 each, `V₀` and the plastic state) live in the store and move
+with it through the sort, the checkpoint and the GPU's gather.
+
+### Materials
+
+`model` picks the constitutive model; `youngs_modulus` `E` and `poisson_ratio` `ν` give the
+Lamé parameters `μ = E / (2 (1 + ν))`, `λ = E ν / ((1 + ν)(1 − 2ν))`.
+
+| Model | Elasticity | Plasticity | Plastic strain reported |
+| --- | --- | --- | --- |
+| `neo_hookean` | Compressible neo-Hookean, `τ = μ (F Fᵀ − I) + λ ln J I` | none | 0 |
+| `sand` | Hencky (logarithmic strain) St Venant–Kirchhoff, `τ = U (2μ ε + λ tr ε I) Uᵀ`, `ε = ln Σ` | Drucker–Prager return mapping of Klár et al. 2016 on the singular values of `F`: a stretched point goes to the cone's tip (stress free); a compressed one beyond the cone moves back onto it along the deviatoric strain. The cone `‖dev τ‖ = 3α p` matches Mohr–Coulomb at `friction_angle` `φ` in triaxial compression, `α = √(2/3) · 2 sin φ / (3 − sin φ)` (`cone` `compression`, the default), or in plane strain, `α = √2 tan φ / √(9 + 12 tan² φ)` (`plane_strain`, for flows in a plane). The volume correction of Tampubolon et al. 2017 keeps the dilation a point loses at the tip and counts it against its next compression, so sand settles back to its density | the accumulated plastic strain `q = Σ δγ` |
+| `snow` | Fixed-corotated, `τ = 2μ' (F − R) Fᵀ + λ' (J − 1) J I`, `μ', λ' = μ, λ · exp(ξ (1 − Jₚ))` | Singular values of `F` clamped to `[1 − θc, 1 + θs]` (`critical_compression`, `critical_stretch`), the rest kept in the plastic volume ratio `Jₚ`; hardening `ξ` (`hardening`) (Stomakhin et al. 2013) | the magnitude of `ln Jₚ` |
+
+The singular value decomposition is Jacobi's method on `Fᵀ F` (six fixed sweeps, the same steps
+in C and WGSL) with `U` built from `F V`; both rotations are proper.
+
+### Faces
+
+Material points never leave the region: the two layers of nodes next to each face apply the
+face's `mpm_wall` and points are kept at least one cell inside (where the stencil still lies on
+the grid). `separate` (the default) stops motion into the face and lets the material leave
+it; `slip` stops motion across the face either way; `sticky` stops all motion. On `separate`
+and `slip` faces, `friction` (a Coulomb coefficient `μf`) slows the tangential velocity of a
+node pressed into the face by `μf` times the normal velocity removed, down to rest. Periodic
+faces are refused with mpm species; `type` (absorb, reflect, periodic) still applies to the
+other species of the module.
+
+### Sources of material
+
+A source with `fill` `lattice` places one point at the centre of each cell of a lattice of
+`spacing` (one number or one per axis) filling its box, at the start; each point's volume is
+the lattice cell's (`V₀ = sx sy sz`), so the material's mass is its density times the box's
+volume. Half a grid cell (eight points per cell) is the usual choice. A random source gives
+each mpm point the box's volume divided by `count`. The material's boundary lies half a
+spacing beyond its outermost points.
+
+### Time step
+
+The explicit update is stable while the fastest elastic wave, `c = √((λ + 2μ) / ρ)` (for
+snow, with its hardening at the clamp's most compressed state), crosses at most a fraction of
+a cell per step. The module's step is therefore `Δt = min(time_step, mpm_cfl · h_min / c)`
+(`mpm_cfl` 0.3 by default): `time_step` becomes an upper bound, the limit is set once at
+set-up from the grid and the stiffest mpm species, and the report gives both (`time_step`,
+`mpm.time_step_limit`) with the largest particle CFL number `|v| Δt / h` so far. Material speeds
+must stay well below the wave speed, as they do in granular flows of these stiffnesses.
+
+### Options, MCP and the app
+
+| Option | Set | Meaning |
+| --- | --- | --- |
+| `method` `mpm`, `model`, `density`, `youngs_modulus`, `poisson_ratio`, `friction_angle`, `cone`, `hardening`, `critical_compression`, `critical_stretch` | `lagrangian.species` | the material |
+| `fill` (`random`, `lattice`), `spacing` | `lagrangian.source` | where the material starts |
+| `mpm_wall` (`separate`, `slip`, `sticky`), `friction` | `lagrangian.boundary` | the faces |
+| `mpm_cfl` | `module.lagrangian` | the elastic step limit |
+
+`lagrangian_report` adds `mpm`: points held, wave speed, the step limit, the largest CFL number,
+plastic strain (largest and mean), von Mises stress of the Cauchy stress `τ / J` (largest and
+mean), mean pressure and the range of `J = det F`; per mpm species its model, Lamé parameters
+and wave speed. `lagrangian_particles` adds each point's plastic strain, von Mises stress,
+pressure and `J`; frames record plastic strain and von Mises stress, and the app colours
+points by them (Display > Particles > Colour by plastic strain, Colour by stress;
+`app_control` `particle_color` `plastic_strain`, `stress`), with the ramp's top in the
+module's legend line. `hem-cli world` prints the mpm line of each module's report.
+
+Example: `examples/world/particles_sand_column.json` (a plane sand column of aspect ratio 2
+collapsing in a flume).
+
+### Validation
+
+| Case | Reference | Result (CPU, coarse grid of CI) | Tolerance |
+| --- | --- | --- | --- |
+| Elastic column, 32 cells high, on a fixed floor between slip walls (uniaxial strain), released under gravity | Fixed-free bar: period `4H/c`, `c = √(M/ρ)`, `M = λ + 2μ`; static sag of the centre of mass `ρ g H² / (3M)` | period +0.07 %, sag +2.40 % (64 cells, nightly: +0.03 %, +0.22 %) | period 1 %, sag 3 % |
+| Plane sand column collapse, `a = 0.5`, pinned to 32 cells across | [Lube et al. 2005](../standards.md#column-collapse): `(L − L0)/L0 = 1.2 a` below the regime change, `H/L0 = a` (the top stays) | run-out 0.674 (+12.3 %), height 0.499 (−0.2 %); on this grid only (see the grid study) | 25 % |
+| Plane sand column collapse, `a = 3`, pinned to 8 cells across | `(L − L0)/L0 = 1.9 a^(2/3)` above the regime change, `H/L0 = a^0.4` | run-out 4.003 (+1.3 %), height 1.308 (−15.7 %); on this grid only (see the grid study) | 25 % |
+| Mass | Every point keeps its volume to the bit; none lost | exact | exact |
+| GPU against CPU | The CPU reference | elastic column: centre of mass within 9.3e-4 of the largest sag; sand (`a = 2`, 0.6 s): same points and mass, mean position difference 8.0e-6 m, largest 1.8e-5 m (cell 2.5e-2 m), same front | 1 % of the sag; a tenth of a cell, half a cell at the front |
+| Restart | The run that never stopped | bit for bit (CPU and GPU, side arrays included) | exact |
+
+The 25 % band of the collapse is the scatter of the measurements the scaling laws fit across
+materials (Lube et al. 2005 put the regime change near `a = 1.8` to 2.3; Lajeunesse et al. 2004
+report the same exponents with other prefactors). The case: sand of 1600 kg/m³, `E` 0.25 MPa,
+`ν` 0.3, friction angle 25° (the cone matched in triaxial compression), floor and back-wall
+friction 0.5, a column 0.1 m wide in a slab one cell thick between frictionless slip faces
+(plane flow), points two per cell along each axis, run until at rest.
+
+**The collapse validation is grid dependent.** The run-out of this rate-independent
+Drucker–Prager continuum depends on the grid: it changes by about 20 % per halving of the cell,
+and it has not converged on the grids tried. No single friction angle fits every aspect ratio.
+The two collapse tests are therefore pinned to the grids stated above (32 cells across at
+`a = 0.5`, 8 at `a = 3`); on other grids or at other aspect ratios the run-out can leave the
+25 % band. The tolerance is not widened for this. This grid study (same material, `E` 1 MPa unless noted) is part
+of its validation record ([ASME V&V 20-2009 (R2021)](../standards.md#vv-20): the numerical
+uncertainty is of the order of the change between grids, about 20 % per halving of the cell):
+
+| `a` | Cells across | Friction angle, cone | Run-out against the law | Height against the law |
+| --- | --- | --- | --- | --- |
+| 0.25 | 32 | 25°, compression | −28.9 % | 0.0 % |
+| 0.5 | 16 / 32 | 25°, compression | −27.6 % / −2.8 % (`E` 0.25 MPa: −22.3 % / +12.3 %) | −0.2 % / −0.1 % |
+| 0.5 | 16 / 32 | 30°, compression | −43.3 % / −32.9 % | −0.1 % |
+| 0.5 | 16 / 32 | 30°, plane strain | −13.5 % / +25.2 % | −0.4 % / −0.5 % |
+| 1 | 32 | 25°, compression | +30.6 % | −9.1 % |
+| 3 | 8 | 25°, compression | −1.9 % (`E` 0.25 MPa: +1.3 %) | −14.3 % (−15.7 %) |
+| 4 | 8 / 16 | 25°, compression | +7.6 % / +27.7 % | −18.1 % / −22.6 % |
+| 4 | 8 / 16 | 30°, compression | −18.1 % / −2.7 % | −6.0 % / −10.3 % |
+| 4 | 8 / 16 | 30°, plane strain | +30.0 % / +58.7 % | −27.1 % / −28.8 % |
+| 6 | 8 | 25°, compression | +18.4 % | −32.1 % |
+
+So one friction angle reproduces the scaling laws within the band at the two stated aspect
+ratios and grids, not at every aspect ratio and grid: near `a = 1` and for very squat or very
+tall columns the run-out leaves the band, and refining the grid lengthens run-outs. The fix is
+a rate-dependent friction, the μ(I) rheology ([Jop et al. 2006](../standards.md#mu-i-rheology)),
+with a grid-independent regularisation, as in its material point form (Dunatunga and Kamrin
+2015): PLAN.md item 6.7b. `unit.mpm` runs the two cases, the elastic column on 32 cells and the rest on every
+pull request; `unit.mpm_full` runs the elastic column on 64 cells nightly.
+
+### Limits
+
+- Dense, explicit: the step follows the elastic wave, so stiff materials (steel, rock) need
+  very small steps; soft, granular and snow-like materials suit it best.
+- Sand is cohesionless and rate independent (no μ(I) rheology,
+  [Jop et al. 2006](../standards.md#mu-i-rheology); planned as 6.7b). Like every
+  rate-independent Drucker–Prager continuum its run-out depends on the grid (about 20 % per
+  halving of the cell; shear bands are a few cells wide) and no single friction angle fits
+  every aspect ratio, so the collapse tests are pinned to the grids they state.
+- One grid per module, the region's; faces are the only obstacles (scene objects and coupling
+  to the structures and rigid modules are planned), and there is no fracture or damage model.
+- Material points are kept a cell inside the region, so the walls stand one cell in from its
+  faces.
+
 ## Validation plan
 
 Each case runs in CI on the CPU and, where the method runs there, on the GPU, with its
@@ -525,23 +926,24 @@ tolerance stated in the test and never loosened. Uncertainty is reported after
 [ASME V&V 20-2009 (R2021)](../standards.md#vv-20), in the terms of
 [ASME VVUQ 1-2022](../standards.md#vv-terminology); where the result is a curve it is compared
 with the reference by FSV ([IEEE Std 1597.1-2022](../standards.md#cem-validation)). Gas
-properties and cross-sections come from NIST data ([NIST SRD](../standards.md#nist-data)) and
-LXCat ([Pitchford et al. 2017](../standards.md#lxcat)) databases, with each source and its terms
-recorded.
+properties and cross-sections come from NIST Standard Reference Data
+([NIST SRD](../standards.md#nist-data)) and LXCat ([Pitchford et al. 2017](../standards.md#lxcat))
+databases, each cited by database name, number, release and the date it was read, with its
+terms of use recorded.
 
 | Case | Reference | Item |
 | --- | --- | --- |
 | Two-stream instability growth rate | Cold-fluid dispersion relation (`unit.pic`, shipped, within 3 %) | PIC (shipped) |
 | Projectile under gravity; tracer in solid-body rotation | Exact solutions | 6.1 |
 | GPU sort and Philox words | The CPU reference, bit for bit | 6.1 |
-| Unscattered fraction and energy relaxation at a constant collision frequency | Exact solutions | 6.2 |
-| Electron swarm in argon: drift velocity and mean energy against E/N | Published swarm measurements | 6.2 |
+| Unscattered fraction and energy relaxation at a constant collision frequency | Exact solutions (shipped) | 6.2 |
+| Electron swarm in argon: drift velocity and mean energy against E/N | [Nakamura and Kurachi 1988](../standards.md#argon-swarm), FSV (shipped, 10 to 50 Td) | 6.2 |
 | Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) breakdown curve of argon | Townsend–Paschen curve and published measurements, FSV | 6.3 |
 | Stokes settling ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) velocity and relaxation time | Exact solution; Schiller–Naumann correlation above Re 1 (shipped, see [Droplets and aerosols](#droplets-and-aerosols-64)) | 6.4 |
 | Two-way momentum coupling | Droplets plus fluid momentum conserved (shipped) | 6.4 |
 | Normal impact of two spheres; granular angle of repose | Hertz contact time ([Johnson 1985](../standards.md#dem-contact)) and restitution; measured angles ([ISO 4324:1977](../standards.md#angle-of-repose) procedure) (shipped, see [Granular material](#granular-material-65)) | 6.5 |
-| Dam break | Surge front of [Martin and Moyce 1952](../standards.md#dam-break), FSV | 6.6 |
-| Granular column collapse | Run-out scaling of [Lube et al. 2005](../standards.md#column-collapse) | 6.7 |
+| Hydrostatic pressure in a still tank; dam break | `ρ0 g (H − z)`; surge front of [Martin and Moyce 1952](../standards.md#dam-break), FSV (`unit.lagrangian_sph`, shipped) | 6.6 |
+| Elastic column; granular column collapse | Exact period and static sag; run-out and height scaling of [Lube et al. 2005](../standards.md#column-collapse) (shipped, see the section above) | 6.7 |
 
 ## Limits
 
@@ -555,3 +957,9 @@ recorded.
   region's size, which is ample for the grids HEM runs.
 - The store holds at most 2^31 − 1 particles per module (32-bit indices); the practical limit
   is memory.
+- Monte Carlo collisions: the gas is uniform and at rest, with the density and temperature
+  of `particles.collisions` (a gas from the environment or coupled from a fluid module is
+  planned); electron scattering is isotropic; ionisation splits the excess energy uniformly;
+  there is no attachment, no Coulomb collisions between charged particles and no
+  excited-state chemistry. The step is the field solver's: keep `ν_max Δt` below about 0.1.
+  LXCat files are read for electrons only and are not embedded in `.hem` projects.

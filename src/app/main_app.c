@@ -37,12 +37,14 @@
 #include "platform/paths.h"
 #include "platform/thread.h"
 #include "io/run_state.h"
+#include "doc/doc.h"
 #include "project/project.h"
 #include "schema/options.h"
 
 #include <cJSON.h>
 #include <math.h>
 #include <stdarg.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,12 +58,13 @@ typedef struct AppArgs {
     const char *timeline_shot; /* --timeline-shot FILE: the timeline row and colour bar, close */
     const char *scene;         /* scene file to open */
     int width, height;
-    int view3d;         /* start in the 3D view (1) or the Photons view (2) */
-    int plane;          /* --plane: slice normal 0..2 + 1, 0 = the default */
-    const char *tour;   /* examples directory for the scripted tour */
-    const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
-    int start;          /* open the start screen even with a scene or in smoke mode */
-    int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
+    int view3d;               /* start in the 3D view (1) or the Photons view (2) */
+    const char *capabilities; /* --capabilities: all, none or a comma-separated list of ids */
+    int plane;                /* --plane: slice normal 0..2 + 1, 0 = the default */
+    const char *tour;         /* examples directory for the scripted tour */
+    const char *record;       /* MP4 path: pipe every frame to ffmpeg at 30 fps */
+    int start;                /* open the start screen even with a scene or in smoke mode */
+    int open_mode;            /* a project given: 0 open, 1 resume, 2 replay */
     int offer_recovery; /* scripted runs too look for work to recover (shown, never changed) */
     int dialog_default; /* smoke mode: answer the mesh files dialog with Enter (its default) */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
@@ -158,7 +161,10 @@ static void usage(void) {
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
         "                        as the system settings of these names, for this run\n"
         "  --view 3d|photons|sound|flow|structures  start in the 3D, Photons, Sound, Flow or\n"
-        "                        Structures view (sound, flow, structures: the world runs)\n"
+        "                        Structures view (sound, flow, structures: the world runs);\n"
+        "                        its capability is turned on if it is off\n"
+        "  --capabilities all|none|ID,...  set the project's capabilities at the start, as\n"
+        "                        File > Capabilities does (physics.heat, modelling, ...)\n"
         "  --start               open the start screen (examples, recent files)\n"
         "  --welcome-time S      the start screen's background as it is S s in\n"
         "  --welcome-motion      its background moves without the window's focus (CI)\n"
@@ -290,6 +296,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->tour = argv[++i];
         } else if (strcmp(s, "--record") == 0 && i + 1 < argc) {
             a->record = argv[++i];
+        } else if (strcmp(s, "--capabilities") == 0 && i + 1 < argc) {
+            a->capabilities = argv[++i];
         } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
             ++i;
             a->view3d = strcmp(argv[i], "3d") == 0           ? 1
@@ -990,7 +998,24 @@ static void load_new(App *app) {
         "{\"schema_version\":1,\"name\":\"Untitled scene\","
         "\"domain\":{\"min\":[-0.05,-0.05,-0.05],\"max\":[0.05,0.05,0.05],\"cell\":0.002},"
         "\"time\":{\"steps\":1000},\"boundaries\":\"cpml\"}";
-    if (hem_sim_load_text(&app->sim, k_new, "new scene") == 0) {
+    /* File > New project: the template's capabilities, set before the first edit (the scene
+     * opens with them; DESIGN.md "One tool, not a bundle", rule A.6) */
+    char *text = NULL;
+    if (app->new_template[0]) {
+        cJSON *doc = cJSON_Parse(k_new);
+        char err[160];
+        cJSON_ReplaceItemInObjectCaseSensitive(doc, "name", cJSON_CreateString("Untitled project"));
+        if (doc && hem_project_template_apply(doc, app->new_template, err, sizeof err) == 0) {
+            text = cJSON_PrintUnformatted(doc);
+        } else {
+            HEM_WARN("new project: %s", err);
+        }
+        cJSON_Delete(doc);
+        app->new_template[0] = '\0';
+    }
+    const int rc = hem_sim_load_text(&app->sim, text ? text : k_new, "new scene");
+    cJSON_free(text);
+    if (rc == 0) {
         app->path_edit[0] = '\0';
         loaded(app);
         app->current_path[0] = '\0';
@@ -1099,9 +1124,7 @@ static void clamp_selection(App *app) {
 static void scene_restored(App *app, const char *what) {
     clamp_selection(app);
     app->checks_frame = -1;
-    const int same =
-        app->hist.applied && app->hist.cur && strcmp(app->hist.applied, app->hist.cur) == 0;
-    app->scene_dirty = !same;
+    app->scene_dirty = !hem_history_at_applied(&app->hist);
     HEM_INFO("%s", what);
 }
 
@@ -1451,14 +1474,17 @@ static void compute_layout(App *app) {
             app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, th};
             app->w->r_probes = (HemRect){app->w->r_right.x, body_y + th + gap, right, avail - th};
         }
+        if (!hem_app_cap_on(app, "physics.em")) {
+            /* the Probes panel plots the electromagnetic probes: with Electromagnetics off it
+             * is not there, and the Simulation panel takes the column */
+            app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, body_h};
+            app->w->r_probes = (HemRect){0, 0, 0, 0};
+        }
     }
 
-    /* narrow viewports: the field header goes under the view tabs, the timeline above the
-     * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
+    /* narrow viewports: the field header goes under the view tabs */
     const float vw = app->w->r_view.w;
     app->w->narrow_head = vw < HEM_UI_VIEW_NARROW_W * s;
-    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP) * s <
-                            HEM_UI_TIMELINE_MIN_W * s;
 
     app->w->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -1475,19 +1501,17 @@ static void compute_layout(App *app) {
     const HemRect v = app->w->r_view;
     const float fh =
         app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
-    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap) with the two header lines
-     * beside them, or, narrow, the tabs then the header under them; bottom band: the colour
-     * bar with the timeline beside it, or, narrow, the timeline above it. The slice fits
-     * between, so nothing covers it at zoom 1. */
+    /* top band: the view tabs (12 + 28, or 12 + 56 when they wrap); bottom band: the playback
+     * bar's row, with the corner label's two lines (plane, field; DESIGN.md "One tool, not a
+     * bundle", rule B) at the left and the colour bar's chip at the right above it. The slice
+     * fits between, so nothing covers it at zoom 1. */
     const float tabs_band = HEM_UI_INSET_Y * s + hem_results_tabs_rect(app).h; /* 1 or 2 rows */
-    const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
-                                                  HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
-                                            : tabs_band + fh + HEM_UI_S3 * s;
-    const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
-    const float below =
-        app->w->narrow_bottom
-            ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
-            : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s;
+    const float above = tabs_band + HEM_UI_S3 * s;
+    const float colour_chip =
+        (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP + 2 * HEM_UI_COLOUR_CHIP_PAD) * s + fh;
+    const float corner = 2 * fh + (2 * HEM_UI_NUDGE + HEM_UI_GAP) * s;
+    const float below = (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_GAP + HEM_UI_S3) * s +
+                        fmaxf(colour_chip, corner);
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -2510,6 +2534,10 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     }
     if (ctrl && key == GLFW_KEY_Q) {
         app->request_quit = 1;
+        return;
+    }
+    if (app->caps_page_open && key == GLFW_KEY_ESCAPE) {
+        app->caps_page_open = 0; /* the Capabilities page: Esc is Back to design */
         return;
     }
     if (app->start_open) { /* otherwise only Esc (and the focus keys above) act on it */
@@ -3641,11 +3669,30 @@ static int timeline_button_check(App *app, int frames) {
     } else if (f == 100 || f == 120) {
         hem_app_toggle_focus(app);
     }
-    const HemRect t = app->w->r_timeline, b = app->w->r_focus_btn;
+    const HemRect t = app->w->r_timeline, b = app->w->r_focus_btn, c = app->w->r_colour_chip;
+    const HemRect v = app->w->r_view;
     if (t.w > 0.0f) {
         ++checked;
         const int inside = b.w > 0.0f && b.x >= t.x - 0.5f && b.y >= t.y - 0.5f &&
                            b.x + b.w <= t.x + t.w + 0.5f && b.y + b.h <= t.y + t.h + 0.5f;
+        /* the bar takes the view's whole width (inside its insets); the colour bar is on its
+         * own chip above it, inside the view (DESIGN.md, "Timeline") */
+        const float inset = HEM_UI_INSET * app->w->scale;
+        const int full =
+            fabsf(t.x - (v.x + inset)) <= 0.5f && fabsf(t.x + t.w - (v.x + v.w - inset)) <= 0.5f;
+        const int chip_ok = c.w <= 0.0f || (c.y + c.h <= t.y + 0.5f && c.x >= v.x - 0.5f &&
+                                            c.x + c.w <= v.x + v.w + 0.5f && c.y >= v.y - 0.5f);
+        if (!full || !chip_ok) {
+            ++fails;
+            if (++logged <= 5) {
+                HEM_FAIL("timeline button check: frame %ld: the bar [%.0f %.0f %.0f %.0f] %s; the "
+                         "colour chip [%.0f %.0f %.0f %.0f] %s",
+                         f, (double)t.x, (double)t.y, (double)t.w, (double)t.h,
+                         full ? "spans the view" : "does not span the view", (double)c.x,
+                         (double)c.y, (double)c.w, (double)c.h,
+                         chip_ok ? "is above it" : "is not above it inside the view");
+            }
+        }
         if (!inside) {
             ++fails;
             if (++logged <= 5) {
@@ -3935,6 +3982,7 @@ typedef struct ResizeTest {
     int poked;                       /* a frame was asked for inside a frame (refused) */
     int shot_done[HEM_RESIZE_STEPS]; /* the steps' screenshots are written */
     long presented, wrong;           /* frames presented while the test ran, at a wrong size */
+    long occluded;                   /* drawables refused: the window is not visible */
     const char *shot;                /* --resize-screenshot PREFIX */
     const char *layout;              /* --layout-out FILE */
     int draw_check;                  /* --draw-check: also on the last frame of the resize */
@@ -3970,6 +4018,9 @@ static int present_frame(App *app) {
              * the wait would cost the run most of its speed (1 step a turn of 16 ms) */
             if (st.texture) {
                 wgpuTextureRelease(st.texture);
+            }
+            if (g_rt.n > 0) {
+                ++g_rt.occluded;
             }
             hem_prof_begin(HEM_PROF_OCCLUDED);
             const int stepping = app->sim.state == HEM_SIM_RUNNING && app->sim.auto_speed;
@@ -4080,9 +4131,10 @@ static uint8_t *capture_frame(App *app, uint32_t *row_out) {
     return px;
 }
 
-/* The timeline's row across the view's width, 8 px around it, as PNG (a close-up for review). */
+/* The timeline's row across the view's width with the colour bar's chip above it, 8 px
+ * around them, as PNG (a close-up for review). */
 static int timeline_shot(App *app, const char *path) {
-    const HemRect t = app->w->r_timeline, v = app->w->r_view;
+    const HemRect t = app->w->r_timeline, v = app->w->r_view, c = app->w->r_colour_chip;
     if (t.w <= 0.0f || t.h <= 0.0f) {
         HEM_FAIL("timeline shot: no timeline on screen");
         return -1;
@@ -4093,7 +4145,8 @@ static int timeline_shot(App *app, const char *path) {
         return -1;
     }
     const float m = HEM_UI_S2 * app->w->scale;
-    int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
+    const float top = c.w > 0.0f && c.y < t.y ? c.y : t.y;
+    int x0 = (int)(v.x), y0 = (int)(top - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
     x1 = x1 > app->w->fb_w ? app->w->fb_w : x1;
@@ -4580,6 +4633,9 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "particle_color",
                             app->particle_color == HEM_PART_COLOR_SPECIES    ? "species"
                             : app->particle_color == HEM_PART_COLOR_ID       ? "id"
+                            : app->particle_color == HEM_PART_COLOR_PLASTIC  ? "plastic_strain"
+                            : app->particle_color == HEM_PART_COLOR_STRESS   ? "stress"
+                            : app->particle_color == HEM_PART_COLOR_PRESSURE ? "pressure"
                             : app->particle_color == HEM_PART_COLOR_ROTATION ? "rotation"
                             : app->particle_color == HEM_PART_COLOR_CONTACTS ? "contacts"
                                                                              : "energy");
@@ -4687,6 +4743,7 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(lay, "scene", states[L->left % 3]);
         cJSON_AddStringToObject(lay, "simulation", states[L->right % 3]);
         cJSON_AddStringToObject(lay, "log", states[L->log % 3]);
+        cJSON_AddBoolToObject(lay, "capabilities_page", app->caps_page_open);
     }
     cJSON *tl = cJSON_AddObjectToObject(o, "timeline");
     cJSON_AddNumberToObject(tl, "frames", app->tl.count);
@@ -4732,6 +4789,28 @@ static char *agent_state(App *app) {
     }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
+    if (hem_history_undo_label(&app->hist)) { /* Edit > Undo's name for it */
+        cJSON_AddStringToObject(o, "undo_label", hem_history_undo_label(&app->hist));
+    }
+    if (hem_history_redo_label(&app->hist)) {
+        cJSON_AddStringToObject(o, "redo_label", hem_history_redo_label(&app->hist));
+    }
+    {
+        /* the project's capabilities that are on, as the app shows them this frame */
+        hem_app_caps_refresh(app);
+        cJSON *caps = cJSON_AddArrayToObject(o, "capabilities");
+        for (int i = 0; i < hem_capability_count(); ++i) {
+            if (hem_app_cap_on(app, hem_capability_at(i)->id)) {
+                cJSON_AddItemToArray(caps, cJSON_CreateString(hem_capability_at(i)->id));
+            }
+        }
+        cJSON *views = cJSON_AddArrayToObject(v, "available");
+        for (int m = 0; m < N_VIEW_NAMES; ++m) {
+            if (hem_app_cap_on(app, hem_view_mode_capability(m))) {
+                cJSON_AddItemToArray(views, cJSON_CreateString(k_view_names[m]));
+            }
+        }
+    }
     if (sim->has_setup) {
         const double cell[3] = {sim->setup.dx, sim->setup.dy, sim->setup.dz};
         cJSON_AddNumberToObject(v, "position_m",
@@ -4848,6 +4927,86 @@ static int agent_meshes(const cJSON *req) {
     return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "allow_outside_meshes"))
                ? HEM_MESHES_ALLOW
                : HEM_MESHES_REFUSE;
+}
+
+/* app_control search: the command search (Help > Find a command, Cmd/Ctrl+K) over MCP. Every
+ * command whose words match `query`, those of capabilities that are off too, each with the
+ * hint the search shows ("Turn on Fluids to use this"); with `run` (an index into them) the
+ * command runs as choosing it does: a capability that is off is turned on first (one undo
+ * step). */
+static int control_search(App *app, const cJSON *req, char **answer, char *err, size_t n) {
+    static HemCommand all[512];
+    const char *query = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "query"));
+    const int n_all = hem_menu_commands_all(app, all, 512);
+    int idx[512], m = 0;
+    for (int pass = 0; pass < 2; ++pass) { /* those that can run first, as the search lists */
+        for (int i = 0; i < n_all; ++i) {
+            if ((all[i].off[0] != 0) != pass) {
+                continue;
+            }
+            int ok = 1;
+            char words[96];
+            snprintf(words, sizeof words, "%s", query ? query : "");
+            for (char *w = strtok(words, " "); w && ok; w = strtok(NULL, " ")) {
+                int found = 0;
+                for (const char *t = all[i].path; *t && !found; ++t) {
+                    size_t k = 0;
+                    while (w[k] && t[k] &&
+                           tolower((unsigned char)t[k]) == tolower((unsigned char)w[k])) {
+                        ++k;
+                    }
+                    found = w[k] == '\0';
+                }
+                ok = found;
+            }
+            if (ok) {
+                idx[m++] = i;
+            }
+        }
+    }
+    const cJSON *run = cJSON_GetObjectItemCaseSensitive(req, "run");
+    if (cJSON_IsNumber(run)) {
+        const int k = (int)run->valuedouble;
+        if (k < 0 || k >= m) {
+            snprintf(err, n, "run: no match %d (%d match)", k, m);
+            return -1;
+        }
+        const HemCommand cmd = all[idx[k]];
+        if (app->sheet == HEM_SHEET_PALETTE) {
+            app->sheet = HEM_SHEET_NONE; /* as choosing a row closes the search */
+        }
+        if (!cmd.enabled && !cmd.off[0]) {
+            snprintf(err, n, "'%s' cannot run now", cmd.path);
+            return -1;
+        }
+        if (cmd.off[0]) {
+            return hem_menu_run_off(app, &cmd);
+        }
+        hem_menu_run(app, &cmd);
+        return 0;
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(o, "matches");
+    for (int k = 0; k < m; ++k) {
+        const HemCommand *c = &all[idx[k]];
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "path", c->path);
+        if (c->key[0]) {
+            cJSON_AddStringToObject(r, "key", c->key);
+        }
+        cJSON_AddBoolToObject(r, "enabled", c->enabled);
+        if (c->off[0]) {
+            const HemCapability *cap = hem_capability_find(c->off);
+            char hint[96];
+            snprintf(hint, sizeof hint, "Turn on %s to use this", cap ? cap->title : c->off);
+            cJSON_AddStringToObject(r, "capability_off", c->off);
+            cJSON_AddStringToObject(r, "hint", hint);
+        }
+        cJSON_AddItemToArray(arr, r);
+    }
+    *answer = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return 0;
 }
 
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
@@ -5006,6 +5165,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 const cJSON *rq = cJSON_GetObjectItemCaseSensitive(req, "recording");
                 const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
                 const int keep_ref = app->prefs.reference_meshes;
+                const int keep_hist = app->prefs.save_history;
+                const cJSON *hq = cJSON_GetObjectItemCaseSensitive(req, "history");
+                if (cJSON_IsBool(hq)) {
+                    app->prefs.save_history = cJSON_IsTrue(hq); /* this save only */
+                }
                 const char *mm =
                     cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "meshes"));
                 if (mm) {
@@ -5027,6 +5191,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 app->prefs.rec_error_e = keep_e;
                 app->prefs.rec_error_h = keep_h;
                 app->prefs.reference_meshes = keep_ref;
+                app->prefs.save_history = keep_hist;
             }
         } else {
             const char *mode = hem_option_string(set, req, "mode");
@@ -5144,6 +5309,10 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         }
     } else if (strcmp(a, "layout") == 0) {
         /* View > Focus on the working area, Full screen, Reset layout */
+        const cJSON *cp = cJSON_GetObjectItemCaseSensitive(req, "capabilities_page");
+        if (cJSON_IsBool(cp)) {
+            app->caps_page_open = cJSON_IsTrue(cp); /* File > Project capabilities... */
+        }
         const cJSON *fo = cJSON_GetObjectItemCaseSensitive(req, "focus");
         const cJSON *fs = cJSON_GetObjectItemCaseSensitive(req, "fullscreen");
         if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "reset"))) {
@@ -5280,6 +5449,74 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         if (app->scene_dirty) {
             apply_edits(app); /* the agent's steps are applied, like its edits */
         }
+    } else if (strcmp(a, "history") == 0) {
+        /* the undo history (MCP history, undo and redo of the app's scene): undo or redo so
+         * many steps, and Settings > Projects' budget_bytes and save_with_project */
+        const cJSON *bb = cJSON_GetObjectItemCaseSensitive(req, "budget_bytes");
+        const cJSON *sw = cJSON_GetObjectItemCaseSensitive(req, "save_with_project");
+        const cJSON *nu = cJSON_GetObjectItemCaseSensitive(req, "undo");
+        const cJSON *nr = cJSON_GetObjectItemCaseSensitive(req, "redo");
+        if (bb && (!cJSON_IsNumber(bb) || bb->valuedouble < (double)HEM_HISTORY_BYTES_MIN ||
+                   bb->valuedouble > (double)HEM_HISTORY_BYTES_MAX ||
+                   bb->valuedouble != floor(bb->valuedouble))) {
+            rc = -1;
+            snprintf(err, err_size,
+                     "budget_bytes is a whole number from %lld (16 MiB) to %lld "
+                     "(4 GiB)",
+                     HEM_HISTORY_BYTES_MIN, HEM_HISTORY_BYTES_MAX);
+        } else if ((sw && !cJSON_IsBool(sw)) ||
+                   (nu && (!cJSON_IsNumber(nu) || nu->valuedouble < 1)) ||
+                   (nr && (!cJSON_IsNumber(nr) || nr->valuedouble < 1))) {
+            rc = -1;
+            snprintf(err, err_size,
+                     "save_with_project is true or false; undo and redo are a "
+                     "number of steps (1 or more)");
+        } else {
+            if (bb || sw) {
+                if (bb) {
+                    app->prefs.history_bytes = (long long)bb->valuedouble;
+                    hem_history_set_budget(&app->hist, (size_t)app->prefs.history_bytes);
+                }
+                if (sw) {
+                    app->prefs.save_history = cJSON_IsTrue(sw);
+                }
+                hem_prefs_save(&app->prefs);
+            }
+            cJSON *o = cJSON_CreateObject();
+            const int undo_n = nu ? (int)nu->valuedouble : 0,
+                      redo_n = nr ? (int)nr->valuedouble : 0;
+            if (nu || nr) {
+                cJSON *done = cJSON_AddArrayToObject(o, nu ? "undone" : "redone");
+                hem_history_track(&app->hist, &sim->scene);
+                for (int k = 0; k < (nu ? undo_n : redo_n); ++k) {
+                    const char *lb = nu ? hem_history_undo_label(&app->hist)
+                                        : hem_history_redo_label(&app->hist);
+                    if (!lb) {
+                        break; /* nothing more to go to */
+                    }
+                    char said[96];
+                    snprintf(said, sizeof said, "%s", lb);
+                    const int at = hem_doc_history_position(app->hist.steps);
+                    if (nu) {
+                        undo(app);
+                    } else {
+                        redo(app);
+                    }
+                    if (hem_doc_history_position(app->hist.steps) == at) {
+                        break; /* refused (a sweep is running) */
+                    }
+                    cJSON_AddItemToArray(done, cJSON_CreateString(said));
+                }
+                if (app->scene_dirty) {
+                    apply_edits(app); /* the agent's steps are applied, like its edits */
+                }
+            }
+            cJSON *h = hem_history_summary(&app->hist);
+            cJSON_AddBoolToObject(h, "save_with_project", app->prefs.save_history);
+            cJSON_AddItemToObject(o, "history", h);
+            answer = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
+        }
     } else if (strcmp(a, "timeline") == 0) {
         const cJSON *fr = cJSON_GetObjectItemCaseSensitive(req, "frame");
         const cJSON *fx = cJSON_GetObjectItemCaseSensitive(req, "fraction");
@@ -5401,15 +5638,42 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         } else {
             apply_edits(app); /* like the agent's other edits: applied, one undo step */
         }
+    } else if (strcmp(a, "new_project") == 0) {
+        /* File > New project: an empty scene with a template's capabilities (or none) */
+        const char *tpl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "template"));
+        if (tpl && tpl[0] && !hem_project_template_find(tpl)) {
+            rc = -1;
+            snprintf(err, err_size, "no template '%.40s' (capabilities_get lists them)", tpl);
+        } else if (!app->prefs.read_only && app->sim.has_scene &&
+                   (hem_history_track(&app->hist, &app->sim.scene),
+                    hem_history_unsaved(&app->hist))) {
+            rc = -1;
+            snprintf(err, err_size, "the open scene has unsaved changes: save it first");
+        } else {
+            snprintf(app->new_template, sizeof app->new_template, "%s", tpl ? tpl : "");
+            load_new(app);
+        }
+    } else if (strcmp(a, "search") == 0) {
+        rc = control_search(app, req, &answer, err, err_size);
     } else if (strcmp(a, "view") == 0) {
         const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "mode"));
         const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
         const char *comp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "component"));
         const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
         for (int i = 0; mode && i < N_VIEW_NAMES; ++i) {
-            if (strcmp(mode, k_view_names[i]) == 0) {
-                app->w->view_mode = i;
+            if (strcmp(mode, k_view_names[i]) != 0) {
+                continue;
             }
+            const char *cap = hem_view_mode_capability(i);
+            if (!hem_app_cap_on(app, cap)) {
+                const HemCapability *c = hem_capability_find(cap);
+                snprintf(err, err_size,
+                         "the %s view belongs to %s, which is turned off in this project: turn it "
+                         "on with op_call project.capability.set {capability: \"%s\", on: true}",
+                         mode, c ? c->title : cap, cap);
+                return -1;
+            }
+            app->w->view_mode = i;
         }
         if (mode &&
             (strcmp(mode, "sound") == 0 || strcmp(mode, "flow") == 0 ||
@@ -5526,11 +5790,14 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const char *pc =
             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "particle_color"));
         if (pc) {
-            app->particle_color = strcmp(pc, "species") == 0    ? HEM_PART_COLOR_SPECIES
-                                  : strcmp(pc, "id") == 0       ? HEM_PART_COLOR_ID
-                                  : strcmp(pc, "rotation") == 0 ? HEM_PART_COLOR_ROTATION
-                                  : strcmp(pc, "contacts") == 0 ? HEM_PART_COLOR_CONTACTS
-                                                                : HEM_PART_COLOR_ENERGY;
+            app->particle_color = strcmp(pc, "species") == 0          ? HEM_PART_COLOR_SPECIES
+                                  : strcmp(pc, "id") == 0             ? HEM_PART_COLOR_ID
+                                  : strcmp(pc, "plastic_strain") == 0 ? HEM_PART_COLOR_PLASTIC
+                                  : strcmp(pc, "stress") == 0         ? HEM_PART_COLOR_STRESS
+                                  : strcmp(pc, "pressure") == 0       ? HEM_PART_COLOR_PRESSURE
+                                  : strcmp(pc, "rotation") == 0       ? HEM_PART_COLOR_ROTATION
+                                  : strcmp(pc, "contacts") == 0       ? HEM_PART_COLOR_CONTACTS
+                                                                      : HEM_PART_COLOR_ENERGY;
         }
         const cJSON *pfr = cJSON_GetObjectItemCaseSensitive(req, "particle_frame");
         if (cJSON_IsNumber(pfr)) {
@@ -5707,8 +5974,16 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
             loaded(app);
             return 0;
         }
-        /* the user's pending edits become a step of their own, then the agent's edit */
+        /* the user's pending edits become a step of their own, then the agent's edit, named
+         * by the operator calls that made it when the agent says (MCP op_call, batch) */
         hem_history_track(&app->hist, &sim->scene);
+        cJSON *step = hem_agent_step() ? cJSON_Parse(hem_agent_step()) : NULL;
+        const char *step_label =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(step, "label"));
+        const cJSON *step_calls = cJSON_GetObjectItemCaseSensitive(step, "calls");
+        hem_history_note(&app->hist, step_label && step_label[0] ? step_label : "Edit by the agent",
+                         cJSON_IsArray(step_calls) ? step_calls : NULL, "mcp");
+        cJSON_Delete(step);
         hem_scene_free(&sim->scene);
         sim->scene = s;
         clamp_selection(app);
@@ -6716,6 +6991,11 @@ static int project_write(App *app, const char *p, int run, int recording, int le
     HemProject pr;
     hem_project_init(&pr);
     pr.scene = hem_scene_to_json(&sim->scene);
+    if (app->prefs.save_history && pr.scene) {
+        /* the steps lead to the scene written (pending edits become a step first) */
+        hem_history_track(&app->hist, &sim->scene);
+        pr.history = hem_history_save(&app->hist, HEM_FILE_MAX_JSON_CHUNK);
+    }
     pr.settings = hem_app_settings_capture(app);
     int wins[HEM_PREFS_WINS][6];
     const int nw = windows_now(app, wins, HEM_PREFS_WINS);
@@ -6835,6 +7115,12 @@ static int project_open(App *app, const char *path, int mode, int meshes, char *
         }
         if (!pr.info.has_run) {
             hem_app_notice(app, HEM_COL_WARN, "%s holds no run to resume; it opened as saved", p);
+        }
+    }
+    if (pr.history) {
+        char why[256];
+        if (hem_history_load(&app->hist, pr.history, &app->sim.scene, why, sizeof why) != 0) {
+            HEM_WARN("open %s: its undo history was not taken: %s", p, why);
         }
     }
     if (pr.settings) {
@@ -8009,6 +8295,9 @@ static int write_layout(const App *app, const char *path) {
     json_name(f, app->current_path);
     fprintf(f, "\",\n");
     fprintf(f, "  \"workarea\": [%d, %d, %d, %d],\n", wa_x, wa_y, wa_w, wa_h);
+    /* above other windows (--frame-profile, --resize-test: drawn even when others cover it) */
+    fprintf(f, "  \"floating\": %s,\n",
+            glfwGetWindowAttrib(w->window, GLFW_FLOATING) ? "true" : "false");
     fprintf(f, "  \"content_scale\": [%.3f, %.3f],\n", (double)cx, (double)cy);
     if (have_layer) {
         fprintf(f, "  \"backing_scale_factor\": %.3f,\n  \"contents_scale\": %.3f,\n", backing,
@@ -8045,6 +8334,28 @@ static int write_layout(const App *app, const char *path) {
                     (double)seg[k].w, (double)seg[k].h);
         }
         fprintf(f, "\n  ]},\n");
+    }
+    {
+        /* the texts drawn over the view: the content's, the corner label's, the colour bar's
+         * (tests/gui/view_clear.py) */
+        const char *vt[64];
+        struct nk_rect vr[64];
+        const int nv = hem_view_texts(vt, vr, 64);
+        fprintf(f, "  \"view_texts\": [");
+        for (int k = 0; k < nv; ++k) {
+            fprintf(f, "%s\n    {\"text\": \"", k ? "," : "");
+            for (const char *c = vt[k]; *c; ++c) {
+                if (*c == '"' || *c == '\\') {
+                    fputc('\\', f);
+                }
+                if ((unsigned char)*c >= 0x20) {
+                    fputc(*c, f);
+                }
+            }
+            fprintf(f, "\", \"bounds\": [%.2f, %.2f, %.2f, %.2f]}", (double)vr[k].x,
+                    (double)vr[k].y, (double)vr[k].w, (double)vr[k].h);
+        }
+        fprintf(f, "\n  ],\n");
     }
     fprintf(f, "  \"windows\": [");
     int n = 0;
@@ -8369,10 +8680,11 @@ static int resize_test_report(const App *app) {
     const HemLive *l = &app->live;
     HEM_INFO("resize test: %d sizes; frames drawn: %ld by size changes, %ld by refreshes; "
              "callbacks refused: %ld inside a frame, %ld left to the loop, %ld minimised, %ld "
-             "already current; %ld nested; %ld frames presented, %ld at a wrong size",
+             "already current; %ld nested; %ld frames presented, %ld at a wrong size; %ld "
+             "occluded",
              g_rt.n, l->drawn[HEM_LIVE_CAUSE_SIZE], l->drawn[HEM_LIVE_CAUSE_REFRESH],
              l->asked[HEM_LIVE_BUSY], l->asked[HEM_LIVE_DEFER], l->asked[HEM_LIVE_MINIMISED],
-             l->asked[HEM_LIVE_CURRENT], l->nested, g_rt.presented, g_rt.wrong);
+             l->asked[HEM_LIVE_CURRENT], l->nested, g_rt.presented, g_rt.wrong, g_rt.occluded);
     int bad = g_rt.failed;
     if (!g_rt.done) {
         HEM_FAIL("resize test: the run ended before frame %d", HEM_RESIZE_FRAME);
@@ -8386,7 +8698,10 @@ static int resize_test_report(const App *app) {
         ++bad;
     }
     if (g_rt.presented == 0) {
-        HEM_FAIL("resize test: no frame reached the screen (is the window hidden or covered?)");
+        HEM_FAIL("resize test: no frame reached the screen: the system refused %ld drawables as "
+                 "occluded (the window not visible: on another Space, the screen locked or the "
+                 "display asleep)",
+                 g_rt.occluded);
         ++bad;
     }
     if (!g_rt.poked || l->asked[HEM_LIVE_BUSY] == 0) {
@@ -8426,6 +8741,30 @@ static int resize_test_parse(const char *spec) {
         tok = comma ? comma + 1 : NULL;
     }
     return g_rt.n > 0 ? 0 : -1;
+}
+
+/* --capabilities all|none|id,...: the project's set at the start, through the same operator as
+ * File > Capabilities (one undo step per capability that changes). */
+static void start_capabilities(App *app, const char *spec) {
+    hem_app_caps_refresh(app);
+    for (int i = 1; i < hem_capability_count(); ++i) {
+        const char *id = hem_capability_at(i)->id;
+        int want = strcmp(spec, "all") == 0;
+        if (strcmp(spec, "all") != 0 && strcmp(spec, "none") != 0) {
+            const size_t n = strlen(id);
+            for (const char *p = spec; *p;) {
+                const char *e = strchr(p, ',');
+                const size_t len = e ? (size_t)(e - p) : strlen(p);
+                want |= len == n && strncmp(p, id, n) == 0;
+                p += len + (e ? 1 : 0);
+            }
+        }
+        char err[256];
+        if (want != hem_app_cap_on(app, id) &&
+            hem_app_set_capability(app, id, want, err, sizeof err) != 0) {
+            HEM_WARN("--capabilities: %s", err);
+        }
+    }
 }
 
 int main(int argc, char **argv) {
@@ -8594,6 +8933,7 @@ int main(int argc, char **argv) {
     } else {
         hem_prefs_load(&app.prefs);
     }
+    app.hist.budget = (size_t)app.prefs.history_bytes; /* Settings > Projects */
     if (!app.prefs.read_only) {
         /* this session's recovery project and lock (autosave; app/recovery.h) */
         char dir[1024];
@@ -8641,12 +8981,22 @@ int main(int argc, char **argv) {
     if (args.start || (!args.scene && !scripted && app.prefs.show_start)) {
         hem_start_show(&app);
     }
+    if (args.capabilities && app.sim.has_scene) {
+        start_capabilities(&app, args.capabilities);
+    }
     if (args.view3d) {
-        app.w->view_mode = args.view3d == 5   ? 7
-                           : args.view3d == 4 ? 6
-                           : args.view3d == 3 ? 5
-                           : args.view3d == 2 ? 4
-                                              : 3;
+        const int mode = args.view3d == 5   ? 7
+                         : args.view3d == 4 ? 6
+                         : args.view3d == 3 ? 5
+                         : args.view3d == 2 ? 4
+                                            : 3;
+        /* asking for a view asks for its capability, as choosing it in the search does */
+        const char *cap = hem_view_mode_capability(mode);
+        char err[256];
+        if (!hem_app_cap_on(&app, cap) && hem_app_set_capability(&app, cap, 1, err, sizeof err)) {
+            HEM_WARN("--view: %s", err);
+        }
+        app.w->view_mode = mode;
     }
     if (args.plane) {
         app.w->view.axis = args.plane - 1;
@@ -8753,6 +9103,8 @@ int main(int argc, char **argv) {
             if (args.sheet[7] == ':') {
                 snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);
             }
+        } else if (strcmp(args.sheet, "new_project") == 0) {
+            hem_sheet_open(&app, HEM_SHEET_NEW_PROJECT);
         } else if (strcmp(args.sheet, "validation") == 0) {
             hem_sheet_open(&app, HEM_SHEET_VALIDATION);
         } else {
@@ -8789,9 +9141,10 @@ int main(int argc, char **argv) {
     if (native_menu && !hem_menu_native_install(&app)) {
         HEM_WARN("the system menu bar is not available: the menus stay in the window");
     }
-    if (hem_prof_on()) {
-        /* --frame-profile: above other windows, so the system does not stop drawing a covered
-         * window (the profile counts occluded frames) */
+    if (hem_prof_on() || g_rt.n > 0) {
+        /* --frame-profile, --resize-test: above other windows, so the system does not stop
+         * drawing a covered window (the profile counts occluded frames; the resize test needs
+         * frames on the screen to check their sizes) */
         glfwSetWindowAttrib(app.w->window, GLFW_FLOATING, GLFW_TRUE);
     }
     glfwShowWindow(app.w->window);
@@ -9544,6 +9897,7 @@ done:
         hem_gpu_wait_idle(&app.gpu);
     }
     hem_history_free(&app.hist);
+    free(app.caps_src);
     hem_sim_destroy(&app.sim);
     hem_volume_destroy(&app.volume);
     hem_view3d_destroy(&app.w->v3d);

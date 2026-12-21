@@ -103,7 +103,8 @@ static void usage(void) {
            "  --fields-vti F   write the final E/H fields as a .vti snapshot\n"
            "  --particle-dump N  scenes with particles: also write the particles every N steps\n"
            "                   to particle_dump.csv (at most 100000 per dump, 10 million rows)\n"
-           "  (scenes with particles also get particles.csv and collected.csv in --out-dir)\n"
+           "  (scenes with particles also get particles.csv and collected.csv in --out-dir;\n"
+           "   with collisions with a gas, particles.csv has their totals too)\n"
            "  --dft-decimation N|auto  DFT monitors accumulate every N steps (1: every step;\n"
            "                   auto: from the sources' spectrum, the default)\n"
            "  --stop-at K      stop after step K (the scene keeps its length; with\n"
@@ -226,6 +227,7 @@ static void csv_name(FILE *f, const char *name) {
 typedef struct ParticleOut {
     FILE *series; /* particles.csv */
     FILE *dump;   /* particle_dump.csv, or NULL */
+    int coll;     /* the scene has collisions with a gas: their totals are columns too */
     long dump_every;
     long dump_rows;
     int nobj;
@@ -259,6 +261,10 @@ static int particle_out_open(ParticleOut *po, const char *out_dir, const HemScen
     fputs("step,time_s,count,injected,removed,dropped,kinetic_energy_j,field_energy_j,"
           "total_energy_j,escaped_charge_c",
           po->series);
+    po->coll = s->particles && s->particles->collisions && s->particles->collisions->enabled;
+    if (po->coll) {
+        fputs(",collisions,ionisations,gas_heat_j,inelastic_energy_j", po->series);
+    }
     for (int o = 0; o < po->nobj; ++o) {
         char col[96];
         snprintf(col, sizeof col, "collected_c:%s", s->shapes[o].name);
@@ -291,6 +297,10 @@ static void particle_out_row(ParticleOut *po, HemSolver *sv, const HemScene *s, 
     fprintf(po->series, "%ld,%.9e,%ld,%ld,%ld,%ld,%.9e,%.9e,%.9e,%.9e", step, (double)step * dt,
             st.count, st.injected, st.removed, st.dropped, st.kinetic_energy, st.field_energy,
             st.kinetic_energy + st.field_energy, st.escaped_charge);
+    if (po->coll) {
+        fprintf(po->series, ",%.0f,%.0f,%.9e,%.9e", st.collisions, st.ionisations, st.gas_heat,
+                st.inelastic_energy);
+    }
     for (int o = 0; o < po->nobj; ++o) {
         double q = 0.0;
         hem_solver_collected_charge(sv, o, &q);
@@ -1189,11 +1199,26 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                  "dropped %ld; mass %.6g kg; kinetic %.6g J, potential %.6g J; %d frames",
                  name, rep.on_gpu ? "gpu" : "cpu", rep.time, rep.steps, rep.held, rep.injected,
                  rep.removed, rep.dropped, rep.mass, rep.kinetic, rep.potential, rep.frames);
+        if (rep.has_sph) {
+            HEM_INFO("particles '%s' SPH: h %.6g m, sound speed %.6g m/s, sub-step %.6g s (%ld per "
+                     "step); max speed %.6g m/s (Mach %.4f), density error %.4g, pressure %.6g to "
+                     "%.6g Pa",
+                     name, rep.sph_h, rep.sph_c0, rep.sph_dt, rep.sph_substeps, rep.sph_max_speed,
+                     rep.sph_mach, rep.sph_density_error, rep.sph_pressure_min,
+                     rep.sph_pressure_max);
+        }
         if (rep.two_way) {
             HEM_INFO("particles '%s': drag on the carrier %.6g %.6g %.6g N (last window), "
                      "impulse so far %.6g %.6g %.6g N s",
                      name, rep.carrier_force[0], rep.carrier_force[1], rep.carrier_force[2],
                      rep.carrier_impulse[0], rep.carrier_impulse[1], rep.carrier_impulse[2]);
+        }
+        if (rep.mpm_held > 0) {
+            HEM_INFO("particles '%s' mpm: %ld points, step %.4g s (elastic limit %.4g s), CFL "
+                     "%.3g; plastic strain max %.4g mean %.4g; von Mises stress max %.4g Pa "
+                     "mean %.4g Pa; J %.4g to %.4g",
+                     name, rep.mpm_held, rep.dt, rep.dt_wave, rep.cfl, rep.plastic_max,
+                     rep.plastic_mean, rep.mises_max, rep.mises_mean, rep.J_min, rep.J_max);
         }
         if (rep.has_dem) {
             HEM_INFO("particles '%s': grains: %ld sub-steps of %.6g s (contact %.6g s, Rayleigh "
@@ -1217,22 +1242,23 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                 HEM_FAIL("world: cannot write %s", csv);
                 return -1;
             }
-            fprintf(f, "module,id,species,x,y,z,vx,vy,vz,radius,wx,wy,wz\n");
+            fprintf(f, "module,id,species,x,y,z,vx,vy,vz,density,pressure,radius,wx,wy,wz\n");
         }
         const PtStore *s = pt_module_store(st);
         const PtConfig *cfg = pt_module_config(st);
         const double *o = pt_module_origin(st);
         const size_t cap = s ? (size_t)s->cap : 0;
         for (long i = 0; s && i < s->n; ++i) {
-            /* grains: radius and angular velocity (0 for other particles) */
+            /* SPH density and pressure, grains' radius and angular velocity (0 for others) */
             const size_t q = (size_t)i;
             const double rr = s->dem ? s->dem[q] : 0.0, wx = s->dem ? s->dem[cap + q] : 0.0,
                          wy = s->dem ? s->dem[2 * cap + q] : 0.0,
                          wz = s->dem ? s->dem[3 * cap + q] : 0.0;
-            fprintf(f, "%s,%u,%s,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", name,
-                    s->id[i], cfg->species[s->sp[i] % PT_MAX_SPECIES].name, o[0] + s->x[i],
+            fprintf(f, "%s,%u,%s,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+                    name, s->id[i], cfg->species[s->sp[i] % PT_MAX_SPECIES].name, o[0] + s->x[i],
                     o[1] + s->x[cap + q], o[2] + s->x[2 * cap + q], s->v[i], s->v[cap + q],
-                    s->v[2 * cap + q], rr, wx, wy, wz);
+                    s->v[2 * cap + q], s->rho ? (double)s->rho[i] : 0.0,
+                    s->p ? (double)s->p[i] : 0.0, rr, wx, wy, wz);
         }
     }
     if (f) {
@@ -1277,10 +1303,16 @@ static int struct_outputs(HemWorld *w, const char *probes_csv) {
         }
         const SmModes *md = rep.analysis == SM_MODAL ? sm_module_modes(st) : NULL;
         if (md) {
-            printf("  %d modes after %d subspace iterations (%s), %ld conjugate-gradient "
-                   "iterations\n",
-                   md->count, md->iterations, md->converged ? "converged" : "not converged",
-                   md->cg_iterations);
+            if (md->direct) {
+                printf("  %d modes after %d subspace iterations (%s), solves by a banded "
+                       "Cholesky factorisation\n",
+                       md->count, md->iterations, md->converged ? "converged" : "not converged");
+            } else {
+                printf("  %d modes after %d subspace iterations (%s), %ld conjugate-gradient "
+                       "iterations\n",
+                       md->count, md->iterations, md->converged ? "converged" : "not converged",
+                       md->cg_iterations);
+            }
         }
         for (int i = 0; md && i < md->count; ++i) {
             const double *em = md->effective_mass + 3 * i;

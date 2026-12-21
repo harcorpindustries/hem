@@ -541,7 +541,7 @@ static double cabs2(Cx a) {
 
 /* Fraction of a normally incident plane wave the slab absorbs (transfer matrix). */
 static double absorbed_fraction(double f, double eps_r, double sigma, double d) {
-    const double c0 = 299792458.0, mu0 = 1.25663706212e-6;
+    const double c0 = HEM_C0, mu0 = HEM_MU0; /* CODATA 2022 (hem/scene.h) */
     const double eps0 = 1.0 / (mu0 * c0 * c0);
     const double w = 2.0 * k_pi * f;
     const Cx n = csqrt_(cx(eps_r, -sigma / (w * eps0)));
@@ -618,7 +618,7 @@ static int microwave_run(double cell, VvResult *r, double *power, double *rise) 
 
 static int run_microwave(const VvContext *ctx, VvResult *r) {
     const double area = 0.004 * 0.004, e0 = 1000.0;
-    const double eta0 = 1.25663706212e-6 * 299792458.0;
+    const double eta0 = HEM_MU0 * HEM_C0;
     const double want =
         absorbed_fraction(MW_F0, MW_EPS, MW_SIGMA, MW_THICK) * e0 * e0 / (2.0 * eta0) * area;
     const double rise_want = want * 60.0 / (MW_RHO * MW_CP * area * MW_THICK);

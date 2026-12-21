@@ -482,7 +482,7 @@ static void test_substeps(void) {
 
 /* ------------------------------------------------------------------ older checkpoints */
 
-/* A version 4 blob of a module without droplets or grains turned into version 3 (frames of 5
+/* A current blob of a module without droplets or grains turned into version 3 (frames of 5
  * channels) loads and continues as the run that never stopped. */
 static void test_old_checkpoint(void) {
     char json[4096];

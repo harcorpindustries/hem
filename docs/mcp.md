@@ -81,6 +81,7 @@ an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the clien
 | `--http-max-conns N` | 256 | HTTP connections at once |
 | `--http-max-body BYTES` | 256 MiB | bytes of one HTTP request |
 | `--http-read-timeout-s S` | 60 | seconds before a stalled HTTP client is dropped |
+| `--max-history BYTES` | 256 MiB | bytes one scene's undo history may hold; past it the oldest steps are folded away |
 
 **Nothing is cut off.** Long answers come in pages with a cursor: `tools/list` (`nextCursor`),
 `world_field_read` (`next_cursor`: every value of a field, a page at a time; `max_values` asks
@@ -148,7 +149,8 @@ each change as it happens, and every change is one step of the app's undo histor
 tools exist only here: `app_control` drives the app's own run and view (run, pause, reset,
 step, sweep, view) and `app_screenshot` returns a picture of the window. `run` still starts
 separate jobs for analysis the user need not watch. With charged particles, the view action
-also takes `show_particles`, `particle_color` (`energy` or `species`) and `particle_slab`
+also takes `show_particles`, `particle_color` (`energy`, `species`, `id`, for material
+points `plastic_strain` and `stress`, or for SPH ([Monaghan 2005](standards.md#sph)) liquids `pressure`) and `particle_slab`
 (cells around the slice whose particles are drawn, 0 for all), and the app's state carries
 the particle count, energies and escaped charge. In the 3D view, the view action shows the
 field as a volume: `volume` (`off`, `cloud`, `iso` or `both`), `volume_threshold` (0 to 1 on
@@ -369,7 +371,9 @@ world_open, world_step, world_run,       build and run a world from a scene's ve
 world_status, world_fields,              energy budget, field registry, field values
 world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
+field_catalogue                          the quantities modules exchange and every kind's ports
 op_list, op_call, batch                  operators by name; several as one transaction
+capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
 entity_get                               an object with all its aspects
 undo, redo, history                      every edit tool makes one undo step
@@ -419,7 +423,7 @@ as it was.
   `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
   lists `regions`, `physics`, `couplings`, `outputs` and `frames`, found by `name` or `index`
   (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
-  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
+  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields, and its `collisions` with a gas) is changed with
   `scene_patch`.
 - `options_schema` describes every option set of the one option schema: scene items and
   settings, materials and their physical groups, the world model (`world`, `environment`,
@@ -439,6 +443,32 @@ as it was.
   object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
   nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
   ...; each domain adds its own). `op_call` records its undo step under the operator's label.
+- Undo history: every edit tool makes one step, `batch` one step for all its calls (labelled
+  `label`, else the first call's label and how many more: "Add line and 2 more"), and the
+  list tools a step named by what changed ("Add material copper"). `history` lists the steps
+  oldest first, each with its `label`, `id` and `parent` (the step it follows: the steps form
+  a tree, ready for branches later), `time` (seconds since 1970 UTC), `site` (`app` or
+  `mcp`), `ops` (the operators its calls ran) and `bytes`, and the history's `position`,
+  `undo_label`, `redo_label`, `bytes`, `budget_bytes` and `folded` (old steps folded away to
+  stay within the budget, `--max-history`). `undo` and `redo` answer the labels they took.
+  On the app's scene they are the app's own steps, the ones Edit > Undo names: an MCP edit of
+  the app's scene is a step of the app's history under its operator's label, and `undo`
+  undoes it there. `project_save` with `history` true keeps a scene's undo steps in the project
+  (off by default), and `project_open` takes them back when they lead to the saved scene.
+- Project capabilities (DESIGN.md "One tool, not a bundle", rule A; docs/scene-format.md
+  `capabilities`): `capabilities_get` lists each capability with `on` and `used` (the scene's
+  contents use it) and whether the scene names its set (`chosen`). `op_call` with
+  `project.capability.set` `{capability, on}` turns one on or off in one undo step, as the app's
+  File > Capabilities does. While a scene names its set, every operator of a capability that is
+  off is refused with its name ("Heat is turned off in this project: turn it on to use
+  heat.setup"); turn it on first, in the same `batch` if you like. A scene that names no set
+  follows its contents and refuses nothing, as before. `capabilities_get` also lists the
+  `suggestions` (a capability that is off and what in the design it would help with:
+  `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`
+  is Not now) and the project `templates` (`op_call project.template.apply {template}` sets
+  exactly a template's capabilities). `app_control` `layout` `capabilities_page` opens or
+  closes the Capabilities page; `app_control` `new_project` with `template` opens an empty
+  project with that template's capabilities (File > New project).
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 - Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
@@ -499,6 +529,10 @@ their input schemas come from `options_schema` too.
   that did not close left, and recovers or discards the copy the app offered at start (or
   the one at `path`). `app_control` takes the same as the actions `autosave` and
   `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- The app's undo history (app link only): `app_control` action `history` answers the steps
+  as `history` does, and sets Settings > Projects' `budget_bytes` (16 MiB to 4 GiB, 256 MiB by
+  default) and `save_with_project` (Save keeps the undo history; off by default); with `undo`
+  or `redo` it takes that many steps. The state reports `undo_label` and `redo_label`.
 - `project_recent` (app link) lists the app's recent projects and scenes as its welcome
   screen shows them: for a project its title, state, progress, whether its run and recording
   are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`
@@ -533,7 +567,9 @@ its GPU memory until `job_close`.
   quantum states of light.
 - `particles` reads the charged particles of a run job, while it runs or after: totals now
   and over time (count, injected, removed, kinetic and field energy, charge escaped through
-  the boundary), the charge each object collected and its current, an energy histogram in
+  the boundary), the collisions with a background gas (`collisions`: the gas, totals,
+  ionisations, heat given to the gas, energy spent on thresholds and counts per species and
+  process), the charge each object collected and its current, an energy histogram in
   eV, and a phase space (position along `phase_x` against `phase_p`: a momentum component
   gamma·v or the energy) as numbers and a density picture. `species`, `region_min` and
   `region_max` narrow the selection. The totals over time are recorded while the job runs,
@@ -603,10 +639,16 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   `world.end_time`) with progress and cancellation. `world_status` gives each module's energy
   (stored, received, emitted, lost) and steps, each coupling's energy sent and received and
   Picard iterations, and the balance `received - lost - (stored - stored at open)`.
-  `world_fields` lists the registry with minimum, maximum and mean; `world_field_read` returns
+  `world_fields` lists the registry with each field's catalogue quantity and its minimum,
+  maximum and mean; `world_field_read` returns
   one component at the sample nearest a point, or its values thinned to `max_values`.
   `world_checkpoint` saves or loads the whole state (a mismatched or damaged file changes
   nothing). `world_close` frees it.
+- `field_catalogue` lists the quantities modules exchange (docs/world.md, "Field catalogue"):
+  each one's SI unit, components, defining standard and transfer, which fields publish and need
+  it, and every module kind's ports with the condition under which the module declares them;
+  `quantity` or `kind` narrows it. Coupling ends, `world_field_read` and outputs may name a
+  field by its quantity (`heat.temperature` for `heat.T`).
 - `world_frames` lists the frame tree and carries a point or vector between two frames at a
   time; `world_environment` gives gravity, magnetic field, pressure, temperature, density and
   irradiance ([ISO 80000-7:2019](standards.md#radiation-quantities)) at a point of a frame, as modules see them. Frames, regions and objects in frames,
@@ -680,7 +722,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   largest displacement, von Mises stress and yield ratio; waves: steps, time step, the fastest
   P and slowest S speed and the energy budget; statics: solves, conjugate-gradient iterations
   and residual and the energy bookkeeping; modes: each mode's frequency, participation factors,
-  effective masses and mass fractions), `struct_series` (a probe's velocity and displacement
+  effective masses and mass fractions, and `linear_solver`: `banded_cholesky` when `K + s M`
+  was factored once, `pcg` when its solves iterated, with `cg_iterations`), `struct_series` (a probe's velocity and displacement
   every step, a page at a time), `struct_slice` (displacement, velocity, a stress component,
   von Mises stress or yield ratio on a plane of cells, a page at a time) and `struct_modes`
   (the modes; `show` puts a mode's shape in the fields at once and sets the scene's
@@ -705,18 +748,23 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   injected, removed and dropped, frames, mass, momentum, kinetic and potential energy, and
   per species its method, particle mass and counts; droplet species add their drag law,
   Stokes relaxation time and settling velocity, and modules with droplets a `carrier` block
-  with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the last window's drag force on it and the drag
-  impulse given so far; `fluid_report` gives the fluid's momentum and the coupled force;
-  modules with grains (method `dem`) add a `grains` block with the sub-steps, contact and
-  Rayleigh times, contacts, coordination number, largest overlap and slots that overflowed,
-  and the energy budget in `energy`: rotational, elastic, `loss_damping`, `loss_friction`,
-  `drag_work` and `budget_residual`),
-  `lagrangian_particles` (id, species,
-  position and velocity of the particles held, and for grains radius, angular velocity and
-  contacts, a page at a time, optionally one species) and
-  `lagrangian_frames` (the frames recorded for replay, and one frame's sample a page at a
-  time). The app's view settings `particle_color` (`energy`, `species`, `id`, `rotation`,
-  `contacts`) and
+  with the exchange (`two_way_implicit` or `one_way`), the carrier's density and viscosity, the
+  last window's drag force on it and the drag impulse given so far; with material points
+  (method `mpm`) an `mpm` block: the step limit, wave speed, CFL number, plastic strain, von
+  Mises stress, pressure and the range of `J`; for SPH ([Monaghan 2005](standards.md#sph)) an
+  `sph` object: smoothing length, sound speed, sub-step and sub-steps per `time_step`, largest
+  speed, Mach number, largest density error and the pressure range; with grains (method `dem`)
+  a `grains` block with the sub-steps, contact and Rayleigh times, contacts, coordination
+  number, largest overlap and slots that overflowed, and the energy budget in `energy`:
+  rotational, elastic, `loss_damping`, `loss_friction`, `drag_work` and `budget_residual`;
+  `fluid_report` gives the fluid's momentum and the coupled force), `lagrangian_particles` (id,
+  species, position and velocity of the particles held, then plastic strain, stress, pressure
+  and `J` for material points, density and pressure for SPH, radius, angular velocity and
+  contacts for grains, a page at a time, optionally one species) and `lagrangian_frames` (the
+  frames recorded for replay, and one frame's sample a page at a time, with plastic strain,
+  stress, density, pressure, angular speed and contacts). The app's view settings
+  `particle_color` (`energy`, `species`, `id`, `plastic_strain`, `stress`, `pressure`,
+  `rotation`, `contacts`) and
   `particle_frame` (-1 the latest) go through `app_control`.
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
@@ -724,8 +772,8 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   [ASME VVUQ 1-2022](standards.md#vv-terminology)), the reference, quantity, tolerance and its source, and
   the standards table. `validation_run` runs a case, a group (`em.`) or all of them at the
   `quick` or `full` level, optionally on the GPU, and returns the checks, FSV (ADM, FDM, GDM,
-  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val as
-  JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
+  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val and
+  the expanded U_val = k u_val (k = 2; docs/validation.md, "Measurement uncertainty") as JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
   `hem-cli validate` and the app's Help > Validation report.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on

@@ -27,8 +27,10 @@
 #include <string.h>
 
 #define BLOB_VERSION                                                                               \
-    4.0 /* 2: the published force density after the counts (droplets); 3: and the impulse          \
-           published last; 4: frames of 7 channels and the grains (dem) */
+    6.0 /* 2: the published force density after the counts (droplets); 3: and the impulse          \
+           published last; 4: mpm side arrays after the store, frames of 7 channels; 5: sph side   \
+           arrays (density, pressure) last, frames of 9 channels; 6: the grains (dem) after the    \
+           side arrays and the grains' sums after the droplets', frames of PT_FRAME_CHANNELS 11 */
 #define BLOB_HEAD    24
 #define GPU_AUTO_CAP 65536 /* device "auto": the GPU from this capacity on */
 #define STANDARD_G   9.80665
@@ -41,7 +43,7 @@ typedef struct Pt {
     int f_nd, f_md, f_vf, f_vel, f_carrier, f_grav, f_force, f_crho;
     int droplets; /* a species is a droplet or a grain with drag: force_density is published */
     int dem;      /* a species is a grain */
-    long nsub;    /* sub-steps per time_step (grains; else 1) */
+    long nsub;    /* sub-steps per time_step (the grains' and SPH's limits; else 1) */
     double dem_tc, dem_tr, dem_vi;
     double dem_acc[4]; /* losses to damping, friction, the drag's work, slots that did not fit */
     double budget_ref; /* the grains' energy budget at the reference */
@@ -70,6 +72,7 @@ typedef struct Pt {
     double last_record;
     int have_gu;
     double gu[3]; /* uniform gravity (potential energy) */
+    double dt_sph;
 } Pt;
 
 static int is_setup(const void *config) {
@@ -330,6 +333,17 @@ static int dem_fold(Pt *a) {
 
 /* ------------------------------------------------------------------ frames */
 
+/* The report measures of mpm particle i of the host store. */
+static void mpm_of(const Pt *a, long i, double *mises, double *pres, double *pl, double *J) {
+    const size_t cap = (size_t)a->store.cap;
+    float F[9];
+    for (int k = 0; k < 9; ++k) {
+        F[k] = a->store.aux[(size_t)(PT_AUX_F + k) * cap + (size_t)i];
+    }
+    const float p = a->store.aux[(size_t)PT_AUX_PL * cap + (size_t)i];
+    pt_mpm_measures(a->st.mat[a->store.sp[i]], F, p, mises, pres, pl, J);
+}
+
 static void record(Pt *a, double time) {
     if (a->nframes >= a->cfg.max_frames) {
         if (!a->frames_full) {
@@ -371,7 +385,19 @@ static void record(Pt *a, double time) {
         }
         o[3] = (float)sqrt(s2);
         o[4] = (float)a->store.sp[i];
-        o[5] = o[6] = 0.0f;
+        o[5] = o[6] = o[7] = o[8] = 0.0f;
+        const uint32_t sp = a->store.sp[i];
+        if (a->st.method[sp] == PT_MPM && a->store.naux >= PT_MPM_AUX) {
+            double mises, pres, pl, J;
+            mpm_of(a, i, &mises, &pres, &pl, &J);
+            o[5] = (float)pl;
+            o[6] = (float)mises;
+        }
+        if (a->store.rho) {
+            o[7] = a->store.rho[i];
+            o[8] = a->store.p[i];
+        }
+        o[9] = o[10] = 0.0f;
         if (a->store.dem) {
             double w2 = 0.0;
             for (int c = 0; c < 3; ++c) {
@@ -382,8 +408,8 @@ static void record(Pt *a, double time) {
             for (int k2 = 0; k2 < PT_DEM_SLOTS; ++k2) {
                 nc += a->store.cid[(size_t)k2 * cap + (size_t)i] < PT_DEM_WALL0;
             }
-            o[5] = (float)sqrt(w2);
-            o[6] = (float)nc;
+            o[9] = (float)sqrt(w2);
+            o[10] = (float)nc;
         }
         f->id[j] = a->store.id[i];
     }
@@ -403,15 +429,183 @@ static PtInject injection(const Pt *a, int k, uint32_t count) {
     in.count = count;
     in.first_id = a->next_id;
     in.species = (uint32_t)q->species;
+    double box = 1.0, cell = 1.0;
     for (int c = 0; c < 3; ++c) {
         in.lo[c] = (float)(q->lo[c] - a->origin[c]);
         in.ext[c] = (float)(q->hi[c] - q->lo[c]);
         in.vel[c] = (float)q->velocity[c];
         in.spread[c] = (float)q->spread[c];
+        in.sites[c] = 1u;
+        box *= q->hi[c] - q->lo[c];
+        cell *= q->spacing[c];
     }
+    /* an mpm particle's volume: its lattice cell, or its share of the box it starts in (the
+     * species' particle volume for a point or a source fed only at a rate) */
+    in.vol =
+        (float)(q->count > 0.0 && box > 0.0 ? box / q->count : a->cfg.species[q->species].volume);
+    if (q->fill == PT_FILL_LATTICE) {
+        in.lattice = 1u;
+        in.vol = (float)cell;
+        for (int c = 0; c < 3; ++c) {
+            in.sites[c] = pt_lattice_sites(q->hi[c] - q->lo[c], q->spacing[c]);
+            in.spacing[c] = (float)q->spacing[c];
+        }
+    }
+    if (a->cfg.species[q->species].method != PT_MPM) {
+        in.vol = 0.0f; /* only mpm particles carry a volume */
+    }
+    const PtMethod m = a->cfg.species[q->species].method;
+    in.rho = m == PT_SPH || m == PT_SPH_BOUNDARY ? (float)a->cfg.species[q->species].density : 0.0f;
     in.radius = (float)(0.5 * a->cfg.species[q->species].diameter);
     in.size_spread = (float)q->size_spread;
     return in;
+}
+
+static int is_sph_method(PtMethod m) {
+    return m == PT_SPH || m == PT_SPH_BOUNDARY;
+}
+
+/* SPH set-up: masses from the spacing, the kernel, the sound speed, the bins and the sub-step
+ * (gmag: the uniform gravity's magnitude, 0 without). */
+static int sph_setup(Pt *a, double gmag, char *err, size_t n) {
+    PtStep *s = &a->st;
+    const PtSph *q = &a->cfg.sph;
+    const HemGridSpec *g = a->grid;
+    for (int k = 0; k < a->cfg.nspecies; ++k) {
+        s->sph |= is_sph_method(a->cfg.species[k].method);
+    }
+    if (!s->sph) {
+        return 0;
+    }
+    const double dx = q->spacing, h = q->smoothing * dx;
+    const int dims = q->dimensions == 2 ? 2 : 3;
+    if (dims == 2 && g->n[1] != 1u) {
+        snprintf(err, n,
+                 "lagrangian: SPH in two dimensions needs a region one cell deep in y "
+                 "(it has %u)",
+                 g->n[1]);
+        return -1;
+    }
+    for (int ax = 0; ax < 3; ++ax) {
+        if (dims == 2 && ax == 1) {
+            continue;
+        }
+        if (g->cell[ax] < 2.0 * h * (1.0 - 1e-6)) {
+            snprintf(err, n,
+                     "lagrangian: SPH needs the region's cells (its neighbour bins) at least the "
+                     "kernel's reach 2 h = %g m; the cell on %c is %g m (larger cells, a smaller "
+                     "sph_smoothing or sph_spacing)",
+                     2.0 * h, "xyz"[ax], g -> cell[ax]);
+            return -1;
+        }
+        if (a->cfg.wall[2 * ax] == PT_WALL_PERIODIC && g->n[ax] < 3u) {
+            snprintf(err, n,
+                     "lagrangian: SPH with periodic faces on %c needs at least 3 cells "
+                     "across (it has %u)",
+                     "xyz"[ax], g -> n[ax]);
+            return -1;
+        }
+    }
+    const double depth = (double)g->n[1] * g->cell[1];
+    for (int k = 0; k < a->cfg.nspecies; ++k) {
+        PtSpecies *sp = &a->cfg.species[k];
+        if (!is_sph_method(sp->method)) {
+            continue;
+        }
+        if (!(sp->density > 0.0)) {
+            snprintf(err, n, "lagrangian: SPH species '%s' needs a density above 0", sp->name);
+            return -1;
+        }
+        const double vk = dims == 3 ? dx * dx * dx : dx * dx;
+        sp->volume = dims == 3 ? vk : vk * depth;
+        sp->mass = sp->density * sp->volume;
+        s->mass[k] = (float)sp->mass;
+        s->volume[k] = (float)sp->volume;
+        s->rho0[k] = (float)sp->density;
+        s->kmass[k] = (float)(sp->density * vk);
+    }
+    double c0 = q->sound_speed;
+    if (c0 <= 0.0) {
+        /* ten times the fastest speed the liquid's sources can reach: a column of height H
+         * collapses at up to 2 sqrt(g H) (the dam break's front), plus the velocities given */
+        double vmax = 0.0;
+        for (int k = 0; k < a->cfg.nsource; ++k) {
+            const PtSource *src = &a->cfg.source[k];
+            if (a->cfg.species[src->species].method != PT_SPH) {
+                continue;
+            }
+            double H = 0.0, v2 = 0.0, s2 = 0.0;
+            for (int c = 0; c < 3; ++c) {
+                const double e = src->hi[c] - src->lo[c];
+                H += gmag > 0.0 ? fabs(e * a->gu[c]) / gmag : 0.0;
+                v2 += src->velocity[c] * src->velocity[c];
+                s2 += src->spread[c] * src->spread[c];
+            }
+            const double v = 2.0 * sqrt(gmag * H) + sqrt(v2) + sqrt(s2);
+            vmax = v > vmax ? v : vmax;
+        }
+        c0 = 10.0 * vmax;
+        if (!(c0 > 0.0)) {
+            snprintf(err, n,
+                     "lagrangian: SPH cannot estimate the flow's speed (no gravity, no "
+                     "source velocity): set sph_sound_speed");
+            return -1;
+        }
+    }
+    s->sh = (float)h;
+    s->c0 = (float)c0;
+    s->alpha = (float)q->viscosity;
+    s->delta = (float)q->diffusion;
+    s->summation = q->density == PT_SPH_SUMMATION ? 1u : 0u;
+    s->dims = (uint32_t)dims;
+    const double pi = 3.14159265358979323846;
+    s->norm = (float)(dims == 3 ? 21.0 / (16.0 * pi * h * h * h) : 7.0 / (4.0 * pi * h * h));
+    for (int k = 0; k < a->cfg.nspecies; ++k) {
+        s->bcoef[k] = (float)(a->cfg.species[k].density * c0 * c0 / 7.0);
+    }
+    /* the acoustic limit C h / c0 and the force limit 0.25 sqrt(h / g) */
+    double lim = q->courant * h / c0;
+    if (gmag > 0.0 && 0.25 * sqrt(h / gmag) < lim) {
+        lim = 0.25 * sqrt(h / gmag);
+    }
+    long ns = (long)ceil(a->cfg.dt / lim - 1e-9);
+    ns = ns < 1 ? 1 : ns;
+    a->nsub = ns > a->nsub ? ns : a->nsub; /* the grains' limit may split it finer */
+    a->dt_sph = a->cfg.dt / (double)a->nsub;
+    s->dt = (float)a->dt_sph;
+    return 0;
+}
+
+/* A liquid at rest under uniform gravity: the hydrostatic pressure below the top of each
+ * lattice source's particles (slots from..to), and the density of the equation of state. */
+static void hydrostatic(Pt *a, long from, long to, int k, double gmag) {
+    const PtStore *st = &a->store;
+    const int sp = a->cfg.source[k].species;
+    if (gmag <= 0.0 || a->cfg.species[sp].method != PT_SPH || to <= from) {
+        return;
+    }
+    const size_t cap = (size_t)st->cap;
+    double top = -1e300;
+    for (long i = from; i < to; ++i) {
+        double hgt = 0.0;
+        for (int c = 0; c < 3; ++c) {
+            hgt -= a->gu[c] / gmag * (double)st->x[(size_t)c * cap + (size_t)i];
+        }
+        top = hgt > top ? hgt : top;
+    }
+    for (int c = 0; c < 3; ++c) {
+        top += 0.5 * a->cfg.source[k].spacing[c] * fabs(a->gu[c]) / gmag; /* half a layer */
+    }
+    const double rho0 = a->cfg.species[sp].density, b = a->st.bcoef[sp];
+    for (long i = from; i < to; ++i) {
+        double hgt = 0.0;
+        for (int c = 0; c < 3; ++c) {
+            hgt -= a->gu[c] / gmag * (double)st->x[(size_t)c * cap + (size_t)i];
+        }
+        const double p = rho0 * gmag * (top - hgt);
+        st->rho[i] = (float)(rho0 * pow(1.0 + p / b, 1.0 / 7.0));
+        st->p[i] = pt_sph_pressure(st->rho[i], (float)rho0, (float)b);
+    }
 }
 
 static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
@@ -443,9 +637,23 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         s->h[c] = (float)g->cell[c];
         s->L[c] = (float)((double)g->n[c] * g->cell[c]);
     }
+    /* mpm: the step is at most mpm_cfl cells per crossing of the fastest elastic wave */
+    if (a->cfg.wave_speed > 0.0) {
+        const double hmin = fmin(g->cell[0], fmin(g->cell[1], g->cell[2]));
+        a->cfg.dt_wave = a->cfg.mpm_cfl * hmin / a->cfg.wave_speed;
+        a->cfg.dt = fmin(a->cfg.dt_option, a->cfg.dt_wave);
+        if (g->n[0] < 5 || g->n[1] < 5 || g->n[2] < 5) {
+            snprintf(err, n,
+                     "mpm species need at least 5 cells along each axis of the region (two "
+                     "layers of wall nodes on each side and one inside)");
+            return -1;
+        }
+    }
     s->dt = (float)a->cfg.dt;
     for (int f = 0; f < 6; ++f) {
         s->wall[f] = (uint32_t)a->cfg.wall[f];
+        s->mpm_wall[f] = (uint32_t)a->cfg.mpm_wall[f];
+        s->friction[f] = (float)a->cfg.friction[f];
     }
     s->nspecies = a->cfg.nspecies;
     s->rho_f = (float)a->cfg.carrier_density;
@@ -460,6 +668,8 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         s->diam[k] = (float)sp->diameter;
         s->tau_s[k] =
             (float)(sp->density * sp->diameter * sp->diameter / (18.0 * a->cfg.carrier_viscosity));
+        s->has_mpm |= sp->method == PT_MPM;
+        pt_material(sp, s->mat[k]);
     }
     s->two_way = a->droplets && a->setup->coupled_force ? 1u : 0u;
     s->vol = (float)a->vol;
@@ -509,24 +719,33 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
             a->gu[c] = env->gravity[c];
         }
     }
+    double gmag = 0.0;
+    if (a->cfg.gravity != PT_GRAVITY_NONE && a->have_gu) {
+        gmag = sqrt(a->gu[0] * a->gu[0] + a->gu[1] * a->gu[1] + a->gu[2] * a->gu[2]);
+    }
+    if (sph_setup(a, gmag, err, n) != 0) {
+        return -1;
+    }
+    const int naux = (s->has_mpm ? PT_MPM_AUX : 0) + (s->sph ? PT_SPH_AUX : 0);
     a->dep = (float *)calloc(a->ncell * PT_DEPOSIT, sizeof(float));
-    if (!a->dep || pt_store_init(&a->store, a->cfg.cap) != 0 ||
+    if (!a->dep || pt_store_init_aux(&a->store, a->cfg.cap, naux, s->sph) != 0 ||
         (a->dem && pt_store_init_dem(&a->store) != 0)) {
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
-    if (pt_work_init(&a->work, a->cfg.cap, a->ncell) != 0) {
+    if (pt_work_init_aux(&a->work, a->cfg.cap, a->ncell, naux, s->sph) != 0) {
         pt_store_free(&a->store);
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
-    if (a->dem && pt_store_init_dem(&a->work.tmp) != 0) {
+    if (a->dem && pt_work_init_dem(&a->work) != 0) {
         pt_work_free(&a->work);
         pt_store_free(&a->store);
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
     a->have_store = 1;
+    s->grid = a->work.grid;
     /* the sources' particles at the start, binned where they are (outside the region:
      * removed) */
     for (int k = 0; k < a->cfg.nsource; ++k) {
@@ -535,7 +754,11 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
             continue;
         }
         const PtInject in = injection(a, k, (uint32_t)cnt);
+        const long from = a->store.n;
         const long added = pt_cpu_inject(&a->store, &in, a->cfg.seed);
+        if (in.lattice) {
+            hydrostatic(a, from, a->store.n, k, gmag);
+        }
         a->injected[in.species] += (long)in.count;
         a->dropped += (long)in.count - added;
         a->next_id += in.count;
@@ -547,8 +770,11 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     s0.carrier_rho = NULL;
     s0.two_way = 0;
     s0.g[0] = s0.g[1] = s0.g[2] = 0.0f;
+    s0.grid = NULL; /* mpm particles are only kept inside the grid */
     for (int k = 0; k < s0.nspecies; ++k) {
-        s0.method[k] = PT_TRACER; /* binned where they are: no motion, no drag */
+        if (s0.method[k] != PT_MPM) {
+            s0.method[k] = PT_TRACER; /* binned where they are: no motion, no drag */
+        }
     }
     pt_cpu_push(&a->store, &s0, &a->work, a->removed);
     pt_cpu_sort(&a->store, &a->work);
@@ -613,6 +839,7 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
         return -1;
     }
     PtInject inj[PT_MAX_SOURCES];
+    const PtInject *none = NULL;
     while (a->steps < target) {
         const double ts = (double)a->steps * a->cfg.dt;
         int ninj = 0;
@@ -636,32 +863,42 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
             a->injected[q->species] += (long)cnt;
             ++ninj;
         }
-        /* the sources inject at the first sub-step of the time_step */
+        /* the sources feed the first sub-step; SPH's and the grains' limits split the step */
         for (long sub = 0; sub < a->nsub; ++sub) {
-            const int ni = sub == 0 ? ninj : 0;
+            const int nin = sub == 0 ? ninj : 0;
             if (a->gpu) {
-                if (pt_gpu_step(a->gpu, &a->st, inj, ni, a->cfg.seed) != 0) {
+                if (pt_gpu_step(a->gpu, &a->st, nin ? inj : none, nin, a->cfg.seed) != 0) {
                     snprintf(err, n, "lagrangian: GPU step failed");
                     return -1;
                 }
                 a->synced = 0;
-                continue;
-            }
-            for (int k = 0; k < ni; ++k) {
-                const long added = pt_cpu_inject(&a->store, &inj[k], a->cfg.seed);
-                a->dropped += (long)inj[k].count - added;
-            }
-            if (a->st.two_way) {
-                pt_cpu_exchange(&a->store, &a->st, &a->work);
-            }
-            pt_cpu_push(&a->store, &a->st, &a->work, a->removed);
-            pt_cpu_sort(&a->store, &a->work);
-            if (a->droplets) {
-                pt_cpu_force(&a->work);
-            }
-            if (a->dem) {
-                pt_cpu_dem_forces(&a->store, &a->st, &a->work);
-                pt_cpu_dem_kick(&a->store, &a->st, &a->work);
+            } else {
+                for (int k = 0; k < nin; ++k) {
+                    const long added = pt_cpu_inject(&a->store, &inj[k], a->cfg.seed);
+                    a->dropped += (long)inj[k].count - added;
+                }
+                if (a->st.has_mpm) {
+                    /* the grid half reads the cell ranges: new particles binned first */
+                    if (nin > 0) {
+                        pt_cpu_rebin(&a->store, &a->st, &a->work);
+                    }
+                    pt_cpu_mpm(&a->store, &a->st, &a->work);
+                }
+                if (a->st.sph) {
+                    pt_cpu_sph(&a->store, &a->st, &a->work);
+                }
+                if (a->st.two_way) {
+                    pt_cpu_exchange(&a->store, &a->st, &a->work);
+                }
+                pt_cpu_push(&a->store, &a->st, &a->work, a->removed);
+                pt_cpu_sort(&a->store, &a->work);
+                if (a->droplets) {
+                    pt_cpu_force(&a->work);
+                }
+                if (a->dem) {
+                    pt_cpu_dem_forces(&a->store, &a->st, &a->work);
+                    pt_cpu_dem_kick(&a->store, &a->st, &a->work);
+                }
             }
         }
         ++a->steps;
@@ -788,6 +1025,9 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
     }
     put(&b, a->store.sp, sn * sizeof(uint32_t));
     put(&b, a->store.id, sn * sizeof(uint32_t));
+    for (int k = 0; k < a->store.naux; ++k) {
+        put(&b, a->store.aux + (size_t)k * cap, sn * sizeof(float));
+    }
     if (a->dem) {
         for (int k = 0; k < PT_DEM_FLOATS; ++k) {
             put(&b, a->store.dem + (size_t)k * cap, sn * sizeof(float));
@@ -847,11 +1087,16 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         get(&r, rem, sizeof rem) != 0 || get(&r, carry, sizeof carry) != 0) {
         return -1;
     }
-    /* version 3 is version 4 without grains and with frames of 5 channels; 1 and 2 are 3
-     * without droplets */
-    const int version_ok = head[0] == BLOB_VERSION || (head[0] == 3.0 && !a->dem) ||
-                           ((head[0] == 1.0 || head[0] == 2.0) && !a->droplets && !a->dem);
-    const int channels = head[0] == BLOB_VERSION ? PT_FRAME_CHANNELS : 5;
+    /* version 5 is version 6 without grains and with frames of 9 channels; version 4 is version
+     * 5 without sph side arrays and with frames of 7 channels; versions 1 and 2 are version 3
+     * without droplets; version 3 is version 4 without mpm side arrays and with frames of 5
+     * channels (the channels a version lacks read as 0) */
+    const double ver = head[0];
+    const int version_ok =
+        ver == BLOB_VERSION || (ver == 5.0 && !a->dem) || (ver == 4.0 && !a->st.sph && !a->dem) ||
+        (ver == 3.0 && a->store.naux == 0 && !a->dem) ||
+        ((ver == 1.0 || ver == 2.0) && !a->droplets && a->store.naux == 0 && !a->dem);
+    const int fch = ver >= 6.0 ? PT_FRAME_CHANNELS : (ver >= 5.0 ? 9 : (ver >= 4.0 ? 7 : 5));
     double imp[3] = {0.0, 0.0, 0.0}, frc[3] = {0.0, 0.0, 0.0};
     float *fd = NULL;
     const size_t nf3 = 3u * a->ncell;
@@ -907,7 +1152,8 @@ static int pt_restore(void *st, const void *blob, size_t size) {
     }
     /* read into a fresh store first: a refused blob changes nothing */
     PtStore s;
-    if (pt_store_init(&s, a->cfg.cap) != 0 || (a->dem && pt_store_init_dem(&s) != 0)) {
+    if (pt_store_init_aux(&s, a->cfg.cap, a->store.naux, a->st.sph) != 0 ||
+        (a->dem && pt_store_init_dem(&s) != 0)) {
         pt_store_free(&s);
         free(fd);
         free(dnow);
@@ -930,6 +1176,19 @@ static int pt_restore(void *st, const void *blob, size_t size) {
          get(&r, s.id, sn * sizeof(uint32_t)) == 0;
     for (size_t i = 0; ok && i < sn; ++i) {
         ok = s.sp[i] < (uint32_t)a->cfg.nspecies;
+    }
+    for (int k = 0; ok && k < s.naux; ++k) {
+        ok = get(&r, s.aux + (size_t)k * cap, sn * sizeof(float)) == 0 &&
+             finite_all(s.aux + (size_t)k * cap, sn);
+    }
+    for (size_t i = 0; ok && s.naux >= PT_MPM_AUX && i < sn; ++i) {
+        /* an mpm particle has a volume; any other has its side arrays at zero */
+        const float v0 = s.aux[(size_t)PT_AUX_V0 * cap + i];
+        ok = a->st.method[s.sp[i]] == PT_MPM ? v0 > 0.0f : v0 == 0.0f;
+    }
+    for (size_t i = 0; ok && s.rho && i < sn; ++i) {
+        /* a liquid's density is positive; other particles carry none */
+        ok = is_sph_method(a->cfg.species[s.sp[i]].method) ? s.rho[i] > 0.0f : s.rho[i] == 0.0f;
     }
     for (int k = 0; ok && a->dem && k < PT_DEM_FLOATS; ++k) {
         ok = get(&r, s.dem + (size_t)k * cap, sn * sizeof(float)) == 0 &&
@@ -963,14 +1222,18 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         f->held = (long)fh[2];
         f->data = (float *)calloc((size_t)(f->n ? f->n : 1) * PT_FRAME_CHANNELS, sizeof(float));
         f->id = (uint32_t *)malloc((size_t)(f->n ? f->n : 1) * sizeof(uint32_t));
-        ok = f->data && f->id;
-        /* older frames hold 5 channels: the others stay 0 */
-        for (long q = 0; ok && q < f->n; ++q) {
-            ok = get(&r, f->data + (size_t)q * PT_FRAME_CHANNELS,
-                     (size_t)channels * sizeof(float)) == 0;
+        ok = f->data && f->id &&
+             get(&r, f->data, (size_t)f->n * (size_t)fch * sizeof(float)) == 0 &&
+             get(&r, f->id, (size_t)f->n * sizeof(uint32_t)) == 0 &&
+             finite_all(f->data, (size_t)f->n * (size_t)fch);
+        /* an older frame: spread its channels out (the new ones stay 0) */
+        for (long q = f->n - 1; ok && fch < PT_FRAME_CHANNELS && q >= 0; --q) {
+            for (int ch = fch - 1; ch >= 0; --ch) {
+                const float val = f->data[(size_t)q * (size_t)fch + (size_t)ch];
+                f->data[(size_t)q * (size_t)fch + (size_t)ch] = 0.0f;
+                f->data[(size_t)q * PT_FRAME_CHANNELS + (size_t)ch] = val;
+            }
         }
-        ok = ok && get(&r, f->id, (size_t)f->n * sizeof(uint32_t)) == 0 &&
-             finite_all(f->data, (size_t)f->n * PT_FRAME_CHANNELS);
     }
     ok = ok && r.at == r.n;
     if (!ok) {
@@ -1076,6 +1339,15 @@ static void pt_stats(void *st, HemModuleStats *o) {
     o->energy_stored = ke + pe;
     o->bytes = (double)a->cfg.cap * (8.0 * 4.0 + 4.0 * 4.0 + 8.0 * 4.0) +
                (double)a->ncell * (PT_DEPOSIT + 3) * 4.0;
+    /* side arrays in the store and its gather copy; mpm: the affine matrices and the grid;
+     * sph: the rates */
+    o->bytes += (double)a->cfg.cap * 2.0 * a->store.naux * 4.0;
+    if (a->st.has_mpm) {
+        o->bytes += (double)a->cfg.cap * 9.0 * 4.0 + (double)a->ncell * 4.0 * 4.0;
+    }
+    if (a->st.sph) {
+        o->bytes += (double)a->cfg.cap * 4.0 * 4.0;
+    }
     if (a->dem) {
         o->bytes +=
             (double)a->cfg.cap *
@@ -1193,6 +1465,82 @@ int pt_module_report(void *state, PtReport *out) {
     memcpy(out->carrier_impulse, a->carrier_impulse, sizeof a->carrier_impulse);
     out->carrier_density = a->cfg.carrier_density;
     out->carrier_viscosity = a->cfg.carrier_viscosity;
+    out->dt_wave = a->cfg.dt_wave;
+    if (a->store.naux >= PT_MPM_AUX) {
+        const size_t cap = (size_t)a->store.cap;
+        const double hmin = fmin(a->st.h[0], fmin(a->st.h[1], a->st.h[2]));
+        out->J_min = INFINITY;
+        out->J_max = -INFINITY;
+        for (long i = 0; i < a->store.n; ++i) {
+            if (a->st.method[a->store.sp[i]] != PT_MPM) {
+                continue;
+            }
+            double mises, pres, pl, J, v2 = 0.0;
+            mpm_of(a, i, &mises, &pres, &pl, &J);
+            for (int c = 0; c < 3; ++c) {
+                const double v = a->store.v[(size_t)c * cap + (size_t)i];
+                v2 += v * v;
+            }
+            ++out->mpm_held;
+            out->cfl = fmax(out->cfl, sqrt(v2) * a->cfg.dt / hmin);
+            out->plastic_max = fmax(out->plastic_max, pl);
+            out->plastic_mean += pl;
+            out->mises_max = fmax(out->mises_max, mises);
+            out->mises_mean += mises;
+            out->pressure_mean += pres;
+            out->J_min = fmin(out->J_min, J);
+            out->J_max = fmax(out->J_max, J);
+        }
+        if (out->mpm_held > 0) {
+            const double k = 1.0 / (double)out->mpm_held;
+            out->plastic_mean *= k;
+            out->mises_mean *= k;
+            out->pressure_mean *= k;
+        } else {
+            out->J_min = out->J_max = 0.0;
+        }
+    }
+    out->has_sph = a->st.sph;
+    if (a->st.sph) {
+        if (!a->st.has_mpm) {
+            /* the mass held from the counts (every sph particle of a species weighs the same):
+             * exact, whatever order the particles sit in */
+            out->mass = 0.0;
+            for (int k = 0; k < a->cfg.nspecies; ++k) {
+                out->mass += (double)out->held_species[k] * a->cfg.species[k].mass;
+            }
+        }
+        out->sph_h = a->st.sh;
+        out->sph_c0 = a->st.c0;
+        out->sph_dt = a->dt_sph;
+        out->sph_substeps = a->nsub;
+        const size_t cap = (size_t)a->store.cap;
+        double vmax = 0.0, derr = 0.0, pmin = 0.0, pmax = 0.0;
+        int first = 1;
+        for (long i = 0; i < a->store.n; ++i) {
+            const uint32_t sp = a->store.sp[i];
+            if (a->st.method[sp] != PT_SPH) {
+                continue;
+            }
+            double v2 = 0.0;
+            for (int c = 0; c < 3; ++c) {
+                const double v = a->store.v[(size_t)c * cap + (size_t)i];
+                v2 += v * v;
+            }
+            vmax = sqrt(v2) > vmax ? sqrt(v2) : vmax;
+            const double e = fabs((double)a->store.rho[i] / (double)a->st.rho0[sp] - 1.0);
+            derr = e > derr ? e : derr;
+            const double p = a->store.p[i];
+            pmin = first || p < pmin ? p : pmin;
+            pmax = first || p > pmax ? p : pmax;
+            first = 0;
+        }
+        out->sph_max_speed = vmax;
+        out->sph_mach = vmax / (double)a->st.c0;
+        out->sph_density_error = derr;
+        out->sph_pressure_min = pmin;
+        out->sph_pressure_max = pmax;
+    }
     return a->dem ? dem_report(a, out) : 0;
 }
 

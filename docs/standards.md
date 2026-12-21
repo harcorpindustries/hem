@@ -139,6 +139,32 @@ Rules:
 - **Terms:** permittivity
 - **Cite as:** IEC 80000-6:2022
 
+<a id="physical-chemistry-quantities"></a>
+
+### Physical chemistry quantities
+
+- **Standard:** ISO 80000-9, *Quantities and units—Part 9: Physical chemistry and molecular physics*
+- **Edition:** ISO 80000-9:2019 (Edition 2) with Amd 1:2022
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Names, symbols and units for amount of substance, amount-of-substance concentration, mass fraction and mole fraction of the species in a mixture.
+- **Terms:** amount-of-substance concentration
+- **Cite as:** ISO 80000-9:2019
+
+<a id="characteristic-numbers"></a>
+
+### Characteristic numbers
+
+- **Standard:** ISO 80000-11, *Quantities and units—Part 11: Characteristic numbers*
+- **Edition:** ISO 80000-11:2019 (Edition 2)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Dimensionless numbers of transport phenomena, such as the Reynolds, Mach, Biot and Knudsen numbers, with their definitions.
+- **Terms:** Biot number, Knudsen number
+- **Cite as:** ISO 80000-11:2019
+
 <a id="radiation-quantities"></a>
 
 ### Light and radiation quantities
@@ -177,6 +203,19 @@ Rules:
 - **Definition:** Names, symbols and units for sound pressure, sound particle velocity, acoustic impedance, sound power and the levels derived from them.
 - **Terms:** sound pressure, acoustic impedance
 - **Cite as:** ISO 80000-8:2020
+
+<a id="codata"></a>
+
+### Fundamental physical constants (CODATA)
+
+- **Standard:** CODATA Task Group on Fundamental Constants, *CODATA Recommended Values of the Fundamental Physical Constants: 2022*, P. J. Mohr, D. B. Newell, B. N. Taylor and E. Tiesinga, Rev. Mod. Phys. 97, 025002 (2025), doi:10.1103/RevModPhys.97.025002; values as published by NIST at physics.nist.gov/cuu/Constants (the complete listing `Table/allascii.txt`, "2022 CODATA adjustment", read 2026-12-20)
+- **Edition:** CODATA 2022 adjustment (released by NIST in May 2024)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The internationally recommended values of the fundamental constants. Since the 2019 SI, h, e, k, N_A and c are exact, so constants built only from them (R = N_A k, σ, F) are exact too; the measured ones (μ₀, ε₀, the particle masses, α) change between adjustments. HEM uses CODATA 2022 values in code (`include/hem/scene.h`, `src/heat/heat.h`, `src/thermo/thermo.h`, `src/pic/mcc.c`, `shaders/fdtd.wgsl`), and `tools/check_constants.py` fails CI on a citation or a changed value of an older adjustment.
+- **Terms:** CODATA
+- **Cite as:** CODATA 2022
 
 <a id="stefan-boltzmann"></a>
 
@@ -401,6 +440,32 @@ Rules:
 - **Terms:** LXCat
 - **Cite as:** Pitchford et al. 2017
 
+<a id="phelps-argon"></a>
+
+### Argon cross-sections from analytic fits (Phelps)
+
+- **Standard:** no formal standard. A. V. Phelps, collision data compilation, JILA, University of Colorado (unpublished; formerly ftp://jila.colorado.edu/collision_data/): file `electronneutral/ELECTRON.TXT`, argon, "Analytic cross sections" (corrected 2002-04-27), the fits Qmel (elastic momentum transfer), Qex (total excitation, threshold 11.5 eV) and Qion (ionisation, threshold 15.8 eV); file `ionneutral/IONATOM.TXT`, "Argon ions elastic" (updated 2005-08-20), Qi = 21.6 / Erel^0.5 and Qb = 52 / Erel^0.08 / (1 + 0.08 / Erel) / (1 + Erel / 1000)^0.3 (10⁻²⁰ m², centre-of-mass energy in eV), revising A. V. Phelps, "The application of scattering cross sections to ion flux models in discharge sheaths", J. Appl. Phys. 76, 747–753 (1994), doi:10.1063/1.357820. Read from the web archive's copies of those files (2018 and 2010 captures).
+- **Edition:** files as corrected 2002 (electrons) and updated 2005 (ions)
+- **Status:** no formal standard; Phelps asks that unpublished material be cited as "A. V. Phelps, unpublished"; to be cross-checked against, or replaced by, the peer-reviewed A. V. Phelps and Z. Lj. Petrović, Plasma Sources Sci. Technol. 8, R21 (1999), doi:10.1088/0963-0252/8/3/201
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Analytic fits of the electron–argon elastic momentum-transfer, total excitation and ionisation cross-sections (the set Phelps used in two-term Boltzmann calculations whose ionisation coefficients are within 15 % of Kruithof's measurements from 30 to 300 Td) and of the Ar⁺–Ar isotropic and backward (charge-transfer) cross-sections; HEM tabulates them as its built-in argon set.
+- **Terms:** Phelps argon fits
+- **Cite as:** Phelps, unpublished (JILA compilation)
+
+<a id="argon-swarm"></a>
+
+### Electron swarm data in argon
+
+- **Standard:** no formal standard. Y. Nakamura and M. Kurachi, "Electron transport parameters in argon and its momentum transfer cross section", J. Phys. D 21, 718–723 (1988), doi:10.1088/0022-3727/21/5/008 (drift velocity at 300 K); J. Dutton, "A survey of electron swarm data", J. Phys. Chem. Ref. Data 4, 577–856 (1975), doi:10.1063/1.555525 (Tables 1.5 and 2.3); A. V. Phelps, unpublished tabulation `electronneutral/eletrans.txt` (two-term Boltzmann transport coefficients of the analytic argon set).
+- **Edition:** 1988 paper; 1975 survey
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Measured electron drift velocity in argon against the reduced field E/N (1 Td = 10⁻²¹ V m²), and the mean energy computed from the same analytic cross-sections, the references of HEM's argon swarm validation.
+- **Terms:** swarm data
+- **Cite as:** Nakamura and Kurachi 1988
+
 <a id="paschen"></a>
 
 ### Paschen's law and Townsend breakdown
@@ -496,10 +561,10 @@ Rules:
 
 ### Material point method (MPM)
 
-- **Standard:** no formal standard. D. Sulsky, Z. Chen and H. L. Schreyer, "A particle method for history-dependent materials", Comput. Methods Appl. Mech. Eng. 118, 179–196 (1994); C. Jiang et al., "The affine particle-in-cell method", ACM Trans. Graph. 34(4), 51 (2015); Y. Hu et al., "A moving least squares material point method with displacement discontinuity and two-way rigid body coupling", ACM Trans. Graph. 37(4), 150 (2018); A. Stomakhin et al., "A material point method for snow simulation", ACM Trans. Graph. 32(4), 102 (2013); G. Klár et al., "Drucker-Prager elastoplasticity for sand animation", ACM Trans. Graph. 35(4), 103 (2016).
+- **Standard:** no formal standard. D. Sulsky, Z. Chen and H. L. Schreyer, "A particle method for history-dependent materials", Comput. Methods Appl. Mech. Eng. 118, 179–196 (1994); C. Jiang et al., "The affine particle-in-cell method", ACM Trans. Graph. 34(4), 51 (2015); Y. Hu et al., "A moving least squares material point method with displacement discontinuity and two-way rigid body coupling", ACM Trans. Graph. 37(4), 150 (2018); A. Stomakhin et al., "A material point method for snow simulation", ACM Trans. Graph. 32(4), 102 (2013); G. Klár et al., "Drucker-Prager elastoplasticity for sand animation", ACM Trans. Graph. 35(4), 103 (2016); A. P. Tampubolon et al., "Multi-species simulation of porous sand and water mixtures", ACM Trans. Graph. 36(4), 105 (2017).
 - **Edition:** 1994 to 2018 papers
 - **Status:** no formal standard
-- **Last checked:** 2026-12-19
+- **Last checked:** 2026-12-20
 - **Clause:** —
 - **Definition:** A continuum as material points that carry mass, velocity, deformation gradient and history; each step moves their momentum to a background grid, solves the momentum equation there, and moves the grid's velocity back to update the points, so very large deformation, fracture and flow of solids (snow, soil, sand) need no remeshing.
 - **Terms:** MPM, material point method, APIC, MLS-MPM, Drucker-Prager, Drucker–Prager
@@ -517,6 +582,19 @@ Rules:
 - **Definition:** A column of dry grains of height H and width (or radius) L released on a rough floor spreads to a final run-out and height that depend, in the experiments, almost only on the aspect ratio a = H/L (for a plane column, run-out ≈ 1.2 a L for a < 1.8 and ≈ 1.9 a^{2/3} L above).
 - **Terms:** column collapse, granular column collapse, sand column collapse
 - **Cite as:** Lube et al. 2005
+
+<a id="mu-i-rheology"></a>
+
+### μ(I) rheology of dense granular flow
+
+- **Standard:** no formal standard. P. Jop, Y. Forterre and O. Pouliquen, "A constitutive law for dense granular flows", Nature 441, 727–730 (2006); S. Dunatunga and K. Kamrin, "Continuum modelling and simulation of granular flows through their many phases", J. Fluid Mech. 779, 483–513 (2015), for its use in the material point method.
+- **Edition:** 2006 and 2015 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** A friction coefficient of flowing grains that rises with the inertial number I = γ̇ d / √(p / ρ) from a static value μs to a limit μ2, μ(I) = μs + (μ2 − μs) / (I0 / I + 1); it makes the flow rate dependent, which gives column-collapse run-outs that depend on the grid far less than a constant friction does.
+- **Terms:** μ(I) rheology, mu(I) rheology, inertial number
+- **Cite as:** Jop et al. 2006
 
 <a id="stokes-drag"></a>
 
@@ -624,6 +702,32 @@ Rules:
 - **Terms:** —
 - **Cite as:** NASA-STD-7009B
 
+<a id="gum"></a>
+
+### Expression of uncertainty in measurement (GUM)
+
+- **Standard:** JCGM 100:2008, *Evaluation of measurement data: Guide to the expression of uncertainty in measurement* (GUM 1995 with minor corrections), Joint Committee for Guides in Metrology, published by the BIPM, doi:10.59161/JCGM100-2008E
+- **Edition:** JCGM 100:2008 (September 2008)
+- **Status:** current (the BIPM's publications page, read 2026-12-20, lists no replacement; it lists JCGM GUM-1:2023, the introduction to the GUM series, and JCGM 100:2008/Amd.1:2026, *Nonlinearity in measurement models*, which HEM has not yet reviewed)
+- **Last checked:** 2026-12-20
+- **Clause:** 2.3 (terms), 4.2 (Type A evaluation), 4.3 (Type B evaluation), 5.1 (combined standard uncertainty, uncorrelated inputs), 6 (expanded uncertainty), 7 (reporting)
+- **Definition:** A standard uncertainty is an uncertainty written as a standard deviation, evaluated by statistics (Type A) or by other means (Type B); the combined standard uncertainty is their root sum square through the sensitivity coefficients; the expanded uncertainty U = k u_c defines an interval with a stated coverage. docs/validation.md ("Measurement uncertainty") applies it to every u in V&V 20's u_val.
+- **Terms:** standard uncertainty, combined standard uncertainty, expanded uncertainty, coverage factor, GUM
+- **Cite as:** JCGM 100:2008 (GUM)
+
+<a id="nist-tn-1297"></a>
+
+### NIST guidelines for expressing uncertainty
+
+- **Standard:** B. N. Taylor and C. E. Kuyatt, *Guidelines for Evaluating and Expressing the Uncertainty of NIST Measurement Results*, NIST Technical Note 1297, doi:10.6028/NIST.TN.1297
+- **Edition:** 1994 Edition (dated September 1994 in NIST's record; supersedes the January 1993 edition)
+- **Status:** current (NIST's TN 1297 pages, read 2026-12-20, show no later edition)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 2 to 6 (components, Type A and Type B evaluation, combined and expanded uncertainty), 7 (reporting); the NIST policy of coverage factor k = 2
+- **Definition:** NIST's statement of the GUM for its own results: report the expanded uncertainty U = k u_c with k = 2 unless stated otherwise, list the components and say how each was evaluated.
+- **Terms:** TN 1297
+- **Cite as:** NIST TN 1297 (1994)
+
 ## Thermodynamic properties
 
 <a id="iapws-if97"></a>
@@ -695,12 +799,12 @@ Rules:
 
 ### NIST reference data
 
-- **Standard:** NIST Standard Reference Data: REFPROP (SRD 23), Chemistry WebBook (SRD 69), NIST-JANAF Thermochemical Tables (4th ed., 1998), CODATA constants
-- **Edition:** REFPROP 10; WebBook online; JANAF 4th ed. (1998)
+- **Standard:** NIST Standard Reference Data (SRD). The databases HEM's data come from or are checked against: the *NIST Chemistry WebBook*, NIST Standard Reference Database Number 69, P. J. Linstrom (general editor) and W. G. Mallard (editor emeritus), doi:10.18434/T4D303, its "Thermophysical Properties of Fluid Systems" section (data computed from the reference equations of state, for water IAPWS-95); the *Fundamental Physical Constants* (CODATA 2022, see [CODATA 2022](#codata)). Planned, not yet used: REFPROP (SRD 23) and the NIST-JANAF Thermochemical Tables (4th ed., 1998, J. Phys. Chem. Ref. Data Monograph 9).
+- **Edition:** Chemistry WebBook: the site shows no release number; its pages read "Last update to data: 2025" and "Last update to the site: March, 2025" (read 2026-12-20)
 - **Status:** current
-- **Last checked:** 2026-12-10
+- **Last checked:** 2026-12-20
 - **Clause:** —
-- **Definition:** Evaluated reference values for fluid properties and thermochemistry that HEM's property and chemistry modules are checked against.
+- **Definition:** Evaluated reference values for fluid properties, thermochemistry and constants. Where HEM's numbers come from a NIST database, the citation names the database, its SRD number, the release or update date shown and the date it was read; the uses are listed in docs/conformance.md ("NIST reference data").
 - **Terms:** —
 - **Cite as:** NIST SRD
 
@@ -1592,6 +1696,58 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** SSDF
 - **Cite as:** NIST SP 800-218 (SSDF 1.1)
 
+<a id="nistir-8397"></a>
+
+### Developer verification of software
+
+- **Standard:** P. E. Black, B. Guttman and V. Okun, *Guidelines on Minimum Standards for Developer Verification of Software*, NISTIR 8397, NIST, doi:10.6028/NIST.IR.8397
+- **Edition:** October 2021 (final, with the October 2021 errata)
+- **Status:** current (the CSRC page, read 2026-12-20, lists only the October 2021 final)
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (the eleven techniques, 2.1 threat modeling to 2.11 included software), section 3 (background)
+- **Definition:** The minimum verification a developer does: threat modeling, automated testing, static analysis, a review for hardcoded secrets, language-provided checks and protections, black box, code-based and historical test cases, fuzzing, web application scanning where it applies, and checking included software. docs/secure-development.md maps each to what HEM does.
+- **Terms:** NISTIR 8397
+- **Cite as:** NISTIR 8397 (2021)
+
+<a id="ai-rmf"></a>
+
+### AI Risk Management Framework
+
+- **Standard:** NIST AI 100-1, *Artificial Intelligence Risk Management Framework (AI RMF 1.0)*, doi:10.6028/NIST.AI.100-1
+- **Edition:** 1.0 (January 2023)
+- **Status:** revision in progress (the AI RMF page, read 2026-12-20, announces an initial public draft of its first update, NIST SP 2400-101, released 9 December 2026 with comments due 8 February 2027; AI RMF 1.0 applies until a final successor is published)
+- **Last checked:** 2026-12-20
+- **Clause:** sections 5.1 to 5.4 (the Govern, Map, Measure and Manage functions)
+- **Definition:** A voluntary framework for managing the risks of AI systems through four functions: Govern (policies, roles, accountability), Map (context and risks), Measure (assess and track them) and Manage (prioritise and act). docs/ai-risk.md applies it to agents that use HEM over MCP.
+- **Terms:** AI RMF
+- **Cite as:** NIST AI 100-1 (AI RMF 1.0)
+
+<a id="genai-profile"></a>
+
+### Generative AI Profile
+
+- **Standard:** NIST AI 600-1, *Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile*, doi:10.6028/NIST.AI.600-1
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** section 2 (twelve risks unique to or made worse by generative AI), section 3 (suggested actions by AI RMF subcategory)
+- **Definition:** The AI RMF's profile for generative AI: its twelve risks (among them confabulation, information security, human–AI configuration and value chain and component integration) and actions to manage them.
+- **Terms:** Generative AI Profile
+- **Cite as:** NIST AI 600-1 (2024)
+
+<a id="ssdf-ai"></a>
+
+### SSDF community profile for AI models
+
+- **Standard:** NIST SP 800-218A, *Secure Software Development Practices for Generative AI and Dual-Use Foundation Models: An SSDF Community Profile*, doi:10.6028/NIST.SP.800-218A
+- **Edition:** July 2024
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** SSDF practices added for those who produce, train or fine-tune AI models. HEM trains, fine-tunes and ships no model, so the profile does not apply; HEM's agent interface is covered by SSDF 1.1 and docs/ai-risk.md.
+- **Terms:** SP 800-218A
+- **Cite as:** NIST SP 800-218A (2024)
+
 <a id="slsa"></a>
 
 ### SLSA
@@ -1866,6 +2022,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Practical rules for writing numbers with units: a space before the unit symbol, upright symbols, no plural symbols.
 - **Terms:** SP 811
 - **Cite as:** NIST SP 811 (2008)
+
+<a id="nist-sp-330"></a>
+
+### NIST edition of the SI Brochure
+
+- **Standard:** NIST Special Publication 330, *The International System of Units (SI)*, D. B. Newell and E. Tiesinga (eds.), doi:10.6028/NIST.SP.330-2019; the United States edition of the BIPM SI Brochure ([SI Brochure 9th ed.](#si-units)), with NIST SP 811 giving the rules for writing quantities with it
+- **Edition:** 2019 edition (supersedes the 2008 edition)
+- **Status:** current
+- **Last checked:** 2026-12-20
+- **Clause:** Chapter 2 (the defining constants and the base units), Chapter 3 (prefixes), Chapter 5 (writing unit symbols and names)
+- **Definition:** The SI as revised in 2019: seven defining constants with exact values, the base and derived units built on them, the prefixes and the rules for unit symbols. HEM's units and the exact constants in its code follow it.
+- **Terms:** SP 330
+- **Cite as:** NIST SP 330 (2019)
 
 <a id="iso-690"></a>
 

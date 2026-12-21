@@ -157,7 +157,7 @@ static void test_operators(void) {
 }
 
 static void test_history(void) {
-    HemDocHistory *h = hem_doc_history_new(3);
+    HemDocHistory *h = hem_doc_history_new(0);
     cJSON *v0 = cJSON_Parse("{\"x\":0}"), *v1 = cJSON_Parse("{\"x\":1}"),
           *v2 = cJSON_Parse("{\"x\":2,\"y\":true}");
     CHECK(!hem_doc_history_can_undo(h));
@@ -176,13 +176,22 @@ static void test_history(void) {
     /* a new step after an undo drops the redo */
     hem_doc_history_record(h, "three", v1, v0);
     CHECK(!hem_doc_history_can_redo(h) && hem_doc_history_position(h) == 2);
-    /* a full history forgets the oldest */
     hem_doc_history_record(h, "four", v0, v1);
     hem_doc_history_record(h, "five", v1, v2);
     cJSON *js = hem_doc_history_json(h);
-    CHECK(cJSON_GetArraySize(js) == 3);
-    CHECK(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(js, 0), "label")->valuestring, "three") ==
+    CHECK(cJSON_GetArraySize(js) == 4);
+    CHECK(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(js, 1), "label")->valuestring, "three") ==
           0);
+    cJSON_Delete(js);
+    /* a history over its budget folds its oldest steps (unit.history checks it in depth) */
+    const size_t held = hem_doc_history_bytes(h);
+    hem_doc_history_set_budget(h, held - 1);
+    CHECK(hem_doc_history_bytes(h) < held && hem_doc_history_folded(h) >= 1);
+    js = hem_doc_history_json(h);
+    CHECK(cJSON_GetArraySize(js) <= 3);
+    CHECK(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(js, cJSON_GetArraySize(js) - 1), "label")
+                     ->valuestring,
+                 "five") == 0);
     cJSON_Delete(js);
     cJSON_Delete(cur);
     cJSON_Delete(again);

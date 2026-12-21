@@ -107,6 +107,50 @@ static inline void pt_busy_scene(char *out, size_t n, const char *device, long c
     pt_scene(out, n, phys, "");
 }
 
+/* A two-dimensional SPH tank (the x-z plane, one cell deep in y) under standard gravity: water
+ * filling x in [0, a], z in [0, hc] (a lattice of spacing dx), fixed boundary particles three
+ * layers thick under the floor and outside the walls at x = 0 and x = lt up to ht, reflecting
+ * faces behind them, and a region of cells `cell` (at least 2 h = 3 dx) from (-cell, -cell) to
+ * (lt + cell, ht). `extra`: more module options (after a comma) or "". */
+static inline void pt_sph_tank_scene(char *out, size_t n, const char *device, double a, double hc,
+                                     double lt, double ht, double dx, double cell,
+                                     const char *extra) {
+    char phys[4096];
+    const double y = 0.5 * cell, t = 3.0 * dx;
+    snprintf(phys, sizeof phys,
+             "\"device\":\"%s\",\"gravity\":\"standard\",\"time_step\":0.001,"
+             "\"sph_dimensions\":2,\"sph_spacing\":%.17g,\"max_particles\":200000%s%s,"
+             "\"species\":[{\"name\":\"water\",\"method\":\"sph\",\"density\":1000},"
+             "{\"name\":\"wall\",\"method\":\"sph_boundary\",\"density\":1000}],"
+             "\"sources\":["
+             "{\"name\":\"column\",\"species\":\"water\",\"fill\":\"lattice\","
+             "\"min\":[0,%.17g,0],\"max\":[%.17g,%.17g,%.17g]},"
+             "{\"name\":\"floor\",\"species\":\"wall\",\"fill\":\"lattice\","
+             "\"min\":[%.17g,%.17g,%.17g],\"max\":[%.17g,%.17g,0]},"
+             "{\"name\":\"left\",\"species\":\"wall\",\"fill\":\"lattice\","
+             "\"min\":[%.17g,%.17g,0],\"max\":[0,%.17g,%.17g]},"
+             "{\"name\":\"right\",\"species\":\"wall\",\"fill\":\"lattice\","
+             "\"min\":[%.17g,%.17g,0],\"max\":[%.17g,%.17g,%.17g]}],"
+             "\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]",
+             device, dx, extra[0] ? "," : "", extra, y, a, y, hc, -t, y, -t, lt + t, y, -t, y, y,
+             ht, lt, y, lt + t, y, ht);
+    snprintf(out, n,
+             "{\"schema_version\":2,\"name\":\"sph\",\"domain\":{\"min\":0,\"max\":1,"
+             "\"cell\":0.5},\"time\":{\"steps\":1},\"world\":{\"window\":0.01,\"end_time\":1},"
+             "\"regions\":[{\"name\":\"tank\",\"min\":[%.17g,0,%.17g],\"max\":[%.17g,%.17g,"
+             "%.17g],\"cell\":%.17g}],"
+             "\"physics\":[{\"name\":\"p\",\"kind\":\"lagrangian\",\"region\":\"tank\",%s}]}",
+             -cell, -cell, lt + cell, cell, ht, cell, phys);
+}
+
+/* The dam break of Martin and Moyce (1952), n^2 = 2: a column a = 0.06 m wide and 2 a high at
+ * the left wall of a tank 5 a long, dx = a / 20. */
+#define PT_DAM_A 0.06
+static inline void pt_dam_scene(char *out, size_t n, const char *device, const char *extra) {
+    pt_sph_tank_scene(out, n, device, PT_DAM_A, 2.0 * PT_DAM_A, 5.0 * PT_DAM_A, 2.5 * PT_DAM_A,
+                      PT_DAM_A / 20.0, 0.01, extra);
+}
+
 /* One droplet at rest at (5, 5, 9) m in still air (the carrier options) under standard
  * gravity: material density rho_p (kg/m^3), diameter d (m), drag law, step dt (s); the z faces
  * periodic, so it falls for as long as the run lasts. */
@@ -285,6 +329,88 @@ static inline void pt_loaded_case(const char *device, const char *solver, double
     *eu = mu;
     *eb = mb;
     hem_world_destroy(w);
+}
+
+/* ------------------------------------------------------------------ material point method */
+
+/* A region of nx x ny x nz cells of size h at the origin with one lagrangian module whose entry
+ * (after name, kind and region) is `physics`. */
+static inline void pt_mpm_scene(char *out, size_t n, double h, int nx, int ny, int nz,
+                                const char *physics) {
+    snprintf(out, n,
+             "{\"schema_version\":2,\"name\":\"mpm\",\"domain\":{\"min\":0,\"max\":1,"
+             "\"cell\":0.5},\"time\":{\"steps\":1},\"world\":{\"window\":0.01,\"end_time\":10},"
+             "\"regions\":[{\"name\":\"box\",\"min\":[0,0,0],\"max\":[%.17g,%.17g,%.17g],"
+             "\"cell\":%.17g}],"
+             "\"physics\":[{\"name\":\"p\",\"kind\":\"lagrangian\",\"region\":\"box\",%s}]}",
+             nx * h, ny * h, nz * h, h, physics);
+}
+
+/* An elastic column (neo-Hookean, E 25 MPa, nu 0.25: P-wave modulus 30 MPa; 1000 kg/m^3) of
+ * height H = cells h on a sticky floor between slip walls (uniaxial strain), released under
+ * standard gravity: two particles per cell along each axis, 2 x 2 cells across. */
+#define PT_COL_E   2.5e7
+#define PT_COL_NU  0.25
+#define PT_COL_RHO 1000.0
+static inline void pt_elastic_column_scene(char *out, size_t n, const char *device, int cells) {
+    const double h = 1.0 / cells, z0 = 1.5 * h;
+    char phys[2048];
+    snprintf(phys, sizeof phys,
+             "\"device\":\"%s\",\"gravity\":\"standard\",\"time_step\":1,\"max_particles\":%d,"
+             "\"record_interval\":0.01,"
+             "\"species\":[{\"name\":\"rubber\",\"method\":\"mpm\",\"model\":\"neo_hookean\","
+             "\"density\":%g,\"youngs_modulus\":%g,\"poisson_ratio\":%g}],"
+             "\"sources\":[{\"species\":\"rubber\",\"fill\":\"lattice\",\"spacing\":%.17g,"
+             "\"min\":[%.17g,%.17g,%.17g],\"max\":[%.17g,%.17g,%.17g]}],"
+             "\"boundaries\":[{\"where\":\"all\",\"mpm_wall\":\"slip\"},"
+             "{\"where\":\"zmin\",\"mpm_wall\":\"sticky\"},"
+             "{\"where\":\"zmax\",\"mpm_wall\":\"separate\"}]",
+             device, 32 * cells + 64, PT_COL_RHO, PT_COL_E, PT_COL_NU, 0.5 * h, z0, z0, z0,
+             z0 + 2.0 * h, z0 + 2.0 * h, z0 + 1.0);
+    pt_mpm_scene(out, n, h, 5, 5, cells + 5, phys);
+}
+
+/* A plane granular column (sand: Drucker-Prager, friction angle 25 degrees with the cone matched
+ * in triaxial compression, 1600 kg/m^3, E 0.25 MPa) of width L0 = 0.1 m and height a L0 against the
+ * back face xmin, released on a floor with friction 0.5; cells of L0 / res, two particles per cell
+ * along each axis, one cell thick between frictionless slip faces (plane strain). */
+#define PT_SAND_L0 0.1
+static inline void pt_collapse_scene(char *out, size_t n, const char *device, double a, int res,
+                                     double run_out) {
+    const double h = PT_SAND_L0 / res, z0 = 1.5 * h;
+    const double H = a * PT_SAND_L0;
+    const int nx = (int)ceil(run_out * 1.3 / h) + 6, nz = (int)ceil(H / h) + 6;
+    const long cap = (long)(4.0 * (H / h + 1) * (PT_SAND_L0 / h + 1) * 2.0) + 64;
+    char phys[2048];
+    snprintf(phys, sizeof phys,
+             "\"device\":\"%s\",\"gravity\":\"standard\",\"time_step\":1,\"max_particles\":%ld,"
+             "\"record_interval\":0.05,"
+             "\"species\":[{\"name\":\"sand\",\"method\":\"mpm\",\"model\":\"sand\","
+             "\"density\":1600,\"youngs_modulus\":2.5e5,\"poisson_ratio\":0.3,"
+             "\"friction_angle\":25}],"
+             "\"sources\":[{\"species\":\"sand\",\"fill\":\"lattice\",\"spacing\":%.17g,"
+             "\"min\":[%.17g,%.17g,%.17g],\"max\":[%.17g,%.17g,%.17g]}],"
+             "\"boundaries\":[{\"where\":\"all\",\"mpm_wall\":\"separate\",\"friction\":0.5},"
+             "{\"where\":\"ymin\",\"mpm_wall\":\"slip\",\"friction\":0},"
+             "{\"where\":\"ymax\",\"mpm_wall\":\"slip\",\"friction\":0}]",
+             device, cap, 0.5 * h, z0, 2.0 * h, z0, z0 + PT_SAND_L0, 3.0 * h, z0 + H);
+    pt_mpm_scene(out, n, h, nx, 5, nz, phys);
+}
+
+/* Mass-weighted mean z (m, region-relative) of the mpm particles held. */
+static inline double pt_mean_z(void *st) {
+    const PtStore *s = pt_module_store(st);
+    if (!s || s->naux < PT_MPM_AUX || s->n == 0) {
+        return NAN;
+    }
+    const size_t cap = (size_t)s->cap;
+    double mz = 0.0, m = 0.0;
+    for (long i = 0; i < s->n; ++i) {
+        const double v0 = s->aux[(size_t)PT_AUX_V0 * cap + (size_t)i];
+        mz += v0 * s->x[2 * cap + (size_t)i];
+        m += v0;
+    }
+    return mz / m;
 }
 
 /* The store sorted by id into x, v (3 per particle): for comparing two runs whose stores may

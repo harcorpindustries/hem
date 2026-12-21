@@ -67,6 +67,10 @@ void hem_scene_free(HemScene *s) {
     if (s->particles) {
         free(s->particles->species);
         free(s->particles->sources);
+        if (s->particles->collisions) {
+            free(s->particles->collisions->sets);
+            free(s->particles->collisions);
+        }
         free(s->particles);
     }
     hem_scene_world_free(s->world);
@@ -202,6 +206,51 @@ int hem_scene_add_particle_source(HemScene *s, const HemParticleSource *src) {
     return p->n_sources++;
 }
 
+HemCollisions *hem_scene_collisions(HemScene *s) {
+    HemParticles *p = hem_scene_particles(s);
+    if (!p) {
+        return NULL;
+    }
+    if (!p->collisions) {
+        HemCollisions *c = (HemCollisions *)calloc(1, sizeof *c);
+        if (!c) {
+            return NULL;
+        }
+        snprintf(c->gas, sizeof c->gas, "Ar");
+        c->pressure = 133.322; /* 1 Torr */
+        c->temperature = 300.0;
+        c->mass_amu = 39.948; /* argon, IUPAC 2021 abridged value */
+        c->seed = 1u;
+        p->collisions = c;
+    }
+    return p->collisions;
+}
+
+void hem_collision_set_defaults(HemCollisionSet *cs, HemCollisionKind kind) {
+    memset(cs, 0, sizeof *cs);
+    cs->kind = (int)kind;
+    cs->data = HEM_XS_ARGON;
+    cs->elastic = cs->excitation = cs->ionisation = 1;
+    cs->isotropic = cs->charge_exchange = 1;
+}
+
+int hem_scene_add_collision_set(HemScene *s, const HemCollisionSet *cs) {
+    HemCollisions *c = hem_scene_collisions(s);
+    if (!c || c->n_sets >= HEM_MAX_COLLISION_SETS ||
+        grow((void **)&c->sets, &c->cap_sets, c->n_sets, sizeof *cs) != 0) {
+        return -1;
+    }
+    c->sets[c->n_sets] = *cs;
+    return c->n_sets++;
+}
+
+double hem_collisions_density(const HemCollisions *c) {
+    if (!c) {
+        return 0.0;
+    }
+    return c->pressure > 0.0 ? c->pressure / (HEM_KB * c->temperature) : c->density;
+}
+
 int hem_species_preset(const char *preset, int charge_state, double mass_amu, HemSpecies *out) {
     if (!preset || !out) {
         return -1;
@@ -315,6 +364,15 @@ int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err, 
             if (p->sources[i].species == index) {
                 set_err(err, err_size, "'%s' is used by particle source '%s'",
                         p->species[index].name, p->sources[i].name);
+                return -1;
+            }
+        }
+        for (int i = 0; p->collisions && i < p->collisions->n_sets; ++i) {
+            const HemCollisionSet *cs = &p->collisions->sets[i];
+            if (strcmp(cs->species, p->species[index].name) == 0 ||
+                strcmp(cs->ion_species, p->species[index].name) == 0) {
+                set_err(err, err_size, "'%s' is used by the collisions with the gas",
+                        p->species[index].name);
                 return -1;
             }
         }
@@ -590,6 +648,80 @@ static int validate_particles(const HemScene *s, char *err, size_t err_size) {
         } else {
             set_err(err, err_size, "particle source '%s': unknown type", ps->name);
             return -1;
+        }
+    }
+    return 0;
+}
+
+/* particles.collisions: the gas and each set (names of species, processes on). */
+static int validate_collisions(const HemScene *s, char *err, size_t err_size) {
+    const HemCollisions *c = s->particles ? s->particles->collisions : NULL;
+    if (!c) {
+        return 0;
+    }
+    if (c->n_sets < 0 || c->n_sets > HEM_MAX_COLLISION_SETS) {
+        set_err(err, err_size, "collisions: at most %d sets", HEM_MAX_COLLISION_SETS);
+        return -1;
+    }
+    if (!(c->temperature > 0.0) || !(c->temperature <= 1e5) || !(c->mass_amu > 0.0) ||
+        !(c->mass_amu <= 1e4) || !(c->pressure >= 0.0) || !(c->pressure <= 1e8) ||
+        !(c->density >= 0.0) || !(c->density <= 1e30)) {
+        set_err(err, err_size,
+                "collisions: the gas needs a temperature in (0, 1e5] K, a mass in (0, 1e4] u, "
+                "a pressure in [0, 1e8] Pa and a density in [0, 1e30] per m^3");
+        return -1;
+    }
+    if (c->enabled && !(hem_collisions_density(c) > 0.0)) {
+        set_err(err, err_size, "collisions: the gas needs a pressure or a density above zero");
+        return -1;
+    }
+    for (int i = 0; i < c->n_sets; ++i) {
+        const HemCollisionSet *cs = &c->sets[i];
+        const int sp = hem_scene_find_species(s, cs->species);
+        if (sp < 0) {
+            set_err(err, err_size, "collisions: set %d names species '%s', which does not exist", i,
+                    cs->species);
+            return -1;
+        }
+        for (int j = 0; j < i; ++j) {
+            if (strcmp(c->sets[j].species, cs->species) == 0) {
+                set_err(err, err_size, "collisions: species '%s' has two sets", cs->species);
+                return -1;
+            }
+        }
+        if ((cs->kind != HEM_COLL_ELECTRON && cs->kind != HEM_COLL_ION) ||
+            (cs->data != HEM_XS_ARGON && cs->data != HEM_XS_LXCAT)) {
+            set_err(err, err_size, "collisions: set of '%s' has an unknown kind or data",
+                    cs->species);
+            return -1;
+        }
+        if (cs->data == HEM_XS_LXCAT && (cs->kind != HEM_COLL_ELECTRON || !cs->file[0])) {
+            set_err(err, err_size,
+                    "collisions: LXCat cross-sections (set of '%s') are for electrons and need "
+                    "a file",
+                    cs->species);
+            return -1;
+        }
+        if (cs->kind == HEM_COLL_ELECTRON && cs->ionisation) {
+            const int ion = hem_scene_find_species(s, cs->ion_species);
+            if (ion < 0 || ion == sp) {
+                set_err(err, err_size,
+                        "collisions: ionisation by '%s' needs ion_species, the species of the "
+                        "ions it makes",
+                        cs->species);
+                return -1;
+            }
+            /* one ion per electron made: the pair is neutral only when both macro-particles
+             * carry the same charge */
+            const HemSpecies *el = &s->particles->species[sp], *io = &s->particles->species[ion];
+            const double qe = el->charge * el->weight, qi = io->charge * io->weight;
+            if (!(qe * qi < 0.0) || fabs(qe + qi) > 1e-9 * fabs(qe)) {
+                set_err(err, err_size,
+                        "collisions: the ions '%s' that ionisation by '%s' makes need the "
+                        "opposite charge per macro-particle (charge x weight)",
+                        io->name, el->name);
+                return -1;
+            }
         }
     }
     return 0;
@@ -886,7 +1018,7 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
     }
-    if (validate_particles(s, err, err_size) != 0) {
+    if (validate_particles(s, err, err_size) != 0 || validate_collisions(s, err, err_size) != 0) {
         return -1;
     }
     return hem_scene_world_validate(s, err, err_size);

@@ -22,8 +22,20 @@
     "'integer','minimum':1,'description':'Particles per page (default and most: the server page "  \
     "size)'}"
 
-static const char *const k_method[] = {"tracer", "ballistic", "droplet", "dem"};
+static const char *const k_method[] = {"tracer", "ballistic",    "droplet", "mpm",
+                                       "sph",    "sph_boundary", "dem"};
 static const char *const k_drag[] = {"schiller_naumann", "stokes", "none"};
+static const char *const k_model[] = {"neo_hookean", "sand", "snow"};
+
+/* Whether a module has an mpm species. */
+static int has_mpm(const PtConfig *cfg) {
+    for (int k = 0; k < cfg->nspecies; ++k) {
+        if (cfg->species[k].method == PT_MPM) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 static int t_lagrangian_setup(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON *params = cJSON_Duplicate(args, 1);
@@ -68,6 +80,7 @@ static void report_module(cJSON *o, void *st, const char *name) {
     cJSON_AddStringToObject(o, "device", rep.on_gpu ? "gpu" : "cpu");
     cJSON_AddNumberToObject(o, "time", rep.time);
     cJSON_AddNumberToObject(o, "time_step", rep.dt);
+    cJSON_AddNumberToObject(o, "time_step_option", cfg->dt_option);
     cJSON_AddNumberToObject(o, "steps", (double)rep.steps);
     cJSON_AddNumberToObject(o, "held", (double)rep.held);
     cJSON_AddNumberToObject(o, "capacity", (double)cfg->cap);
@@ -101,6 +114,20 @@ static void report_module(cJSON *o, void *st, const char *name) {
         cJSON_AddNumberToObject(gr, "max_overlap", rep.dem_max_overlap);
         cJSON_AddNumberToObject(gr, "slots_overflowed", rep.dem_overflow);
     }
+    if (has_mpm(cfg)) {
+        cJSON *m = cJSON_AddObjectToObject(o, "mpm");
+        cJSON_AddNumberToObject(m, "held", (double)rep.mpm_held);
+        cJSON_AddNumberToObject(m, "wave_speed", cfg->wave_speed);
+        cJSON_AddNumberToObject(m, "time_step_limit", rep.dt_wave);
+        cJSON_AddNumberToObject(m, "cfl", rep.cfl);
+        cJSON_AddNumberToObject(m, "plastic_strain_max", rep.plastic_max);
+        cJSON_AddNumberToObject(m, "plastic_strain_mean", rep.plastic_mean);
+        cJSON_AddNumberToObject(m, "stress_max", rep.mises_max);
+        cJSON_AddNumberToObject(m, "stress_mean", rep.mises_mean);
+        cJSON_AddNumberToObject(m, "pressure_mean", rep.pressure_mean);
+        cJSON_AddNumberToObject(m, "J_min", rep.J_min);
+        cJSON_AddNumberToObject(m, "J_max", rep.J_max);
+    }
     if (rep.two_way) {
         /* the droplets' drag on the carrier: the last window's force and the impulse so far */
         cJSON *cr = cJSON_AddObjectToObject(o, "carrier");
@@ -117,7 +144,16 @@ static void report_module(cJSON *o, void *st, const char *name) {
         cJSON *so = cJSON_CreateObject();
         cJSON_AddStringToObject(so, "name", s->name);
         cJSON_AddStringToObject(so, "method", k_method[s->method]);
-        cJSON_AddNumberToObject(so, "particle_mass", s->mass);
+        if (s->method == PT_MPM) {
+            double mu, la;
+            pt_lame(s->youngs, s->poisson, &mu, &la);
+            cJSON_AddStringToObject(so, "model", k_model[s->model]);
+            cJSON_AddNumberToObject(so, "shear_modulus", mu);
+            cJSON_AddNumberToObject(so, "lame_lambda", la);
+            cJSON_AddNumberToObject(so, "wave_speed", pt_wave_speed(s));
+        } else {
+            cJSON_AddNumberToObject(so, "particle_mass", s->mass);
+        }
         if (s->method == PT_DEM) {
             cJSON_AddNumberToObject(so, "youngs_modulus", s->youngs);
             cJSON_AddNumberToObject(so, "restitution", s->restitution);
@@ -138,6 +174,18 @@ static void report_module(cJSON *o, void *st, const char *name) {
         cJSON_AddNumberToObject(so, "injected", (double)rep.injected_species[k]);
         cJSON_AddNumberToObject(so, "removed", (double)rep.removed_species[k]);
         cJSON_AddItemToArray(arr, so);
+    }
+    if (rep.has_sph) {
+        cJSON *h = cJSON_AddObjectToObject(o, "sph");
+        cJSON_AddNumberToObject(h, "smoothing_length", rep.sph_h);
+        cJSON_AddNumberToObject(h, "sound_speed", rep.sph_c0);
+        cJSON_AddNumberToObject(h, "sub_step", rep.sph_dt);
+        cJSON_AddNumberToObject(h, "sub_steps", (double)rep.sph_substeps);
+        cJSON_AddNumberToObject(h, "max_speed", rep.sph_max_speed);
+        cJSON_AddNumberToObject(h, "mach", rep.sph_mach);
+        cJSON_AddNumberToObject(h, "density_error", rep.sph_density_error);
+        cJSON_AddNumberToObject(h, "pressure_min", rep.sph_pressure_min);
+        cJSON_AddNumberToObject(h, "pressure_max", rep.sph_pressure_max);
     }
 }
 
@@ -227,33 +275,55 @@ static int t_lagrangian_particles(McpCall *c, const cJSON *args, McpResult *r) {
     if (rc == 0) {
         const double *o = pt_module_origin(st);
         const size_t cap = (size_t)s->cap;
+        const int mpm = has_mpm(cfg) && s->naux >= PT_MPM_AUX;
         cJSON_AddStringToObject(r->data, "module", name);
-        cJSON_AddStringToObject(r->data, "columns",
-                                s->dem ? "id, species, position m (3, scene), velocity m/s (3), "
-                                         "radius m, angular velocity rad/s (3), contacts"
-                                       : "id, species, position m (3, scene), velocity m/s (3)");
+        char cols[512];
+        snprintf(cols, sizeof cols, "id, species, position m (3, scene), velocity m/s (3)%s%s%s",
+                 mpm ? ", plastic strain, von Mises stress Pa, pressure Pa, J (volume ratio) "
+                       "(these four 0 for species not mpm)"
+                     : "",
+                 s->rho ? ", density kg/m^3, pressure Pa (these two: sph only, else 0)" : "",
+                 s->dem ? ", radius m, angular velocity rad/s (3), contacts (these five: grains "
+                          "only)"
+                        : "");
+        cJSON_AddStringToObject(r->data, "columns", cols);
         cJSON *vals = cJSON_AddArrayToObject(r->data, "particles");
+        const int nsph = 8 + (mpm ? 4 : 0), ndem = nsph + (s->rho ? 2 : 0);
+        const int ncol = ndem + (s->dem ? 5 : 0);
         for (long long k = from; k < to; ++k) {
             const long i = pick[k];
-            double row[13];
+            double row[19] = {0};
             row[0] = (double)s->id[i];
             row[1] = (double)s->sp[i];
             for (int a = 0; a < 3; ++a) {
                 row[2 + a] = o[a] + (double)s->x[(size_t)a * cap + (size_t)i];
                 row[5 + a] = (double)s->v[(size_t)a * cap + (size_t)i];
             }
-            if (s->dem) {
-                row[8] = (double)s->dem[i];
-                int nc = 0;
-                for (int a = 0; a < 3; ++a) {
-                    row[9 + a] = (double)s->dem[(size_t)(1 + a) * cap + (size_t)i];
+            if (mpm && cfg->species[s->sp[i] % PT_MAX_SPECIES].method == PT_MPM) {
+                float F[9], mat[PT_MAT];
+                for (int q = 0; q < 9; ++q) {
+                    F[q] = s->aux[(size_t)(PT_AUX_F + q) * cap + (size_t)i];
                 }
+                pt_material(&cfg->species[s->sp[i] % PT_MAX_SPECIES], mat);
+                pt_mpm_measures(mat, F, s->aux[(size_t)PT_AUX_PL * cap + (size_t)i], &row[9],
+                                &row[10], &row[8], &row[11]);
+            }
+            if (s->rho) {
+                row[nsph] = (double)s->rho[i];
+                row[nsph + 1] = (double)s->p[i];
+            }
+            if (s->dem) {
+                row[ndem] = (double)s->dem[i];
+                for (int a = 0; a < 3; ++a) {
+                    row[ndem + 1 + a] = (double)s->dem[(size_t)(1 + a) * cap + (size_t)i];
+                }
+                int nc = 0;
                 for (int q = 0; q < PT_DEM_SLOTS; ++q) {
                     nc += s->cid[(size_t)q * cap + (size_t)i] < PT_DEM_WALL0;
                 }
-                row[12] = (double)nc;
+                row[ndem + 4] = (double)nc;
             }
-            cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, s->dem ? 13 : 8));
+            cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, ncol));
         }
         cJSON_AddNumberToObject(r->data, "offset", (double)from);
         cJSON_AddNumberToObject(r->data, "total", (double)total);
@@ -306,13 +376,20 @@ static int t_lagrangian_frames(McpCall *c, const cJSON *args, McpResult *r) {
             cJSON_AddNumberToObject(r->data, "time", f->time);
             cJSON_AddNumberToObject(r->data, "held", (double)f->held);
             cJSON_AddStringToObject(r->data, "columns",
-                                    "id, position m (3, scene), speed m/s, species, angular "
-                                    "speed rad/s, contacts (grains)");
+                                    "id, position m (3, scene), speed m/s, species, plastic "
+                                    "strain, von Mises stress Pa (these two: mpm only, else 0), "
+                                    "density kg/m^3, pressure Pa (these two: sph only, else 0), "
+                                    "angular speed rad/s, contacts (these two: grains only, "
+                                    "else 0)");
             cJSON *vals = cJSON_AddArrayToObject(r->data, "particles");
             for (long long i = from; i < to; ++i) {
                 const float *d = f->data + (size_t)i * PT_FRAME_CHANNELS;
-                const double row[8] = {(double)f->id[i], d[0], d[1], d[2], d[3], d[4], d[5], d[6]};
-                cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, 8));
+                double row[1 + PT_FRAME_CHANNELS];
+                row[0] = (double)f->id[i];
+                for (int ch = 0; ch < PT_FRAME_CHANNELS; ++ch) {
+                    row[1 + ch] = d[ch];
+                }
+                cJSON_AddItemToArray(vals, cJSON_CreateDoubleArray(row, 1 + PT_FRAME_CHANNELS));
             }
             cJSON_AddNumberToObject(r->data, "offset", (double)from);
             cJSON_AddNumberToObject(r->data, "total", (double)f->n);
@@ -328,15 +405,20 @@ const McpTool mcp_tools_lagrangian[] = {
      "Give an object (its region follows its bounds; 'cell' when new) or an existing region a "
      "particle module in one undoable step: options (module.lagrangian: time_step, gravity "
      "none|environment|standard, device auto|cpu|gpu, seed, max_particles, record_interval, "
-     "species [{name, method tracer|ballistic|droplet|dem, drag schiller_naumann|stokes|none, "
-     "density, diameter, weight, and for grains youngs_modulus, poisson_ratio, restitution, "
-     "friction, rolling_friction}], carrier_density, carrier_viscosity, the grains' ground and "
-     "walls (ground none|plane|disc, ground_height, ground_center, ground_radius, "
+     "mpm_cfl, sph_spacing, sph_smoothing, sph_sound_speed, sph_viscosity, "
+     "sph_density_diffusion, sph_density continuity|summation, sph_dimensions 2|3, "
+     "sph_courant, species [{name, method tracer|ballistic|droplet|mpm|sph|sph_boundary|dem, "
+     "drag schiller_naumann|stokes|none, density, diameter, weight; mpm and grains: "
+     "youngs_modulus, poisson_ratio; mpm: model neo_hookean|sand|snow, friction_angle, cone, "
+     "hardening, critical_compression, critical_stretch; grains: restitution, friction, "
+     "rolling_friction}], carrier_density, carrier_viscosity, the grains' ground and walls "
+     "(ground none|plane|disc, ground_height, ground_center, ground_radius, "
      "wall_youngs_modulus, wall_poisson_ratio, wall_restitution, wall_friction, "
      "wall_rolling_friction, contact_steps, rayleigh_fraction, impact_speed), sources "
-     "[{species, min, max, count, rate, start, stop, velocity, velocity_spread, size_spread}], "
-     "boundaries [{where all|xmin..zmax, type absorb|reflect|periodic; for grains reflect is a "
-     "wall}]; null removes one), and with carrier_from "
+     "[{species, min, max, count, fill random|lattice, spacing, rate, start, stop, velocity, "
+     "velocity_spread, size_spread}], boundaries [{where all|xmin..zmax, type "
+     "absorb|reflect|periodic (for grains reflect is a wall), mpm_wall separate|slip|sticky, "
+     "friction}]; null removes one), and with carrier_from "
      "a flow's velocity (fluid.u) coupled in for tracers to follow and droplets to be dragged "
      "by, density_from a flow's density (fluid.rho) for the droplets' drag and buoyancy, and "
      "force_to a fluid's force_density input (fluid.force_density) that the droplets' drag "
@@ -361,9 +443,14 @@ const McpTool mcp_tools_lagrangian[] = {
      "still carrier under standard gravity (m/s, from the drag law), and modules with "
      "droplets a carrier block: the exchange (two_way_implicit when a fluid takes the drag: "
      "droplets and fluid relax together in each cell; else one_way), density, viscosity, the "
-     "last window's drag force on the "
-     "carrier (N) and the drag impulse given to it so far (N s). Modules with grains (dem) add "
-     "a grains block (substeps per time_step, sub_step s, the shortest Hertz contact_time s, "
+     "last window's drag force on the carrier (N) and the drag impulse given to it so far "
+     "(N s). With mpm species (the material point method): the step used and its elastic "
+     "limit (time_step_limit, wave_speed), the largest CFL number, plastic strain (max, mean), "
+     "von Mises stress (max, mean, Pa), mean pressure and the range of J = det F; per mpm "
+     "species its model, Lame parameters and wave speed. For SPH (sph): smoothing length, "
+     "sound speed, sub-step and sub-steps per time_step, max speed, Mach number, max density "
+     "error |rho/rho0 - 1| and the pressure range. Modules with grains (dem) add a grains "
+     "block (substeps per time_step, sub_step s, the shortest Hertz contact_time s, "
      "rayleigh_time s and impact_speed m/s behind it, contacts between grains, wall_contacts, "
      "coordination_number, max_overlap / diameter, slots_overflowed) and the energy budget in "
      "energy (rotational, elastic, loss_damping, loss_friction, drag_work, budget_reference "
@@ -374,9 +461,11 @@ const McpTool mcp_tools_lagrangian[] = {
      t_lagrangian_report},
     {"lagrangian_particles", "Particles",
      "The particles a module holds now, a page at a time (follow next_cursor), in the store's "
-     "order (sorted by cell): id, species index, position (m, scene) and velocity (m/s), and "
-     "in a module with grains also radius (m), angular velocity (rad/s) and contacts with "
-     "other grains. species: only that species.",
+     "order (sorted by cell): id, species index, position (m, scene) and velocity (m/s); with "
+     "mpm species also plastic strain, von Mises stress (Pa), pressure (Pa) and J = det F; "
+     "with sph species then density (kg/m^3) and pressure (Pa); with grains then radius (m), "
+     "angular velocity (rad/s, 3) and contacts with other grains. "
+     "species: only that species.",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P ",'species':{'type':'string'}," PAGE_P
      "}}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_lagrangian_particles},
@@ -384,7 +473,9 @@ const McpTool mcp_tools_lagrangian[] = {
      "The frames a module recorded for replay (every record_interval; saved in .hem projects): "
      "without frame, the list (frame, time, particles held, particles sampled); with frame, "
      "that frame's sample a page at a time: id, position (m, scene), speed (m/s), species, "
-     "angular speed (rad/s) and contacts with other grains.",
+     "plastic strain and von Mises stress (Pa; mpm only, else 0), density (kg/m^3) and "
+     "pressure (Pa; sph only, else 0), angular speed (rad/s) and contacts with other grains "
+     "(grains only, else 0).",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P ",'frame':{'type':'integer',"
      "'minimum':0}," PAGE_P "}}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_lagrangian_frames},
