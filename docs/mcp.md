@@ -372,6 +372,8 @@ world_status, world_fields,              energy budget, field registry, field va
 world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
 field_catalogue                          the quantities modules exchange and every kind's ports
+coupling_advice, coupling_apply,         couplings found in a scene: wired, proposed, suggested;
+coupling_dismiss                         apply one (one undo step) or set it aside
 op_list, op_call, batch                  operators by name; several as one transaction
 capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
@@ -653,6 +655,16 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   it, and every module kind's ports with the condition under which the module declares them;
   `quantity` or `kind` narrows it. Coupling ends, `world_field_read` and outputs may name a
   field by its quantity (`heat.temperature` for `heat.T`).
+- `coupling_advice` lists where the scene's physics interact (docs/world.md, "Couplings found,
+  not only declared"): `wired` (both modules on, one object, a heat source one publishes and the
+  other reads; the coupler wires it when the world is built), `proposed` (both on, but whether it
+  matters depends on size) and `suggested` (it needs a module that is off, which is never turned
+  on by itself). Each item has its id, reason, estimate in words, `measure` and `value` (a
+  temperature rise in K, a relative property or sound-speed change, stress over yield strength),
+  `power_w` where it is an energy flow, and `apply_calls`, the operator calls that apply it.
+  `coupling_apply` runs them as one undo step (the same calls as the app's button);
+  `coupling_dismiss` sets an item aside in `world.dismissed` until its estimate changes by an
+  order of magnitude. `include_dismissed` lists those too.
 - `world_frames` lists the frame tree and carries a point or vector between two frames at a
   time; `world_environment` gives gravity, magnetic field, pressure, temperature, density and
   irradiance ([ISO 80000-7:2019](standards.md#radiation-quantities)) at a point of a frame, as modules see them. Frames, regions and objects in frames,

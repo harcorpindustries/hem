@@ -141,6 +141,21 @@ static const HemOption k_world[] = {
       HEM_NO_OFFSET, 0, NULL),
     W("time_offset", HEM_OPT_NUMBER, "s", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
       "Playback time at which the simulation starts.", HEM_NO_OFFSET, 0, NULL),
+    W("auto_couplings", HEM_OPT_BOOL, "", 0, 0, 0, 0, 1.0, NULL, NULL,
+      "Wire the couplings two modules that share an object obviously need (one publishes a "
+      "heat source the other reads) when the world is built; false: only the couplings listed.",
+      HEM_NO_OFFSET, 0, NULL),
+    W("dismissed", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Coupling advice set aside (Not now): it stays hidden until its estimate changes by an "
+      "order of magnitude, and a wired coupling listed here is not wired.",
+      HEM_NO_OFFSET, HEM_OPTF_ADVANCED, "world.dismissed"),
+};
+
+static const HemOption k_dismissed[] = {
+    OPT("id", HEM_OPT_STRING, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+        "The advice's id (couple:em.loss_density>heat.source, suggest:heat@slab, ...)."),
+    OPT("key", HEM_OPT_STRING, "", 0, 0, 0, 0, 0.0, "-", NULL,
+        "The order of magnitude of its estimate when it was set aside (e+01)."),
 };
 
 /* clang-format off */
@@ -434,6 +449,9 @@ static const HemOptionSet k_sets[] = {
       "Melting and boiling points and latent heats.", k_phase, N(k_phase), 1),
     S("world", "World", "world", "Run length and synchronisation of the world.", k_world,
       N(k_world), 0),
+    S("world.dismissed", "Dismissed coupling advice", "world.dismissed[]",
+      "One coupling advice set aside, with the order of magnitude of its estimate then.",
+      k_dismissed, N(k_dismissed), 0),
     S("region", "Region", "regions[]", "A box with its own grid for modules to run on.", k_region,
       N(k_region), 0),
     S("physics", "Physics module", "physics[]",
