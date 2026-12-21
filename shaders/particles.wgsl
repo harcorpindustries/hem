@@ -4,10 +4,14 @@
 //
 // A: the particle state, structure of arrays over `cap` slots:
 //    x [3 cap] | v [3 cap] | species [cap] (u32 bits) | id [cap] (u32 bits)
-// B: the same layout, the target of the gather (the host swaps A and B after it)
+//    and, with mpm species, their side arrays: F [9 cap] | C [9 cap] | V0 [cap] | plastic [cap]
+//    | sand's volume correction [cap]
+// B: the same layout, the target of the gather (the host swaps A and B after it); before the
+//    push the mpm stress pass keeps each particle's affine matrix Q [9 cap] there
 // C: the model: a header (below), then the carrier velocity [3 ncell], the gravity [3 ncell],
 //    the deposits [10 ncell], the carrier density [ncell], the impulse on the carrier summed over
-//    the window [3 ncell] and each particle's drag impulse of the step [3 cap]
+//    the window [3 ncell], each particle's drag impulse of the step [3 cap] and the mpm grid:
+//    node velocity [3 ncell], node mass [ncell]
 // U: integer work: keys, vals, keys2, vals2, flags [cap each], cell ranges [ncell + 3],
 //    counters (held, dropped, removed per species), then the scan's scratch
 //
@@ -59,9 +63,16 @@ const H_CRHO: u32 = 130u;
 const H_FACC: u32 = 131u;
 const H_IMP: u32 = 132u;
 const H_JPUB: u32 = 133u; // the impulse published last [3 ncell]
+// mpm
+const H_GRID: u32 = 134u;
+const H_WIDTH: u32 = 135u;
+const H_MAT: u32 = 144u;  // 8 floats per species: model, mu, lambda, density, alpha, theta_c,
+                          // theta_s, xi
+const H_FRIC: u32 = 272u; // friction of the six faces
 
 const TRACER: u32 = 0u;
 const DROPLET: u32 = 2u;
+const MPM: u32 = 3u;
 const DRAG_STOKES: u32 = 1u;
 const ABSORB: u32 = 0u;
 const REFLECT: u32 = 1u;
@@ -173,6 +184,16 @@ fn pt_inject(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     set_xv(slot, x, v);
     A[6u * c + slot] = bitcast<f32>(P.u1);
     A[7u * c + slot] = bitcast<f32>(id);
+    if (hdr(H_WIDTH) > 8u) {
+        // mpm side arrays: F = I, C = 0, V0 = omega, no plastic strain
+        for (var k = 0u; k < 21u; k++) {
+            A[(8u + k) * c + slot] = 0.0;
+        }
+        A[8u * c + slot] = 1.0;
+        A[12u * c + slot] = 1.0;
+        A[16u * c + slot] = 1.0;
+        A[26u * c + slot] = P.omega;
+    }
 }
 
 // held += what fitted of P.n; dropped += the rest
@@ -471,6 +492,18 @@ fn pt_push(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     let dt = P.ga.w;
     let half = 0.5 * P.ga.w;
     let sp = species_of(i);
+    if (hdr(H_METHOD + sp) == MPM) {
+        // moved by the grid; kept inside it (never removed), no drag
+        let r = mpm_particle(i, x);
+        set_xv(i, r.x, r.v);
+        let ib0 = hdr(H_IMP);
+        let c0 = cap();
+        C[ib0 + i] = 0.0;
+        C[ib0 + c0 + i] = 0.0;
+        C[ib0 + 2u * c0 + i] = 0.0;
+        U[keys + i] = cell_key(r.x);
+        return;
+    }
     var imp = vec3<f32>(0.0, 0.0, 0.0);
     let method = hdr(H_METHOD + sp);
     if (method == DROPLET && (P.u1 & 16u) != 0u && i < U[hdr(H_RANGES) + ncell]) {
@@ -599,7 +632,8 @@ fn pt_gather(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     }
     let c = cap();
     let j = U[hdr(H_VALS) + i];
-    for (var a = 0u; a < 8u; a++) {
+    let width = hdr(H_WIDTH);
+    for (var a = 0u; a < width; a++) {
         B[a * c + i] = A[a * c + j];
     }
 }
@@ -623,7 +657,15 @@ fn pt_deposit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
     var vol = 0.0;
     for (var i = U[r + cell]; i < U[r + cell + 1u]; i++) {
         let sp = bitcast<u32>(A[6u * c + i]);
-        let m = C[H_MASS + sp];
+        var m = C[H_MASS + sp];
+        var pvol = C[H_VOLUME + sp];
+        if (hdr(H_METHOD + sp) == MPM) {
+            let F = aux_f(i);
+            let v0 = A[26u * c + i];
+            m = C[H_MAT + 8u * sp + 3u] * v0;
+            pvol = v0 * (F[0] * (F[4] * F[8] - F[5] * F[7]) - F[1] * (F[3] * F[8] - F[5] * F[6]) +
+                         F[2] * (F[3] * F[7] - F[4] * F[6]));
+        }
         let v = get_v(i);
         let x = get_x(i);
         d0 = d0 + 1.0;
@@ -632,7 +674,7 @@ fn pt_deposit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
         let vv = v.x * v.x + v.y * v.y + v.z * v.z;
         ke = ke + 0.5 * m * vv;
         mx = mx + m * x;
-        vol = vol + C[H_VOLUME + sp];
+        vol = vol + pvol;
     }
     let o = hdr(H_DEPOSIT) + 10u * cell;
     C[o] = d0;
@@ -660,6 +702,574 @@ fn pt_rand(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     U[4u * i + 1u] = r.y;
     U[4u * i + 2u] = r.z;
     U[4u * i + 3u] = r.w;
+}
+
+// ---------------------------------------------------------------- material point method
+// MLS-MPM with APIC transfers on the region's grid (a node at each cell centre), quadratic
+// B-spline weights; src/particles/particles_mpm.c is the reference, step for step.
+
+struct Svd {
+    U: array<f32, 9>,
+    s: vec3<f32>,
+    V: array<f32, 9>,
+};
+
+struct Spl {
+    b: i32,
+    w: vec3<f32>,
+    off: vec3<f32>,
+};
+
+struct Moved {
+    x: vec3<f32>,
+    v: vec3<f32>,
+};
+
+fn aux_f(i: u32) -> array<f32, 9> {
+    let c = cap();
+    var F: array<f32, 9>;
+    for (var k = 0u; k < 9u; k++) {
+        F[k] = A[(8u + k) * c + i];
+    }
+    return F;
+}
+
+fn det3(a_in: array<f32, 9>) -> f32 {
+    var a = a_in;
+    return a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) +
+           a[2] * (a[3] * a[7] - a[4] * a[6]);
+}
+
+// a b (row-major)
+fn mul3(a_in: array<f32, 9>, b_in: array<f32, 9>) -> array<f32, 9> {
+    var a = a_in;
+    var b = b_in;
+    var c: array<f32, 9>;
+    for (var r = 0u; r < 3u; r++) {
+        for (var k = 0u; k < 3u; k++) {
+            c[3u * r + k] = a[3u * r] * b[k] + a[3u * r + 1u] * b[3u + k] + a[3u * r + 2u] * b[6u + k];
+        }
+    }
+    return c;
+}
+
+// a b^T
+fn mul3t(a_in: array<f32, 9>, b_in: array<f32, 9>) -> array<f32, 9> {
+    var a = a_in;
+    var b = b_in;
+    var c: array<f32, 9>;
+    for (var r = 0u; r < 3u; r++) {
+        for (var k = 0u; k < 3u; k++) {
+            c[3u * r + k] = a[3u * r] * b[3u * k] + a[3u * r + 1u] * b[3u * k + 1u] +
+                            a[3u * r + 2u] * b[3u * k + 2u];
+        }
+    }
+    return c;
+}
+
+// U diag(s) V^T
+fn usv(U_in: array<f32, 9>, s: vec3<f32>, V_in: array<f32, 9>) -> array<f32, 9> {
+    var U = U_in;
+    var V = V_in;
+    var F: array<f32, 9>;
+    for (var r = 0u; r < 3u; r++) {
+        for (var c = 0u; c < 3u; c++) {
+            F[3u * r + c] = U[3u * r] * s.x * V[3u * c] + U[3u * r + 1u] * s.y * V[3u * c + 1u] +
+                            U[3u * r + 2u] * s.z * V[3u * c + 2u];
+        }
+    }
+    return F;
+}
+
+fn jacobi(A3: ptr<function, array<f32, 9>>, V: ptr<function, array<f32, 9>>, p: u32, q: u32) {
+    let apq = (*A3)[3u * p + q];
+    let app = (*A3)[3u * p + p];
+    let aqq = (*A3)[3u * q + q];
+    if (!(abs(apq) > 1e-12 * (abs(app) + abs(aqq)))) {
+        (*A3)[3u * p + q] = 0.0;
+        (*A3)[3u * q + p] = 0.0;
+        return;
+    }
+    let theta = (aqq - app) / (2.0 * apq);
+    let at = abs(theta);
+    var t = 1.0 / (at + sqrt(theta * theta + 1.0));
+    if (at > 1e18) {
+        t = 0.5 / at;
+    }
+    if (theta < 0.0) {
+        t = -t;
+    }
+    let c = 1.0 / sqrt(t * t + 1.0);
+    let s = t * c;
+    (*A3)[3u * p + p] = app - t * apq;
+    (*A3)[3u * q + q] = aqq + t * apq;
+    (*A3)[3u * p + q] = 0.0;
+    (*A3)[3u * q + p] = 0.0;
+    let r = 3u - p - q;
+    let arp = (*A3)[3u * r + p];
+    let arq = (*A3)[3u * r + q];
+    (*A3)[3u * r + p] = c * arp - s * arq;
+    (*A3)[3u * p + r] = (*A3)[3u * r + p];
+    (*A3)[3u * r + q] = s * arp + c * arq;
+    (*A3)[3u * q + r] = (*A3)[3u * r + q];
+    for (var k = 0u; k < 3u; k++) {
+        let vp = (*V)[3u * k + p];
+        let vq = (*V)[3u * k + q];
+        (*V)[3u * k + p] = c * vp - s * vq;
+        (*V)[3u * k + q] = s * vp + c * vq;
+    }
+}
+
+fn swap_cols(d: ptr<function, vec3<f32>>, V: ptr<function, array<f32, 9>>, a: u32, b: u32) {
+    let t = (*d)[a];
+    (*d)[a] = (*d)[b];
+    (*d)[b] = t;
+    for (var k = 0u; k < 3u; k++) {
+        let v = (*V)[3u * k + a];
+        (*V)[3u * k + a] = (*V)[3u * k + b];
+        (*V)[3u * k + b] = v;
+    }
+}
+
+fn svd3(F_in: array<f32, 9>) -> Svd {
+    var F = F_in;
+    var A3: array<f32, 9>;
+    for (var r = 0u; r < 3u; r++) {
+        for (var c = 0u; c < 3u; c++) {
+            A3[3u * r + c] = F[r] * F[c] + F[3u + r] * F[3u + c] + F[6u + r] * F[6u + c];
+        }
+    }
+    var V = array<f32, 9>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+    for (var sweep = 0u; sweep < 6u; sweep++) {
+        jacobi(&A3, &V, 0u, 1u);
+        jacobi(&A3, &V, 0u, 2u);
+        jacobi(&A3, &V, 1u, 2u);
+    }
+    var d = vec3<f32>(A3[0], A3[4], A3[8]);
+    if (d.x < d.y) {
+        swap_cols(&d, &V, 0u, 1u);
+    }
+    if (d.x < d.z) {
+        swap_cols(&d, &V, 0u, 2u);
+    }
+    if (d.y < d.z) {
+        swap_cols(&d, &V, 1u, 2u);
+    }
+    if (det3(V) < 0.0) {
+        for (var k = 0u; k < 3u; k++) {
+            V[3u * k + 2u] = -V[3u * k + 2u];
+        }
+    }
+    var fv: array<vec3<f32>, 3>;
+    for (var i = 0u; i < 3u; i++) {
+        fv[i] = vec3<f32>(F[0] * V[i] + F[1] * V[3u + i] + F[2] * V[6u + i],
+                          F[3] * V[i] + F[4] * V[3u + i] + F[5] * V[6u + i],
+                          F[6] * V[i] + F[7] * V[3u + i] + F[8] * V[6u + i]);
+    }
+    var u0 = vec3<f32>(1.0, 0.0, 0.0);
+    let f0 = fv[0];
+    let s0 = sqrt(f0.x * f0.x + f0.y * f0.y + f0.z * f0.z);
+    if (s0 > 1e-20) {
+        u0 = vec3<f32>(f0.x / s0, f0.y / s0, f0.z / s0);
+    }
+    let f1 = fv[1];
+    let pr = u0.x * f1.x + u0.y * f1.y + u0.z * f1.z;
+    let w = vec3<f32>(f1.x - pr * u0.x, f1.y - pr * u0.y, f1.z - pr * u0.z);
+    var s1 = sqrt(w.x * w.x + w.y * w.y + w.z * w.z);
+    var u1: vec3<f32>;
+    if (s1 > 1e-20) {
+        u1 = vec3<f32>(w.x / s1, w.y / s1, w.z / s1);
+    } else {
+        let ax = abs(u0.x);
+        let ay = abs(u0.y);
+        let az = abs(u0.z);
+        var e = vec3<f32>(0.0, 0.0, 0.0);
+        if (ax <= ay && ax <= az) {
+            e.x = 1.0;
+        } else if (ay <= az) {
+            e.y = 1.0;
+        } else {
+            e.z = 1.0;
+        }
+        let cr = vec3<f32>(u0.y * e.z - u0.z * e.y, u0.z * e.x - u0.x * e.z, u0.x * e.y - u0.y * e.x);
+        let cn = sqrt(cr.x * cr.x + cr.y * cr.y + cr.z * cr.z);
+        u1 = vec3<f32>(cr.x / cn, cr.y / cn, cr.z / cn);
+        s1 = 0.0;
+    }
+    let u2 = vec3<f32>(u0.y * u1.z - u0.z * u1.y, u0.z * u1.x - u0.x * u1.z,
+                       u0.x * u1.y - u0.y * u1.x);
+    let f2 = fv[2];
+    var out: Svd;
+    out.s = vec3<f32>(s0, s1, u2.x * f2.x + u2.y * f2.y + u2.z * f2.z);
+    out.U = array<f32, 9>(u0.x, u1.x, u2.x, u0.y, u1.y, u2.y, u0.z, u1.z, u2.z);
+    out.V = V;
+    return out;
+}
+
+fn mat_of(sp: u32, k: u32) -> f32 {
+    return C[H_MAT + 8u * sp + k];
+}
+
+// Kirchhoff stress of species sp's material from F and its plastic state
+fn mpm_tau(sp: u32, F_in: array<f32, 9>, plastic: f32) -> array<f32, 9> {
+    var F = F_in;
+    let model = u32(mat_of(sp, 0u));
+    let mu = mat_of(sp, 1u);
+    let la = mat_of(sp, 2u);
+    var tau: array<f32, 9>;
+    if (model == 0u) {
+        var b = mul3t(F, F);
+        var J = det3(F);
+        J = select(1e-6, J, J > 1e-6);
+        let l = la * log(J);
+        for (var k = 0u; k < 9u; k++) {
+            tau[k] = mu * b[k];
+        }
+        tau[0] = tau[0] - mu + l;
+        tau[4] = tau[4] - mu + l;
+        tau[8] = tau[8] - mu + l;
+        return tau;
+    }
+    let sv = svd3(F);
+    var U = sv.U;
+    let s = sv.s;
+    if (model == 1u) {
+        let e = vec3<f32>(log(select(1e-6, s.x, s.x > 1e-6)), log(select(1e-6, s.y, s.y > 1e-6)),
+                          log(select(1e-6, s.z, s.z > 1e-6)));
+        let tr = e.x + e.y + e.z;
+        let t = vec3<f32>(2.0 * mu * e.x + la * tr, 2.0 * mu * e.y + la * tr,
+                          2.0 * mu * e.z + la * tr);
+        for (var r = 0u; r < 3u; r++) {
+            for (var c = 0u; c < 3u; c++) {
+                tau[3u * r + c] = U[3u * r] * t.x * U[3u * c] + U[3u * r + 1u] * t.y * U[3u * c + 1u] +
+                                  U[3u * r + 2u] * t.z * U[3u * c + 2u];
+            }
+        }
+        return tau;
+    }
+    let h = exp(mat_of(sp, 7u) * (1.0 - exp(plastic)));
+    let mh = mu * h;
+    let lh = la * h;
+    var R = mul3t(sv.U, sv.V);
+    var FR: array<f32, 9>;
+    for (var k = 0u; k < 9u; k++) {
+        FR[k] = F[k] - R[k];
+    }
+    var Pm = mul3t(FR, F);
+    let J = s.x * s.y * s.z;
+    let l = lh * (J - 1.0) * J;
+    for (var k = 0u; k < 9u; k++) {
+        tau[k] = 2.0 * mh * Pm[k];
+    }
+    tau[0] = tau[0] + l;
+    tau[4] = tau[4] + l;
+    tau[8] = tau[8] + l;
+    return tau;
+}
+
+struct Plastic {
+    F: array<f32, 9>,
+    p: f32,
+    vc: f32,
+};
+
+// the plastic return of species sp's material
+fn mpm_plastic(sp: u32, F_in: array<f32, 9>, plastic: f32, vc: f32) -> Plastic {
+    var out: Plastic;
+    out.F = F_in;
+    out.p = plastic;
+    out.vc = vc;
+    let model = u32(mat_of(sp, 0u));
+    if (model == 0u) {
+        return out;
+    }
+    let sv = svd3(F_in);
+    let s = sv.s;
+    if (model == 2u) {
+        let lo = 1.0 - mat_of(sp, 5u);
+        let hi = 1.0 + mat_of(sp, 6u);
+        let c = vec3<f32>(select(select(s.x, hi, s.x > hi), lo, s.x < lo),
+                          select(select(s.y, hi, s.y > hi), lo, s.y < lo),
+                          select(select(s.z, hi, s.z > hi), lo, s.z < lo));
+        let j0 = s.x * s.y * s.z;
+        out.p = plastic + (log(select(1e-12, j0, j0 > 1e-12)) - log(c.x * c.y * c.z));
+        out.F = usv(sv.U, c, sv.V);
+        return out;
+    }
+    let mu = mat_of(sp, 1u);
+    let la = mat_of(sp, 2u);
+    let alpha = mat_of(sp, 4u);
+    let v3 = vc / 3.0;
+    let e = vec3<f32>(log(select(1e-6, s.x, s.x > 1e-6)) + v3, log(select(1e-6, s.y, s.y > 1e-6)) + v3,
+                      log(select(1e-6, s.z, s.z > 1e-6)) + v3);
+    let tr = e.x + e.y + e.z;
+    var o: vec3<f32>;
+    if (tr >= 0.0) {
+        o = vec3<f32>(1.0, 1.0, 1.0);
+        let n = vec3<f32>(e.x - v3, e.y - v3, e.z - v3);
+        out.p = plastic + sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+        out.vc = tr;
+    } else {
+        let had = vc > 0.0;
+        out.vc = 0.0;
+        let m = tr / 3.0;
+        let d = vec3<f32>(e.x - m, e.y - m, e.z - m);
+        let nd = sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        let dg = nd + (3.0 * la + 2.0 * mu) / (2.0 * mu) * tr * alpha;
+        if (!(dg > 0.0) || !(nd > 0.0)) {
+            if (s.z < 1e-6 || had) {
+                out.F = usv(sv.U, vec3<f32>(exp(e.x), exp(e.y), exp(e.z)), sv.V);
+            }
+            return out;
+        }
+        o = vec3<f32>(exp(e.x - dg / nd * d.x), exp(e.y - dg / nd * d.y), exp(e.z - dg / nd * d.z));
+        out.p = plastic + dg;
+    }
+    out.F = usv(sv.U, o, sv.V);
+    return out;
+}
+
+fn spline(x: f32, h: f32) -> Spl {
+    let fx = x / h - 0.5;
+    let b = floor(fx - 0.5);
+    let d = fx - b;
+    let a0 = 1.5 - d;
+    let a1 = d - 1.0;
+    let a2 = d - 0.5;
+    var o: Spl;
+    o.b = i32(b);
+    o.w = vec3<f32>(0.5 * a0 * a0, 0.75 - a1 * a1, 0.5 * a2 * a2);
+    o.off = vec3<f32>(-d, 1.0 - d, 2.0 - d);
+    return o;
+}
+
+fn pick(v: vec3<f32>, k: i32) -> f32 {
+    return select(select(v.z, v.y, k == 1), v.x, k == 0);
+}
+
+// Stress pass: Q = m C - dt V0 tau D^-1 of each mpm particle into B[k cap + i] (P.n: a bound
+// on the particles held; step parameters)
+@compute @workgroup_size(256)
+fn pt_mpm_stress(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                 @builtin(local_invocation_index) li: u32) {
+    let i = flat_id(wg, nw, li);
+    if (i >= P.n || i >= U[hdr(H_COUNT)]) {
+        return;
+    }
+    let sp = species_of(i);
+    if (hdr(H_METHOD + sp) != MPM) {
+        return;
+    }
+    let c = cap();
+    var Cm: array<f32, 9>;
+    for (var k = 0u; k < 9u; k++) {
+        Cm[k] = A[(17u + k) * c + i];
+    }
+    let v0 = A[26u * c + i];
+    let pl = A[27u * c + i];
+    var tau = mpm_tau(sp, aux_f(i), pl);
+    let m = mat_of(sp, 3u) * v0;
+    let sv = P.ga.w * v0;
+    let kc = vec3<f32>(4.0 / (P.ga.x * P.ga.x), 4.0 / (P.ga.y * P.ga.y), 4.0 / (P.ga.z * P.ga.z));
+    for (var r = 0u; r < 3u; r++) {
+        for (var cc = 0u; cc < 3u; cc++) {
+            B[(3u * r + cc) * c + i] = m * Cm[3u * r + cc] - sv * (tau[3u * r + cc] * kc[cc]);
+        }
+    }
+}
+
+// One face f (0 xmin, 1 xmax, 2 ymin, ...) on a node's velocity given as (normal, tangential,
+// tangential) when the node is near it: sticky, slip or separate with Coulomb friction
+// (node_faces of particles_mpm.c)
+fn node_face(u: vec3<f32>, near: bool, f: u32) -> vec3<f32> {
+    if (!near) {
+        return u;
+    }
+    let ty = (P.u0 >> (12u + 2u * f)) & 3u;
+    if (ty == 2u) {
+        return vec3<f32>(0.0, 0.0, 0.0);
+    }
+    let vn = u.x;
+    var into = vn > 0.0;
+    if ((f & 1u) == 0u) {
+        into = vn < 0.0;
+    }
+    if (!(ty == 1u || into)) {
+        return u;
+    }
+    var t0 = u.y;
+    var t1 = u.z;
+    let mu = C[H_FRIC + f];
+    if (into && mu > 0.0) {
+        let t = sqrt(t0 * t0 + t1 * t1);
+        let drop = mu * abs(vn);
+        if (t <= drop) {
+            t0 = 0.0;
+            t1 = 0.0;
+        } else {
+            let k = 1.0 - drop / t;
+            t0 = t0 * k;
+            t1 = t1 * k;
+        }
+    }
+    return vec3<f32>(0.0, t0, t1);
+}
+
+// Node gather and grid update: each node sums its particles from the 27 cells around it in
+// the sorted order, then v = p / m + dt g and the face conditions (P.n: the node count)
+@compute @workgroup_size(256)
+fn pt_mpm_grid(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+               @builtin(local_invocation_index) li: u32) {
+    let node = flat_id(wg, nw, li);
+    let nx = P.nx;
+    let ny = P.ny;
+    let nz = P.nz;
+    let nc = nx * ny * nz;
+    if (node >= nc) {
+        return;
+    }
+    let g = vec3<u32>(node % nx, (node / nx) % ny, node / (nx * ny));
+    let c = cap();
+    let rg = hdr(H_RANGES);
+    var mass = 0.0;
+    var mom = vec3<f32>(0.0, 0.0, 0.0);
+    let lo = vec3<u32>(select(0u, g.x - 1u, g.x > 0u), select(0u, g.y - 1u, g.y > 0u),
+                       select(0u, g.z - 1u, g.z > 0u));
+    for (var cz = lo.z; cz <= g.z + 1u && cz < nz; cz++) {
+        for (var cy = lo.y; cy <= g.y + 1u && cy < ny; cy++) {
+            for (var cx = lo.x; cx <= g.x + 1u && cx < nx; cx++) {
+                let cell = cx + nx * (cy + ny * cz);
+                for (var i = U[rg + cell]; i < U[rg + cell + 1u]; i++) {
+                    let sp = species_of(i);
+                    if (hdr(H_METHOD + sp) != MPM) {
+                        continue;
+                    }
+                    let sx = spline(A[i], P.ga.x);
+                    let sy = spline(A[c + i], P.ga.y);
+                    let sz = spline(A[2u * c + i], P.ga.z);
+                    let kx = i32(g.x) - sx.b;
+                    let ky = i32(g.y) - sy.b;
+                    let kz = i32(g.z) - sz.b;
+                    if (kx < 0 || kx > 2 || ky < 0 || ky > 2 || kz < 0 || kz > 2) {
+                        continue;
+                    }
+                    var wt = 1.0;
+                    wt = wt * pick(sx.w, kx);
+                    wt = wt * pick(sy.w, ky);
+                    wt = wt * pick(sz.w, kz);
+                    let dp = vec3<f32>(pick(sx.off, kx) * P.ga.x, pick(sy.off, ky) * P.ga.y,
+                                       pick(sz.off, kz) * P.ga.z);
+                    let m = mat_of(sp, 3u) * A[26u * c + i];
+                    mass = mass + wt * m;
+                    let v = get_v(i);
+                    // the rows of Q times dp, written out (no indexed writes: the D3D compiler
+                    // cannot unroll this loop)
+                    let qd = vec3<f32>(B[i] * dp.x + B[c + i] * dp.y + B[2u * c + i] * dp.z,
+                                       B[3u * c + i] * dp.x + B[4u * c + i] * dp.y +
+                                           B[5u * c + i] * dp.z,
+                                       B[6u * c + i] * dp.x + B[7u * c + i] * dp.y +
+                                           B[8u * c + i] * dp.z);
+                    mom = mom + wt * (m * v + qd);
+                }
+            }
+        }
+    }
+    var v = vec3<f32>(0.0, 0.0, 0.0);
+    if (mass > 0.0) {
+        var gv = vec3<f32>(P.ihx2, P.ihy2, P.ihz2);
+        if ((P.u1 & 2u) != 0u) {
+            let go = hdr(H_GRAVITY);
+            gv = vec3<f32>(C[go + node], C[go + nc + node], C[go + 2u * nc + node]);
+        }
+        let dt = P.ga.w;
+        v = vec3<f32>(mom.x / mass + dt * gv.x, mom.y / mass + dt * gv.y, mom.z / mass + dt * gv.z);
+        // the faces in the CPU's order (x low, x high, y low, ...), each on (normal,
+        // tangential, tangential) = the axis and the two after it
+        var w = node_face(vec3<f32>(v.x, v.y, v.z), g.x < 2u, 0u);
+        v = vec3<f32>(w.x, w.y, w.z);
+        w = node_face(vec3<f32>(v.x, v.y, v.z), g.x + 2u >= nx, 1u);
+        v = vec3<f32>(w.x, w.y, w.z);
+        w = node_face(vec3<f32>(v.y, v.z, v.x), g.y < 2u, 2u);
+        v = vec3<f32>(w.z, w.x, w.y);
+        w = node_face(vec3<f32>(v.y, v.z, v.x), g.y + 2u >= ny, 3u);
+        v = vec3<f32>(w.z, w.x, w.y);
+        w = node_face(vec3<f32>(v.z, v.x, v.y), g.z < 2u, 4u);
+        v = vec3<f32>(w.y, w.z, w.x);
+        w = node_face(vec3<f32>(v.z, v.x, v.y), g.z + 2u >= nz, 5u);
+        v = vec3<f32>(w.y, w.z, w.x);
+    }
+    let o = hdr(H_GRID);
+    C[o + node] = v.x;
+    C[o + nc + node] = v.y;
+    C[o + 2u * nc + node] = v.z;
+    C[o + 3u * nc + node] = mass;
+}
+
+// The particle half for particle i at x: the grid's velocity back (v, C), x moved and kept a
+// cell inside every face, F updated and returned plastically (written to A)
+fn mpm_particle(i: u32, x: vec3<f32>) -> Moved {
+    let c = cap();
+    let nx = P.nx;
+    let ny = P.ny;
+    let nz = P.nz;
+    let nc = nx * ny * nz;
+    let go = hdr(H_GRID);
+    let sx = spline(x.x, P.ga.x);
+    let sy = spline(x.y, P.ga.y);
+    let sz = spline(x.z, P.ga.z);
+    var nv = vec3<f32>(0.0, 0.0, 0.0);
+    var b0 = vec3<f32>(0.0, 0.0, 0.0);
+    var b1 = vec3<f32>(0.0, 0.0, 0.0);
+    var b2 = vec3<f32>(0.0, 0.0, 0.0);
+    for (var kz = 0; kz < 3; kz++) {
+        for (var ky = 0; ky < 3; ky++) {
+            for (var kx = 0; kx < 3; kx++) {
+                let gx = sx.b + kx;
+                let gy = sy.b + ky;
+                let gz = sz.b + kz;
+                if (gx < 0 || gy < 0 || gz < 0 || gx >= i32(nx) || gy >= i32(ny) ||
+                    gz >= i32(nz)) {
+                    continue;
+                }
+                let node = u32(gx) + nx * (u32(gy) + ny * u32(gz));
+                let wt = pick(sx.w, kx) * pick(sy.w, ky) * pick(sz.w, kz);
+                let dp = vec3<f32>(pick(sx.off, kx) * P.ga.x, pick(sy.off, ky) * P.ga.y,
+                                   pick(sz.off, kz) * P.ga.z);
+                let wv = wt * vec3<f32>(C[go + node], C[go + nc + node], C[go + 2u * nc + node]);
+                nv = nv + wv;
+                b0 = b0 + wv.x * dp;
+                b1 = b1 + wv.y * dp;
+                b2 = b2 + wv.z * dp;
+            }
+        }
+    }
+    let dt = P.ga.w;
+    let h = P.ga.xyz;
+    let kc = vec3<f32>(4.0 / (h.x * h.x), 4.0 / (h.y * h.y), 4.0 / (h.z * h.z));
+    let c0 = b0 * kc;
+    let c1 = b1 * kc;
+    let c2 = b2 * kc;
+    var Cm = array<f32, 9>(c0.x, c0.y, c0.z, c1.x, c1.y, c1.z, c2.x, c2.y, c2.z);
+    var M = array<f32, 9>(1.0 + dt * c0.x, dt * c0.y, dt * c0.z, dt * c1.x, 1.0 + dt * c1.y,
+                          dt * c1.z, dt * c2.x, dt * c2.y, 1.0 + dt * c2.z);
+    let sp = species_of(i);
+    let Fn = mul3(M, aux_f(i));
+    let pr = mpm_plastic(sp, Fn, A[27u * c + i], A[28u * c + i]);
+    var Fo = pr.F;
+    for (var k = 0u; k < 9u; k++) {
+        A[(8u + k) * c + i] = Fo[k];
+        A[(17u + k) * c + i] = Cm[k];
+    }
+    A[27u * c + i] = pr.p;
+    A[28u * c + i] = pr.vc;
+    var out: Moved;
+    out.v = nv;
+    var xn = vec3<f32>(x.x + dt * nv.x, x.y + dt * nv.y, x.z + dt * nv.z);
+    let lo = h;
+    let hi = P.gb.xyz - h;
+    xn = select(select(xn, hi, xn > hi), lo, xn < lo);
+    out.x = xn;
+    return out;
 }
 
 // The reaction on the carrier: per cell, minus the drag impulses of the particles that ended the

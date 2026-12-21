@@ -824,8 +824,11 @@ acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `
 `analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
 docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
 `bodies`, `joints`, ...; docs/physics/rigid.md) and `lagrangian` (particles: `time_step`,
-`gravity`, `device`, `seed`, `max_particles`, `species` (method `tracer`, `ballistic` or
-`droplet`, `drag`), `sources`, `boundaries`, `carrier_density`, `carrier_viscosity`,
+`gravity`, `device`, `seed`, `max_particles`, `mpm_cfl`, `species` (method `tracer`,
+`ballistic`, `droplet` or `mpm`, `drag`, and for the material point method
+([Sulsky et al. 1994](standards.md#mpm)) `model`, `youngs_modulus`, `poisson_ratio`,
+`friction_angle`, ...), `sources` (`fill` random or `lattice` with `spacing`), `boundaries`
+(`type`, `mpm_wall`, `friction`), `carrier_density`, `carrier_viscosity`,
 `record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 

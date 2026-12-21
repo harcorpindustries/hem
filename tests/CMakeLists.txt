@@ -171,6 +171,16 @@ hem_test_exe(test_lagrangian unit/test_lagrangian.c)
 target_link_libraries(test_lagrangian PRIVATE hem_cjson)
 add_test(NAME unit.lagrangian COMMAND test_lagrangian ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.lagrangian PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the material point method (lagrangian method mpm): the SVD, an elastic column against the
+# exact period and static sag, granular column collapse against the scaling laws of Lube et al.
+# 2005 at a = 0.5 and 3, exact mass, snow, checkpoints bit for bit, refusals; every pull
+# request; nightly also the elastic column on a grid twice as fine
+hem_test_exe(test_mpm unit/test_mpm.c)
+target_link_libraries(test_mpm PRIVATE hem_cjson)
+add_test(NAME unit.mpm COMMAND test_mpm)
+set_tests_properties(unit.mpm PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+add_test(NAME unit.mpm_full COMMAND test_mpm --full)
+set_tests_properties(unit.mpm_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
 # Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
 # frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
 hem_test_exe(test_mcc unit/test_mcc.c)
@@ -588,6 +598,11 @@ add_test(NAME unit.cli_lagrangian COMMAND hem-cli world
          --save-checkpoint ${CMAKE_BINARY_DIR}/cli_lagrangian.ckpt)
 add_test(NAME unit.cli_lagrangian_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_hopper.json --lagrangian colour=7)
+# the sand column example (material point method) for a short while, with its report
+add_test(NAME unit.cli_sand_column COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_sand_column.json --until 0.1
+         --lg-device cpu --lg-csv ${CMAKE_BINARY_DIR}/cli_sand_column.csv)
+set_tests_properties(unit.cli_sand_column PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
