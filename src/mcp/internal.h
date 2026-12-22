@@ -162,6 +162,8 @@ enum {
     MCP_PH_KINETIC,
     MCP_PH_FIELD,
     MCP_PH_ESCAPED,
+    MCP_PH_IONISATIONS, /* collisions with a gas: ionisations so far */
+    MCP_PH_SECONDARY,   /* secondary electrons released so far (macro-particles) */
     MCP_PH_COLS
 };
 #define MCP_PH_MAX 2048

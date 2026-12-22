@@ -13,7 +13,7 @@ marked *planned* describe work not merged yet.
 | --- | --- | --- | --- |
 | Particle-in-cell | Charged macro-particles pushed by the FDTD fields, current deposited back (beams, plasmas, emitters) | `src/fdtd/pic*`, world module `particles` | Shipped (v1.0 and later) |
 | Monte Carlo collisions | Electron–neutral and ion–neutral collisions of PIC particles with a background gas: elastic, excitation, ionisation, charge exchange ([Vahedi and Surendra 1995](../standards.md#mcc)) | `src/pic/`, called by the PIC solver (`src/fdtd/pic.c`, `shaders/pic_mcc.wgsl`) | Shipped (6.2) |
-| Breakdown and secondary emission | Ionisation avalanches and ion-induced electron emission at cathodes: gas breakdown ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) | `src/pic/` | Planned (6.3) |
+| Breakdown and secondary emission | Ionisation avalanches and electron emission where ions and electrons hit metal: gas breakdown ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) | `src/pic/see.c`, `src/pic/breakdown.c`, called by the PIC solver (`src/fdtd/pic.c`, `shaders/pic_see.wgsl`) | Shipped (6.3) |
 | Tracers and ballistic points | Massless points that follow a flow (streaklines, mixing, residence time); point masses under gravity | `src/particles/`, world module `lagrangian`, methods `tracer` and `ballistic` | Shipped (6.1) |
 | Droplets and aerosols | Inertial particles with drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity and buoyancy, one- or two-way coupled to a fluid; evaporation planned | `lagrangian`, method `droplet` | Shipped (6.4) |
 | Discrete elements | Grains with Hertz–Mindlin contacts, friction and rolling resistance ([Cundall and Strack 1979](../standards.md#dem)) | `lagrangian`, method `dem` | Planned (6.5) |
@@ -407,6 +407,161 @@ test requires GDM "Good" or better). The nightly CPU run checks 30 and 50 Td wit
 electrons. Below 10 Td the swarm needs millions of steps of the field solver to relax, so those
 fields are not run; the W of Phelps's fits there is untested.
 
+## Breakdown and secondary emission (6.3)
+
+Charged particles that hit metal release electrons (`particles.secondary_emission`,
+[scene-format.md](../scene-format.md#particlessecondary_emission)). With ionisation in the gas
+(6.2) this closes the Townsend loop: an electron leaving the cathode multiplies to
+`M = exp(α d)` electrons across the gap, its `M − 1` ions return to the cathode and release
+`γ (M − 1)` new electrons; the discharge sustains itself, and breaks down, when
+`γ (exp(α d) − 1) ≥ 1` ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)).
+With `α/p = A exp(−B p / E)` that gives the Paschen curve
+`V_b = B pd / ln(A pd / ln(1 + 1/γ))`.
+
+- **Where**: every particle the push removes because it went into a metal object or through a
+  PEC wall of the domain is an impact on that surface (objects in the solver's metal list, then
+  the faces `x_min` .. `z_max`); particles leaving through an absorbing face (PML, [Roden and Gedney 2000](../standards.md#cpml)) are
+  not. Rules name a surface by object, by material, `walls`, one face, or every metal surface;
+  the first rule matching the species and the surface applies (`src/pic/see.c`).
+- **Yields** (electrons per real impacting particle): a constant `γ`; the fits of
+  [Phelps and Petrović 1999](../standards.md#argon-see) for Ar⁺ against the ion's energy ε
+  (eV): on practical, not baked, cathodes
+  `γ = 0.006 ε / (1 + ε/10) + 1.05 × 10⁻⁴ (ε − 80)^1.2 / (1 + ε/8000)^1.5` (the second term
+  above 80 eV; the corrected form), on atomically clean metal
+  `γ = 0.07 + 10⁻⁵ (ε − 500)^1.2 / (1 + ε/70000)^0.7` (above 500 eV), each times the rule's
+  `gamma`; and for electron impact the [Vaughan yield](../standards.md#vaughan)
+  `δ = δ_max (v e^(1−v))^k`, `v = (E − 12.5 eV)/(E_max − 12.5 eV)`, k 0.62 below the peak and
+  0.25 above (true secondaries at normal incidence; no elastic or inelastic backscatter).
+  The impact energy is the particle's kinetic energy after its last push on the CPU and before
+  it on the GPU (the GPU's push does not keep a removed particle's momentum): they differ by one
+  step's energy gain.
+- **Count**: the yield times the weight ratio (impacting over released species) is rounded at
+  random, `floor(Y + u)`, at most 8 macro-particles per impact.
+- **Released electrons**: they start where the impacting particle was at the start of its last
+  step (inside the particle region, at most one step's move from the surface), with energies
+  from the flux of a Maxwellian of temperature `T` (`E/T² exp(−E/T)`, mean `2T`) or the
+  [Chung–Everhart distribution](../standards.md#chung-everhart) `E/(E + φ)⁴` cut at 50 eV
+  (sampled exactly: with `y = φ/(E + φ)` the distribution function is `1 − 3y² + 2y³`), and
+  directions from the cosine law about the surface's normal. The normal is the axis whose move
+  alone takes the particle into the surface (the largest such move), or the reverse of the move
+  at an edge; it is exact on faces aligned with the grid and staircased on curved ones.
+- **Charge**: an absorbed particle's charge stays where its current took it (inside the object,
+  or carried onto the PEC wall); each released electron deposits the charge-conserving current
+  of a move from that point to its start, so the metal keeps the opposite charge and the
+  discrete Gauss law holds node by node.
+- **Order in a step**: push and removal, emission (the electrons are added), collisions with the
+  gas (the new electrons take part), injection, emitters. On the GPU (`shaders/pic_see.wgsl`)
+  two passes before the push record the free-stack height and copy every slot's position and
+  species; after the push the free-stack entries it added are the removed slots, a pass draws
+  their electrons into a list, and a last pass stores them with the free-stack protocol and
+  deposits their current; `shaders/fdtd.wgsl` is unchanged.
+- **Random numbers and ids**: [Philox](../standards.md#philox) with the counter (impact, step,
+  block, 0) and the key (`particles.seed`, "SEE1"), where the impact is the impacting
+  particle's permanent id, so the CPU and the GPU draw the same numbers for the same impact
+  whatever order their threads take. The released electrons take their ids after the push and
+  before the collisions' pairs, in the order of the impacting particles' ids and in release
+  order within an impact, on both devices (the GPU ranks its list of the step by that key).
+- **Results**: impacts and released electrons per surface and species
+  (`hem_solver_emission`), the total in `HemParticleStats.secondary_electrons`, the MCP
+  `particles` tool (`secondary_emission`), `emission.csv` of `hem-cli run`. Checkpoints keep
+  the totals. The ions' kinetic energy goes to the wall heat as before.
+
+### Breakdown judgement
+
+`hem_breakdown_analyse` fits `ln y` against time over the later half of a series (the first
+generations are transients) and calls it growing (breakdown) when the fit doubles `y` over that
+window with `r²` of 0.8 or more and the rate over the window's later half is positive too,
+decaying when the fit halves it, and steady otherwise. The MCP `particles` tool applies it to
+the recorded particle count and to the rates of ionisation and emission (`breakdown`, with the
+growth rate, doubling time and the Townsend ionisations and secondary electrons per starting
+electron); `hem-cli run` prints it for scenes with collisions or emission.
+
+### Validation
+
+`validation.paschen.cpu` (`tests/validation/val_paschen.c`) sets up parallel plates in argon at
+1 Torr and 300 K: the built-in electron cross-sections (elastic, excitation, ionisation), ions
+that cross the gap without colliding (1 u: their mass sets only how long a generation takes), a
+constant ion-induced yield γ = 0.01 at the cathode and an ideal source holding the voltage.
+Seed electrons (300) start at the cathode. A run lasts three generation times (one ion and one
+electron crossing each) and counts the secondary electrons released in each; the growth
+indicator `g = ln(S3/S2)` is positive when each generation makes more electrons than the one
+before. The breakdown voltage V_b is found by false position on the sign of `g`. Measured on
+the CPU (binary32) with `val_paschen --full`; the nightly CI run checks the swarm at 300 Td and
+the pd = 1 Torr cm point (below).
+
+**Townsend coefficient of the swarms.** Electrons in a uniform field in a periodic box (4000
+each), `α/N = ν_i / (N W)`, against Kruithof's measured steady-state α/N as tabulated by Dutton
+([Nakamura and Kurachi 1988](../standards.md#argon-swarm) entry, Table 7.3); tolerance 25 %:
+
+| E/N (Td) | W (m/s) | α/N (10⁻²¹ m²) | Kruithof | Difference |
+| --- | --- | --- | --- | --- |
+| 100 | 7.65 × 10⁴ | 1.032 | 0.917 | +12.6 % |
+| 150 | 1.10 × 10⁵ | 2.286 | 2.113 | +8.2 % |
+| 200 | 1.47 × 10⁵ | 3.574 | 3.409 | +4.8 % |
+| 300 | 2.07 × 10⁵ | 6.433 | 6.028 | +6.7 % |
+| 450 | 2.98 × 10⁵ | 10.73 | 9.753 | +10.1 % |
+| 650 | 4.10 × 10⁵ | 16.23 | 14.31 | +13.5 % |
+| 1000 | 5.93 × 10⁵ | 24.76 | 20.45 | +21.1 % |
+
+**Breakdown voltage.** Against the measured curve of
+[Lisovskiy et al. 2000](../standards.md#argon-paschen-data) (tolerance 25 %), the
+Townsend–Paschen formula with A and B fitted to the swarms' α (A = 11.08 /(Torr cm),
+B = 152 V/(Torr cm), from the swarms at 200 to 1000 Td) and the Townsend criterion
+`α(E/N) d = ln(1 + 1/γ)` with the swarms' α itself:
+
+| pd (Torr cm) | V_b (V) | Measured (V) | Against measured | Townsend–Paschen (V) | Against it | Townsend with α (V) | Against it |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.6 | 273.0 | 268 | +1.9 % | 250 | +9.1 % | 186 | +46.6 % |
+| 0.8 | 263.2 | 230 | +14.5 % | 186 | +41.1 % | 185 | +42.1 % |
+| 1.1 | 254.3 | 216 | +17.5 % | 172 | +47.6 % | 189 | +34.3 % |
+| 1.8 | 259.1 | 226 | +14.4 % | 187 | +38.5 % | 206 | +25.8 % |
+| 3 | 289.1 | 255 | +13.5 % | 231 | +25.1 % | 236 | +22.5 % |
+| 5 | 331.9 | 299 | +11.0 % | 306 | +8.5 % | 279 | +18.8 % |
+
+FSV ([IEEE Std 1597.1-2022](../standards.md#cem-validation)) of the curve against the
+measurements on 41 values of pd from 0.6 to 5 Torr cm: ADM 0.333, FDM 0.471, GDM 0.615 (the means; graded Fair, Poor and Poor by their histograms). REQ-PIC-007 asks for GDM
+0.4 or less ("Good"): **the case does not meet it** (known limitation below).
+
+**Why V_b lies above Townsend's formula.** The simulated V_b is 19 to 47 % above the Townsend
+criterion evaluated with the code's own swarm α (8 to 48 % above the fitted formula). That gap is physical, not an error: Townsend's
+criterion assumes that an electron leaving the cathode multiplies to `exp(α d)` and that every
+emitted electron leaves the cathode. Measured in the gap itself (`val_paschen --product`: M from
+a run without the cathode's yield, the escape share f_e from the run with it; exp(α d) from a
+swarm at the same E/N), at V_b
+
+| pd (Torr cm) | V_b (V) | exp(α d) | M | M / exp(α d) | Escape f_e | γ f_e (M − 1) (u of ln, k = 1) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.6 | 273.0 | 552 | 90.1 | 0.163 | 0.853 | 0.760 (0.149) |
+| 0.8 | 263.2 | 691 | 115.6 | 0.167 | 0.793 | 0.909 (0.123) |
+| 1.1 | 254.3 | 585 | 123.2 | 0.211 | 0.711 | 0.869 (0.125) |
+| 1.8 | 259.1 | 510 | 131.7 | 0.258 | 0.624 | 0.815 (0.126) |
+| 3 | 289.1 | 495 | 169.1 | 0.342 | 0.537 | 0.902 (0.106) |
+| 5 | 331.9 | 476 | 182.4 | 0.383 | 0.463 | 0.840 (0.105) |
+
+- **The gap multiplies less than exp(α d)**, by a factor 2.6 to 6. Part of it is the swarm's α
+  itself: `ν_i / (N W)` with the swarm's mean (flux) drift velocity is the growth of a swarm in
+  time, and lies 5 to 21 % above the steady-state spatial α Kruithof measured (table above); the
+  rest is the cathode region, where the electrons start with a few eV and must fall through a
+  part of the potential before they reach the swarm's energies and ionise at its rate. Both
+  weigh more at small pd, where the gap is fewer ionisation lengths long.
+- **Some electrons never leave**: 15 % (0.6 Torr cm) to 54 % (5 Torr cm) of the electrons
+  emitted at the cathode diffuse back to it in their first collisions and are absorbed, so the
+  effective yield is γ f_e.
+
+With the gap's own M and f_e, Townsend's criterion `γ f_e (M − 1) = 1` holds at every
+simulated V_b within its expanded counting uncertainty (k = 2; the coverage of [ASME V&V 20-2009 (R2021)](../standards.md#vv-20)): the
+`--full` run checks it, and the nightly run checks that the same product is below 1 at the
+voltage where the discharge dies out and above 1 where it grows (pd = 1 Torr cm, 25 % below
+and above the measured V_b: 0.165 and 1.18).
+
+**Known limitation: FSV against the measurements.** The cathode's yield is held at γ = 0.01,
+whatever the field. A real cathode's effective yield (ions, fast atoms and photons together)
+rises with E/N ([Phelps and Petrović 1999](../standards.md#argon-see)), which lowers the left
+branch of the measured curve and deepens its minimum; with a constant yield the simulated
+curve is flatter, within 2 to 18 % of the measurements but of another shape, and FSV, which
+weighs the shape of a curve that varies by only about ±15 % here, grades it Poor (GDM 0.615).
+An E/N-dependent effective yield for breakdown cases is planned (PLAN.md 6.3b).
+
 ## Droplets and aerosols (6.4)
 
 A `droplet` species is a rigid sphere of diameter `d` and material density `ρ_p` (a water
@@ -751,7 +906,7 @@ terms of use recorded.
 | GPU sort and Philox words | The CPU reference, bit for bit | 6.1 |
 | Unscattered fraction and energy relaxation at a constant collision frequency | Exact solutions (shipped) | 6.2 |
 | Electron swarm in argon: drift velocity and mean energy against E/N | [Nakamura and Kurachi 1988](../standards.md#argon-swarm), FSV (shipped, 10 to 50 Td) | 6.2 |
-| Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) breakdown curve of argon | Townsend–Paschen curve and published measurements, FSV | 6.3 |
+| Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) breakdown curve of argon | Townsend–Paschen curve from the code's own α and the [measured Paschen curve](../standards.md#argon-paschen-data), FSV (shipped, see [Breakdown and secondary emission](#breakdown-and-secondary-emission-63)) | 6.3 |
 | Stokes settling ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) velocity and relaxation time | Exact solution; Schiller–Naumann correlation above Re 1 (shipped, see [Droplets and aerosols](#droplets-and-aerosols-64)) | 6.4 |
 | Two-way momentum coupling | Droplets plus fluid momentum conserved (shipped) | 6.4 |
 | Normal impact of two spheres; granular angle of repose | Hertz contact time and restitution; measured angles ([ISO 4324:1977](../standards.md#angle-of-repose) procedure) | 6.5 |
@@ -776,3 +931,7 @@ terms of use recorded.
   there is no attachment, no Coulomb collisions between charged particles and no
   excited-state chemistry. The step is the field solver's: keep `ν_max Δt` below about 0.1.
   LXCat files are read for electrons only and are not embedded in `.hem` projects.
+- Secondary emission: no backscattered (elastic or inelastic) electrons, no dependence on the
+  angle of incidence, no fast-atom, photon or metastable emission (an effective constant `γ`
+  stands for them); the surface normal is staircased on curved objects; emission from a
+  dielectric is not modelled (only metal objects and PEC walls absorb particles).

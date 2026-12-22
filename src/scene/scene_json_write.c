@@ -209,6 +209,36 @@ static cJSON *objects(const HemScene *s, const char *base) {
     return arr;
 }
 
+/* particles.secondary_emission */
+static void emission(cJSON *o, const HemEmission *e) {
+    static const char *const yield[4] = {"constant", "argon_ion", "argon_ion_clean", "electron"};
+    static const char *const energy[2] = {"maxwellian", "chung_everhart"};
+    if (!e) {
+        return;
+    }
+    cJSON *eo = cJSON_AddObjectToObject(o, "secondary_emission");
+    cJSON_AddBoolToObject(eo, "enabled", e->enabled != 0);
+    cJSON *arr = cJSON_AddArrayToObject(eo, "rules");
+    for (int i = 0; i < e->n_rules; ++i) {
+        const HemEmissionRule *r = &e->rules[i];
+        cJSON *it = cJSON_CreateObject();
+        cJSON_AddStringToObject(it, "surface", r->surface);
+        cJSON_AddStringToObject(it, "species", r->species);
+        cJSON_AddStringToObject(it, "electrons", r->electrons);
+        cJSON_AddStringToObject(it, "yield",
+                                r->model >= 0 && r->model < 4 ? yield[r->model] : "constant");
+        if (r->model == HEM_YIELD_ELECTRON) {
+            cJSON_AddNumberToObject(it, "yield_max", r->yield_max);
+            cJSON_AddNumberToObject(it, "energy_max_ev", r->energy_max_ev);
+        } else {
+            cJSON_AddNumberToObject(it, "gamma", r->gamma);
+        }
+        cJSON_AddStringToObject(it, "energy", r->energy == 1 ? energy[1] : energy[0]);
+        cJSON_AddNumberToObject(it, "emit_ev", r->emit_ev);
+        cJSON_AddItemToArray(arr, it);
+    }
+}
+
 /* Species, particle sources and settings (written only when the scene has a particle block). */
 static void particles(cJSON *root, const HemParticles *p, const char *base) {
     if (!p) {
@@ -282,6 +312,7 @@ static void particles(cJSON *root, const HemParticles *p, const char *base) {
     if (p->hold_voltage) {
         cJSON_AddBoolToObject(o, "hold_voltage", 1);
     }
+    emission(o, p->emission);
     const HemCollisions *c = p->collisions;
     if (!c) {
         return;

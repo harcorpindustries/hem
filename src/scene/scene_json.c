@@ -1133,6 +1133,91 @@ static int parse_collisions(Ctx *c, const cJSON *o, HemScene *s) {
     return 0;
 }
 
+static const char *const k_yield_json[4] = {"constant", "argon_ion", "argon_ion_clean", "electron"};
+static const char *const k_emit_json[2] = {"maxwellian", "chung_everhart"};
+
+/* The index of `v` among `names`, or -1. */
+static int name_index(const char *v, const char *const *names, int n) {
+    for (int i = 0; v && i < n; ++i) {
+        if (strcmp(v, names[i]) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int parse_emission_rule(Ctx *c, const cJSON *it, HemScene *s, int index) {
+    char where[96];
+    snprintf(where, sizeof where, "secondary_emission.rules[%d]", index);
+    if (!cJSON_IsObject(it)) {
+        return fail(c, "%s: must be an object", where);
+    }
+    HemEmissionRule r;
+    hem_emission_rule_defaults(&r);
+    const char *surface = get_string(c, it, "surface");
+    const char *species = get_string(c, it, "species");
+    const char *electrons = get_string(c, it, "electrons");
+    if (!species || !species[0] || !electrons || !electrons[0]) {
+        return fail(c,
+                    "%s: 'species' (the impacting species) and 'electrons' (the species "
+                    "released) are needed",
+                    where);
+    }
+    hem_utf8_copy(r.surface, sizeof r.surface, surface ? surface : "");
+    hem_utf8_copy(r.species, sizeof r.species, species);
+    hem_utf8_copy(r.electrons, sizeof r.electrons, electrons);
+    const char *yield = get_string(c, it, "yield");
+    if (yield) {
+        r.model = name_index(yield, k_yield_json, 4);
+        if (r.model < 0) {
+            return fail(c, "%s: 'yield' must be constant, argon_ion, argon_ion_clean or electron",
+                        where);
+        }
+    }
+    const char *energy = get_string(c, it, "energy");
+    if (energy) {
+        r.energy = name_index(energy, k_emit_json, 2);
+        if (r.energy < 0) {
+            return fail(c, "%s: 'energy' must be maxwellian or chung_everhart", where);
+        }
+    }
+    if (get_number(c, it, "gamma", &r.gamma, 0, where) < 0 ||
+        get_number(c, it, "yield_max", &r.yield_max, 0, where) < 0 ||
+        get_number(c, it, "energy_max_ev", &r.energy_max_ev, 0, where) < 0 ||
+        get_number(c, it, "emit_ev", &r.emit_ev, 0, where) < 0) {
+        return -1;
+    }
+    if (hem_scene_add_emission_rule(s, &r) < 0) {
+        return fail(c, "secondary_emission: at most %d rules", HEM_MAX_EMISSION_RULES);
+    }
+    return 0;
+}
+
+static int parse_emission(Ctx *c, const cJSON *o, HemScene *s) {
+    if (!cJSON_IsObject(o)) {
+        return fail(c, "particles: 'secondary_emission' must be an object");
+    }
+    HemEmission *e = hem_scene_emission(s);
+    if (!e) {
+        return fail(c, "out of memory");
+    }
+    if (get_bool(c, o, "enabled", &e->enabled, "secondary_emission") < 0) {
+        return -1;
+    }
+    const cJSON *rules = cJSON_GetObjectItemCaseSensitive(o, "rules");
+    if (rules && !cJSON_IsArray(rules)) {
+        return fail(c, "secondary_emission: 'rules' must be an array");
+    }
+    int i = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, rules) {
+        if (parse_emission_rule(c, it, s, i++) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(root, "particles");
     if (!o) {
@@ -1162,7 +1247,11 @@ static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
     p->max = (long)max;
     p->seed = (unsigned)seed;
     const cJSON *col = cJSON_GetObjectItemCaseSensitive(o, "collisions");
-    return col ? parse_collisions(c, col, s) : 0;
+    if (col && parse_collisions(c, col, s) != 0) {
+        return -1;
+    }
+    const cJSON *em = cJSON_GetObjectItemCaseSensitive(o, "secondary_emission");
+    return em ? parse_emission(c, em, s) : 0;
 }
 
 static int parse_scene(const char *text, const char *base, HemMeshGate *gate, HemScene *s,

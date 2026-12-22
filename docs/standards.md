@@ -457,7 +457,7 @@ Rules:
 
 ### Electron swarm data in argon
 
-- **Standard:** no formal standard. Y. Nakamura and M. Kurachi, "Electron transport parameters in argon and its momentum transfer cross section", J. Phys. D 21, 718–723 (1988), doi:10.1088/0022-3727/21/5/008 (drift velocity at 300 K); J. Dutton, "A survey of electron swarm data", J. Phys. Chem. Ref. Data 4, 577–856 (1975), doi:10.1063/1.555525 (Tables 1.5 and 2.3); A. V. Phelps, unpublished tabulation `electronneutral/eletrans.txt` (two-term Boltzmann transport coefficients of the analytic argon set).
+- **Standard:** no formal standard. Y. Nakamura and M. Kurachi, "Electron transport parameters in argon and its momentum transfer cross section", J. Phys. D 21, 718–723 (1988), doi:10.1088/0022-3727/21/5/008 (drift velocity at 300 K); J. Dutton, "A survey of electron swarm data", J. Phys. Chem. Ref. Data 4, 577–856 (1975), doi:10.1063/1.555525 (Tables 1.5 and 2.3; Table 7.3, the Townsend ionisation coefficient α/N of argon from 14 to 4520 Td, all from J. B. Kruithof, Physica 7, 519 (1940)); A. V. Phelps, unpublished tabulation `electronneutral/eletrans.txt` (two-term Boltzmann transport coefficients of the analytic argon set).
 - **Edition:** 1988 paper; 1975 survey
 - **Status:** no formal standard
 - **Last checked:** 2026-12-20
@@ -478,6 +478,58 @@ Rules:
 - **Definition:** The breakdown voltage of a gas gap between parallel electrodes depends on the product of pressure and gap, V_b = B p d / ln(A p d / ln(1 + 1/γ)), from the Townsend ionisation coefficient α/p = A exp(−B p / E) and the secondary emission yield γ of the cathode; the curve has a minimum (the Paschen minimum).
 - **Terms:** Paschen, Paschen curve, Paschen's law, Townsend breakdown, Townsend coefficient
 - **Cite as:** Paschen 1889, Lieberman and Lichtenberg 2005
+
+<a id="argon-see"></a>
+
+### Secondary electron yields of argon ions (Phelps and Petrović)
+
+- **Standard:** no formal standard. A. V. Phelps and Z. Lj. Petrović, "Cold-cathode discharges and breakdown in argon: surface and gas phase production of secondary electrons", Plasma Sources Sci. Technol. 8, R21–R44 (1999), doi:10.1088/0963-0252/8/3/201, Appendix B, with the correction of A. V. Phelps, L. C. Pitchford, C. Pédoussat and Z. Donkó, Plasma Sources Sci. Technol. 8, B1–B2 (1999). The fits as HEM uses them were read in A. Derzsi, I. Korolov, E. Schüngel, Z. Donkó and J. Schulze, Plasma Sources Sci. Technol. 24, 034002 (2015), doi:10.1088/0963-0252/24/3/034002, eq. (2) ("dirty" cathodes, corrected form), and in A. Bojarov, M. Radmilović-Radjenović and Z. Lj. Petrović, Publ. Astron. Obs. Belgrade 89, 131–134 (2010), eq. (1) (clean cathodes, eq. (B10) of the original); the 1999 paper itself is not openly available and was not read.
+- **Edition:** 1999 review and correction; 2015 and 2010 reproductions
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Electrons released per Ar⁺ ion hitting a metal cathode against the ion's energy ε (eV): on practical ("dirty") surfaces γ = 0.006 ε / (1 + ε/10) + 1.05 × 10⁻⁴ (ε − 80)^1.2 / (1 + ε/8000)^1.5 (second term above 80 eV); on atomically clean surfaces γ = 0.07 + 10⁻⁵ (ε − 500)^1.2 / (1 + ε/70000)^0.7 (second term above 500 eV).
+- **Terms:** argon ion yield fits
+- **Cite as:** Phelps and Petrović 1999
+
+<a id="vaughan"></a>
+
+### Secondary emission yield of electron impact (Vaughan)
+
+- **Standard:** no formal standard. J. R. M. Vaughan, "A new formula for secondary emission yield", IEEE Trans. Electron Devices 36(9), 1963–1967 (1989), doi:10.1109/16.34278; read in the reproduction of V. A. Ivanov et al., J. Phys.: Conf. Ser. 1094, 012026 (2018), eq. (5) (the original was not read). The threshold E₀ = 12.5 eV is the value commonly used with the formula; it was not verified in the original.
+- **Edition:** 1989 paper (the 1993 revision, IEEE Trans. Electron Devices 40(4), 830, changes the exponents and is not used)
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** Electrons released per electron hitting a surface at normal incidence: δ = δ_max (v e^(1−v))^k with v = (E − E₀)/(E_max − E₀), k = 0.62 for v < 1 and 0.25 for v > 1, and zero below E₀.
+- **Terms:** Vaughan yield
+- **Cite as:** Vaughan 1989
+
+<a id="chung-everhart"></a>
+
+### Energy of secondary electrons (Chung and Everhart)
+
+- **Standard:** no formal standard. M. S. Chung and T. E. Everhart, "Simple calculation of energy distribution of low-energy secondary electrons emitted from metals under electron bombardment", J. Appl. Phys. 45(2), 707–709 (1974), doi:10.1063/1.1663306; the form read in S. Taioli and M. Dapor, arXiv:2404.07521, eq. (19) (the original was not read; its abstract gives the peak at φ/3).
+- **Edition:** 1974 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The energy distribution of true secondary electrons leaving a metal of work function φ: dN/dE ∝ E / (E + φ)⁴, peaking at E = φ/3; true secondaries are those below 50 eV.
+- **Terms:** Chung–Everhart distribution
+- **Cite as:** Chung and Everhart 1974
+
+<a id="argon-paschen-data"></a>
+
+### Measured breakdown voltage of argon (Lisovskiy et al.)
+
+- **Standard:** no formal standard. V. A. Lisovskiy, S. D. Yakovin and V. D. Yegorenkov, "Low-pressure gas breakdown in uniform dc electric field", J. Phys. D: Appl. Phys. 33, 2722–2730 (2000), doi:10.1088/0022-3727/33/21/310, Fig. 1 ("our data": plane-parallel stainless-steel electrodes 1.1 cm apart in a tube of 5 cm radius, cathode conditioned in an argon glow, voltage within ±2 V). The paper gives the curve as a figure only; HEM's values were digitised from it (about ±3 % in voltage and ±4 % in pL).
+- **Edition:** 2000 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-20
+- **Clause:** —
+- **Definition:** The dc breakdown voltage of argon between parallel plates against the product of pressure and gap, 0.19 to 9.2 Torr cm, with its minimum of about 216 V near 1.1 Torr cm.
+- **Terms:** measured Paschen curve
+- **Cite as:** Lisovskiy et al. 2000
 
 <a id="dem"></a>
 

@@ -688,6 +688,9 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
             return hem_fdtd_gpu_fail(g, "particle bind group %d failed", k);
         }
     }
+    if (ps->see && hem_pic_see_gpu_init(g, p.seed[1]) != 0) {
+        return -1;
+    }
     return ps->mcc ? mcc_gpu_init(g) : 0;
 }
 
@@ -715,6 +718,7 @@ void hem_pic_gpu_destroy(HemFdtdGpu *g) {
         }
     }
     mcc_gpu_destroy(pg);
+    hem_pic_see_gpu_destroy(g);
     if (pg->host) {
         hem_pic_free(pg->host);
         free(pg->host);
@@ -801,8 +805,14 @@ void hem_pic_gpu_encode_gather(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
 
 void hem_pic_gpu_encode_push(HemFdtdGpu *g, WGPUComputePassEncoder pass, uint32_t i) {
     HemPicGpu *pg = g->pic;
+    if (pg->see) {
+        hem_pic_see_gpu_encode_pre(g, pass); /* the slots' places before the push */
+    }
     set_groups(g, pass, HEM_PK_PUSH);
     wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);
+    if (pg->see) {
+        hem_pic_see_gpu_encode_post(g, pass); /* electrons from the impacts (as pic.c) */
+    }
     if (pg->mcc) {
         mcc_gpu_encode(g, pass); /* collisions with the gas, before injection (as pic.c) */
     }
@@ -872,7 +882,7 @@ int hem_pic_gpu_after(HemFdtdGpu *g) {
         }
     }
     free(w);
-    if (pg->mcc && mcc_gpu_after(g) != 0) {
+    if ((pg->mcc && mcc_gpu_after(g) != 0) || (pg->see && hem_pic_see_gpu_after(g) != 0)) {
         return -1;
     }
     /* the counters restart; the slot counts stay */
@@ -1077,6 +1087,9 @@ int hem_pic_gpu_state_get(HemFdtdGpu *g, HemState *st, const char *prefix) {
         hem_state_put_f64(st, prefix, "gpu_collisions", (const double *)&pg->mcc->coll,
                           sizeof pg->mcc->coll / sizeof(double));
     }
+    if (pg->see && hem_pic_see_gpu_state_get(g, st, prefix) != 0) {
+        return -1;
+    }
     PicPart parts[8];
     memset(parts, 0, sizeof parts);
     const int np = pic_parts(g, pg->hw, parts);
@@ -1143,7 +1156,8 @@ int hem_pic_gpu_state_set(HemFdtdGpu *g, const HemState *st, const char *prefix,
     }
     char pre[96];
     snprintf(pre, sizeof pre, "%shost/", prefix);
-    if (hem_pic_state_set(pg->host, st, pre, err, en) != 0) {
+    if (hem_pic_state_set(pg->host, st, pre, err, en) != 0 ||
+        (pg->see && hem_pic_see_gpu_state_set(g, st, prefix, err, en) != 0)) {
         return -1;
     }
     /* a run saved before particles had ids holds 0 in pu.w: each slot gets its index */

@@ -104,7 +104,9 @@ static void usage(void) {
            "  --particle-dump N  scenes with particles: also write the particles every N steps\n"
            "                   to particle_dump.csv (at most 100000 per dump, 10 million rows)\n"
            "  (scenes with particles also get particles.csv and collected.csv in --out-dir;\n"
-           "   with collisions with a gas, particles.csv has their totals too)\n"
+           "   with collisions with a gas, particles.csv has their totals too; with secondary\n"
+           "   emission also emission.csv, per surface; with either, a breakdown verdict from\n"
+           "   the growth of the count and of the ionisation and emission rates is printed)\n"
            "  --dft-decimation N|auto  DFT monitors accumulate every N steps (1: every step;\n"
            "                   auto: from the sources' spectrum, the default)\n"
            "  --stop-at K      stop after step K (the scene keeps its length; with\n"
@@ -228,6 +230,9 @@ typedef struct ParticleOut {
     FILE *series; /* particles.csv */
     FILE *dump;   /* particle_dump.csv, or NULL */
     int coll;     /* the scene has collisions with a gas: their totals are columns too */
+    int see;      /* the scene has secondary emission: its total is a column too */
+    double *hist; /* rows of (time, count, ionisations, secondary electrons) for breakdown */
+    long nhist, caphist;
     long dump_every;
     long dump_rows;
     int nobj;
@@ -265,6 +270,10 @@ static int particle_out_open(ParticleOut *po, const char *out_dir, const HemScen
     if (po->coll) {
         fputs(",collisions,ionisations,gas_heat_j,inelastic_energy_j", po->series);
     }
+    po->see = s->particles && s->particles->emission && s->particles->emission->enabled;
+    if (po->see) {
+        fputs(",secondary_electrons", po->series);
+    }
     for (int o = 0; o < po->nobj; ++o) {
         char col[96];
         snprintf(col, sizeof col, "collected_c:%s", s->shapes[o].name);
@@ -301,6 +310,26 @@ static void particle_out_row(ParticleOut *po, HemSolver *sv, const HemScene *s, 
         fprintf(po->series, ",%.0f,%.0f,%.9e,%.9e", st.collisions, st.ionisations, st.gas_heat,
                 st.inelastic_energy);
     }
+    if (po->see) {
+        fprintf(po->series, ",%.0f", st.secondary_electrons);
+    }
+    if ((po->coll || po->see) && po->nhist < 1000000L) {
+        if (po->nhist == po->caphist) {
+            const long cap = po->caphist ? 2 * po->caphist : 1024;
+            double *h = (double *)realloc(po->hist, (size_t)cap * 4 * sizeof(double));
+            if (h) {
+                po->hist = h;
+                po->caphist = cap;
+            }
+        }
+        if (po->nhist < po->caphist) {
+            double *row = &po->hist[4 * po->nhist++];
+            row[0] = (double)step * dt;
+            row[1] = (double)st.count;
+            row[2] = st.ionisations;
+            row[3] = st.secondary_electrons;
+        }
+    }
     for (int o = 0; o < po->nobj; ++o) {
         double q = 0.0;
         hem_solver_collected_charge(sv, o, &q);
@@ -319,6 +348,69 @@ static void particle_out_row(ParticleOut *po, HemSolver *sv, const HemScene *s, 
                     po->mom[3 * i + 2]);
         }
     }
+}
+
+/* emission.csv: per surface and species, the real particles that hit it and the electrons it
+ * released. */
+static int particle_emission_csv(HemSolver *sv, const HemScene *s, const char *out_dir) {
+    static const char *const walls[6] = {"x_min", "x_max", "y_min", "y_max", "z_min", "z_max"};
+    char path[1024];
+    snprintf(path, sizeof path, "%s/emission.csv", out_dir);
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        return -1;
+    }
+    fputs("surface,species,impacts,electrons_released\n", f);
+    for (int k = 0; k < s->n_shapes + 6; ++k) {
+        for (int sp = 0; sp < s->particles->n_species; ++sp) {
+            double imp = 0.0, emi = 0.0;
+            if (hem_solver_emission(sv, k, sp, &imp, &emi) != 0 || (imp == 0.0 && emi == 0.0)) {
+                continue;
+            }
+            csv_name(f, k < s->n_shapes ? s->shapes[k].name : walls[k - s->n_shapes]);
+            fputc(',', f);
+            csv_name(f, s->particles->species[sp].name);
+            fprintf(f, ",%.9e,%.9e\n", imp, emi);
+        }
+    }
+    return fclose(f) != 0 ? -1 : 0;
+}
+
+/* Breakdown: the growth of the particle count and of the ionisation and emission rates over
+ * the later half of the run (hem_breakdown_analyse), printed. */
+static void particle_breakdown(const ParticleOut *po) {
+    static const char *const verdicts[4] = {"unknown", "decaying", "steady", "growing"};
+    static const char *const names[3] = {"particles", "ionisation rate", "emission rate"};
+    double *t = (double *)malloc((size_t)po->nhist * sizeof(double));
+    double *y = (double *)malloc((size_t)po->nhist * sizeof(double));
+    for (int k = 0; t && y && k < 3; ++k) {
+        long n = 0;
+        for (long i = k ? 1 : 0; i < po->nhist; ++i) {
+            const double *row = &po->hist[4 * i];
+            if (k == 0) {
+                y[n] = row[1];
+            } else {
+                const double span = row[0] - row[-4];
+                if (!(span > 0.0)) {
+                    continue;
+                }
+                y[n] = (row[1 + k] - row[1 + k - 4]) / span;
+            }
+            t[n++] = row[0];
+        }
+        HemBreakdown b;
+        memset(&b, 0, sizeof b);
+        if (hem_breakdown_analyse(t, y, (int)n, &b) == 0 && b.samples > 0) {
+            printf("breakdown: %s %s, growth rate %.4g /s", names[k], verdicts[b.verdict & 3],
+                   b.growth_rate);
+            if (b.doubling_time > 0.0) {
+                printf(", doubling time %.4g s", b.doubling_time);
+            }
+            printf(" (fit r2 %.3f over %.4g .. %.4g s)\n", b.r2, b.t0, b.t1);
+        }
+    }
+    free(t);
+    free(y);
 }
 
 /* collected.csv: final charge per object, the mean current over the run and the current over
@@ -352,6 +444,13 @@ static int particle_out_close(ParticleOut *po, HemSolver *sv, const HemScene *s,
         }
         rc |= fclose(f) != 0;
     }
+    if (sv && po->see && particle_emission_csv(sv, s, out_dir) != 0) {
+        rc = 1;
+    }
+    if (sv && po->nhist >= 3) {
+        particle_breakdown(po);
+    }
+    free(po->hist);
     free(po->q_prev);
     free(po->pos);
     free(po->mom);

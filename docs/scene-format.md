@@ -616,6 +616,7 @@ particles may be (half a cell or more from a PEC wall, outside the PML).
 | `hold_voltage` | bool | `false` | Treat `static_e` as a voltage held by an ideal source between the end walls of its axis (the axis of its largest component): each step the source carries the mean particle current along that axis back, so the voltage across stays put. Without it the gap charges up like a capacitor as current crosses. For a diode between two PEC walls with periodic sides. | Needs `static_e`. |
 
 | `collisions` | object | none | Monte Carlo collisions ([Vahedi and Surendra 1995](standards.md#mcc)) of the particles with a uniform background gas: see [particles.collisions](#particlescollisions). | |
+| `secondary_emission` | object | none | Electrons released where charged particles hit metal (ion-induced emission, the gamma of Townsend breakdown ([Paschen 1889, Lieberman and Lichtenberg 2005](standards.md#paschen)), and electron-induced emission): see [particles.secondary_emission](#particlessecondary_emission). | |
 
 ### particles.collisions
 
@@ -657,9 +658,46 @@ Each entry of `sets`:
     { "species": "Ar+", "kind": "ion", "cross_sections": "argon" } ] } }
 ```
 
+### particles.secondary_emission
+
+Charged particles that hit a metal object or a PEC wall of the domain release electrons; the
+theory, the yields and the validation are in
+[physics/particles.md](physics/particles.md#breakdown-and-secondary-emission-63).
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `false` | Emission on. The block may stay in the scene switched off. | |
+| `rules` | array | `[]` | Which impacts release electrons (below); the first rule that matches an impact's species and surface applies. | At most 32. |
+
+Each entry of `rules`:
+
+| Key | Type | Required / default | Meaning | Constraints |
+| --- | --- | --- | --- | --- |
+| `surface` | string | `""` | Where: an object's name, a material's name (every metal object of it), `walls` (every PEC face of the domain), one face (`x_min`, `x_max`, `y_min`, `y_max`, `z_min`, `z_max`), or empty for every metal surface. | An object, a material, `walls` or a face. |
+| `species` | string | required | The impacting species. | A species name. |
+| `electrons` | string | required | The species of the released electrons. | A negative species. |
+| `yield` | string | `"constant"` | `constant`: `gamma` electrons per impact. `argon_ion`: the energy-dependent fit for Ar⁺ on practical (not baked) cathodes ([Phelps and Petrović 1999](standards.md#argon-see)), times `gamma`. `argon_ion_clean`: their fit for atomically clean metal, times `gamma`. `electron`: the electron-impact yield of [Vaughan 1989](standards.md#vaughan) from `yield_max` and `energy_max_ev`. | |
+| `gamma` | number | `0.07` | The constant yield, or the factor on an argon fit (1: as published). | 0 .. 100. |
+| `yield_max` | number | `2` | `electron`: the largest yield. | 0 .. 100. |
+| `energy_max_ev` | number | `400` | `electron`: the impact energy of the largest yield, eV. | (12.5, 10⁵]. |
+| `energy` | string | `"maxwellian"` | Energy of the released electrons: `maxwellian`, the flux of a Maxwellian of temperature `emit_ev` (mean 2 `emit_ev`); `chung_everhart`, the [Chung–Everhart distribution](standards.md#chung-everhart) with work function `emit_ev`, below 50 eV. Directions follow the cosine law about the surface's normal. | |
+| `emit_ev` | number | `2` | The temperature or the work function, eV. | (0, 100]. |
+
+The yield is per real impacting particle; with different weights the released macro-particles
+are scaled by the weight ratio and rounded at random (at most 8 per impact).
+
+```json
+"particles": { "static_e": [0, 0, -23000], "hold_voltage": true,
+  "secondary_emission": { "enabled": true, "rules": [
+    { "surface": "z_min", "species": "Ar+", "electrons": "e", "yield": "constant",
+      "gamma": 0.01, "energy": "chung_everhart", "emit_ev": 4.5 } ] } }
+```
+
 Results: `hem-cli run` writes `particles.csv` (totals over time and the charge each object
 collected; with collisions also their count, the ionisations, the heat given to the gas and the
-energy spent on excitation and ionisation), `collected.csv` and, with `--particle-dump N`, `particle_dump.csv`; the MCP tools
+energy spent on excitation and ionisation; with secondary emission the electrons released),
+`collected.csv`, with secondary emission `emission.csv` (impacts and released electrons per
+surface and species) and a printed breakdown verdict, and, with `--particle-dump N`, `particle_dump.csv`; the MCP tools
 `particles` and `particle_trace` give totals, energy histograms, phase space and trajectories
 (see [mcp.md](mcp.md)).
 
@@ -1191,6 +1229,7 @@ The `examples/` directory has complete scenes:
 | `nano_gold_sphere.json` | The nanometre scale: a 100 nm Drude (gold) sphere on 5 nm cells at visible frequencies. |
 | `electron_beam_cavity.json` | Charged particles: a bunched electron `beam` (sine current) from a metal gun through a PEC cavity, focused by `particles.static_b`. |
 | `plasma_slab.json` | Charged particles: a warm electron `plasma` slab in front of a dipole. |
+| `argon_diode_breakdown.json` | Gas breakdown: a 1 cm argon diode at 1 Torr and 300 V (held), collisions of electrons and ions with the gas, ion-induced `secondary_emission` at the cathode (the Ar⁺ fit for practical cathodes); the discharge grows (the printed breakdown verdict). |
 
 ### Scale
 

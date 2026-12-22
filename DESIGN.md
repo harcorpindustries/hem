@@ -2181,7 +2181,9 @@ colour alone. The tree follows the scene: **Grid and time**,
 sources) and **Measurement** (probes, field monitors and photon detectors with their plane,
 the far-field box); every row selects its editor. With charged particles a **Particles**
 group follows:
-"Particle settings", then each species ("electrons · electron, weight 1e+05") and each
+"Particle settings" (the store, static fields, then the collisions with a gas and the
+secondary emission, each a switch that opens its settings and a list of sets or rules with
+Add and Remove buttons), then each species ("electrons · electron, weight 1e+05") and each
 particle source ("gun · Beam, 20 keV, 500 mA"; plasmas give density and temperature,
 cathodes their direction).
 

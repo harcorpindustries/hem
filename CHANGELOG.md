@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Secondary electron emission and gas breakdown for charged particles (PLAN.md 6.3):
+  `particles.secondary_emission` rules release electrons where a species hits a metal object,
+  a material or a PEC wall, with a constant yield (the gamma of Townsend breakdown,
+  [Paschen 1889, Lieberman and Lichtenberg 2005](docs/standards.md#paschen)), the
+  energy-dependent Ar⁺ fits for practical and clean cathodes
+  ([Phelps and Petrović 1999](docs/standards.md#argon-see)) or the electron-impact yield
+  ([Vaughan 1989](docs/standards.md#vaughan)), and a Maxwellian-flux or
+  [Chung–Everhart](docs/standards.md#chung-everhart) energy with cosine-law directions, on the
+  CPU and the GPU (a new pass, `shaders/pic_see.wgsl`), with the current of each electron's
+  start so the discrete Gauss law holds. Impacts and released electrons per surface and
+  species (`hem_solver_emission`, the `particles` MCP tool, `emission.csv` of `hem-cli run`);
+  a breakdown judgement from the growth of the particle count and of the ionisation and
+  emission rates (`hem_breakdown_analyse`, the MCP `particles` tool's `breakdown`, printed by
+  `hem-cli run`). Editable in the app's particle settings and through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)). Validated by the
+  Paschen curve of argon against the Townsend–Paschen curve from the code's own Townsend
+  coefficient and against the measured curve
+  ([Lisovskiy et al. 2000](docs/standards.md#argon-paschen-data)) with FSV
+  ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))
+  (`validation.paschen.cpu`, `unit.see`, `unit.pic_backends`, `gpu.pic`): V_b within 2 to 18 %
+  of the measurements, Townsend's criterion with the gap's own multiplication and escape share
+  holds at every V_b; FSV grades the curve Poor (GDM 0.615, the requirement asks 0.4), a known
+  limitation of the constant yield (PLAN.md 6.3b). Emitted electrons take permanent ids.
 - Sketches, datums and variables in the document (PLAN.md C1.5, docs/suite/cad.md,
   docs/scene-format.md "Version 3"): the `variables`, `datums` and `sketches` sections, every
   item, entity and constraint with an id and a name and references stored by id, checked by the

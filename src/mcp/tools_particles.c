@@ -87,6 +87,8 @@ void mcp_particles_record(McpJob *job, int force) {
     row[MCP_PH_KINETIC] = st.kinetic_energy;
     row[MCP_PH_FIELD] = st.field_energy;
     row[MCP_PH_ESCAPED] = st.escaped_charge;
+    row[MCP_PH_IONISATIONS] = st.ionisations;
+    row[MCP_PH_SECONDARY] = st.secondary_electrons;
     for (int o = 0; o < ph->nobj; ++o) {
         double q = 0.0;
         if (hem_solver_collected_charge(job->sv, o, &q) != 0) {
@@ -175,6 +177,118 @@ static McpJob *particle_job(McpCall *c, const cJSON *args, McpResult *r) {
         return NULL;
     }
     return job;
+}
+
+/* Secondary emission: the total, then every surface with impacts: per species, the real
+ * particles that hit it and the electrons it released, and the effective yield. */
+static void add_emission(cJSON *data, McpJob *job, const HemParticleStats *st) {
+    static const char *const walls[6] = {"x_min", "x_max", "y_min", "y_max", "z_min", "z_max"};
+    const HemScene *s = &job->scene;
+    cJSON *eo = cJSON_AddObjectToObject(data, "secondary_emission");
+    cJSON_AddNumberToObject(eo, "electrons_released", st->secondary_electrons);
+    cJSON *arr = cJSON_AddArrayToObject(eo, "surfaces");
+    for (int f = 0; f < s->n_shapes + 6; ++f) {
+        cJSON *per = NULL;
+        double imp_all = 0.0, emi_all = 0.0;
+        for (int k = 0; k < s->particles->n_species; ++k) {
+            double imp = 0.0, emi = 0.0;
+            if (hem_solver_emission(job->sv, f, k, &imp, &emi) != 0 || (imp == 0.0 && emi == 0.0)) {
+                continue;
+            }
+            if (!per) {
+                per = cJSON_CreateArray();
+            }
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "species", s->particles->species[k].name);
+            cJSON_AddNumberToObject(e, "impacts", imp);
+            cJSON_AddNumberToObject(e, "released", emi);
+            cJSON_AddItemToArray(per, e);
+            imp_all += imp;
+            emi_all += emi;
+        }
+        if (!per) {
+            continue;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "surface",
+                                f < s->n_shapes ? s->shapes[f].name : walls[f - s->n_shapes]);
+        cJSON_AddNumberToObject(o, "impacts", imp_all);
+        cJSON_AddNumberToObject(o, "electrons_released", emi_all);
+        if (imp_all > 0.0) {
+            cJSON_AddNumberToObject(o, "yield", emi_all / imp_all);
+        }
+        cJSON_AddItemToObject(o, "species", per);
+        cJSON_AddItemToArray(arr, o);
+    }
+}
+
+/* Breakdown from the recorded history: the growth of the particle count and of the rates of
+ * ionisation and secondary emission (per interval), and the Townsend multiplication so far. */
+static void add_breakdown(cJSON *data, const McpPartHist *ph) {
+    static const char *const verdicts[4] = {"unknown", "decaying", "steady", "growing"};
+    if (!ph || ph->n < 3) {
+        return;
+    }
+    const int w = MCP_PH_COLS + ph->nobj;
+    double *t = (double *)malloc((size_t)ph->n * sizeof(double));
+    double *y = (double *)malloc((size_t)ph->n * sizeof(double));
+    if (!t || !y) {
+        free(t);
+        free(y);
+        return;
+    }
+    cJSON *bo = cJSON_AddObjectToObject(data, "breakdown");
+    static const struct {
+        const char *key;
+        int col, rate;
+    } series[3] = {{"particles", MCP_PH_COUNT, 0},
+                   {"ionisation_rate", MCP_PH_IONISATIONS, 1},
+                   {"emission_rate", MCP_PH_SECONDARY, 1}};
+    int growing = 0;
+    for (int k = 0; k < 3; ++k) {
+        int n = 0;
+        for (int i = series[k].rate ? 1 : 0; i < ph->n; ++i) {
+            const double *row = &ph->rows[(size_t)i * (size_t)w];
+            if (series[k].rate) {
+                const double *prev = &ph->rows[(size_t)(i - 1) * (size_t)w];
+                const double span = row[MCP_PH_TIME] - prev[MCP_PH_TIME];
+                if (!(span > 0.0)) {
+                    continue;
+                }
+                y[n] = (row[series[k].col] - prev[series[k].col]) / span;
+            } else {
+                y[n] = row[series[k].col];
+            }
+            t[n++] = row[MCP_PH_TIME];
+        }
+        HemBreakdown b;
+        memset(&b, 0, sizeof b);
+        if (hem_breakdown_analyse(t, y, n, &b) != 0 || b.samples == 0) {
+            continue;
+        }
+        cJSON *o = cJSON_AddObjectToObject(bo, series[k].key);
+        cJSON_AddStringToObject(o, "verdict", verdicts[b.verdict & 3]);
+        cJSON_AddNumberToObject(o, "growth_rate_per_s", b.growth_rate);
+        if (b.doubling_time > 0.0) {
+            cJSON_AddNumberToObject(o, "doubling_time_s", b.doubling_time);
+        }
+        cJSON_AddNumberToObject(o, "fit_r2", b.r2);
+        cJSON_AddNumberToObject(o, "window_start_s", b.t0);
+        cJSON_AddNumberToObject(o, "window_end_s", b.t1);
+        growing |= b.verdict == HEM_BREAKDOWN_GROWING && k > 0;
+    }
+    const double *last = &ph->rows[(size_t)(ph->n - 1) * (size_t)w];
+    const double *first = &ph->rows[0];
+    /* Townsend: each starting electron (the first count's electrons and every secondary) makes
+     * M - 1 ionisations on its way; the feedback per generation is gamma (M - 1) */
+    const double starts = first[MCP_PH_COUNT] + last[MCP_PH_SECONDARY];
+    if (starts > 0.0 && last[MCP_PH_IONISATIONS] > 0.0) {
+        cJSON_AddNumberToObject(bo, "ionisations_per_start", last[MCP_PH_IONISATIONS] / starts);
+        cJSON_AddNumberToObject(bo, "secondaries_per_start", last[MCP_PH_SECONDARY] / starts);
+    }
+    cJSON_AddBoolToObject(bo, "breakdown", growing);
+    free(t);
+    free(y);
 }
 
 /* Thinned copy of one history column into obj[key]. */
@@ -294,6 +408,12 @@ static int t_particles(McpCall *c, const cJSON *args, McpResult *r) {
         }
     }
 
+    const HemEmission *em = job->scene.particles ? job->scene.particles->emission : NULL;
+    if (em && em->enabled) {
+        add_emission(r->data, job, &st);
+    }
+    add_breakdown(r->data, job->ph);
+
     const McpPartHist *ph = job->ph;
     cJSON *objs = cJSON_AddArrayToObject(r->data, "objects");
     for (int o = 0; o < job->scene.n_shapes; ++o) {
@@ -328,6 +448,8 @@ static int t_particles(McpCall *c, const cJSON *args, McpResult *r) {
         add_column(hs, "kinetic_energy_j", ph, MCP_PH_KINETIC, stride);
         add_column(hs, "field_energy_j", ph, MCP_PH_FIELD, stride);
         add_column(hs, "escaped_charge_c", ph, MCP_PH_ESCAPED, stride);
+        add_column(hs, "ionisations", ph, MCP_PH_IONISATIONS, stride);
+        add_column(hs, "secondary_electrons", ph, MCP_PH_SECONDARY, stride);
         cJSON *cur = cJSON_AddObjectToObject(hs, "collected_current_a");
         const int w = hist_width(ph);
         for (int o = 0; o < ph->nobj; ++o) {
@@ -894,7 +1016,11 @@ const McpTool mcp_tools_particles[] = {
      "Charged particles of a run job (running or finished): totals now and over time (count, "
      "injected, removed, kinetic and field energy, charge escaped through the boundary), the "
      "collisions with the background gas (counts per species and process, ionisations, heat "
-     "given to the gas, energy spent on excitation and ionisation), the "
+     "given to the gas, energy spent on excitation and ionisation), the secondary emission "
+     "(impacts and released electrons per surface and species, the effective yield), a "
+     "breakdown judgement (exponential growth of the particle count and of the ionisation and "
+     "emission rates: verdict, growth rate, doubling time; Townsend ionisations and secondaries "
+     "per starting electron), the "
      "charge each object collected and its current, an energy histogram in eV and a phase "
      "space (position along phase_x against momentum gamma v or energy) as numbers and a "
      "density picture. Filter by species and by region.",

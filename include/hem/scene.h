@@ -343,6 +343,51 @@ typedef struct HemCollisions {
     double reserved[8]; /* zero; room for new fields within 1.x */
 } HemCollisions;
 
+/* ---- Secondary electron emission at surfaces (particles.secondary_emission) */
+
+#define HEM_MAX_EMISSION_RULES 32
+
+/** How many electrons one impact releases (the yield), per real impacting particle. */
+typedef enum HemYieldModel {
+    HEM_YIELD_CONSTANT = 0,    /* `gamma` per impact, whatever the energy */
+    HEM_YIELD_ARGON_ION,       /* Ar+ on a practical (oxidised, gas-covered) metal cathode: the
+                                * fit of Phelps and Petrovic 1999, times `gamma` */
+    HEM_YIELD_ARGON_ION_CLEAN, /* Ar+ on an atomically clean metal: their other fit, times gamma */
+    HEM_YIELD_ELECTRON         /* electron impact: Vaughan 1989 from `yield_max` at
+                                * `energy_max_ev` (true secondaries) */
+} HemYieldModel;
+
+/** The energy the released electrons leave with (their direction follows the cosine law). */
+typedef enum HemEmitEnergy {
+    HEM_EMIT_MAXWELLIAN = 0, /* the flux of a Maxwellian of temperature `emit_ev` */
+    HEM_EMIT_CHUNG_EVERHART  /* Chung and Everhart 1974 with work function `emit_ev`, below 50 eV */
+} HemEmitEnergy;
+
+/** One rule: impacts of `species` on `surface` release electrons of species `electrons`. */
+typedef struct HemEmissionRule {
+    char surface[HEM_NAME_MAX];   /* "" every metal surface and PEC wall; "walls"; one wall
+                                   * ("x_min" .. "z_max"); an object's name; a material's name */
+    char species[HEM_NAME_MAX];   /* the impacting species */
+    char electrons[HEM_NAME_MAX]; /* the species of the released electrons */
+    int model;                    /* HemYieldModel */
+    int energy;                   /* HemEmitEnergy */
+    double gamma;                 /* constant yield; a factor on the argon fits (1: as published) */
+    double yield_max;             /* electron impact: the largest yield */
+    double energy_max_ev;         /* electron impact: the impact energy of the largest yield, eV */
+    double emit_ev;               /* Maxwellian: temperature, eV; Chung-Everhart: work function */
+    double reserved[4];           /* zero; room for new fields within 1.x */
+} HemEmissionRule;
+
+/** Secondary electron emission where charged particles hit metal (particles.secondary_emission).
+ *  The first rule that matches an impact's species and surface applies. */
+typedef struct HemEmission {
+    int enabled;
+    int n_rules, cap_rules;
+    int pad;
+    HemEmissionRule *rules;
+    double reserved[4]; /* zero; room for new fields within 1.x */
+} HemEmission;
+
 /** Particle settings and lists (HemScene.particles; NULL in a scene without particles). */
 typedef struct HemParticles {
     HemSpecies *species;
@@ -361,7 +406,9 @@ typedef struct HemParticles {
     /* Monte Carlo collisions with a background gas, or NULL (takes one of the reserved slots;
      * since 1.13) */
     HemCollisions *collisions;
-    double reserved[6]; /* zero; room for new fields within 1.x */
+    /* secondary electron emission at surfaces, or NULL (a reserved slot; since 1.13) */
+    HemEmission *emission;
+    double reserved[5]; /* zero; room for new fields within 1.x */
 } HemParticles;
 
 #define HEM_PARTICLES_DEFAULT_MAX 1000000L
@@ -612,6 +659,12 @@ HEM_API HemCollisions *hem_scene_collisions(HemScene *s);
 /** A collision set with every process of `kind` on and the built-in argon cross-sections. */
 HEM_API void hem_collision_set_defaults(HemCollisionSet *cs, HemCollisionKind kind);
 HEM_API int hem_scene_add_collision_set(HemScene *s, const HemCollisionSet *cs); /* index, -1 */
+/** The particles' secondary emission block, created on first use (disabled, no rules; NULL
+ *  when out of memory). */
+HEM_API HemEmission *hem_scene_emission(HemScene *s);
+/** A rule with a constant yield 0.07, Maxwellian electrons of 2 eV, every surface. */
+HEM_API void hem_emission_rule_defaults(HemEmissionRule *r);
+HEM_API int hem_scene_add_emission_rule(HemScene *s, const HemEmissionRule *r); /* index, -1 */
 /** The gas's number density, 1/m^3: p / (k T) when a pressure is set, else `density`. */
 HEM_API double hem_collisions_density(const HemCollisions *c);
 /** Fill a species from a preset: "electron", "positron", "proton" or "ion" (charge_state

@@ -589,9 +589,15 @@ its GPU memory until `job_close`.
   quantum states of light.
 - `particles` reads the charged particles of a run job, while it runs or after: totals now
   and over time (count, injected, removed, kinetic and field energy, charge escaped through
-  the boundary), the collisions with a background gas (`collisions`: the gas, totals,
-  ionisations, heat given to the gas, energy spent on thresholds and counts per species and
-  process), the charge each object collected and its current, an energy histogram in
+  the boundary, ionisations and secondary electrons), the collisions with a background gas
+  (`collisions`: the gas, totals, ionisations, heat given to the gas, energy spent on
+  thresholds and counts per species and process), the secondary emission per surface and
+  species (`secondary_emission`: impacts, electrons released, the effective yield), a
+  breakdown judgement (`breakdown`: for the particle count and the ionisation and emission
+  rates the verdict `growing`, `steady`, `decaying` or `unknown`, the growth rate and
+  doubling time from a fit over the later half of the history, and the Townsend ionisations
+  and secondary electrons per starting electron), the charge each object collected and its
+  current, an energy histogram in
   eV, and a phase space (position along `phase_x` against `phase_p`: a momentum component
   gamma·v or the energy) as numbers and a density picture. `species`, `region_min` and
   `region_max` narrow the selection. The totals over time are recorded while the job runs,

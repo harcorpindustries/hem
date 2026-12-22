@@ -41,10 +41,10 @@ const HemWorldPageInfo *hem_world_page(int page) {
 }
 
 /* the sets the Properties panel opens on scene structs (panels.c: edit_options) */
-static const char *const k_bound[] = {"waveform",  "source",     "probe",      "plane_wave",
-                                      "port",      "sparams",    "monitor",    "photon_detector",
-                                      "far_field", "boundaries", "pml",        "material",
-                                      "pole",      "solver",     "collisions", "collision_set"};
+static const char *const k_bound[] = {
+    "waveform", "source",          "probe",      "plane_wave",    "port",     "sparams",
+    "monitor",  "photon_detector", "far_field",  "boundaries",    "pml",      "material",
+    "pole",     "solver",          "collisions", "collision_set", "emission", "emission_rule"};
 /* and the sets it opens as JSON inside an item's editor (panels.c: material and object) */
 static const char *const k_json[] = {"material.thermal",
                                      "material.fluid",

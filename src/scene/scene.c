@@ -71,6 +71,10 @@ void hem_scene_free(HemScene *s) {
             free(s->particles->collisions->sets);
             free(s->particles->collisions);
         }
+        if (s->particles->emission) {
+            free(s->particles->emission->rules);
+            free(s->particles->emission);
+        }
         free(s->particles);
     }
     hem_scene_world_free(s->world);
@@ -244,6 +248,37 @@ int hem_scene_add_collision_set(HemScene *s, const HemCollisionSet *cs) {
     return c->n_sets++;
 }
 
+HemEmission *hem_scene_emission(HemScene *s) {
+    HemParticles *p = hem_scene_particles(s);
+    if (!p) {
+        return NULL;
+    }
+    if (!p->emission) {
+        p->emission = (HemEmission *)calloc(1, sizeof *p->emission);
+    }
+    return p->emission;
+}
+
+void hem_emission_rule_defaults(HemEmissionRule *r) {
+    memset(r, 0, sizeof *r);
+    r->model = HEM_YIELD_CONSTANT;
+    r->energy = HEM_EMIT_MAXWELLIAN;
+    r->gamma = 0.07;
+    r->yield_max = 2.0;
+    r->energy_max_ev = 400.0;
+    r->emit_ev = 2.0;
+}
+
+int hem_scene_add_emission_rule(HemScene *s, const HemEmissionRule *r) {
+    HemEmission *e = hem_scene_emission(s);
+    if (!e || e->n_rules >= HEM_MAX_EMISSION_RULES ||
+        grow((void **)&e->rules, &e->cap_rules, e->n_rules, sizeof *r) != 0) {
+        return -1;
+    }
+    e->rules[e->n_rules] = *r;
+    return e->n_rules++;
+}
+
 double hem_collisions_density(const HemCollisions *c) {
     if (!c) {
         return 0.0;
@@ -372,6 +407,15 @@ int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err, 
             if (strcmp(cs->species, p->species[index].name) == 0 ||
                 strcmp(cs->ion_species, p->species[index].name) == 0) {
                 set_err(err, err_size, "'%s' is used by the collisions with the gas",
+                        p->species[index].name);
+                return -1;
+            }
+        }
+        for (int i = 0; p->emission && i < p->emission->n_rules; ++i) {
+            const HemEmissionRule *r = &p->emission->rules[i];
+            if (strcmp(r->species, p->species[index].name) == 0 ||
+                strcmp(r->electrons, p->species[index].name) == 0) {
+                set_err(err, err_size, "'%s' is used by the secondary emission",
                         p->species[index].name);
                 return -1;
             }
@@ -727,6 +771,72 @@ static int validate_collisions(const HemScene *s, char *err, size_t err_size) {
     return 0;
 }
 
+/* The names a rule's surface may take besides objects and materials. */
+static const char *const k_wall_names[6] = {"x_min", "x_max", "y_min", "y_max", "z_min", "z_max"};
+
+/* particles.secondary_emission: species, surfaces and the yield's numbers of each rule. */
+static int validate_emission(const HemScene *s, char *err, size_t err_size) {
+    const HemEmission *e = s->particles ? s->particles->emission : NULL;
+    if (!e) {
+        return 0;
+    }
+    if (e->n_rules < 0 || e->n_rules > HEM_MAX_EMISSION_RULES) {
+        set_err(err, err_size, "secondary emission: at most %d rules", HEM_MAX_EMISSION_RULES);
+        return -1;
+    }
+    for (int i = 0; i < e->n_rules; ++i) {
+        const HemEmissionRule *r = &e->rules[i];
+        const int sp = hem_scene_find_species(s, r->species);
+        const int el = hem_scene_find_species(s, r->electrons);
+        if (sp < 0 || el < 0) {
+            set_err(err, err_size,
+                    "secondary emission: rule %d needs the impacting species and the species of "
+                    "the electrons it releases (names of species)",
+                    i);
+            return -1;
+        }
+        if (!(s->particles->species[el].charge < 0.0)) {
+            set_err(err, err_size,
+                    "secondary emission: rule %d releases '%s', which is not negatively charged", i,
+                    r->electrons);
+            return -1;
+        }
+        if (r->model < HEM_YIELD_CONSTANT || r->model > HEM_YIELD_ELECTRON ||
+            (r->energy != HEM_EMIT_MAXWELLIAN && r->energy != HEM_EMIT_CHUNG_EVERHART)) {
+            set_err(err, err_size, "secondary emission: rule %d has an unknown yield or energy", i);
+            return -1;
+        }
+        if (!(r->gamma >= 0.0 && r->gamma <= 100.0) ||
+            !(r->yield_max >= 0.0 && r->yield_max <= 100.0) ||
+            !(r->energy_max_ev > 12.5 && r->energy_max_ev <= 1e5) ||
+            !(r->emit_ev > 0.0 && r->emit_ev <= 100.0)) {
+            set_err(err, err_size,
+                    "secondary emission: rule %d needs a yield in [0, 100], an energy of the "
+                    "largest yield in (12.5, 1e5] eV and an emission energy in (0, 100] eV",
+                    i);
+            return -1;
+        }
+        int found = !r->surface[0] || strcmp(r->surface, "walls") == 0;
+        for (int w = 0; w < 6 && !found; ++w) {
+            found = strcmp(r->surface, k_wall_names[w]) == 0;
+        }
+        for (int k = 0; k < s->n_shapes && !found; ++k) {
+            found = strcmp(r->surface, s->shapes[k].name) == 0;
+        }
+        for (int k = 0; k < s->n_materials && !found; ++k) {
+            found = strcmp(r->surface, s->materials[k].name) == 0;
+        }
+        if (!found) {
+            set_err(err, err_size,
+                    "secondary emission: rule %d names surface '%s', which is not an object, a "
+                    "material, \"walls\" or a wall (x_min .. z_max)",
+                    i, r->surface);
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
     for (int a = 0; a < 3; ++a) {
         if (!(s->domain_max[a] > s->domain_min[a])) {
@@ -1018,7 +1128,8 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
     }
-    if (validate_particles(s, err, err_size) != 0 || validate_collisions(s, err, err_size) != 0) {
+    if (validate_particles(s, err, err_size) != 0 || validate_collisions(s, err, err_size) != 0 ||
+        validate_emission(s, err, err_size) != 0) {
         return -1;
     }
     return hem_scene_world_validate(s, err, err_size);

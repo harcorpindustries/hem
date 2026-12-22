@@ -130,15 +130,21 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   the GPU the particles stay on the device and these calls read them back. During a run,
   `hem_solver_particle_stats` gives the particle count, kinetic and field energy and the
   charge that left the domain (and, with `particles.collisions`, the collisions,
-  ionisations, heat given to the gas and energy spent on thresholds),
+  ionisations, heat given to the gas and energy spent on thresholds; with
+  `particles.secondary_emission`, the electrons released),
   `hem_solver_collision_counts` the collisions of one species per process,
+  `hem_solver_emission` the impacts and released electrons of one surface (an object, or a
+  face of the domain after the objects) and species,
   `hem_solver_collected_charge` the charge each object absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and
   `hem_solver_add_particles` places particles by hand. Each particle keeps a permanent id
   for its life, unique for the run and the same on both backends, which keys the collisions'
   random numbers: a run repeats bit for bit on either backend, and checkpoints keep the ids
   (older checkpoints load with ids by slot). `hem_solver_read_particle_ids` reads them in the
   order of `hem_solver_read_particles`. A run that would make more than 4,261,412,864
-  particles stops with an error rather than reuse ids.
+  particles stops with an error rather than reuse ids. `hem_breakdown_analyse` judges a
+  series (a particle count, an ionisation or emission rate) as growing, steady or decaying
+  from a fit of its logarithm over the later half: sustained exponential growth is
+  breakdown.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
 - **Tiled field updates.** `HemSolverOptions.gpu_tiling` (0 = `HEM_GPU_TILING`, default
