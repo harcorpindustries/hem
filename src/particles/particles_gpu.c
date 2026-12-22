@@ -9,7 +9,9 @@
  * With mpm species the state carries their side arrays after the eight base arrays (F, C, V0,
  * plastic state: PT_MPM_AUX more), C holds the grid (node velocity and mass) after the
  * deposits, and each step runs the stress pass (affine matrices into B, free until the gather)
- * and the node gather before the push.
+ * and the node gather before the push. With sph species the state's last two arrays are their
+ * density and pressure, and each step runs the three neighbour passes (density, the equation
+ * of state, the rates into B) after the mpm ones and before the push.
  */
 #include "particles/particles.h"
 
@@ -36,6 +38,9 @@ enum {
     K_EXCHANGE,
     K_MPM_STRESS,
     K_MPM_GRID,
+    K_SPH_DENSITY,
+    K_SPH_APPLY,
+    K_SPH_RATES,
     K_N
 };
 
@@ -68,11 +73,22 @@ enum {
     H_IMP,       /* drag impulse of each particle this step [3 cap] */
     H_JPUB,      /* the impulse published last, not in the carrier yet [3 ncell] */
     H_GRID,      /* mpm: the grid: node velocity [3 ncell], node mass [ncell] */
-    H_WIDTH,     /* arrays per particle in the state (8, or 8 + PT_MPM_AUX) */
+    H_WIDTH,     /* arrays per particle in the state (8, + PT_MPM_AUX, + PT_SPH_AUX) */
     H_MPM,       /* 1 when a species is mpm */
     H_MAT = 144, /* mpm: PT_MAT floats per species */
     H_FRIC = H_MAT + PT_MAT * PT_MAX_SPECIES, /* mpm: friction of the six faces */
-    H_WORDS = H_FRIC + 8
+    H_RHO0 = H_FRIC + 8, /* SPH, 16 each: rest density, kernel mass, Tait coefficient */
+    H_KMASS = H_RHO0 + PT_MAX_SPECIES,
+    H_BCOEF = H_KMASS + PT_MAX_SPECIES,
+    H_SH = H_BCOEF + PT_MAX_SPECIES, /* SPH scalars */
+    H_C0,
+    H_ALPHA,
+    H_DELTA,
+    H_SUMMATION,
+    H_DIMS,
+    H_NORM,
+    H_SPHAUX, /* the state array of the density (the pressure follows; 0: no SPH) */
+    H_WORDS = H_SH + 8
 };
 
 #define COUNTERS (2 + PT_MAX_SPECIES) /* held, dropped, removed per species */
@@ -156,7 +172,7 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     const uint64_t c = cap > 0 ? (uint64_t)cap : 1u;
     const uint64_t words = 5u * c + ncell + 3u + COUNTERS + 8u + c / 128u + 64u;
     g->has_mpm = st->has_mpm;
-    g->width = st->has_mpm ? 8u + PT_MPM_AUX : 8u;
+    g->width = 8u + (st->has_mpm ? PT_MPM_AUX : 0u) + (st->sph ? PT_SPH_AUX : 0u);
     const uint64_t state = (uint64_t)g->width * c;
     g->c_len = H_WORDS + 27u * ncell + 3u * c;
     uint64_t big = state > g->c_len ? state : g->c_len;
@@ -177,9 +193,10 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
         return NULL;
     }
     static const char *const entries[K_N] = {
-        "pt_inject", "pt_inject_count", "pt_push",       "pt_flag",    "pt_scatter",
-        "pt_ranges", "pt_count",        "pt_gather",     "pt_deposit", "pt_rand",
-        "pt_force",  "pt_exchange",     "pt_mpm_stress", "pt_mpm_grid"};
+        "pt_inject",    "pt_inject_count", "pt_push",       "pt_flag",     "pt_scatter",
+        "pt_ranges",    "pt_count",        "pt_gather",     "pt_deposit",  "pt_rand",
+        "pt_force",     "pt_exchange",     "pt_mpm_stress", "pt_mpm_grid", "pt_sph_density",
+        "pt_sph_apply", "pt_sph_rates"};
     g->kernel =
         hem_gpu_num_add_kernels(g->num, "particles", hem_embed_particles_wgsl, entries, K_N);
     g->a = hem_gpu_num_buffer(g->num, "pt-state", state * 4u);
@@ -212,6 +229,7 @@ PtGpu *pt_gpu_create(long cap, const PtStep *st, char *err, size_t err_size) {
     h[H_GRID] = H_WORDS + 23u * g->ncell + 3u * g->cap;
     h[H_WIDTH] = g->width;
     h[H_MPM] = g->has_mpm ? 1u : 0u;
+    h[H_SPHAUX] = st->sph ? g->width - PT_SPH_AUX : 0u;
     for (int k = 0; k < st->nspecies; ++k) {
         g->droplets |= st->method[k] == PT_DROPLET;
     }
@@ -247,6 +265,9 @@ int pt_gpu_set_fields(PtGpu *g, const PtStep *st) {
         for (int k = 0; k < PT_MAT; ++k) {
             head[H_MAT + PT_MAT * s + k] = st->mat[s][k];
         }
+        head[H_RHO0 + s] = st->rho0[s];
+        head[H_KMASS + s] = st->kmass[s];
+        head[H_BCOEF + s] = st->bcoef[s];
     }
     for (int f = 0; f < 6; ++f) {
         head[H_FRIC + f] = st->friction[f];
@@ -260,6 +281,14 @@ int pt_gpu_set_fields(PtGpu *g, const PtStep *st) {
     head[H_NSPECIES] = u2f((uint32_t)st->nspecies);
     head[H_RHOF] = st->rho_f;
     head[H_MUF] = st->mu_f;
+    head[H_SH] = st->sh;
+    head[H_C0] = st->c0;
+    head[H_ALPHA] = st->alpha;
+    head[H_DELTA] = st->delta;
+    head[H_SUMMATION] = u2f(st->summation);
+    head[H_DIMS] = u2f(st->dims);
+    head[H_NORM] = st->norm;
+    head[H_SPHAUX] = u2f(g->hdr[H_SPHAUX]);
     if (hem_gpu_num_upload(g->num, g->c, 0, head, sizeof head) != 0) {
         return -1;
     }
@@ -440,6 +469,13 @@ int pt_gpu_step(PtGpu *g, const PtStep *st, const PtInject *inj, int ninj, uint6
         if (run(g, K_EXCHANGE, &e, g->ncell) != 0) {
             return -1;
         }
+    }
+    /* SPH: the neighbour sums over the ranges of the last sort: the densities (into B), the
+     * new densities and pressures, then the accelerations (into B) the push reads (after the
+     * mpm grid, the last reader of B) */
+    if (st->sph && (run(g, K_SPH_DENSITY, &p, n) != 0 || run(g, K_SPH_APPLY, &p, n) != 0 ||
+                    run(g, K_SPH_RATES, &p, n) != 0)) {
+        return -1;
     }
     if (run(g, K_PUSH, &p, n) != 0 || sort_and_bin(g, n, g->ncell + 2u) != 0) {
         return -1;

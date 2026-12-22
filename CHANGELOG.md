@@ -17,6 +17,32 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   store on a misaligned grid) holds below 1e-6 of what moved. The budget's start is saved in
   the checkpoint. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `world_status` and
   `hem-cli world` report it.
+- Smoothed particle hydrodynamics for splashing liquids (PLAN.md Phase 6.6;
+  docs/physics/particles.md): `lagrangian` species methods `sph` (a weakly compressible liquid,
+  [Monaghan 2005](docs/standards.md#sph)) and `sph_boundary` (fixed wall particles whose
+  density follows the liquid). Wendland C2 kernel, Tait equation of state with a reference
+  sound speed (automatic: ten times the fastest speed the sources reach), continuity or
+  summation density, Monaghan's artificial viscosity, density diffusion with its hydrostatic
+  part taken out, gravity, two or three dimensions. Neighbours come from the shared sorted
+  cell ranges in a fixed order, so CPU and GPU sums are reproducible; each `time_step` is split
+  into equal sub-steps within the acoustic and force limits. Density and pressure travel with
+  every particle through the sort, the frames and the checkpoint as side arrays after the
+  material points' (blob version 5; versions 1 to 4 still load into modules without sph
+  species), and frames gain density and pressure as their last two channels. Options `sph_spacing`, `sph_smoothing`, `sph_sound_speed`, `sph_viscosity`,
+  `sph_density_diffusion`, `sph_density`, `sph_dimensions`, `sph_courant`; sources gain
+  `fill` `lattice` and `spacing` for liquid columns and walls. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `lagrangian_report` has an
+  `sph` object (step, sub-steps, Mach number, density error, pressure range) and
+  `lagrangian_particles` and `lagrangian_frames` give density and pressure; `hem-cli world`
+  prints the SPH report and writes density and pressure to `--lg-csv`; the app colours
+  particles by pressure (Display > Particles, `particle_color` `pressure`). The methods come
+  after `mpm` in the method list, and a lattice source of an sph species takes the
+  module's `sph_spacing` on an axis given no `spacing`. Validated against
+  the hydrostatic pressure of a still tank and the dam break of
+  [Martin and Moyce 1952](docs/standards.md#dam-break) by FSV
+  ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation)); example
+  `examples/world/particles_dam_break.json`; requirements REQ-PART-020 to REQ-PART-029; tests
+  `unit.lagrangian_sph`, `unit.cli_lagrangian_sph`, SPH cases in `gpu.lagrangian` and
+  `unit.mcp_lagrangian`.
 - Custom features (PLAN.md C0.6, docs/scene-format.md "feature_types and features"): a
   document can define its own operators in `feature_types`, each with parameters written in
   the same JSON ([RFC 8259](docs/standards.md#json)) schema language as the built-in option sets (checked the same way) and a body
