@@ -141,6 +141,21 @@ static const HemOption k_world[] = {
       HEM_NO_OFFSET, 0, NULL),
     W("time_offset", HEM_OPT_NUMBER, "s", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
       "Playback time at which the simulation starts.", HEM_NO_OFFSET, 0, NULL),
+    W("auto_couplings", HEM_OPT_BOOL, "", 0, 0, 0, 0, 1.0, NULL, NULL,
+      "Wire the couplings two modules that share an object obviously need (one publishes a "
+      "heat source the other reads) when the world is built; false: only the couplings listed.",
+      HEM_NO_OFFSET, 0, NULL),
+    W("dismissed", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Coupling advice set aside (Not now): it stays hidden until its estimate changes by an "
+      "order of magnitude, and a wired coupling listed here is not wired.",
+      HEM_NO_OFFSET, HEM_OPTF_ADVANCED, "world.dismissed"),
+};
+
+static const HemOption k_dismissed[] = {
+    OPT("id", HEM_OPT_STRING, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+        "The advice's id (couple:em.loss_density>heat.source, suggest:heat@slab, ...)."),
+    OPT("key", HEM_OPT_STRING, "", 0, 0, 0, 0, 0.0, "-", NULL,
+        "The order of magnitude of its estimate when it was set aside (e+01)."),
 };
 
 /* clang-format off */
@@ -253,7 +268,7 @@ static const HemOption k_object[] = {
 
 /* clang-format off */
 #define LISTS "materials|objects|sources|probes|monitors|ports|species|particle_sources|" \
-              "regions|physics|couplings|outputs|frames"
+              "regions|physics|couplings|outputs|frames|feature_types|features"
 static const HemOption k_op_patch[] = {
     OPT("patch", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
         "JSON merge patch (RFC 7386) for the top level: objects merge, values replace, null "
@@ -421,6 +436,32 @@ static const HemOption k_output[] = {
         .count = (n), .strict = (st)                                                               \
     }
 
+/* custom features (docs/suite/cad.md, C0.6; src/doc/feature.h) */
+static const HemOption k_feature_type[] = {
+    OPT("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+        "The type's name: the operator op_call runs, and what each call's type names."),
+    OPT("title", HEM_OPT_STRING, "", 0, 95, 0, 0, 0.0, NULL, NULL,
+        "What people see: the operator's title and its undo label."),
+    OPT("description", HEM_OPT_STRING, "", 0, 1023, 0, 0, 0.0, NULL, NULL,
+        "One line on what it makes, as op_list shows it."),
+    OPT("options", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "Its parameters: a list of options in the schema language options_schema uses (key, "
+        "type number, integer, boolean, string, enum, vec3 or name, unit, min, max, default, "
+        "choices, description)."),
+    OPT("body", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "A node graph: nodes (parameter, read and the node kinds) linked by their inputs, and "
+        "outputs that write node values to property paths ({key} fills in a parameter)."),
+    OPT("id", HEM_OPT_STRING, "", 0, 16, 0, 0, 0.0, NULL, NULL, "Stable id (read only)."),
+};
+
+static const HemOption k_feature[] = {
+    OPT("type", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+        "The feature type this call runs (a name of feature_types)."),
+    OPT("params", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "The call's parameters, checked against its type's options."),
+    OPT("id", HEM_OPT_STRING, "", 0, 16, 0, 0, 0.0, NULL, NULL, "Stable id (read only)."),
+};
+
 static const HemOptionSet k_sets[] = {
     S("material.thermal", "Thermal", "materials[].thermal",
       "Heat conduction and radiation properties of a material.", k_thermal, N(k_thermal), 1),
@@ -434,6 +475,9 @@ static const HemOptionSet k_sets[] = {
       "Melting and boiling points and latent heats.", k_phase, N(k_phase), 1),
     S("world", "World", "world", "Run length and synchronisation of the world.", k_world,
       N(k_world), 0),
+    S("world.dismissed", "Dismissed coupling advice", "world.dismissed[]",
+      "One coupling advice set aside, with the order of magnitude of its estimate then.",
+      k_dismissed, N(k_dismissed), 0),
     S("region", "Region", "regions[]", "A box with its own grid for modules to run on.", k_region,
       N(k_region), 0),
     S("physics", "Physics module", "physics[]",
@@ -485,6 +529,12 @@ static const HemOptionSet k_sets[] = {
     S("object", "Object placement", "objects[]",
       "Version 2 keys of an object (its electromagnetic keys are in docs/scene-format.md).",
       k_object, N(k_object), 0),
+    S("feature_type", "Feature type", "feature_types[]",
+      "An operator the document defines: its parameters and a node-graph body.", k_feature_type,
+      N(k_feature_type), 1),
+    S("feature", "Feature", "features[]",
+      "A call of a feature type, evaluated again whenever the document changes.", k_feature,
+      N(k_feature), 1),
     S("module.relaxation", "Relaxation store", "physics[] (kind relaxation)",
       "Needs source (W/m^3), publishes u (J/m^3) with du/dt = source - u / tau, solved exactly. "
       "A reference module for building and testing couplings.",

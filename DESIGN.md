@@ -1361,9 +1361,18 @@ with its one line and "Used by this project." where the contents use it), rule A
 **File > New project…** (a sheet titled "What are you making?" with one choice per kind of
 project: Empty scene, then each template, its capabilities named under its title; Create
 (primary) and Cancel; Create asks to save the open scene first, as New scene does, and opens an
-empty project with exactly the template's capabilities), and rule B's corner label for the
-slice (its header and hint line no longer sit at the view's top; `gui.view_clear`).
-Describing the project in words to a linked agent, and Ask the agent, come next. These rules set
+empty project with exactly the template's capabilities), rule B's corner label for the slice
+(its header and hint line no longer sit at the view's top; `gui.view_clear`), and rule B's
+side panel tabs and Tools tab (B.1 to B.6 for today's operators: **Project** and **Tools**
+tabs, the tools for the selection with their one line and shortcut, Your recent for this
+session, Favourites kept in `prefs.txt`, All tools by category, folded; a tool's settings in the
+panel with OK and Cancel, Enter and Esc; the keymap check in CI; the command search finds every
+tool). The Library and Tasks tabs come when they have content; describing the project in words
+to a linked agent, and Ask the agent, come next. Rule C.1 is built: **Layout** in the top bar applies a preset (Simulate: the
+slice with every panel; Model: the 3D view with the Tools tab, the run controls folded, no
+log; Results: the first results view of the capabilities that are on, the scene tree folded,
+no log) or a layout of the person's own, saved by name in `prefs.txt`; a layout never changes
+the document. These rules set
 where HEM's interface is going as it grows from a simulator into the one tool of PLAN.md
 ("One universal tool"). They are the design for PLAN.md Phase 12g, which breaks them into
 pull requests. Until an item lands, the sections above describe the app as it is; when it
@@ -1483,6 +1492,18 @@ The **Tools** tab:
 6. **Keyboard and screen readers.** Every row is a focusable button named by its tool and
    described by its one line (WCAG 2.2 2.1.1, 4.1.2), at least 24 px high (2.5.8); Tab
    reaches the tabs, then the sections in reading order (2.4.3).
+
+   As built (`src/app/tools_tab.c`, `hem_tools_tab` in `src/app/panels.c`): the panel's title
+   names the tab shown, with the collapse button at its end, and the tab row (Project · Tools,
+   a segmented control named "Side panel") sits under it, so Tab reaches the title's button,
+   the tabs, then the tab's content; the chosen tab is kept in `prefs.txt` (`side_tab`).
+   Each tool row is 24 px plus a small line (name in text colour, one line in dim small text,
+   the shortcut right-aligned in dim mono); hover fills `HOVER`. The open tool shows its
+   title, its one line, the option-set editors of the inspector on its parameters (filled from
+   the selection: the object, region, material or path), with Cancel and OK (primary) side by
+   side under the tool's line so they stay in view, then an "In Favourites" switch; a refusal shows in the panel as "Error: ..." in the
+   alert tone. An interactive tool (`HEM_OPF_MODAL`, registered with a `HemAppTool` hook)
+   shows "Working in the view; Esc stops." instead of the editors.
 
 ### C. Merged, not bundled
 
@@ -1825,7 +1846,8 @@ keep what is used all the time (run controls, the scene tree and its editors, th
 settings); everything else lives in the menus, with a shortcut where one helps. Each menu
 holds one kind of thing: **File** (scene files), **Edit** (changing the selection and the
 edits), **Insert** (adding to the scene), **Simulation** (running), **View** (what the
-working area shows and the panels around it), **Display** (how the field is drawn),
+working area shows and the panels around it), **Layout** (workspaces as layout presets:
+"One tool, not a bundle", rule C.1), **Display** (how the field is drawn),
 **Agent**, **Help**. Long menus are grouped under dim captions.
 
 | Menu | Items |
@@ -1835,6 +1857,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
+| Layout | *Presets:* Simulate, Model, Results (only those the capabilities offer: Results needs a physics with a results view) *Yours:* the layouts saved by name · Save current layout, Remove ▸ |
 | Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species / particle / plastic strain / stress / pressure / rotation (grains) / contacts (grains) · with particle modules: Follow the latest frame, Earlier frame, Later frame · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
@@ -2224,7 +2247,11 @@ then "Add Heat boundary", which adds an entry with its required keys at their de
 an alert note under the editors. The scene tree's **World** group lists World, Environment,
 and the Frames, Regions, Physics, Couplings and Outputs lists with their entries; a list's
 row shows its count and an "Add frame" (region, ...) button, an entry shows its editors and
-"Remove region" (...). A physics module's kind is a combo of the module kinds the schema
+"Remove region" (...). Once the document defines a custom feature type
+(docs/scene-format.md, "feature_types and features"), the group also lists **Feature types**
+(each type's name, title and description) and **Features** (the calls: a call's type, then
+"Parameters" with its type's own options, edited like any other option; "Add feature" adds a
+call of the first type). A physics module's kind is a combo of the module kinds the schema
 knows. An optional property that is set has a "Clear density" (...) button; a shared one
 (a material's density) shows "Shared with Thermal, Acoustic" under it, since setting or
 clearing it changes every group. Materials show their physical property groups under their EM
@@ -2606,6 +2633,21 @@ right after a load or a fix.
 - **Wording:** say what is wrong and what it does to the result, in one or two short
   sentences, with numbers and units. No jargon where a plain word works ("absorbing
   boundary", not "CPML").
+- **Coupling advice** (`src/app/couplings_ui.c`, the first slice of rule C.9's health list and
+  of rule A.4's suggestions): under the checks, each place where two physics of the scene
+  interact (docs/world.md, "Couplings found, not only declared") is one note that starts with
+  what it is in words ("Coupled:", "Proposed coupling:", "Suggestion:"), then the title, the
+  estimate with numbers and units, and the reason. Below it, indented like a fix, its secondary
+  buttons: the action ("Couple", "Couple both ways", "Turn on Heat") for a proposal or a
+  suggestion, and **Not now**. A coupling that is wired already has only **Not now**, in dim
+  text, since nothing is wrong. Each button's name for screen readers adds the item's title
+  ("Not now: EM losses heat 'slab'"; WCAG 2.2 4.1.2). A button changes the scene as one undo
+  step; Not now hides the item until its estimate changes by an order of magnitude. Nothing is
+  ever applied, and no module is ever turned on, without the button.
+- **Outside the model** (the same file): after the advice, one note per validity warning
+  (docs/world.md, "Validity limits") in the warning colour, starting "Outside the model:", with
+  the numbers and what to use instead ("Instead: the compressible solver"). No button: the fix is
+  a design decision. A world's fields are read for it only while the world is paused or done.
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
   and a very soft edge falloff. The 3D view has the card plain, with no dot grid: a grid fixed
@@ -3223,7 +3265,8 @@ changed (a drag in progress, a text field with the cursor) keeps every key.
 | I / O, Shift+I / Shift+O | Set the timeline's loop in / out point at the frame on screen; clear it (I with an object selected isolates it) |
 | M, Shift+M | Add a marker on the timeline at the frame on screen, remove it |
 | Up / Down | Previous / next marker on the timeline |
-| Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
+| Esc | Close a menu, sheet, the start screen, cancel the dialog, cancel the tool open in the Tools tab, or leave the replay |
+| Enter (a tool open in the Tools tab, no field focused) | OK: run the tool with its settings |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
 shortcuts.

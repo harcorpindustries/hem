@@ -372,6 +372,10 @@ world_status, world_fields,              energy budget, field registry, field va
 world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
 field_catalogue                          the quantities modules exchange and every kind's ports
+coupling_advice, coupling_apply,         couplings found in a scene: wired, proposed, suggested;
+coupling_dismiss                         apply one (one undo step) or set it aside
+model_card, validity_check               each model's assumptions and limits; where a scene or
+                                         a world leaves them
 op_list, op_call, batch                  operators by name; several as one transaction
 capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
@@ -443,6 +447,14 @@ as it was.
   object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
   nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
   ...; each domain adds its own). `op_call` records its undo step under the operator's label.
+- Custom features (docs/scene-format.md, "feature_types and features"): a scene's
+  `feature_types` are operators too. `op_list` lists them (with `custom` true, their `scene`
+  and their parameters' JSON Schema; `scene` picks the scene, default the most recent),
+  `options_schema` with `scene` lists their option sets (`feature.<name>`), and `op_call` and
+  `batch` run them by name, checking their parameters as a built-in operator's: each call is
+  added to `features` and evaluated, one undo step under the type's title. Define or change a
+  type with `item_add`, `item_update` or `prop_set` on `feature_types`; every edit evaluates
+  the calls again, so they follow their inputs.
 - Undo history: every edit tool makes one step, `batch` one step for all its calls (labelled
   `label`, else the first call's label and how many more: "Add line and 2 more"), and the
   list tools a step named by what changed ("Add material copper"). `history` lists the steps
@@ -462,6 +474,15 @@ as it was.
   File > Capabilities does. While a scene names its set, every operator of a capability that is
   off is refused with its name ("Heat is turned off in this project: turn it on to use
   heat.setup"); turn it on first, in the same `batch` if you like. A scene that names no set
+  follows its contents and refuses nothing, as before.
+- The app's Tools tab (DESIGN.md "One tool, not a bundle", rule B) lists, for the selection,
+  what `op_list` with that `selection` marks `relevant`; agents run tools with `op_call`.
+  `app_control` `layout` takes `side_tab` (`project` or `tools`), and the app's state gives
+  `panels.side_tab`, the tool whose settings are open (`tool`: its `op`, `params` and the
+  `error` of a refused OK) and the open `sheet` (0: none).
+- Layout presets: `app_control` `layout` with `preset` (Simulate, Model, Results, as the
+  capabilities offer them, or a saved layout's name), `save_as` and `remove`; a layout changes
+  the panels, the side panel's tab and the view, never the scene.
   follows its contents and refuses nothing, as before. `capabilities_get` also lists the
   `suggestions` (a capability that is off and what in the design it would help with:
   `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`
@@ -649,6 +670,24 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   it, and every module kind's ports with the condition under which the module declares them;
   `quantity` or `kind` narrows it. Coupling ends, `world_field_read` and outputs may name a
   field by its quantity (`heat.temperature` for `heat.T`).
+- `coupling_advice` lists where the scene's physics interact (docs/world.md, "Couplings found,
+  not only declared"): `wired` (both modules on, one object, a heat source one publishes and the
+  other reads; the coupler wires it when the world is built), `proposed` (both on, but whether it
+  matters depends on size) and `suggested` (it needs a module that is off, which is never turned
+  on by itself). Each item has its id, reason, estimate in words, `measure` and `value` (a
+  temperature rise in K, a relative property or sound-speed change, stress over yield strength),
+  `power_w` where it is an energy flow, and `apply_calls`, the operator calls that apply it.
+  `coupling_apply` runs them as one undo step (the same calls as the app's button);
+  `coupling_dismiss` sets an item aside in `world.dismissed` until its estimate changes by an
+  order of magnitude. `include_dismissed` lists those too.
+- `model_card` gives each model's card (docs/world.md, "Validity limits"): what it assumes, its
+  limits (the measure, where it holds, the alternative outside, the source of the limit), the
+  standards it follows and its validation evidence. `validity_check` lists where a scene leaves a
+  limit before it runs (lumped ports, skin depth, Debye length and plasma period, cells per sound
+  or shear wavelength, the linear-acoustics amplitude, the Mach number) and, with `world`, what an
+  open world's fields have reached after steps (Mach number, the Boussinesq range, strain and
+  yield, boiling, property tables): the limit, the value and bound, the text and the
+  alternative, the same list the app shows.
 - `world_frames` lists the frame tree and carries a point or vector between two frames at a
   time; `world_environment` gives gravity, magnetic field, pressure, temperature, density and
   irradiance ([ISO 80000-7:2019](standards.md#radiation-quantities)) at a point of a frame, as modules see them. Frames, regions and objects in frames,

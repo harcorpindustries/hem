@@ -50,13 +50,16 @@ const HemCapability *hem_capability_find(const char *id) {
 
 /* Metadata of the operators that need more than the defaults. Domains add rows here, or, as
  * they grow, a table of their own in k_info_tables below. */
+/* The generic list and property edits are internal: agents and the inspector use them, the
+ * Tools tab lists the tools made for a selection instead (DESIGN.md "One tool, not a bundle",
+ * rule B.1). */
 static const HemOperatorInfo k_info[] = {
     {"scene.patch", NULL, NULL, NULL, "Patch scene", HEM_OPF_INTERNAL, NULL, NULL},
-    {"property.set", NULL, NULL, NULL, "Set property", 0, NULL, "any"},
-    {"property.unset", NULL, NULL, NULL, "Unset property", 0, NULL, "any"},
-    {"item.update", NULL, NULL, NULL, NULL, 0, NULL, "any"},
-    {"item.remove", NULL, NULL, NULL, NULL, 0, NULL, "any"},
-    {"item.duplicate", NULL, NULL, NULL, NULL, 0, NULL, "any"},
+    {"property.set", NULL, NULL, NULL, "Set property", HEM_OPF_INTERNAL, NULL, "any"},
+    {"property.unset", NULL, NULL, NULL, "Unset property", HEM_OPF_INTERNAL, NULL, "any"},
+    {"item.update", NULL, NULL, NULL, NULL, HEM_OPF_INTERNAL, NULL, "any"},
+    {"item.remove", NULL, NULL, NULL, NULL, HEM_OPF_INTERNAL, NULL, "any"},
+    {"item.duplicate", NULL, NULL, NULL, NULL, HEM_OPF_INTERNAL, NULL, "any"},
     {"material.physics", NULL, NULL, NULL, NULL, 0, NULL, "material"},
     {"entity.physics.attach", NULL, NULL, NULL, NULL, 0, NULL, "object"},
     {"entity.physics.detach", NULL, NULL, NULL, NULL, 0, NULL, "object region"},
@@ -146,6 +149,9 @@ static const char *first_part(const char *name, char *buf, size_t size) {
 }
 
 const char *hem_operator_capability(const HemOperator *op) {
+    if (!op->exec && !op->poll) {
+        return "modelling"; /* a custom feature (doc/feature.h) */
+    }
     const HemOperatorInfo *in = hem_operator_info(op);
     if (in && in->capability) {
         return in->capability;
@@ -161,6 +167,9 @@ const char *hem_operator_capability(const HemOperator *op) {
 }
 
 const char *hem_operator_category(const HemOperator *op) {
+    if (!op->exec && !op->poll) {
+        return "feature"; /* a custom feature (doc/feature.h) */
+    }
     const HemOperatorInfo *in = hem_operator_info(op);
     if (in && in->category) {
         return in->category;

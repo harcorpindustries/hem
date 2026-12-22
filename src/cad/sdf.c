@@ -146,6 +146,10 @@ double hem_sdf_eval(const HemSdf *f, const double p[3]) {
         const double q[2] = {hypot(x, y), z};
         return hem_profile_distance(f->profile, q);
     }
+    case HEM_SDF_OFFSET:
+        return f->n_children > 0 ? hem_sdf_eval(f->children[0], p) - f->a : INFINITY;
+    case HEM_SDF_SHELL:
+        return f->n_children > 0 ? fabs(hem_sdf_eval(f->children[0], p)) - 0.5 * f->a : INFINITY;
     case HEM_SDF_UNION:
     case HEM_SDF_INTERSECT:
     case HEM_SDF_SUBTRACT: {

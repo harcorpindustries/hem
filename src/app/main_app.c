@@ -49,6 +49,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app/layouts.h"
+#include "doc/tools.h"
 #include "embed/demo_tactical_json.h"
 
 typedef struct AppArgs {
@@ -60,6 +62,7 @@ typedef struct AppArgs {
     int width, height;
     int view3d;               /* start in the 3D view (1) or the Photons view (2) */
     const char *capabilities; /* --capabilities: all, none or a comma-separated list of ids */
+    int keymap_check;         /* --keymap-check: fail when two shortcuts clash in a context */
     int plane;                /* --plane: slice normal 0..2 + 1, 0 = the default */
     const char *tour;         /* examples directory for the scripted tour */
     const char *record;       /* MP4 path: pipe every frame to ffmpeg at 30 fps */
@@ -163,6 +166,8 @@ static void usage(void) {
         "  --view 3d|photons|sound|flow|structures  start in the 3D, Photons, Sound, Flow or\n"
         "                        Structures view (sound, flow, structures: the world runs);\n"
         "                        its capability is turned on if it is off\n"
+        "  --keymap-check        with --smoke-test: fail when a tool's shortcut clashes with a\n"
+        "                        menu key or another tool's in a context (CI)\n"
         "  --capabilities all|none|ID,...  set the project's capabilities at the start, as\n"
         "                        File > Capabilities does (physics.heat, modelling, ...)\n"
         "  --start               open the start screen (examples, recent files)\n"
@@ -296,6 +301,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->tour = argv[++i];
         } else if (strcmp(s, "--record") == 0 && i + 1 < argc) {
             a->record = argv[++i];
+        } else if (strcmp(s, "--keymap-check") == 0) {
+            a->keymap_check = 1;
         } else if (strcmp(s, "--capabilities") == 0 && i + 1 < argc) {
             a->capabilities = argv[++i];
         } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
@@ -2549,6 +2556,14 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     /* global shortcuts when no text field has focus */
     HemSim *sim = &app->sim;
     const int shift = (mods & GLFW_MOD_SHIFT) != 0;
+    if (app->tool_op && !ctrl && key == GLFW_KEY_ESCAPE) {
+        hem_app_tool_cancel(app); /* a tool's settings: Esc is Cancel, the document unchanged */
+        return;
+    }
+    if (app->tool_op && !ctrl && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
+        app->request_tool_ok = 1; /* ... and Enter is OK */
+        return;
+    }
     if (view3d_key(app, key, mods)) {
         return;
     }
@@ -4743,8 +4758,33 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(lay, "scene", states[L->left % 3]);
         cJSON_AddStringToObject(lay, "simulation", states[L->right % 3]);
         cJSON_AddStringToObject(lay, "log", states[L->log % 3]);
+        cJSON_AddStringToObject(lay, "side_tab", app->prefs.side_tab == 1 ? "tools" : "project");
+        /* Layout: the one last applied, the presets offered and the person's own */
+        cJSON_AddStringToObject(lay, "layout", app->layout_current);
+        cJSON *offered = cJSON_AddArrayToObject(lay, "presets");
+        hem_app_caps_refresh(app);
+        for (int i = 0; i < hem_layout_preset_count(); ++i) {
+            if (hem_layout_preset_offered(hem_layout_preset_at(i), &app->caps)) {
+                cJSON_AddItemToArray(offered, cJSON_CreateString(hem_layout_preset_at(i)->name));
+            }
+        }
+        cJSON *yours = cJSON_AddArrayToObject(lay, "yours");
+        for (int i = 0; i < app->prefs.n_layouts; ++i) {
+            cJSON_AddItemToArray(yours, cJSON_CreateString(app->prefs.layouts[i].name));
+        }
         cJSON_AddBoolToObject(lay, "capabilities_page", app->caps_page_open);
     }
+    if (app->tool_op) { /* the tool whose settings are open in the Tools tab */
+        cJSON *tool = cJSON_AddObjectToObject(o, "tool");
+        cJSON_AddStringToObject(tool, "op", app->tool_op->name);
+        if (app->tool_params) {
+            cJSON_AddItemToObject(tool, "params", cJSON_Duplicate(app->tool_params, 1));
+        }
+        if (app->tool_error[0]) {
+            cJSON_AddStringToObject(tool, "error", app->tool_error);
+        }
+    }
+    cJSON_AddNumberToObject(o, "sheet", app->sheet);
     cJSON *tl = cJSON_AddObjectToObject(o, "timeline");
     cJSON_AddNumberToObject(tl, "frames", app->tl.count);
     cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
@@ -5315,6 +5355,24 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         }
         const cJSON *fo = cJSON_GetObjectItemCaseSensitive(req, "focus");
         const cJSON *fs = cJSON_GetObjectItemCaseSensitive(req, "fullscreen");
+        const char *preset = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "preset"));
+        const char *save_as =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "save_as"));
+        const char *remove = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "remove"));
+        if (preset && hem_app_layout_use(app, preset, err, err_size) != 0) {
+            rc = -1; /* Layout > a preset, or one of the person's own */
+        }
+        if (rc == 0 && save_as && hem_app_layout_save(app, save_as, err, err_size) != 0) {
+            rc = -1;
+        }
+        if (rc == 0 && remove && hem_app_layout_remove(app, remove, err, err_size) != 0) {
+            rc = -1;
+        }
+        const char *tab = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "side_tab"));
+        if (tab && (strcmp(tab, "project") == 0 || strcmp(tab, "tools") == 0)) {
+            app->prefs.side_tab = tab[0] == 't'; /* the left panel's tab */
+            hem_prefs_save(&app->prefs);
+        }
         if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "reset"))) {
             memset(app->w->layout, 0, sizeof *app->w->layout);
             hem_app_focus_drop(app);
@@ -8767,6 +8825,36 @@ static void start_capabilities(App *app, const char *spec) {
     }
 }
 
+/* hem --keymap-check (unit.keymap_clash's app half): the menus' keys, once each, as keys that
+ * act everywhere, against every tool's shortcut with every capability on (DESIGN.md "One tool,
+ * not a bundle", rule B.5). Returns the clashes found (each logged). */
+static int keymap_check(App *app) {
+    static HemCommand cmds[512];
+    static HemKeyBinding fixed[512];
+    const int n = hem_menu_commands_all(app, cmds, 512);
+    int nf = 0;
+    for (int i = 0; i < n; ++i) {
+        if (!cmds[i].key[0] || cmds[i].id >= 3000) { /* tools' own keys come from the registry */
+            continue;
+        }
+        char a[32], b[32];
+        int seen = hem_key_normalise(cmds[i].key, a, sizeof a) != 0; /* not a key: a gesture */
+        for (int k = 0; k < nf && !seen; ++k) {
+            seen = hem_key_normalise(fixed[k].key, b, sizeof b) == 0 && strcmp(a, b) == 0;
+        }
+        if (!seen) {
+            fixed[nf++] = (HemKeyBinding){cmds[i].key, "global", cmds[i].path};
+        }
+    }
+    HemKeyClash c[32];
+    const int clashes = hem_keymap_clashes(fixed, nf, NULL, c, 32);
+    for (int i = 0; i < clashes && i < 32; ++i) {
+        HEM_FAIL("keymap: %s is both %s and %s", c[i].key, c[i].a, c[i].b);
+    }
+    HEM_INFO("keymap check: %d menu keys, %d clash(es)", nf, clashes);
+    return clashes;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     /* the arguments as UTF-8, not in the legacy code page (platform/cmdline_utf8.h) */
@@ -9640,6 +9728,9 @@ int main(int argc, char **argv) {
             rc = 1;
         }
         if (args.gizmo_test && gizmo_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.keymap_check && app.frame == 2 && keymap_check(&app) > 0) {
             rc = 1;
         }
         if (args.fullscreen_test && args.smoke_frames > 0 &&

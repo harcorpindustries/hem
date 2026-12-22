@@ -242,8 +242,14 @@ jobs:
 
       - name: GPU tests (software adapter where no GPU)
         if: env.RUN == 'true' && matrix.gpu
+        # 1.5-2.75 h on the Windows software adapter; a stall past ctest's per-test limit
+        # fails the step here instead of holding the runner for the 6 h job limit
+        timeout-minutes: 210
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
+          # Windows: Direct3D 12 only (its software adapter), so no OpenGL driver is probed
+          # on every device creation; empty elsewhere keeps the default
+          HEM_GPU_BACKEND: ${{ matrix.name == 'windows-msvc' && 'dx12' || '' }}
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
       - name: GPU tests (probe Metal, non-blocking)

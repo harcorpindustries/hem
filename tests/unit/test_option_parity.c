@@ -127,7 +127,7 @@ static const char *k_base =
     "\"melting_point\":300}}],"
     "\"objects\":[{\"name\":\"ob\",\"type\":\"box\",\"material\":\"m\",\"min\":[0.1,0.1,0.1],"
     "\"max\":[0.2,0.2,0.2]}],"
-    "\"world\":{\"window\":0.1,\"end_time\":1},"
+    "\"world\":{\"window\":0.1,\"end_time\":1,\"dismissed\":[{\"id\":\"suggest:heat@ob\"}]},"
     "\"frames\":[{\"name\":\"f1\"}],"
     "\"environment\":{\"gravity\":{\"model\":\"uniform\",\"vector\":[0,0,-9.8]},\"ambient\":{"
     "\"pressure\":100000},\"radiation\":{\"irradiance\":1},\"magnetic_field\":{\"model\":"
@@ -161,7 +161,10 @@ static const char *k_base =
     "\"species\":[{\"name\":\"sp\"}],\"sources\":[{\"species\":\"sp\",\"min\":0,"
     "\"max\":0}],\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
-    "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
+    "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}],"
+    "\"feature_types\":[{\"name\":\"t1\",\"options\":[{\"key\":\"v\",\"type\":\"number\","
+    "\"default\":1}],\"body\":{\"nodes\":[],\"outputs\":[]}}],"
+    "\"features\":[{\"type\":\"t1\",\"params\":{}}]}";
 
 /* Where each JSON-kept set's object sits in k_base. A set missing here fails the test: add it
  * (and an entry of it to k_base) with the set. */
@@ -169,6 +172,7 @@ static const struct {
     const char *set, *path;
 } k_where[] = {
     {"world", "world"},
+    {"world.dismissed", "world/dismissed/0"},
     {"environment", "environment"},
     {"environment.gravity", "environment/gravity"},
     {"environment.ambient", "environment/ambient"},
@@ -221,6 +225,8 @@ static const struct {
     {"material.mechanical", "materials/m/mechanical"},
     {"material.acoustic", "materials/m/acoustic"},
     {"material.phase_change", "materials/m/phase_change"},
+    {"feature_type", "feature_types/0"},
+    {"feature", "features/0"},
 };
 
 static const char *where_of(const char *set) {
