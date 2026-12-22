@@ -7,6 +7,8 @@
 
 #include "lagrangian_cases.h"
 
+#include <string.h>
+
 /* A scene with one region `lo`..`hi` (m, a cube's corners on every axis), cells of `cell` m, the
  * module's entry `physics` and the environment block `env` ("" for none). */
 static inline void dem_scene(char *out, size_t n, double lo, double hi, double cell,
@@ -95,7 +97,18 @@ static inline int dem_impact(const char *device, double e, int wall, double *e_o
         hem_world_destroy(w);
         return -1;
     }
-    long in = 0, seen = 0;
+    /* The CPU reads the contacts after every step. A report on the GPU reads the store back, so
+     * there the steps run unread through the ballistic approach (to 90 % of the analytic time to
+     * touch, the gap closing at 1 m/s; the first read must find no contact) and through the
+     * contact's middle (from its first step to 90 % of the predicted duration; the read after
+     * must find it still open): the contact's first and last steps are still found exactly. */
+    const int sparse = strcmp(device, "gpu") == 0;
+    double e_model = 0.0, dur = 0.0;
+    pt_dem_impact(pt_dem_damping_ratio(e), &e_model, &dur);
+    const double gap = wall ? 0.012 - r : 0.012 - DEM_D;
+    const long approach = sparse ? (long)(0.9 * gap / 1.0 / h) : 0;
+    const long middle = sparse ? (long)(0.9 * *t_hertz * dur / 3.2181 / h) : 0;
+    long in = 0, seen = 0, skip = approach, first = 1;
     int rc = 0;
     for (long k = 0; k < 20000; ++k) {
         if (hem_world_step(w, h) != 0) {
@@ -103,15 +116,30 @@ static inline int dem_impact(const char *device, double e, int wall, double *e_o
             rc = -1;
             break;
         }
+        if (skip > 0) {
+            --skip;
+            in += seen;
+            continue;
+        }
         PtReport rep;
         if (pt_module_report(st, &rep) != 0 || rep.dem_substeps != 1) {
             rc = -1;
             break;
         }
         const double c = wall ? rep.dem_wall_contacts : rep.dem_contacts;
+        if (sparse &&
+            ((first && !seen && c > 0.0) || (seen && middle > 0 && in == middle && c <= 0.0))) {
+            printf("  contact %s an unread stretch\n", first ? "began in" : "ended in");
+            rc = -1;
+            break;
+        }
+        first = 0;
         if (c > 0.0) {
             ++in;
-            seen = 1;
+            if (!seen) {
+                seen = 1;
+                skip = middle > 1 ? middle - 1 : 0;
+            }
         } else if (seen) {
             break;
         }
