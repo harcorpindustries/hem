@@ -17,8 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const k_keys[] = {"ids", "capabilities", "feature_types", "features",
-                                     "variables", "datums", "sketches"};
+static const char *const k_keys[] = {"ids",       "capabilities", "feature_types", "features",
+                                     "variables", "datums",       "sketches"};
 #define N_KEYS ((int)(sizeof k_keys / sizeof k_keys[0]))
 
 static int derr(char *err, size_t n, const char *fmt, ...) {

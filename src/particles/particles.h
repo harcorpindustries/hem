@@ -11,7 +11,9 @@
  *   2. every particle moves by its species' method (tracer: midpoint rule through the carrier
  *      velocity; ballistic: kick-drift-kick under gravity; droplet: the exact exponential
  *      relaxation towards the carrier under drag, gravity and buoyancy; mpm: the material
- *      point method, below), then meets the region's faces (reflect, absorb or periodic)
+ *      point method, below; sph: weakly compressible smoothed particle hydrodynamics, whose
+ *      rates are sums over the neighbours found in the cell ranges of the last sort,
+ *      particles_sph.c), then meets the region's faces (reflect, absorb or periodic)
  *   3. a key per particle (its cell of the region's grid; removed particles: the dead key) is
  *      sorted by a stable radix sort, each cell's range is found from the sorted keys, and the
  *      store is gathered into the sorted order, so neighbours sit together and the order is
@@ -60,6 +62,8 @@
 #define PT_AUX_V0  18
 #define PT_AUX_PL  19
 #define PT_AUX_VC  20
+/* Side arrays of sph species, after mpm's: density (kg/m^3) and pressure (Pa). */
+#define PT_SPH_AUX 2
 #define PT_MAT                                                                                     \
     8 /* floats of a material: model, mu, lambda, density, alpha, theta_c,                         \
        * theta_s, xi */
@@ -68,11 +72,15 @@
 enum { PT_RNG_POSITION = 0, PT_RNG_VELOCITY = 1 };
 
 typedef enum PtMethod {
-    PT_TRACER = 0, /* follows the carrier velocity (no carrier: keeps its own) */
-    PT_BALLISTIC,  /* a point mass under gravity */
-    PT_DROPLET,    /* an inertial sphere: drag from the carrier, gravity and buoyancy */
-    PT_MPM         /* a material point of a continuum (the material point method) */
+    PT_TRACER = 0,  /* follows the carrier velocity (no carrier: keeps its own) */
+    PT_BALLISTIC,   /* a point mass under gravity */
+    PT_DROPLET,     /* an inertial sphere: drag from the carrier, gravity and buoyancy */
+    PT_MPM,         /* a material point of a continuum (the material point method) */
+    PT_SPH,         /* a liquid particle of weakly compressible SPH */
+    PT_SPH_BOUNDARY /* a fixed SPH wall particle (dynamic boundary: density and pressure) */
 } PtMethod;
+
+#define PT_METHODS 6
 
 /* Drag law of a droplet species: the drag factor f = Cd Re / 24 that divides the Stokes
  * relaxation time (Stokes: 1; Schiller-Naumann: 1 + 0.15 Re^0.687 up to Re 1000, Newton's
@@ -95,6 +103,8 @@ typedef enum PtMpmWall {
 
 typedef enum PtFill { PT_FILL_RANDOM = 0, PT_FILL_LATTICE } PtFill;
 
+typedef enum PtSphDensity { PT_SPH_CONTINUITY = 0, PT_SPH_SUMMATION } PtSphDensity;
+
 typedef enum PtWall { PT_WALL_ABSORB = 0, PT_WALL_REFLECT, PT_WALL_PERIODIC } PtWall;
 
 typedef enum PtGravity {
@@ -104,8 +114,6 @@ typedef enum PtGravity {
 } PtGravity;
 
 typedef enum PtDevice { PT_DEVICE_AUTO = 0, PT_DEVICE_CPU, PT_DEVICE_GPU } PtDevice;
-
-typedef enum PtColor { PT_COLOR_SPECIES = 0, PT_COLOR_SPEED, PT_COLOR_ID } PtColor;
 
 typedef struct PtSpecies {
     char name[HEM_NAME_MAX];
@@ -135,8 +143,20 @@ typedef struct PtSource {
     double velocity[3];  /* m/s */
     double spread[3];    /* m/s: uniform in +-spread per component */
     PtFill fill;         /* random: count particles placed at random; lattice: one per site */
-    double spacing[3];   /* m: lattice spacing */
+    double spacing[3];   /* m: lattice spacing (sph species: 0 takes the module's sph_spacing) */
 } PtSource;
+
+/* Weakly compressible SPH of the module (its sph species share it). */
+typedef struct PtSph {
+    double spacing;     /* m: particle spacing dx (the mass of a particle: rho0 dx^d) */
+    double smoothing;   /* h / dx */
+    double sound_speed; /* m/s (0: ten times the speed the sources can reach) */
+    double viscosity;   /* Monaghan's alpha */
+    double diffusion;   /* delta of the density diffusion */
+    PtSphDensity density;
+    int dimensions; /* 3, or 2: flow in the x-z plane */
+    double courant; /* of the acoustic step limit */
+} PtSph;
 
 typedef struct PtConfig {
     PtDevice device;
@@ -155,6 +175,7 @@ typedef struct PtConfig {
     PtSpecies species[PT_MAX_SPECIES];
     int nsource;
     PtSource source[PT_MAX_SOURCES];
+    PtSph sph;
     double carrier_density;   /* kg/m^3: of the carrier fluid when no field is coupled in */
     double carrier_viscosity; /* Pa s: dynamic viscosity of the carrier fluid */
     double record_interval;   /* s: frames this often (0: every window) */
@@ -182,12 +203,17 @@ typedef struct PtStore {
     float *v;     /* [3 cap] */
     uint32_t *sp; /* [cap] species */
     uint32_t *id; /* [cap] */
-    int naux;     /* side arrays (0, or PT_MPM_AUX when a species is mpm) */
+    int naux;     /* side arrays (0; PT_MPM_AUX when a species is mpm; PT_SPH_AUX more, last,
+                   * when a species is sph or sph_boundary) */
     float *aux;   /* [naux cap] */
+    float *rho;   /* the density side array, kg/m^3 (sph species; else 0), or NULL */
+    float *p;     /* the pressure side array, Pa (sph species; else 0), or NULL */
 } PtStore;
 
 int pt_store_init(PtStore *s, long cap);
-int pt_store_init_aux(PtStore *s, long cap, int naux);
+/** A store with naux side arrays; sph: the last PT_SPH_AUX of them are the density and the
+ *  pressure (s->rho, s->p). */
+int pt_store_init_aux(PtStore *s, long cap, int naux, int sph);
 void pt_store_free(PtStore *s);
 
 /* ------------------------------------------------------------------ random numbers */
@@ -214,6 +240,12 @@ typedef struct PtStep {
     int nspecies;
     uint32_t method[PT_MAX_SPECIES];
     float mass[PT_MAX_SPECIES], volume[PT_MAX_SPECIES];
+    /* SPH (sph != 0 when a species is sph or sph_boundary) */
+    int sph;
+    float sh, c0, alpha, delta; /* smoothing length m, sound speed m/s */
+    uint32_t summation, dims;   /* PtSphDensity; 2 or 3 */
+    float norm;                 /* the kernel's factor: 21 / (16 pi h^3), 7 / (4 pi h^2) */
+    float rho0[PT_MAX_SPECIES], kmass[PT_MAX_SPECIES], bcoef[PT_MAX_SPECIES];
     /* droplets: drag law, material density (kg/m^3), diameter (m) and Stokes relaxation time
      * rho_p d^2 / (18 mu_f) (s) */
     uint32_t drag[PT_MAX_SPECIES];
@@ -239,6 +271,7 @@ typedef struct PtInject {
     uint32_t lattice;  /* 1: on the sites of a lattice (CPU only: at the start) */
     uint32_t sites[3]; /* lattice sites per axis */
     float spacing[3];  /* m */
+    float rho;         /* density the particles start with (sph species: rho0; else 0) */
 } PtInject;
 
 /* Scratch of the CPU step: keys and values (and their sort copies), each cell's first
@@ -248,6 +281,7 @@ typedef struct PtInject {
 typedef struct PtWork {
     uint32_t *keys, *vals, *keys2, *vals2;
     uint32_t *cell_start; /* [ncell + 3] */
+    float *acc, *drho;    /* SPH rates: [3 cap] m/s^2, [cap] kg/m^3/s */
     PtStore tmp;          /* gather target */
     float *imp;           /* [3 cap] N s: drag impulse on each particle this step */
     float *facc;          /* [3 ncell] N s: impulse on the carrier, summed (component-major) */
@@ -259,7 +293,9 @@ typedef struct PtWork {
 } PtWork;
 
 int pt_work_init(PtWork *w, long cap, size_t ncell);
-int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux);
+/** naux and sph as pt_store_init_aux: mpm's scratch with PT_MPM_AUX side arrays or more,
+ *  SPH's rates with sph. */
+int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux, int sph);
 void pt_work_free(PtWork *w);
 
 /** Place injection `inj` at the end of the store (as the GPU does). Returns how many were
@@ -283,6 +319,19 @@ void pt_cell_ranges(const uint32_t *keys, uint32_t n, size_t nkeys, uint32_t *st
 void pt_cpu_sort(PtStore *s, PtWork *w);
 /** Bin the store where it is (no motion): keys from the positions, sort, ranges. */
 void pt_cpu_rebin(PtStore *s, const PtStep *st, PtWork *w);
+/** SPH: with summation density, each sph particle's density and pressure from the sum over
+ *  its neighbours; then the rates (acceleration without gravity, density rate) of every sph
+ *  particle into w->acc and w->drho. Neighbours are the particles of the 27 bins around a
+ *  particle's bin in the cell ranges of the last sort, visited in a fixed order, so the sums
+ *  are reproducible (particles_sph.c). */
+void pt_cpu_sph(PtStore *s, const PtStep *st, PtWork *w);
+/** The Tait equation of state p = B ((rho / rho0)^7 - 1), with the power as products (the
+ *  GPU forms it the same way). */
+float pt_sph_pressure(float rho, float rho0, float b);
+/** Wendland C2 kernel W(r) and the factor F with grad W = F (x_i - x_j), for the step's h,
+ *  norm (r2 = |x_i - x_j|^2 below (2 h)^2). */
+float pt_sph_kernel(const PtStep *st, float r2, float *F);
+
 /** Deposits per cell (PT_DEPOSIT floats each, cell-major) of the sorted store. */
 void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *dep);
 /** Two-way coupling, before pt_cpu_push: each cell's droplets binned by the last sort and the
@@ -396,8 +445,8 @@ void *hem_lagrangian_prepare_config(const HemScene *s, const HemPhysicsSpec *p,
 void hem_lagrangian_release_config(void *config);
 
 #define PT_FRAME_CHANNELS                                                                          \
-    7 /* x, y, z (m, scene), speed (m/s), species, plastic strain (1), von Mises stress (Pa;       \
-       * mpm only, else 0) */
+    9 /* x, y, z (m, scene), speed (m/s), species, plastic strain (1), von Mises stress (Pa;       \
+       * mpm only, else 0), density (kg/m^3), pressure (Pa; sph only, else 0) */
 
 /* A recorded frame: a sample of the particles (every k-th of the sorted store). */
 typedef struct PtFrame {
@@ -419,6 +468,14 @@ typedef struct PtReport {
     long held_species[PT_MAX_SPECIES], injected_species[PT_MAX_SPECIES],
         removed_species[PT_MAX_SPECIES];
     int frames;
+    /* SPH (has_sph: the module has sph species) */
+    int has_sph;
+    double sph_h, sph_c0, sph_dt;              /* smoothing length m, sound speed m/s, sub-step s */
+    long sph_substeps;                         /* sub-steps per time_step */
+    double sph_max_speed;                      /* m/s, sph liquid particles */
+    double sph_mach;                           /* max speed / sound speed */
+    double sph_density_error;                  /* max |rho / rho0 - 1| of the liquid particles */
+    double sph_pressure_min, sph_pressure_max; /* Pa */
     /* droplets: the force on the carrier fluid of the last window (N, the published
      * force_density integrated over the region), the impulse given to the carrier so far
      * (N s, windows closed) and the carrier properties used */
