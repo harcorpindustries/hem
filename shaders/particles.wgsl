@@ -6,14 +6,19 @@
 //    x [3 cap] | v [3 cap] | species [cap] (u32 bits) | id [cap] (u32 bits)
 //    and, with mpm species, their side arrays: F [9 cap] | C [9 cap] | V0 [cap] | plastic [cap]
 //    | sand's volume correction [cap]
+//    and, with grains, from the row hdr(H_DEMROW): radius [cap] | angular velocity [3 cap] |
+//    force [3 cap] | torque [3 cap] | the history slots' partner ids [12 cap] (u32 bits) | their
+//    floats [12 x 7 cap] (particles_dem.c)
 //    and, with sph species, their side arrays last: density [cap] | pressure [cap]
 // B: the same layout, the target of the gather (the host swaps A and B after it); before the
 //    push the mpm stress pass keeps each particle's affine matrix Q [9 cap] there for the node
 //    gather, then the SPH passes their rates: acceleration [3 cap] and density rate [cap]
 // C: the model: a header (below), then the carrier velocity [3 ncell], the gravity [3 ncell],
 //    the deposits [10 ncell], the carrier density [ncell], the impulse on the carrier summed over
-//    the window [3 ncell], each particle's drag impulse of the step [3 cap] and the mpm grid:
-//    node velocity [3 ncell], node mass [ncell]
+//    the window [3 ncell], each particle's drag impulse of the step [3 cap], the impulse
+//    published last [3 ncell], the mpm grid: node velocity [3 ncell], node mass [ncell], and with
+//    grains the per-cell sums [8 ncell] and the per-grain sums of the forces [11 cap]
+//    (PtWork.dtal, PtWork.dps); the grains' contact constants are in the header
 // U: integer work: keys, vals, keys2, vals2, flags [cap each], cell ranges [ncell + 3],
 //    counters (held, dropped, removed per species), then the scan's scratch
 //
@@ -84,13 +89,41 @@ const H_SUMMATION: u32 = 332u;
 const H_DIMS: u32 = 333u;
 const H_NORM: u32 = 334u;
 const H_SPHAUX: u32 = 335u; // the state array of the density, the pressure's next (0: no SPH)
+// grains
+const H_DEMROW: u32 = 336u; // the state array of the radius (0: no grains)
+const H_DPS: u32 = 337u;    // per grain after the forces [11 cap]
+const H_DTAL: u32 = 338u;   // per cell [8 ncell]
+const H_GROUND: u32 = 339u; // 0 none, 1 plane, 2 disc
+const H_GZ: u32 = 340u;     // its height, centre (x, y) and radius (relative)
+const H_GCX: u32 = 341u;
+const H_GCY: u32 = 342u;
+const H_GR: u32 = 343u;
+// the grains' contact constants: per species pair E*, G*, zeta, friction, rolling friction
+// (16 x 16 each), then per species the same against the walls (16 each)
+const H_ESTAR: u32 = 344u;
+const H_GSTAR: u32 = 600u;
+const H_ZETA: u32 = 856u;
+const H_MU: u32 = 1112u;
+const H_MUR: u32 = 1368u;
+const H_WESTAR: u32 = 1624u;
+const H_WGSTAR: u32 = 1640u;
+const H_WZETA: u32 = 1656u;
+const H_WMU: u32 = 1672u;
+const H_WMUR: u32 = 1688u;
+const SLOTS: u32 = 12u;
+const HIST: u32 = 7u;
+const FREE: u32 = 0x7F7FFFFFu;
+const WALL0: u32 = 0x7F7FFFF0u;
+const FOUR_PI_3: f32 = 4.18879020478639098;
 
 const TRACER: u32 = 0u;
 const DROPLET: u32 = 2u;
 const MPM: u32 = 3u;
 const SPH: u32 = 4u;
 const SPH_BOUNDARY: u32 = 5u;
+const DEM: u32 = 6u;
 const DRAG_STOKES: u32 = 1u;
+const DRAG_NONE: u32 = 2u;
 const ABSORB: u32 = 0u;
 const REFLECT: u32 = 1u;
 const PERIODIC: u32 = 2u;
@@ -105,6 +138,31 @@ fn flat_id(wg: vec3<u32>, nw: vec3<u32>, li: u32) -> u32 {
 
 fn hdr(w: u32) -> u32 {
     return bitcast<u32>(C[w]);
+}
+
+// the grains' rows of the state (from hdr(H_DEMROW): after mpm's side arrays when there are)
+fn R_RAD() -> u32 {
+    return hdr(H_DEMROW);
+}
+
+fn R_OMEGA() -> u32 {
+    return hdr(H_DEMROW) + 1u;
+}
+
+fn R_FORCE() -> u32 {
+    return hdr(H_DEMROW) + 4u;
+}
+
+fn R_TORQUE() -> u32 {
+    return hdr(H_DEMROW) + 7u;
+}
+
+fn R_CID() -> u32 {
+    return hdr(H_DEMROW) + 10u;
+}
+
+fn R_HIST() -> u32 {
+    return hdr(H_DEMROW) + 22u;
 }
 
 // ---------------------------------------------------------------- random numbers
@@ -217,6 +275,21 @@ fn pt_inject(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
         let ms = hdr(H_METHOD + P.u1);
         A[ks * c + slot] = select(0.0, C[H_RHO0 + P.u1], ms == SPH || ms == SPH_BOUNDARY);
         A[(ks + 1u) * c + slot] = 0.0;
+    }
+    if (hdr(H_DEMROW) != 0u) {
+        // grains' rows: a radius (gb.w, spread ga.w) from a third word, at rest, no contacts
+        let rs = philox(vec4<u32>(id, 2u, 0u, 0u), key);
+        let u = 2.0 * u01(rs.x) - 1.0;
+        A[R_RAD() * c + slot] = P.gb.w * (1.0 + P.ga.w * u);
+        for (var k = R_OMEGA(); k < R_CID(); k++) {
+            A[k * c + slot] = 0.0;
+        }
+        for (var k = 0u; k < SLOTS; k++) {
+            A[(R_CID() + k) * c + slot] = bitcast<f32>(FREE);
+        }
+        for (var k = 0u; k < SLOTS * HIST; k++) {
+            A[(R_HIST() + k) * c + slot] = 0.0;
+        }
     }
 }
 
@@ -362,12 +435,9 @@ struct Drop {
     imp: vec3<f32>,
 };
 
-// one droplet with the cell fluid's drift d(t) = ad t + cd (1 - e^-lambda t) (pt_droplet_coupled)
-fn droplet_coupled(sp: u32, x0: vec3<f32>, v0: vec3<f32>, u: vec3<f32>, rf: f32, g: vec3<f32>,
-                   ad: vec3<f32>, cd: vec3<f32>, lambda: f32) -> Drop {
-    let pr = drop_prep(sp, u, v0, rf, g);
-    let gb = pr.xyz;
-    let tau = pr.w;
+// the exact relaxation over the step with the cell fluid's drift (relax in particles_core.c)
+fn relax(tau: f32, gb: vec3<f32>, mass: f32, x0: vec3<f32>, v0: vec3<f32>, u: vec3<f32>,
+         ad: vec3<f32>, cd: vec3<f32>, lambda: f32) -> Drop {
     let dt = P.ga.w;
     let h = dt / tau;
     let e = exp(-h);
@@ -382,9 +452,55 @@ fn droplet_coupled(sp: u32, x0: vec3<f32>, v0: vec3<f32>, u: vec3<f32>, rf: f32,
     let vn = kv + d0 * e + vx;
     var o: Drop;
     o.x = x0 + dt * kv + d0 * tom + 0.5 * dt * vx;
-    o.imp = C[H_MASS + sp] * ((vn - v0) - gb * dt);
+    o.imp = mass * ((vn - v0) - gb * dt);
     o.v = vn;
     return o;
+}
+
+// one droplet with the cell fluid's drift d(t) = ad t + cd (1 - e^-lambda t) (pt_droplet_coupled)
+fn droplet_coupled(sp: u32, x0: vec3<f32>, v0: vec3<f32>, u: vec3<f32>, rf: f32, g: vec3<f32>,
+                   ad: vec3<f32>, cd: vec3<f32>, lambda: f32) -> Drop {
+    let pr = drop_prep(sp, u, v0, rf, g);
+    return relax(pr.w, pr.xyz, C[H_MASS + sp], x0, v0, u, ad, cd, lambda);
+}
+
+fn dem_mass(sp: u32, r: f32) -> f32 {
+    return C[H_RHOP + sp] * (FOUR_PI_3 * (r * r * r));
+}
+
+// the relaxation time of a grain of radius r (grain_tau)
+fn grain_tau(sp: u32, r: f32, u: vec3<f32>, v: vec3<f32>, rf: f32) -> f32 {
+    let q = u - v;
+    let r2 = q.x * q.x + q.y * q.y + q.z * q.z;
+    let d = 2.0 * r;
+    let re = rf * sqrt(r2) * d / C[H_MUF];
+    let taus = C[H_RHOP + sp] * d * d / (18.0 * C[H_MUF]);
+    return taus / drag_factor(hdr(H_DRAG + sp), re);
+}
+
+// the drag kick of a grain (pt_grain_drag): only the velocity and the impulse are used
+fn grain_drag(sp: u32, r: f32, v0: vec3<f32>, u: vec3<f32>, rf: f32, ad: vec3<f32>,
+              cd: vec3<f32>, lambda: f32) -> Drop {
+    let z = vec3<f32>(0.0, 0.0, 0.0);
+    return relax(grain_tau(sp, r, u, v0, rf), z, dem_mass(sp, r), z, v0, u, ad, cd, lambda);
+}
+
+fn is_grain(sp: u32) -> bool {
+    return hdr(H_METHOD + sp) == DEM && hdr(H_DRAG + sp) != DRAG_NONE;
+}
+
+// gravity less buoyancy on a grain (pt_dem_gravity)
+fn dem_gravity(sp: u32, x: vec3<f32>) -> vec3<f32> {
+    let g = gravity_at(x);
+    if (hdr(H_DRAG + sp) == DRAG_NONE) {
+        return g;
+    }
+    var rf = C[H_RHOF];
+    if ((P.u1 & 8u) != 0u) {
+        rf = sample1(hdr(H_CRHO), x);
+    }
+    let b = 1.0 - rf / C[H_RHOP + sp];
+    return b * g;
 }
 
 // Two-way coupling, one thread per cell: the cell's droplets (binned by the last sort) and its
@@ -420,14 +536,23 @@ fn pt_exchange(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     var gs = vec3<f32>(0.0, 0.0, 0.0);
     for (var i = i0; i < i1; i++) {
         let sp = species_of(i);
-        if (hdr(H_METHOD + sp) != DROPLET) {
+        let grain = is_grain(sp);
+        if (hdr(H_METHOD + sp) != DROPLET && !grain) {
             continue;
         }
         let x = get_x(i);
         let v = get_v(i);
         let ui = drop_carrier(x, du);
-        let pr = drop_prep(sp, ui.xyz, v, ui.w, gravity_at(x));
-        let m = C[H_MASS + sp];
+        var pr: vec4<f32>;
+        var m: f32;
+        if (grain) {
+            let r = A[R_RAD() * cap() + i];
+            pr = vec4<f32>(0.0, 0.0, 0.0, grain_tau(sp, r, ui.xyz, v, ui.w));
+            m = dem_mass(sp, r);
+        } else {
+            pr = drop_prep(sp, ui.xyz, v, ui.w, gravity_at(x));
+            m = C[H_MASS + sp];
+        }
         mp = mp + m;
         bsum = bsum + m / pr.w;
         p = p + m * (v - ui.xyz);
@@ -442,14 +567,27 @@ fn pt_exchange(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     let ad = kappa * gm;
     let cd = kappa * (p / mp - gm / lambda);
     var sum = vec3<f32>(0.0, 0.0, 0.0);
+    var work = 0.0;
     for (var i = i0; i < i1; i++) {
         let sp = species_of(i);
-        if (hdr(H_METHOD + sp) != DROPLET) {
+        let grain = is_grain(sp);
+        if (hdr(H_METHOD + sp) != DROPLET && !grain) {
             continue;
         }
         let x = get_x(i);
         let v = get_v(i);
         let ui = drop_carrier(x, du);
+        if (grain) {
+            // the velocity only: the grain drifts in its own push
+            let r = A[R_RAD() * cap() + i];
+            let v0 = v.x * v.x + v.y * v.y + v.z * v.z;
+            let o = grain_drag(sp, r, v, ui.xyz, ui.w, ad, cd, lambda);
+            let v1 = o.v.x * o.v.x + o.v.y * o.v.y + o.v.z * o.v.z;
+            work = work + 0.5 * dem_mass(sp, r) * (v1 - v0);
+            set_xv(i, x, o.v);
+            sum = sum + o.imp;
+            continue;
+        }
         let o = droplet_coupled(sp, x, v, ui.xyz, ui.w, gravity_at(x), ad, cd, lambda);
         set_xv(i, o.x, o.v);
         sum = sum + o.imp;
@@ -457,6 +595,10 @@ fn pt_exchange(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     C[fa + cell] = C[fa + cell] - sum.x;
     C[fa + ncell + cell] = C[fa + ncell + cell] - sum.y;
     C[fa + 2u * ncell + cell] = C[fa + 2u * ncell + cell] - sum.z;
+    if (hdr(H_DEMROW) != 0u) {
+        let dt2 = hdr(H_DTAL) + 2u * ncell + cell;
+        C[dt2] = C[dt2] + work;
+    }
 }
 
 // One axis's faces: (x, v, 1 when removed)
@@ -530,7 +672,22 @@ fn pt_push(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     }
     var imp = vec3<f32>(0.0, 0.0, 0.0);
     let method = hdr(H_METHOD + sp);
-    if (method == SPH) {
+    if (method == DEM) {
+        // a grain: the first half kick and the drift of velocity Verlet
+        let c = cap();
+        let g = dem_gravity(sp, x);
+        let r = A[R_RAD() * c + i];
+        let m = dem_mass(sp, r);
+        let hi = half / (0.4 * m * (r * r));
+        let f = vec3<f32>(A[R_FORCE() * c + i], A[(R_FORCE() + 1u) * c + i],
+                          A[(R_FORCE() + 2u) * c + i]);
+        v = v + half * (f / m + g);
+        for (var a = 0u; a < 3u; a++) {
+            let q = (R_OMEGA() + a) * c + i;
+            A[q] = A[q] + hi * A[(R_TORQUE() + a) * c + i];
+        }
+        x = x + dt * v;
+    } else if (method == SPH) {
         // kick then drift; the density and pressure came from pt_sph_apply
         let cs = cap();
         let g = gravity_at(x);
@@ -695,6 +852,11 @@ fn pt_deposit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
         let sp = bitcast<u32>(A[6u * c + i]);
         var m = C[H_MASS + sp];
         var pvol = C[H_VOLUME + sp];
+        if (hdr(H_METHOD + sp) == DEM) {
+            let rg = A[R_RAD() * c + i];
+            pvol = FOUR_PI_3 * (rg * rg * rg);
+            m = C[H_RHOP + sp] * pvol;
+        }
         if (hdr(H_METHOD + sp) == MPM) {
             let F = aux_f(i);
             let v0 = A[26u * c + i];
@@ -1599,4 +1761,512 @@ fn pt_force(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
     C[fa + cell] = C[fa + cell] - sum.x;
     C[fa + ncell + cell] = C[fa + ncell + cell] - sum.y;
     C[fa + 2u * ncell + cell] = C[fa + 2u * ncell + cell] - sum.z;
+}
+
+// ---------------------------------------------------------------- grains (particles_dem.c)
+
+struct Contact {
+    n: vec3<f32>,
+    delta: f32,
+    rstar: f32,
+    mstar: f32,
+    estar: f32,
+    gstar: f32,
+    zeta: f32,
+    mu: f32,
+    mur: f32,
+    vrel: vec3<f32>,
+    wrel: vec3<f32>,
+    vk: vec3<f32>, // the same at the full step (the losses' velocities)
+    wk: vec3<f32>,
+    ri: f32,
+};
+
+struct ContactOut {
+    f: vec3<f32>,
+    t: vec3<f32>,
+    e: vec3<f32>, // elastic energy, normal damping loss, friction loss
+    xi: vec3<f32>,
+    mr: vec3<f32>,
+    es: f32,
+};
+
+fn dot3(a: vec3<f32>, b: vec3<f32>) -> f32 {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// one contact (contact in particles_dem.c, the same operations in the same order); hx, hm, he:
+// the partner's slot (spring, rolling torque, energy) before this sub-step
+fn dem_contact(c: Contact, h: f32, hx: vec3<f32>, hm: vec3<f32>, he: f32) -> ContactOut {
+    let n = c.n;
+    let sd = sqrt(c.delta);
+    let qd = sqrt(sd);
+    let sr = sqrt(c.rstar);
+    let kn = (4.0 / 3.0) * c.estar * sr;
+    let fe = kn * (c.delta * sd);
+    let dd = c.vrel.x * n.x + c.vrel.y * n.y + c.vrel.z * n.z;
+    let gn = c.zeta * sqrt(c.mstar * kn) * qd;
+    var fn_ = fe + gn * dd;
+    fn_ = select(0.0, fn_, fn_ > 0.0);
+    let dk = c.vk.x * n.x + c.vk.y * n.y + c.vk.z * n.z;
+    let loss_n = (fn_ - fe) * dk * h;
+    let e_n = 0.4 * fe * c.delta;
+    let vt = vec3<f32>(c.vrel.x - dd * n.x, c.vrel.y - dd * n.y, c.vrel.z - dd * n.z);
+    let kt = 8.0 * c.gstar * sr * sd;
+    let gt = c.zeta * sqrt((2.0 / 3.0) * c.mstar * kt);
+    var xi: vec3<f32>;
+    {
+        let xn = dot3(hx, n);
+        let m0 = dot3(hx, hx);
+        xi = vec3<f32>(hx.x - xn * n.x, hx.y - xn * n.y, hx.z - xn * n.z);
+        let m1 = dot3(xi, xi);
+        let s = select(0.0, sqrt(m0 / m1), m1 > 0.0);
+        xi = vec3<f32>(xi.x * s + vt.x * h, xi.y * s + vt.y * h, xi.z * s + vt.z * h);
+    }
+    var ft = vec3<f32>(-kt * xi.x - gt * vt.x, -kt * xi.y - gt * vt.y, -kt * xi.z - gt * vt.z);
+    let ftm = sqrt(dot3(ft, ft));
+    let lim = c.mu * fn_;
+    if (ftm > lim) {
+        let s = lim / ftm;
+        ft = vec3<f32>(ft.x * s, ft.y * s, ft.z * s);
+        xi = vec3<f32>(-ft.x / kt, -ft.y / kt, -ft.z / kt);
+    }
+    let e_t = 0.5 * kt * dot3(xi, xi);
+    let wn = dot3(c.wrel, n);
+    let wr = vec3<f32>(c.wrel.x - wn * n.x, c.wrel.y - wn * n.y, c.wrel.z - wn * n.z);
+    let kr = kt * (c.rstar * c.rstar);
+    var mr: vec3<f32>;
+    {
+        let mn = dot3(hm, n);
+        let m0 = dot3(hm, hm);
+        mr = vec3<f32>(hm.x - mn * n.x, hm.y - mn * n.y, hm.z - mn * n.z);
+        let m1 = dot3(mr, mr);
+        let s = select(0.0, sqrt(m0 / m1), m1 > 0.0);
+        mr = vec3<f32>(mr.x * s - kr * wr.x * h, mr.y * s - kr * wr.y * h,
+                       mr.z * s - kr * wr.z * h);
+    }
+    let mm = sqrt(dot3(mr, mr));
+    let ml = c.mur * c.rstar * fn_;
+    if (mm > ml) {
+        let s = select(0.0, ml / mm, mm > 0.0);
+        mr = vec3<f32>(mr.x * s, mr.y * s, mr.z * s);
+    }
+    let e_r = select(0.0, 0.5 * dot3(mr, mr) / kr, kr > 0.0);
+    let wnk = dot3(c.wk, n);
+    let vtk = vec3<f32>(c.vk.x - dk * n.x, c.vk.y - dk * n.y, c.vk.z - dk * n.z);
+    let wrk = vec3<f32>(c.wk.x - wnk * n.x, c.wk.y - wnk * n.y, c.wk.z - wnk * n.z);
+    let pw = dot3(ft, vtk) + dot3(mr, wrk);
+    let e_s = e_t + e_r;
+    let loss_f = -pw * h - (e_s - he);
+    var o: ContactOut;
+    o.f = vec3<f32>(-fn_ * n.x + ft.x, -fn_ * n.y + ft.y, -fn_ * n.z + ft.z);
+    o.t = vec3<f32>(c.ri * (n.y * ft.z - n.z * ft.y) + mr.x,
+                    c.ri * (n.z * ft.x - n.x * ft.z) + mr.y,
+                    c.ri * (n.x * ft.y - n.y * ft.x) + mr.z);
+    o.e = vec3<f32>(e_n + e_s, loss_n, loss_f);
+    o.xi = xi;
+    o.mr = mr;
+    o.es = e_s;
+    return o;
+}
+
+fn cross_n(rw: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(rw.y * n.z - rw.z * n.y, rw.z * n.x - rw.x * n.z, rw.x * n.y - rw.y * n.x);
+}
+
+// a grain's velocity (xyz) at the full step and its angular velocity there, estimated with its
+// force and torque of the last sub-step (full_step in particles_dem.c)
+struct FullStep {
+    v: vec3<f32>,
+    w: vec3<f32>,
+};
+
+fn full_step(j: u32, h: f32) -> FullStep {
+    let c = cap();
+    let r = A[R_RAD() * c + j];
+    let m = dem_mass(species_of(j), r);
+    let half = 0.5 * h;
+    let hi = half / (0.4 * m * (r * r));
+    let v = get_v(j);
+    var o: FullStep;
+    o.v = vec3<f32>(v.x + half * (A[R_FORCE() * c + j] / m),
+                    v.y + half * (A[(R_FORCE() + 1u) * c + j] / m),
+                    v.z + half * (A[(R_FORCE() + 2u) * c + j] / m));
+    o.w = vec3<f32>(A[R_OMEGA() * c + j] + hi * A[R_TORQUE() * c + j],
+                    A[(R_OMEGA() + 1u) * c + j] + hi * A[(R_TORQUE() + 1u) * c + j],
+                    A[(R_OMEGA() + 2u) * c + j] + hi * A[(R_TORQUE() + 2u) * c + j]);
+    return o;
+}
+
+fn cell_axis(x: f32, h: f32, n: u32) -> u32 {
+    let s = floor(x / h);
+    let i = select(0u, u32(s), s > 0.0);
+    return min(i, n - 1u);
+}
+
+// One thread per slot of the sorted store (P.n: a bound; the held count is in U): the grain's
+// contact force and torque over its neighbours in the 27 bins around its own and the walls, its
+// new history slots and its sums (pt_cpu_dem_forces). dt = ga.w, region size gb.xyz, faces u0.
+@compute @workgroup_size(256)
+fn pt_dem_forces(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                 @builtin(local_invocation_index) li: u32) {
+    let i = flat_id(wg, nw, li);
+    if (i >= P.n || i >= U[hdr(H_COUNT)]) {
+        return;
+    }
+    let sp = species_of(i);
+    if (hdr(H_METHOD + sp) != DEM) {
+        return;
+    }
+    let c = cap();
+    let h = P.ga.w;
+    let nn = vec3<u32>(P.nx, P.ny, P.nz);
+    let xi = get_x(i);
+    let vi = get_v(i);
+    let wi = vec3<f32>(A[R_OMEGA() * c + i], A[(R_OMEGA() + 1u) * c + i], A[(R_OMEGA() + 2u) * c + i]);
+    let ri = A[R_RAD() * c + i];
+    let mi = dem_mass(sp, ri);
+    let fsi = full_step(i, h);
+    let gi = dem_gravity(sp, xi);
+    var oid: array<u32, 12>;
+    var oh: array<f32, 84>;
+    for (var k = 0u; k < SLOTS; k++) {
+        oid[k] = bitcast<u32>(A[(R_CID() + k) * c + i]);
+        for (var q = 0u; q < HIST; q++) {
+            oh[k * HIST + q] = A[(R_HIST() + k * HIST + q) * c + i];
+        }
+    }
+    var F = vec3<f32>(0.0, 0.0, 0.0);
+    var T = vec3<f32>(0.0, 0.0, 0.0);
+    var el = 0.0;
+    var ln = 0.0;
+    var lf = 0.0;
+    var over = 0.0;
+    var ncon = 0.0;
+    var nwall = 0.0;
+    var ovm = 0.0;
+    var nk = 0u;
+    let c0 = vec3<u32>(cell_axis(xi.x, P.ga.x, nn.x), cell_axis(xi.y, P.ga.y, nn.y),
+                       cell_axis(xi.z, P.ga.z, nn.z));
+    let r = hdr(H_RANGES);
+    for (var dz = -1; dz <= 1; dz++) {
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                let d = vec3<i32>(dx, dy, dz);
+                var cc = vec3<u32>(0u, 0u, 0u);
+                var shift = vec3<f32>(0.0, 0.0, 0.0);
+                var ok = true;
+                for (var a = 0u; a < 3u; a++) {
+                    let q = i32(c0[a]) + d[a];
+                    let na = i32(nn[a]);
+                    if (q < 0 || q >= na) {
+                        if (((P.u0 >> (4u * a)) & 3u) != PERIODIC) {
+                            ok = false;
+                            break;
+                        }
+                        if (q < 0) {
+                            cc[a] = u32(q + na);
+                            shift[a] = -P.gb[a];
+                        } else {
+                            cc[a] = u32(q - na);
+                            shift[a] = P.gb[a];
+                        }
+                    } else {
+                        cc[a] = u32(q);
+                    }
+                }
+                if (!ok) {
+                    continue;
+                }
+                let cell = cc.x + nn.x * (cc.y + nn.y * cc.z);
+                for (var j = U[r + cell]; j < U[r + cell + 1u]; j++) {
+                    let sj = species_of(j);
+                    if (j == i || hdr(H_METHOD + sj) != DEM) {
+                        continue;
+                    }
+                    let xj = get_x(j);
+                    let dv = vec3<f32>((xj.x - xi.x) + shift.x, (xj.y - xi.y) + shift.y,
+                                       (xj.z - xi.z) + shift.z);
+                    let rj = A[R_RAD() * c + j];
+                    let rs = ri + rj;
+                    let d2 = dv.x * dv.x + dv.y * dv.y + dv.z * dv.z;
+                    if (!(d2 < rs * rs) || !(d2 > 0.0)) {
+                        continue;
+                    }
+                    let dist = sqrt(d2);
+                    let mj = dem_mass(sj, rj);
+                    let k = sp * 16u + sj;
+                    var ct: Contact;
+                    ct.n = vec3<f32>(dv.x / dist, dv.y / dist, dv.z / dist);
+                    ct.delta = rs - dist;
+                    ct.rstar = ri * rj / rs;
+                    ct.mstar = mi * mj / (mi + mj);
+                    ct.estar = C[H_ESTAR + k];
+                    ct.gstar = C[H_GSTAR + k];
+                    ct.zeta = C[H_ZETA + k];
+                    ct.mu = C[H_MU + k];
+                    ct.mur = C[H_MUR + k];
+                    let wj = vec3<f32>(A[R_OMEGA() * c + j], A[(R_OMEGA() + 1u) * c + j],
+                                       A[(R_OMEGA() + 2u) * c + j]);
+                    let rw = vec3<f32>(ri * wi.x + rj * wj.x, ri * wi.y + rj * wj.y,
+                                       ri * wi.z + rj * wj.z);
+                    let cr = cross_n(rw, ct.n);
+                    let vj = get_v(j);
+                    ct.vrel = vec3<f32>((vi.x - vj.x) + cr.x, (vi.y - vj.y) + cr.y,
+                                        (vi.z - vj.z) + cr.z);
+                    ct.wrel = vec3<f32>(wi.x - wj.x, wi.y - wj.y, wi.z - wj.z);
+                    let fsj = full_step(j, h);
+                    let rwk = vec3<f32>(ri * fsi.w.x + rj * fsj.w.x, ri * fsi.w.y + rj * fsj.w.y,
+                                        ri * fsi.w.z + rj * fsj.w.z);
+                    let crk = cross_n(rwk, ct.n);
+                    ct.vk = vec3<f32>((fsi.v.x - fsj.v.x) + crk.x, (fsi.v.y - fsj.v.y) + crk.y,
+                                      (fsi.v.z - fsj.v.z) + crk.z);
+                    ct.wk = vec3<f32>(fsi.w.x - fsj.w.x, fsi.w.y - fsj.w.y, fsi.w.z - fsj.w.z);
+                    ct.ri = ri;
+                    let pid = bitcast<u32>(A[7u * c + j]);
+                    var hx = vec3<f32>(0.0, 0.0, 0.0);
+                    var hm = vec3<f32>(0.0, 0.0, 0.0);
+                    var he = 0.0;
+                    for (var s = 0u; s < SLOTS; s++) {
+                        if (oid[s] == pid) {
+                            hx = vec3<f32>(oh[s * HIST], oh[s * HIST + 1u], oh[s * HIST + 2u]);
+                            hm = vec3<f32>(oh[s * HIST + 3u], oh[s * HIST + 4u],
+                                           oh[s * HIST + 5u]);
+                            he = oh[s * HIST + 6u];
+                            break;
+                        }
+                    }
+                    let o = dem_contact(ct, h, hx, hm, he);
+                    F = F + o.f;
+                    T = T + o.t;
+                    el = el + 0.5 * o.e.x;
+                    ln = ln + 0.5 * o.e.y;
+                    lf = lf + 0.5 * o.e.z;
+                    ncon = ncon + 1.0;
+                    let ov = ct.delta / (2.0 * ri);
+                    ovm = select(ovm, ov, ov > ovm);
+                    if (nk < SLOTS) {
+                        A[(R_CID() + nk) * c + i] = bitcast<f32>(pid);
+                        let b = R_HIST() + nk * HIST;
+                        A[b * c + i] = o.xi.x;
+                        A[(b + 1u) * c + i] = o.xi.y;
+                        A[(b + 2u) * c + i] = o.xi.z;
+                        A[(b + 3u) * c + i] = o.mr.x;
+                        A[(b + 4u) * c + i] = o.mr.y;
+                        A[(b + 5u) * c + i] = o.mr.z;
+                        A[(b + 6u) * c + i] = o.es;
+                        nk = nk + 1u;
+                    } else {
+                        over = over + 1.0;
+                    }
+                }
+            }
+        }
+    }
+    // the walls: the reflecting faces, then the ground
+    for (var wf = 0u; wf < 7u; wf++) {
+        var delta = 0.0;
+        var nv = vec3<f32>(0.0, 0.0, 0.0);
+        if (wf < 6u) {
+            let a = wf / 2u;
+            if (((P.u0 >> (2u * wf)) & 3u) != REFLECT) {
+                continue;
+            }
+            if ((wf & 1u) != 0u) {
+                delta = ri - (P.gb[a] - xi[a]);
+                nv[a] = 1.0;
+            } else {
+                delta = ri - xi[a];
+                nv[a] = -1.0;
+            }
+        } else {
+            let gtype = hdr(H_GROUND);
+            if (gtype == 0u) {
+                continue;
+            }
+            if (gtype == 2u) {
+                let ex = xi.x - C[H_GCX];
+                let ey = xi.y - C[H_GCY];
+                if (!(ex * ex + ey * ey <= C[H_GR] * C[H_GR])) {
+                    continue;
+                }
+            }
+            delta = ri - (xi.z - C[H_GZ]);
+            nv.z = -1.0;
+        }
+        if (!(delta > 0.0)) {
+            continue;
+        }
+        var ct: Contact;
+        ct.n = nv;
+        ct.delta = delta;
+        ct.rstar = ri;
+        ct.mstar = mi;
+        ct.estar = C[H_WESTAR + sp];
+        ct.gstar = C[H_WGSTAR + sp];
+        ct.zeta = C[H_WZETA + sp];
+        ct.mu = C[H_WMU + sp];
+        ct.mur = C[H_WMUR + sp];
+        let rw = vec3<f32>(ri * wi.x, ri * wi.y, ri * wi.z);
+        let cr = cross_n(rw, nv);
+        ct.vrel = vec3<f32>(vi.x + cr.x, vi.y + cr.y, vi.z + cr.z);
+        ct.wrel = wi;
+        let rwk = vec3<f32>(ri * fsi.w.x, ri * fsi.w.y, ri * fsi.w.z);
+        let crk = cross_n(rwk, nv);
+        // against a wall at rest, gravity counts
+        ct.vk = vec3<f32>((fsi.v.x + 0.5 * h * gi.x) + crk.x, (fsi.v.y + 0.5 * h * gi.y) + crk.y,
+                          (fsi.v.z + 0.5 * h * gi.z) + crk.z);
+        ct.wk = fsi.w;
+        ct.ri = ri;
+        let pid = WALL0 + wf;
+        var hx = vec3<f32>(0.0, 0.0, 0.0);
+        var hm = vec3<f32>(0.0, 0.0, 0.0);
+        var he = 0.0;
+        for (var s = 0u; s < SLOTS; s++) {
+            if (oid[s] == pid) {
+                hx = vec3<f32>(oh[s * HIST], oh[s * HIST + 1u], oh[s * HIST + 2u]);
+                hm = vec3<f32>(oh[s * HIST + 3u], oh[s * HIST + 4u], oh[s * HIST + 5u]);
+                he = oh[s * HIST + 6u];
+                break;
+            }
+        }
+        let o = dem_contact(ct, h, hx, hm, he);
+        F = F + o.f;
+        T = T + o.t;
+        el = el + o.e.x;
+        ln = ln + o.e.y;
+        lf = lf + o.e.z;
+        nwall = nwall + 1.0;
+        let ov = delta / (2.0 * ri);
+        ovm = select(ovm, ov, ov > ovm);
+        if (nk < SLOTS) {
+            A[(R_CID() + nk) * c + i] = bitcast<f32>(pid);
+            let b = R_HIST() + nk * HIST;
+            A[b * c + i] = o.xi.x;
+            A[(b + 1u) * c + i] = o.xi.y;
+            A[(b + 2u) * c + i] = o.xi.z;
+            A[(b + 3u) * c + i] = o.mr.x;
+            A[(b + 4u) * c + i] = o.mr.y;
+            A[(b + 5u) * c + i] = o.mr.z;
+            A[(b + 6u) * c + i] = o.es;
+            nk = nk + 1u;
+        } else {
+            over = over + 1.0;
+        }
+    }
+    for (var k = nk; k < SLOTS; k++) {
+        A[(R_CID() + k) * c + i] = bitcast<f32>(FREE);
+    }
+    // the new force and torque wait in B (the gather target, free until the next sort): the
+    // neighbours still read the last ones; pt_dem_kick takes them over
+    for (var a = 0u; a < 3u; a++) {
+        B[(R_FORCE() + a) * c + i] = F[a];
+        B[(R_TORQUE() + a) * c + i] = T[a];
+    }
+    let ps = hdr(H_DPS);
+    C[ps + i] = el;
+    C[ps + c + i] = ln;
+    C[ps + 2u * c + i] = lf;
+    C[ps + 4u * c + i] = over;
+    C[ps + 5u * c + i] = ncon;
+    C[ps + 6u * c + i] = nwall;
+    C[ps + 7u * c + i] = ovm;
+}
+
+// The second half kick of each grain and, one-way (u1 bit 16 clear), its drag
+// (pt_cpu_dem_kick's first loop)
+@compute @workgroup_size(256)
+fn pt_dem_kick(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+               @builtin(local_invocation_index) li: u32) {
+    let i = flat_id(wg, nw, li);
+    if (i >= P.n || i >= U[hdr(H_COUNT)]) {
+        return;
+    }
+    let sp = species_of(i);
+    if (hdr(H_METHOD + sp) != DEM) {
+        return;
+    }
+    let c = cap();
+    let half = 0.5 * P.ga.w;
+    let x = get_x(i);
+    var v = get_v(i);
+    let g = dem_gravity(sp, x);
+    let r = A[R_RAD() * c + i];
+    let m = dem_mass(sp, r);
+    let hi = half / (0.4 * m * (r * r));
+    for (var a = 0u; a < 3u; a++) {
+        A[(R_FORCE() + a) * c + i] = B[(R_FORCE() + a) * c + i];
+        A[(R_TORQUE() + a) * c + i] = B[(R_TORQUE() + a) * c + i];
+    }
+    let f = vec3<f32>(A[R_FORCE() * c + i], A[(R_FORCE() + 1u) * c + i], A[(R_FORCE() + 2u) * c + i]);
+    v = v + half * (f / m + g);
+    for (var a = 0u; a < 3u; a++) {
+        let q = (R_OMEGA() + a) * c + i;
+        A[q] = A[q] + hi * A[(R_TORQUE() + a) * c + i];
+    }
+    var imp = vec3<f32>(0.0, 0.0, 0.0);
+    var work = 0.0;
+    if ((P.u1 & 16u) == 0u && hdr(H_DRAG + sp) != DRAG_NONE) {
+        let ui = drop_carrier(x, vec3<f32>(0.0, 0.0, 0.0));
+        let z = vec3<f32>(0.0, 0.0, 0.0);
+        let v0 = v.x * v.x + v.y * v.y + v.z * v.z;
+        let o = grain_drag(sp, r, v, ui.xyz, ui.w, z, z, 0.0);
+        v = o.v;
+        imp = o.imp;
+        let v1 = v.x * v.x + v.y * v.y + v.z * v.z;
+        work = 0.5 * m * (v1 - v0);
+    }
+    set_xv(i, x, v);
+    let ps = hdr(H_DPS);
+    C[ps + 3u * c + i] = work;
+    C[ps + 8u * c + i] = imp.x;
+    C[ps + 9u * c + i] = imp.y;
+    C[ps + 10u * c + i] = imp.z;
+}
+
+// Each cell's grains summed in the sorted order (pt_cpu_dem_kick's second loop); one-way, minus
+// their drag impulses go to the carrier's sum
+@compute @workgroup_size(256)
+fn pt_dem_tally(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                @builtin(local_invocation_index) li: u32) {
+    let cell = flat_id(wg, nw, li);
+    let ncell = hdr(H_NCELL);
+    if (cell >= ncell) {
+        return;
+    }
+    let r = hdr(H_RANGES);
+    let c = cap();
+    let ps = hdr(H_DPS);
+    var t: array<f32, 8>;
+    for (var k = 0u; k < 8u; k++) {
+        t[k] = 0.0;
+    }
+    var j = vec3<f32>(0.0, 0.0, 0.0);
+    for (var i = U[r + cell]; i < U[r + cell + 1u]; i++) {
+        if (hdr(H_METHOD + species_of(i)) != DEM) {
+            continue;
+        }
+        t[0] = t[0] + C[ps + c + i];
+        t[1] = t[1] + C[ps + 2u * c + i];
+        t[2] = t[2] + C[ps + 3u * c + i];
+        t[3] = t[3] + C[ps + 4u * c + i];
+        t[4] = t[4] + C[ps + i];
+        t[5] = t[5] + 0.5 * C[ps + 5u * c + i];
+        t[6] = t[6] + C[ps + 6u * c + i];
+        t[7] = select(t[7], C[ps + 7u * c + i], C[ps + 7u * c + i] > t[7]);
+        j = j + vec3<f32>(C[ps + 8u * c + i], C[ps + 9u * c + i], C[ps + 10u * c + i]);
+    }
+    let d = hdr(H_DTAL);
+    for (var k = 0u; k < 4u; k++) {
+        C[d + k * ncell + cell] = C[d + k * ncell + cell] + t[k];
+    }
+    for (var k = 4u; k < 8u; k++) {
+        C[d + k * ncell + cell] = t[k];
+    }
+    if ((P.u1 & 16u) == 0u) {
+        let fa = hdr(H_FACC);
+        C[fa + cell] = C[fa + cell] - j.x;
+        C[fa + ncell + cell] = C[fa + ncell + cell] - j.y;
+        C[fa + 2u * ncell + cell] = C[fa + 2u * ncell + cell] - j.z;
+    }
 }

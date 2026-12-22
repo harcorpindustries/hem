@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Granular material (PLAN.md 6.5, docs/physics/particles.md "Granular material (6.5)"): particle
+  species of method `dem` are grains, spheres with Hertz–Mindlin contacts
+  ([Cundall and Strack 1979](docs/standards.md#dem)): a Hertz normal force with a dashpot whose
+  damping ratio is solved from the restitution asked for, a Mindlin tangential spring limited by
+  Coulomb friction ([Stewart 2000](docs/standards.md#rigid-contact)), an elastic-plastic rolling resistance torque
+  ([Johnson 1985, Tsuji et al. 1992, Ai et al. 2011](docs/standards.md#dem-contact)), and
+  angular velocities. Grains touch each other, the region's reflecting faces and a ground plane
+  or disc, with their own wall material; each keeps the history of up to 12 contacts by its
+  partner's id, so the CPU and the GPU find, order and keep contacts alike, and the two sides of
+  a contact are equal and opposite to the bit (one GPU thread per grain, no atomics). Sub-steps
+  of the module's `time_step` from the Hertz contact time and the Rayleigh time; velocity Verlet ([Andersen 1983](docs/standards.md#rattle));
+  size spread per source; fluid drag and buoyancy as for droplets, joining the implicit two-way
+  exchange; an energy budget (kinetic, rotational, potential, elastic, losses to damping and to
+  friction, the drag's work) in the report. Options in the app, MCP ([MCP 2026-07-28](docs/standards.md#mcp)) and on the command line;
+  `lagrangian_report` gives contacts, coordination number, overlaps and the budget; the app
+  colours grains by rotation or by contacts. Validation: normal impacts against Johnson's Hertz
+  contact time and the restitution, a sphere on an incline against the sliding, rolling and
+  rolling-resistance thresholds, settling in water against the terminal velocity ([Stokes 1851, Schiller and Naumann 1933](docs/standards.md#stokes-drag)), the energy
+  budget, a funnel-poured pile measured as [ISO 4324:1977](docs/standards.md#angle-of-repose)
+  does against the measured angle of repose of glass beads
+  ([Elekes and Parteli 2021](docs/standards.md#repose-glass-beads); `nightly.dem_pile`), on the
+  CPU and the GPU (`unit.dem`, `gpu.lagrangian`). Examples `particles_sand_pile.json` and
+  `particles_sand_settling.json`. Requirements REQ-PART-040 to REQ-PART-049.
+
 - Secondary electron emission and gas breakdown for charged particles (PLAN.md 6.3):
   `particles.secondary_emission` rules release electrons where a species hits a metal object,
   a material or a PEC wall, with a constant yield (the gamma of Townsend breakdown,
@@ -182,6 +206,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 - Fuzz build image (docs/testing.md, "Fuzzing"): the pinned base builder moves to its
   current digest (3559aac); the fuzz targets and their sanitizers are unchanged.
+- Particle checkpoints are version 6 (the grains, and frames of 11 channels: angular speed and
+  contacts added); versions 1 to 5 still load into modules without grains. Particle ids stay
+  below 2139095024 (the ids grains reserve for walls lie above). The particle CSV ([RFC 4180](docs/standards.md#csv)) of
+  `hem-cli world --lg-csv` gains radius and angular velocity columns.
 
 ## [1.13.0] - 2026-12-20
 

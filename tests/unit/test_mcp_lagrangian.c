@@ -6,13 +6,15 @@
  * (density_from, force_to, the drag in the reports); a sand block of material points (mpm):
  * its options by path, the report's mpm fields (step limit, plastic strain, stress), the
  * particles' and frames' extra columns; an SPH tank set up by lagrangian_setup (lattice
- * sources, sph options) and its report's sph object.
+ * sources, sph options) and its report's sph object; grains (dem): their options, the report's
+ * grains block and energy budget, the particles' and frames' grain columns.
  *
  * usage: test_mcp_lagrangian OUT_DIR
  */
 #include "hem_test.h"
 
 #include "mcp/mcp.h"
+#include "particles/particles.h"
 #include "platform/thread.h"
 
 #include <cJSON.h>
@@ -335,7 +337,7 @@ static void test_mpm(McpServer *srv, Cap *c) {
     snprintf(args, sizeof args, "{\"world\":%d,\"frame\":0,\"limit\":2}", world);
     d = call(srv, c, "lagrangian_frames", cJSON_Parse(args), 1, &resp);
     p0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
-    CHECK(cJSON_GetArraySize(p0) == 10);
+    CHECK(cJSON_GetArraySize(p0) == 1 + PT_FRAME_CHANNELS);
     cJSON_Delete(resp);
     snprintf(args, sizeof args, "{\"world\":%d}", world);
     call0(srv, c, "world_close", args, 1);
@@ -396,6 +398,70 @@ static void test_sph_tools(McpServer *srv, Cap *c) {
     call0(srv, c, "world_close", args, 1);
 }
 
+static const char k_box[] =
+    "{\"schema_version\":2,\"name\":\"bench\",\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},"
+    "\"time\":{\"steps\":1},"
+    "\"regions\":[{\"name\":\"box\",\"min\":[0,0,0],\"max\":[0.02,0.02,0.02],\"cell\":0.0025}],"
+    "\"world\":{\"window\":0.01,\"end_time\":0.1}}";
+
+static void test_grains(McpServer *srv, Cap *c) {
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "id", "bench");
+    cJSON_AddItemToObject(a, "json", cJSON_Parse(k_box));
+    cJSON *resp = NULL;
+    call(srv, c, "scene_open", a, 1, &resp);
+    cJSON_Delete(resp);
+    call0(srv, c, "lagrangian_setup",
+          "{\"scene\":\"bench\",\"region\":\"box\",\"name\":\"sand\",\"options\":{"
+          "\"device\":\"cpu\",\"gravity\":\"standard\",\"time_step\":0.004,"
+          "\"ground\":\"disc\",\"ground_height\":0.002,\"ground_center\":[0.01,0.01,0],"
+          "\"ground_radius\":0.008,\"wall_friction\":0.8,\"wall_rolling_friction\":0.3,"
+          "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","
+          "\"density\":2650,\"diameter\":0.002,\"youngs_modulus\":1e6}],"
+          "\"sources\":[{\"species\":\"g\",\"min\":[0.01,0.01,0.016],"
+          "\"max\":[0.01,0.01,0.016],\"rate\":250,\"size_spread\":0.1,"
+          "\"velocity\":[0,0,-0.7],\"velocity_spread\":[0.05,0.05,0]}]}}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"bench\",\"path\":\"physics/sand/species/0/rolling_friction\","
+          "\"value\":0.1}",
+          1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"bench\",\"path\":\"physics/sand/species/0/restitution\",\"value\":2}", 0);
+    const cJSON *d = call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"bench\"}"), 1, &resp);
+    const int world = (int)num(d, "world");
+    cJSON_Delete(resp);
+    char args[256];
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_run", args, 1);
+    d = call(srv, c, "lagrangian_report", cJSON_Parse(args), 1, &resp);
+    const cJSON *m0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "modules"), 0);
+    const cJSON *gr = cJSON_GetObjectItemCaseSensitive(m0, "grains");
+    const cJSON *en = cJSON_GetObjectItemCaseSensitive(m0, "energy");
+    const cJSON *sp = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(m0, "species"), 0);
+    printf("  lagrangian_report (grains): %g sub-steps of %.3g s, %g contacts, coordination "
+           "%.3f, lost %.4g J to damping and %.4g J to friction, residual %.3g J\n",
+           num(gr, "substeps"), num(gr, "sub_step"), num(gr, "contacts"),
+           num(gr, "coordination_number"), num(en, "loss_damping"), num(en, "loss_friction"),
+           num(en, "budget_residual"));
+    CHECK(gr && num(gr, "substeps") >= 1.0 && num(gr, "contacts") > 0.0);
+    CHECK(num(gr, "coordination_number") > 0.0 && num(gr, "rayleigh_time") > 0.0);
+    CHECK(en && num(en, "loss_damping") > 0.0 && isfinite(num(en, "budget_residual")));
+    CHECK(num(sp, "rolling_friction") == 0.1 && num(sp, "damping_ratio") > 0.0);
+    cJSON_Delete(resp);
+    d = call(srv, c, "lagrangian_particles", cJSON_Parse(args), 1, &resp);
+    const cJSON *row = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
+    CHECK(cJSON_GetArraySize(row) == 13 && cJSON_GetArrayItem(row, 8)->valuedouble > 0.0009);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d,\"frame\":1}", world);
+    d = call(srv, c, "lagrangian_frames", cJSON_Parse(args), 1, &resp);
+    row = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "particles"), 0);
+    CHECK(cJSON_GetArraySize(row) == 1 + PT_FRAME_CHANNELS);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_close", args, 1);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: test_mcp_lagrangian OUT_DIR\n");
@@ -427,6 +493,9 @@ int main(int argc, char **argv) {
         const int before_sph = hem_test_failures;
         test_sph_tools(srv, &c);
         printf("[%s] test_sph_tools\n", hem_test_failures == before_sph ? " OK " : "FAIL");
+        const int before_dem = hem_test_failures;
+        test_grains(srv, &c);
+        printf("[%s] test_grains\n", hem_test_failures == before_dem ? " OK " : "FAIL");
         mcp_server_destroy(srv);
     }
     cJSON_Delete(c.msgs);

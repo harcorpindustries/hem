@@ -72,11 +72,13 @@ speed ([architecture](docs/architecture.md)).
 command line: `--heat`, `--acoustics`, `--fluid`, `--struct` and `--lagrangian KEY=VALUE`,
 checked against the module's options, with `--st-device` and `--st-probes FILE.csv` for
 structures and `--lg-device` and `--lg-csv FILE.csv` for particles (the CSV ([RFC 4180](docs/standards.md#csv)) has each
-particle's position, velocity, and for SPH ([Monaghan 2005](docs/standards.md#sph)) liquids its density and pressure; a report of each
-module is printed after the run, with the energy budget of every module and every coupling, the drag of droplets on their carrier, the material point method's
+particle's position, velocity, for SPH ([Monaghan 2005](docs/standards.md#sph)) liquids its density and pressure and for grains their
+radius and angular velocity; a report of each module is printed after the run, with the energy
+budget of every module and every coupling, the drag of droplets on their carrier, the material point method's
 ([Sulsky et al. 1994](docs/standards.md#mpm)) step limit, plastic strain and stress when it has
-material points, the SPH step and density error and, for a modal analysis, how its solves were
-made: a banded factorisation or conjugate gradients; `hem-cli --help` lists every flag).
+material points, the SPH step and density error, the grains' sub-steps, contacts and energy
+budget and, for a modal analysis, how its solves were made: a banded factorisation or conjugate
+gradients; `hem-cli --help` lists every flag).
 
 ## C API
 

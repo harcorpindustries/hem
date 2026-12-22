@@ -175,6 +175,7 @@ set(HEM_CORE_SOURCES
   src/particles/particles_core.c
   src/particles/particles_mpm.c
   src/particles/particles_sph.c
+  src/particles/particles_dem.c
   src/particles/particles_gpu.c
   src/particles/particles_module.c
   src/pic/mcc.c

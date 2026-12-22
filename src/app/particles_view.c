@@ -429,6 +429,16 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
         text_at(cv, f, lx, y, buf, HEM_COL_TEXT_DIM);
         y -= line;
     }
+    if (app->particle_color == HEM_PART_COLOR_ROTATION ||
+        app->particle_color == HEM_PART_COLOR_CONTACTS) {
+        /* what the ramp shows (from its first colour to its last) */
+        text_at(cv, f, lx, y,
+                app->particle_color == HEM_PART_COLOR_ROTATION
+                    ? "Grains by angular speed, 0 to the fastest"
+                    : "Grains by contacts with grains, 0 to 12",
+                HEM_COL_TEXT_DIM);
+        y -= line;
+    }
     return bottom - (y + f->height) + S(HEM_UI_S1);
 }
 
@@ -533,14 +543,17 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
         if (!f || f->n == 0) {
             continue;
         }
-        /* the ramp's channel: speed, or for material points plastic strain or stress */
-        const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
-                       : app->particle_color == HEM_PART_COLOR_STRESS ? 6
-                                                                      : 3;
-        float top = 0.0f, plo = 0.0f, phi = 0.0f;
+        /* the ramp's channel: speed, for material points plastic strain or stress, for grains
+         * angular speed or contacts (out of their 12 history slots) */
+        const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC    ? 5
+                       : app->particle_color == HEM_PART_COLOR_STRESS   ? 6
+                       : app->particle_color == HEM_PART_COLOR_ROTATION ? 9
+                       : app->particle_color == HEM_PART_COLOR_CONTACTS ? 10
+                                                                        : 3;
+        float top = ch == 10 ? (float)PT_DEM_SLOTS : 0.0f, plo = 0.0f, phi = 0.0f;
         for (long k = 0; k < f->n; ++k) {
             const float *d = f->data + (size_t)k * PT_FRAME_CHANNELS;
-            top = d[ch] > top ? d[ch] : top;
+            top = ch != 10 && d[ch] > top ? d[ch] : top;
             plo = k == 0 || d[8] < plo ? d[8] : plo;
             phi = k == 0 || d[8] > phi ? d[8] : phi;
         }

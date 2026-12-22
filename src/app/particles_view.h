@@ -22,7 +22,9 @@ typedef enum HemParticleColor {
     HEM_PART_COLOR_ID,         /* one colour per particle (particle modules: by id) */
     HEM_PART_COLOR_PLASTIC,    /* material points: plastic strain (PIC: energy) */
     HEM_PART_COLOR_STRESS,     /* material points: von Mises stress (PIC: energy) */
-    HEM_PART_COLOR_PRESSURE    /* SPH pressure, linear over the frame (others: as energy) */
+    HEM_PART_COLOR_PRESSURE,   /* SPH pressure, linear over the frame (others: as energy) */
+    HEM_PART_COLOR_ROTATION,   /* particle modules: grains by angular speed (others: energy) */
+    HEM_PART_COLOR_CONTACTS    /* particle modules: grains by contacts with other grains */
 } HemParticleColor;
 
 typedef struct HemParticleView {

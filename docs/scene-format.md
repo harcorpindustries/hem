@@ -933,11 +933,14 @@ acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `
 docs/physics/structures.md) and `rigid` (rigid bodies: `gravity`, `time_step`, `ground`,
 `bodies`, `joints`, ...; docs/physics/rigid.md) and `lagrangian` (particles: `time_step`,
 `gravity`, `device`, `seed`, `max_particles`, `mpm_cfl`, `species` (method `tracer`,
-`ballistic`, `droplet` or `mpm`, `drag`, and for the material point method
-([Sulsky et al. 1994](standards.md#mpm)) `model`, `youngs_modulus`, `poisson_ratio`,
-`friction_angle`, ...), `sources` (`fill` random or `lattice` with `spacing`), `boundaries`
-(`type`, `mpm_wall`, `friction`), `carrier_density`, `carrier_viscosity`,
-`record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
+`ballistic`, `droplet`, `mpm`, `sph`, `sph_boundary` or `dem`, `drag`, for the material point
+method ([Sulsky et al. 1994](standards.md#mpm)) `model`, `youngs_modulus`, `poisson_ratio`,
+`friction_angle`, ..., and for grains `youngs_modulus`, `poisson_ratio`, `restitution`,
+`friction`, `rolling_friction`), `sources` (`fill` random or `lattice` with `spacing`;
+`size_spread` for grains), `boundaries` (`type`, `mpm_wall`, `friction`), `ground`,
+`ground_height`, `ground_center`, `ground_radius`, the `wall_*` material, `sph_spacing` and
+the other `sph_*` options of SPH ([Monaghan 2005](standards.md#sph)), `carrier_density`,
+`carrier_viscosity`, `record_interval`, ...; docs/physics/particles.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
 ### couplings

@@ -803,13 +803,18 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   (method `mpm`) an `mpm` block: the step limit, wave speed, CFL number, plastic strain, von
   Mises stress, pressure and the range of `J`; for SPH ([Monaghan 2005](standards.md#sph)) an
   `sph` object: smoothing length, sound speed, sub-step and sub-steps per `time_step`, largest
-  speed, Mach number, largest density error and the pressure range; `fluid_report` gives the
-  fluid's momentum and the coupled force), `lagrangian_particles` (id, species, position and
-  velocity of the particles held, with plastic strain, stress, pressure and `J` for material
-  points and density and pressure last for SPH, a page at a time, optionally one species) and
-  `lagrangian_frames` (the frames recorded for replay, and one frame's sample a page at a
-  time, with plastic strain, stress, density and pressure). The app's view settings
-  `particle_color` (`energy`, `species`, `id`, `plastic_strain`, `stress`, `pressure`) and
+  speed, Mach number, largest density error and the pressure range; with grains (method `dem`)
+  a `grains` block with the sub-steps, contact and Rayleigh times, contacts, coordination
+  number, largest overlap and slots that overflowed, and the energy budget in `energy`:
+  rotational, elastic, `loss_damping`, `loss_friction`, `drag_work` and `budget_residual`;
+  `fluid_report` gives the fluid's momentum and the coupled force), `lagrangian_particles` (id,
+  species, position and velocity of the particles held, then plastic strain, stress, pressure
+  and `J` for material points, density and pressure for SPH, radius, angular velocity and
+  contacts for grains, a page at a time, optionally one species) and `lagrangian_frames` (the
+  frames recorded for replay, and one frame's sample a page at a time, with plastic strain,
+  stress, density, pressure, angular speed and contacts). The app's view settings
+  `particle_color` (`energy`, `species`, `id`, `plastic_strain`, `stress`, `pressure`,
+  `rotation`, `contacts`) and
   `particle_frame` (-1 the latest) go through `app_control`.
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),

@@ -16,7 +16,7 @@ marked *planned* describe work not merged yet.
 | Breakdown and secondary emission | Ionisation avalanches and electron emission where ions and electrons hit metal: gas breakdown ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) | `src/pic/see.c`, `src/pic/breakdown.c`, called by the PIC solver (`src/fdtd/pic.c`, `shaders/pic_see.wgsl`) | Shipped (6.3) |
 | Tracers and ballistic points | Massless points that follow a flow (streaklines, mixing, residence time); point masses under gravity | `src/particles/`, world module `lagrangian`, methods `tracer` and `ballistic` | Shipped (6.1) |
 | Droplets and aerosols | Inertial particles with drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity and buoyancy, one- or two-way coupled to a fluid; evaporation planned | `lagrangian`, method `droplet` | Shipped (6.4) |
-| Discrete elements | Grains with Hertz–Mindlin contacts, friction and rolling resistance ([Cundall and Strack 1979](../standards.md#dem)) | `lagrangian`, method `dem` | Planned (6.5) |
+| Discrete elements | Grains with Hertz–Mindlin contacts, friction and rolling resistance ([Cundall and Strack 1979](../standards.md#dem)), walls and the ground, fluid drag | `lagrangian`, method `dem` | Shipped (6.5) |
 | Smoothed particle hydrodynamics | Free-surface liquids as particles ([Monaghan 2005](../standards.md#sph)): weakly compressible, Wendland C2 kernel, fixed boundary particles | `lagrangian`, methods `sph` and `sph_boundary` | Shipped (6.6) |
 | Material point method | Elastic and plastic continua on a background grid: snow, soil, sand ([Sulsky et al. 1994](../standards.md#mpm)); fracture planned | `lagrangian`, method `mpm` | Shipped (6.7) |
 
@@ -39,9 +39,9 @@ with 32-bit indices and ids (the f32 / 32-bit default of HEM):
 | `v` (3) | velocity, m/s |
 | `species` | index into the module's species list |
 | `id` | unique 32-bit id, never reused within a run; it keys the particle's random numbers |
-| method side arrays | with mpm species: deformation gradient, affine velocity matrix, initial volume and plastic state (MPM); with sph species, last: density (kg/m^3) and pressure (Pa) of SPH particles (0 for other methods); sorted, gathered, recorded in frames and checkpointed with the rest; planned: radius and angular velocity (DEM ([Cundall and Strack 1979](../standards.md#dem))), diameter and temperature (droplets) |
+| method side arrays | with mpm species: deformation gradient, affine velocity matrix, initial volume and plastic state (MPM); with grains: radius, angular velocity, contact force and torque, and 12 contact history slots (DEM ([Cundall and Strack 1979](../standards.md#dem))); with sph species, last: density (kg/m^3) and pressure (Pa) of SPH particles (0 for other methods); sorted, gathered, recorded in frames and checkpointed with the rest; planned: diameter and temperature (droplets) |
 
-Each species (`species[]`) has a name, a method (`tracer`, `ballistic`, `droplet`, `mpm`, `sph` or `sph_boundary`), a material
+Each species (`species[]`) has a name, a method (`tracer`, `ballistic`, `droplet`, `mpm`, `sph`, `sph_boundary` or `dem`), a material
 density, a diameter and a weight (real particles per computational particle), which give the
 mass and volume of one computational particle (`weight ρ π d³ / 6`, `weight π d³ / 6`). Particles are added by sources (`sources[]`: a box, or a point when `min` equals `max`,
 filled with `count` particles at the start and fed at `rate` particles per second between
@@ -119,8 +119,9 @@ The `lagrangian` module follows the module interface of [world.md](../world.md):
 - **Devices**: `device` `cpu`, `gpu` or `auto` (the GPU from 65,536 particles of capacity on,
   when there is one). On the GPU nothing is read back while it steps: the GPU counts the
   particles it holds, and the fields are read back when someone looks at them.
-- **Checkpoint and restore** carry the whole store (side arrays included: blob version 5;
-  versions 1 to 4, from before SPH, still load into modules without sph species), the sources' carries and the counters, so a
+- **Checkpoint and restore** carry the whole store (side arrays included: blob version 6;
+  versions 1 to 5 still load into modules without grains, and versions 1 to 4, from before
+  SPH, into modules without sph species), the sources' carries and the counters, so a
   restarted run equals the continuous run bit for bit, and `.hem` projects
   ([hem-format.md](../hem-format.md)) save, resume and replay particle runs.
 - **Budgets**: particles injected, held, removed and dropped per species
@@ -729,6 +730,192 @@ The d² law of droplet evaporation needs the droplet's temperature and the carri
 fraction and heat (a latent-heat sink in the carrier's energy), so it lands with the heat
 coupling of 6.8, together with the published `heat` field.
 
+## Granular material (6.5)
+
+Species of method `dem` are grains: spheres that touch each other, the region's walls and the
+ground, after the discrete element method of
+[Cundall and Strack 1979](../standards.md#dem). Sand, powders, beads and gravel are piles of
+them. A grain is a sphere of radius `r` (the species' diameter, or with a source's
+`size_spread` uniform in `d (1 ± s)`), mass `m = ρ 4/3 π r³`, moment of inertia `0.4 m r²`,
+and keeps an angular velocity besides its velocity.
+
+### Contact model
+
+Two grains touch when their centres are closer than `r_i + r_j`. With the overlap `δ`, the unit
+normal `n` from one to the other, the effective radius `R* = r_i r_j / (r_i + r_j)`, mass
+`m* = m_i m_j / (m_i + m_j)`, Young's modulus `E* = 1 / ((1 − ν_i²)/E_i + (1 − ν_j²)/E_j)` and
+shear modulus `G* = 1 / (2 (2 − ν_i)(1 + ν_i)/E_i + 2 (2 − ν_j)(1 + ν_j)/E_j)`
+([Johnson 1985, Tsuji et al. 1992, Ai et al. 2011](../standards.md#dem-contact), the moduli after
+Di Renzo and Di Maio 2004):
+
+- **Normal (Hertz)**: `F_n = max(0, k δ^3/2 + ζ √(m* k) δ^1/4 δ')` with `k = 4/3 E* √R*`. The
+  dashpot grows as `δ^1/4` (Tsuji, Tanaka and Ishida 1992), so the restitution of an impact
+  does not depend on its speed. The damping ratio `ζ` comes from the restitution `e` exactly:
+  in the units of the impact (`δ = L x`, `L = (m* v²/k)^2/5`) every impact is
+  `x'' = −max(0, x^3/2 + ζ x^1/4 x')` from `x = 0, x' = 1`, so the module integrates it once
+  (fourth-order Runge–Kutta in binary64, steps of 2 × 10⁻⁴) and bisects `ζ` until the rebound
+  is `e` to 10⁻⁸. It does not use the linear-spring formula `ζ ∝ ln e / √(ln² e + π²)`, which
+  gives a Hertz contact a different restitution from the one asked for. The force is clipped
+  at 0: grains never pull.
+- **Tangential (Mindlin, no-slip)**: a spring `ξ` of the tangential displacement at the contact,
+  stiffness `k_t = 8 G* √(R* δ)`, and a dashpot `ζ √(2/3 m* k_t)` (the normal one's ratio).
+  Each sub-step the spring is turned into the present tangent plane (its length kept) and
+  stretched by the relative tangential velocity of the contact points times the sub-step. When
+  `|F_t|` exceeds `μ F_n` ([Coulomb friction, Stewart 2000](../standards.md#rigid-contact)) the
+  contact slides: the force is set to `μ F_n` along the trial force and the spring cut back to
+  carry it alone.
+- **Rolling resistance**: an elastic-plastic spring torque `M` of the relative rolling (the
+  relative angular velocity less its twist about `n`), stiffness `k_r = k_t R*²`, limited to
+  `μ_r R* F_n` (model C of Ai et al. 2011 without its dashpot; Wensrich and Katterfeld 2012).
+  At its limit it is a constant torque against the rolling; below it, it holds a grain at rest
+  on a slope up to `tan θ = μ_r`.
+- **Two species** meet with the geometric mean of their restitutions, friction and rolling
+  friction coefficients.
+
+The grain's lever for the tangential force is its radius. The relative velocity of the contact
+points is `v_i − v_j + (r_i ω_i + r_j ω_j) × n`.
+
+### Walls and the ground
+
+Faces of the region of type `reflect` are walls to grains: a flat partner at rest with its own
+material (`wall_youngs_modulus` and `wall_poisson_ratio` in `E*` and `G*`; `wall_restitution`,
+`wall_friction` and `wall_rolling_friction` are the coefficients of a grain against a wall, as
+measured; a grain against a wall uses `R* = r`, `m* = m`). A rough base (beads glued to it, as
+angle-of-repose rigs often have) is a wall with high friction and rolling friction. Faces of type `absorb` remove a grain whose centre crosses them and `periodic`
+faces wrap grains and contacts across the region (at least 3 cells across such an axis). The
+`ground` is either the plane `z = ground_height` or a disc of it (`ground_radius` about
+`ground_center`): a base of fixed diameter, from whose rim grains fall off. Scene objects as
+walls are not in yet.
+
+### Neighbours and contact history
+
+Grains find their contacts in the 27 bins around their own, the cell ranges of the sort the
+module makes every sub-step (the shared machinery of 6.1). That is complete only when a cell is
+at least as wide as the largest grain (species' diameter times `1 + size_spread`), and the module
+refuses the set-up otherwise, naming both.
+
+Tangential springs and rolling torques persist for the life of a contact. Each grain keeps 12
+history slots: the partner's id (another grain's, or a reserved id for each face and the
+ground) and 7 floats (the spring, the rolling torque and the energy the two held). A grain
+visits its neighbours in a fixed order (bins z, y, x from −1 to 1, each bin's grains in the
+sorted order, then the faces `xmin` to `zmax` and the ground), looks each partner up among its
+old slots by id, and writes its new slots in that order. The slots travel with the grain
+through the sort's gather, the frames and checkpoints.
+
+Both grains of a contact compute it, each from its own side, and every quantity on one side is
+the exact negation of the other's: the differences and sums are formed so that IEEE 754
+rounding is symmetric (`(x_j − x_i) + shift` against `(x_i − x_j) − shift`, `r_i ω_i + r_j ω_j`
+in either order). The two forces are therefore equal and opposite to the bit, and so are the two
+springs, without either grain writing to the other. A grain sums its own forces in its own order,
+so the GPU does one thread per grain with no atomics and gives the CPU's result to rounding. A
+grain with more than 12 contacts computes the rest without history and counts them
+(`slots_overflowed`); dense random packings of spheres hold about 6.
+
+### Time stepping
+
+Velocity Verlet ([Andersen 1983](../standards.md#rattle)) over sub-steps of the module's `time_step`: the first half kick (the contact
+force and torque of the last sub-step, gravity less buoyancy) and the drift, the faces, the sort,
+the contact forces at the new positions (the dashpots take the half-step velocities), the second
+half kick. The sub-step is at most `rayleigh_fraction` (0.2) of the smallest grain's
+[Rayleigh time](../standards.md#dem-contact) `π r √(ρ/G) / (0.1631 ν + 0.8766)` and at most
+`1 / contact_steps` (30) of the shortest [Hertz contact time](../standards.md#dem-contact)
+`2.868 (m*² / (R* E*² v))^1/5` at the impact speed `v` (`impact_speed`, or a fall across the
+region under standard gravity plus the fastest source). The module takes as many sub-steps of
+equal length as that needs in each `time_step`; sources inject at the first. Real glass and
+quartz (60 to 70 GPa) need sub-steps of about 10⁻⁷ s for millimetre grains, so piles are run with
+a softened modulus as is usual: the packing and the angle of repose
+([ISO 4324:1977](../standards.md#angle-of-repose)) do not depend on it while the
+overlaps stay small (the report gives the largest overlap over the diameter).
+
+### Fluid drag
+
+Grains are dragged by the carrier as droplets are (6.4): the same drag laws on the grain's own
+diameter, buoyancy from the carrier's density in the sub-steps' gravity, and `drag` `none` for
+grains in a vacuum (no drag, no buoyancy). One-way, each grain relaxes exactly towards the
+carrier over the sub-step after its second half kick. With a coupling that takes `force_density`,
+the grains join the implicit two-way exchange: each cell's droplets and grains and its fluid
+relax together exactly (the grains with no gravity in it: their sub-steps carry gravity), the
+grains' velocities only (they drift in their own push), and the fluid takes minus their drag
+impulses, so momentum is kept exactly and the exchange is stable at any mass loading. The drag's
+work on the grains is tallied for the energy budget.
+
+### Energy budget
+
+Each grain sums, after its forces, its share of the contacts' elastic energy
+(`2/5 k δ^5/2 + 1/2 k_t ξ² + 1/2 M²/k_r`, half of a contact between grains each), the sub-step's
+loss to the normal dashpot and its loss to friction: the tangential force's and rolling torque's
+work on the relative motion less the change of the springs' energy (sliding, the tangential
+dashpot, rolling plasticity, and the work of the Mindlin stiffness changing with the overlap).
+The work of a force over velocity Verlet's two half kicks is `h F · v` at the full step, to
+second order; the losses take each grain's full-step velocity estimated from its force and torque
+of the last sub-step (the dashpots act with the half-step velocities). Each cell sums its grains
+in the sorted order every sub-step; the module adds the cells' sums in binary64 at every window
+on the CPU and at every report on the GPU. The report's budget is
+
+```text
+kinetic + rotational + potential (gravity less buoyancy) + elastic + losses − drag work
+```
+
+and its residual against the value at the last injection or removal (each one starts the budget
+again): the integration error of the whole run.
+
+### Options and tools
+
+`species[].method` `dem` with `density`, `diameter`, `youngs_modulus`, `poisson_ratio`,
+`restitution`, `friction`, `rolling_friction` and `drag` (`none` added); `sources[].size_spread`;
+on the module `ground`, `ground_height`, `ground_center`, `ground_radius`, the `wall_*` material,
+`contact_steps`, `rayleigh_fraction` and `impact_speed`. `lagrangian_report` adds a `grains` block
+(sub-steps, sub-step, contact and Rayleigh times, impact speed, contacts between grains and with
+walls, coordination number, largest overlap, slots that overflowed) and the budget to `energy`
+(rotational, elastic, `loss_damping`, `loss_friction`, `drag_work`, `budget_reference`,
+`budget_residual`); grain species add their restitution, damping ratio and friction.
+`lagrangian_particles` adds radius, angular velocity and contacts, and frames record angular
+speed and contacts. `hem-cli world` prints the grains' block and budget, and `--lg-csv` writes
+radius and angular velocity. The app colours particles by rotation or by contacts (Display >
+Particles, MCP `app_set_view` `particle_color` `rotation` or `contacts`).
+
+Examples: `examples/world/particles_sand_pile.json` (sand poured through a funnel onto a base of
+fixed diameter) and `examples/world/particles_sand_settling.json` (sand settling through still
+water, two-way coupled).
+
+### Validation
+
+Measured on the CPU and on the GPU (Apple M3 Pro, Metal) in binary32; the tolerances are the
+tests' (`unit.dem`, `gpu.lagrangian`, `nightly.dem_pile`).
+
+| Case | Reference | Tolerance | CPU | GPU |
+| --- | --- | --- | --- | --- |
+| Normal impact of two grains, `e` 1, 0.8, 0.5 | restitution asked for; Johnson's Hertz contact time ([Johnson 1985](../standards.md#dem-contact)), damped: the dimensionless impact's duration | 1 % each | `e` within 0.15 %, contact time within 0.07 % | the same to the digits shown |
+| Normal impact on a wall, `e` 1, 0.8, 0.5 | as above, `R* = r`, `m* = m` | 1 % each | `e` within 0.07 %, contact time within 0.46 % | the same |
+| Sphere on an incline, rolling without slipping | `5/7 g sin θ` | 1 % (travel and speed) | +0.006 %, +0.009 % | — |
+| Sphere on an incline, sliding | `g (sin θ − μ cos θ)` | 1 % | +0.011 %, +0.020 % | — |
+| Rolling resistance, `tan θ = 0.8 μ_r` | at rest | travel below 0.1 mm, speed below 1 mm/s | travel 5.0 µm, speed 1 × 10⁻⁸ m/s | — |
+| Rolling resistance, `tan θ = 2 μ_r` | `5/7 g (sin θ − μ_r cos θ)` | 1 % | −0.005 % | — |
+| Settling in water, 0.1 mm (Stokes) and 1 mm (Schiller–Naumann) | terminal velocity of the drag law ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity less buoyancy | 0.5 % | −0.041 %, +0.001 % | — |
+| Energy budget of 320 poured grains (damping and friction) | closes | residual below 1 % of the energy lost | 0.13 % | single impacts: 0.31 % and 0.47 % |
+| Elastic frictionless grains, closed box | energy kept | 0.1 % | −0.062 % | — |
+| Grains in a periodic box | momentum kept | 10⁻⁵ of it | 4.5 × 10⁻⁷ | — |
+| Grains two-way coupled to water | momentum of grains and fluid | 10⁻⁵ | 4.6 × 10⁻⁸ | — |
+| GPU against the CPU: an oblique pair, a grain at the ground, a poured cluster | the CPU, grain by grain | position 10⁻⁶ m, velocity 10⁻⁵ m/s (cluster 10⁻⁴), angular velocity 10⁻³ rad/s | — | pair: 0 m, 4.5 × 10⁻⁸ m/s, 2.1 × 10⁻⁵ rad/s; ground: 7.5 × 10⁻⁹ m, 3.6 × 10⁻⁶ m/s, 2.1 × 10⁻⁴ rad/s; cluster: 1.2 × 10⁻⁷ m, 1.7 × 10⁻⁵ m/s |
+| Restart from a checkpoint | the run that never stopped | bit for bit | bit for bit | bit for bit |
+| Sub-step | at most `1/contact_steps` of the Hertz time and `rayleigh_fraction` of the Rayleigh time | exact | exact | — |
+| Coarse pile, 600 grains on a disc of 8 diameters | an angle of repose of glass beads | smoke band 15° to 35° | 21.9° | — |
+| Pile poured onto a disc of 20 diameters, measured as [ISO 4324:1977](../standards.md#angle-of-repose) does | measured angle of repose of millimetre glass beads, 20° to 25° ([Elekes and Parteli 2021](../standards.md#repose-glass-beads)) | the measured band | 24.1° (6239 grains held, coordination 4.44, largest overlap 0.027 of a diameter) | — |
+
+### Limits
+
+- Spheres only; shape enters through rolling friction. No cohesion, no liquid bridges, no
+  heat conduction between grains yet.
+- Each grain keeps 12 contacts with history; more are computed without it and counted.
+- The modulus is usually softened to keep the sub-step practical (see Time stepping); impacts
+  faster than `impact_speed` are resolved with fewer sub-steps than `contact_steps`.
+- Grains are not walls to the fluid: the drag is point-particle drag (a grain smaller than a
+  cell, dilute suspensions); dense beds need the volume fraction in the fluid, planned.
+- Scene objects (boxes, spheres) as walls are not in yet.
+- Sources place grains at random in their box without looking for overlaps: overlapping new
+  grains push apart violently. Pour from points (one grain per point per `time_step`, moving more
+  than a diameter in it) or from boxes sparse enough, as the examples do.
+
 ## Material point method (6.7)
 
 A species of method `mpm` is a continuum (an elastic solid, sand, snow) sampled by material
@@ -909,7 +1096,7 @@ terms of use recorded.
 | Paschen ([Paschen 1889, Lieberman and Lichtenberg 2005](../standards.md#paschen)) breakdown curve of argon | Townsend–Paschen curve from the code's own α and the [measured Paschen curve](../standards.md#argon-paschen-data), FSV (shipped, see [Breakdown and secondary emission](#breakdown-and-secondary-emission-63)) | 6.3 |
 | Stokes settling ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) velocity and relaxation time | Exact solution; Schiller–Naumann correlation above Re 1 (shipped, see [Droplets and aerosols](#droplets-and-aerosols-64)) | 6.4 |
 | Two-way momentum coupling | Droplets plus fluid momentum conserved (shipped) | 6.4 |
-| Normal impact of two spheres; granular angle of repose | Hertz contact time and restitution; measured angles ([ISO 4324:1977](../standards.md#angle-of-repose) procedure) | 6.5 |
+| Normal impact of two spheres; granular angle of repose | Hertz contact time ([Johnson 1985](../standards.md#dem-contact)) and restitution; measured angles ([ISO 4324:1977](../standards.md#angle-of-repose) procedure) (shipped, see [Granular material](#granular-material-65)) | 6.5 |
 | Hydrostatic pressure in a still tank; dam break | `ρ0 g (H − z)`; surge front of [Martin and Moyce 1952](../standards.md#dam-break), FSV (`unit.lagrangian_sph`, shipped) | 6.6 |
 | Elastic column; granular column collapse | Exact period and static sag; run-out and height scaling of [Lube et al. 2005](../standards.md#column-collapse) (shipped, see the section above) | 6.7 |
 
@@ -918,7 +1105,7 @@ terms of use recorded.
 - Particles are point samples: a particle smaller than the grid's cell sees the carrier fields
   interpolated at its centre, and does not resolve the flow around itself. Point-particle
   drag assumes droplets smaller than a cell and a dilute spray (volume fraction below about
-  10⁻³; four-way collisions come with DEM).
+  10⁻³; droplets do not collide with each other; grains (method `dem`) collide).
 - Droplets do not evaporate yet; turbulent dispersion (a random walk from the carrier's
   turbulence) is planned and off.
 - Positions are binary32 relative to the region's origin: the resolution is about 1e-7 of the

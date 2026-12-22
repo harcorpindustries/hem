@@ -207,10 +207,10 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900, /* particles: 900 show, 901 - 903 and 907 - 909 colour, 904 - 906 frame, 910 + k
-                      slab */
-    M_VOL0 = 1000, /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
-                    * level, 50 + quality */
+    M_PART0 = 900,         /* particles: 900 show, 901 - 903, 907 - 909 and 920 - 921 colour,
+                            * 904 - 906 frame, 910 + k slab */
+    M_VOL0 = 1000,         /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                            * level, 50 + quality */
     M_WINVIEW0 = 1100,     /* a new view window showing view mode + k */
     M_WINFOCUS0 = 1200,    /* bring view window k to the front */
     M_WINMAIN = 1300,      /* bring the main window to the front */
@@ -1222,6 +1222,10 @@ static void sub_items_raw(App *app, int sub, MList *l) {
             app->particle_color == HEM_PART_COLOR_STRESS);
         add(l, MI_RADIO, M_PART0 + 9, "Colour by pressure", "", 1,
             app->particle_color == HEM_PART_COLOR_PRESSURE);
+        add(l, MI_RADIO, M_PART0 + 20, "Colour by rotation (grains)", "", 1,
+            app->particle_color == HEM_PART_COLOR_ROTATION);
+        add(l, MI_RADIO, M_PART0 + 21, "Colour by contacts (grains)", "", 1,
+            app->particle_color == HEM_PART_COLOR_CONTACTS);
         if (hem_particles_module_count(app) > 0) {
             /* the particle modules' recorded frames (replay) */
             sep(l);
@@ -1425,6 +1429,8 @@ static void menu_do(App *app, int menu, int id) {
             app->particle_color = k == 7 ? HEM_PART_COLOR_PLASTIC : HEM_PART_COLOR_STRESS;
         } else if (k == 9) {
             app->particle_color = HEM_PART_COLOR_PRESSURE;
+        } else if (k == 20 || k == 21) {
+            app->particle_color = k == 20 ? HEM_PART_COLOR_ROTATION : HEM_PART_COLOR_CONTACTS;
         } else if (k == 4) {
             hem_particles_step_frame(app, 0);
         } else if (k == 5 || k == 6) {

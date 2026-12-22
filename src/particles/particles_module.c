@@ -27,9 +27,10 @@
 #include <string.h>
 
 #define BLOB_VERSION                                                                               \
-    5.0 /* 2: the published force density after the counts (droplets); 3: and the impulse          \
+    6.0 /* 2: the published force density after the counts (droplets); 3: and the impulse          \
            published last; 4: mpm side arrays after the store, frames of 7 channels; 5: sph side   \
-           arrays (density, pressure) last, frames of PT_FRAME_CHANNELS 9 */
+           arrays (density, pressure) last, frames of 9 channels; 6: the grains (dem) after the    \
+           side arrays and the grains' sums after the droplets', frames of PT_FRAME_CHANNELS 11 */
 #define BLOB_HEAD    24
 #define GPU_AUTO_CAP 65536 /* device "auto": the GPU from this capacity on */
 #define STANDARD_G   9.80665
@@ -40,9 +41,15 @@ typedef struct Pt {
     HemWorld *w;
     int self;
     int f_nd, f_md, f_vf, f_vel, f_carrier, f_grav, f_force, f_crho;
-    int droplets;     /* a species is a droplet: force_density is published */
-    int force_open;   /* drag impulses summed in the window not published yet */
-    double force_win; /* s: the window they were summed over */
+    int droplets; /* a species is a droplet or a grain with drag: force_density is published */
+    int dem;      /* a species is a grain */
+    long nsub;    /* sub-steps per time_step (the grains' and SPH's limits; else 1) */
+    double dem_tc, dem_tr, dem_vi;
+    double dem_acc[4]; /* losses to damping, friction, the drag's work, slots that did not fit */
+    double budget_ref; /* the grains' energy budget at the reference */
+    long budget_count; /* injected + removed + dropped at the reference (-1: none yet) */
+    int force_open;    /* drag impulses summed in the window not published yet */
+    double force_win;  /* s: the window they were summed over */
     double carrier_impulse[3], carrier_force[3];
     const HemGridSpec *grid;
     double origin[3];
@@ -65,7 +72,6 @@ typedef struct Pt {
     double last_record;
     int have_gu;
     double gu[3]; /* uniform gravity (potential energy) */
-    long nsub;    /* sub-steps per time_step (SPH's step limit) */
     double dt_sph;
 } Pt;
 
@@ -176,8 +182,13 @@ static int pt_create(HemWorld *w, int self, const void *config, void **state, ch
         return -1;
     }
     for (int k = 0; k < a->cfg.nspecies; ++k) {
-        a->droplets |= a->cfg.species[k].method == PT_DROPLET;
+        const PtSpecies *sp = &a->cfg.species[k];
+        a->droplets |=
+            sp->method == PT_DROPLET || (sp->method == PT_DEM && sp->drag != PT_DRAG_NONE);
+        a->dem |= sp->method == PT_DEM;
     }
+    a->nsub = 1;
+    a->budget_count = -1;
     *state = a;
     return 0;
 }
@@ -302,6 +313,24 @@ static int sync_store(Pt *a) {
     return 0;
 }
 
+/* The grains' losses summed per cell (binary32) added to the module's totals (binary64) and
+ * started again; the cells' present sums (elastic energy, contacts) stay in work.dtal. */
+static int dem_fold(Pt *a) {
+    const size_t nc = a->ncell;
+    if (a->gpu && pt_gpu_take_dem(a->gpu, a->work.dtal) != 0) {
+        return -1;
+    }
+    for (int k = 0; k < 4; ++k) {
+        double sum = 0.0;
+        for (size_t c = 0; c < nc; ++c) {
+            sum += a->work.dtal[(size_t)k * nc + c];
+            a->work.dtal[(size_t)k * nc + c] = 0.0f;
+        }
+        a->dem_acc[k] += sum;
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ frames */
 
 /* The report measures of mpm particle i of the host store. */
@@ -368,6 +397,20 @@ static void record(Pt *a, double time) {
             o[7] = a->store.rho[i];
             o[8] = a->store.p[i];
         }
+        o[9] = o[10] = 0.0f;
+        if (a->store.dem) {
+            double w2 = 0.0;
+            for (int c = 0; c < 3; ++c) {
+                const double wc = a->store.dem[(size_t)(1 + c) * cap + (size_t)i];
+                w2 += wc * wc;
+            }
+            int nc = 0;
+            for (int k2 = 0; k2 < PT_DEM_SLOTS; ++k2) {
+                nc += a->store.cid[(size_t)k2 * cap + (size_t)i] < PT_DEM_WALL0;
+            }
+            o[9] = (float)sqrt(w2);
+            o[10] = (float)nc;
+        }
         f->id[j] = a->store.id[i];
     }
     f->n = j;
@@ -413,6 +456,8 @@ static PtInject injection(const Pt *a, int k, uint32_t count) {
     }
     const PtMethod m = a->cfg.species[q->species].method;
     in.rho = m == PT_SPH || m == PT_SPH_BOUNDARY ? (float)a->cfg.species[q->species].density : 0.0f;
+    in.radius = (float)(0.5 * a->cfg.species[q->species].diameter);
+    in.size_spread = (float)q->size_spread;
     return in;
 }
 
@@ -426,7 +471,6 @@ static int sph_setup(Pt *a, double gmag, char *err, size_t n) {
     PtStep *s = &a->st;
     const PtSph *q = &a->cfg.sph;
     const HemGridSpec *g = a->grid;
-    a->nsub = 1;
     for (int k = 0; k < a->cfg.nspecies; ++k) {
         s->sph |= is_sph_method(a->cfg.species[k].method);
     }
@@ -524,8 +568,9 @@ static int sph_setup(Pt *a, double gmag, char *err, size_t n) {
     if (gmag > 0.0 && 0.25 * sqrt(h / gmag) < lim) {
         lim = 0.25 * sqrt(h / gmag);
     }
-    a->nsub = (long)ceil(a->cfg.dt / lim - 1e-9);
-    a->nsub = a->nsub < 1 ? 1 : a->nsub;
+    long ns = (long)ceil(a->cfg.dt / lim - 1e-9);
+    ns = ns < 1 ? 1 : ns;
+    a->nsub = ns > a->nsub ? ns : a->nsub; /* the grains' limit may split it finer */
     a->dt_sph = a->cfg.dt / (double)a->nsub;
     s->dt = (float)a->dt_sph;
     return 0;
@@ -628,6 +673,41 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     }
     s->two_way = a->droplets && a->setup->coupled_force ? 1u : 0u;
     s->vol = (float)a->vol;
+    if (a->dem) {
+        /* the neighbours of a grain lie in the 27 bins around its own only when a bin is at
+         * least the largest diameter wide */
+        double dmax = 0.0;
+        for (int k = 0; k < a->cfg.nsource; ++k) {
+            const PtSource *q = &a->cfg.source[k];
+            const PtSpecies *sp = &a->cfg.species[q->species];
+            if (sp->method == PT_DEM) {
+                dmax = fmax(dmax, sp->diameter * (1.0 + q->size_spread));
+            }
+        }
+        for (int k = 0; k < a->cfg.nspecies; ++k) {
+            if (a->cfg.species[k].method == PT_DEM) {
+                dmax = fmax(dmax, a->cfg.species[k].diameter);
+            }
+        }
+        for (int c = 0; c < 3; ++c) {
+            if (g->cell[c] < dmax) {
+                snprintf(err, n,
+                         "lagrangian: grains need cells at least as wide as the largest grain "
+                         "(%g m); the region's cells are %g x %g x %g m",
+                         dmax, g->cell[0], g->cell[1], g->cell[2]);
+                return -1;
+            }
+            if (a->cfg.wall[2 * c] == PT_WALL_PERIODIC && g->n[c] < 3) {
+                snprintf(err, n,
+                         "lagrangian: grains on a periodic axis need at least 3 cells across it");
+                return -1;
+            }
+        }
+        pt_dem_step_setup(s, &a->cfg, a->origin);
+        double L[3] = {s->L[0], s->L[1], s->L[2]};
+        a->nsub = pt_dem_substeps(&a->cfg, L, &a->dem_tc, &a->dem_tr, &a->dem_vi);
+        s->dt = (float)(a->cfg.dt / (double)a->nsub);
+    }
     a->have_gu = 1;
     if (a->cfg.gravity == PT_GRAVITY_STANDARD) {
         s->g[2] = (float)-STANDARD_G;
@@ -648,11 +728,18 @@ static int pt_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     }
     const int naux = (s->has_mpm ? PT_MPM_AUX : 0) + (s->sph ? PT_SPH_AUX : 0);
     a->dep = (float *)calloc(a->ncell * PT_DEPOSIT, sizeof(float));
-    if (!a->dep || pt_store_init_aux(&a->store, a->cfg.cap, naux, s->sph) != 0) {
+    if (!a->dep || pt_store_init_aux(&a->store, a->cfg.cap, naux, s->sph) != 0 ||
+        (a->dem && pt_store_init_dem(&a->store) != 0)) {
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
     }
     if (pt_work_init_aux(&a->work, a->cfg.cap, a->ncell, naux, s->sph) != 0) {
+        pt_store_free(&a->store);
+        snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
+        return -1;
+    }
+    if (a->dem && pt_work_init_dem(&a->work) != 0) {
+        pt_work_free(&a->work);
         pt_store_free(&a->store);
         snprintf(err, n, "out of memory for %ld particles", a->cfg.cap);
         return -1;
@@ -768,14 +855,15 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
             if (m < 1.0) {
                 continue;
             }
-            const uint32_t cnt =
-                m > 4294967295.0 - (double)a->next_id ? 4294967295u - a->next_id : (uint32_t)m;
+            const uint32_t cnt = m > (double)PT_ID_LIMIT - (double)a->next_id
+                                     ? PT_ID_LIMIT - a->next_id
+                                     : (uint32_t)m;
             inj[ninj] = injection(a, k, cnt);
             a->next_id += cnt;
             a->injected[q->species] += (long)cnt;
             ++ninj;
         }
-        /* the sources feed the first sub-step; SPH's limit splits the step */
+        /* the sources feed the first sub-step; SPH's and the grains' limits split the step */
         for (long sub = 0; sub < a->nsub; ++sub) {
             const int nin = sub == 0 ? ninj : 0;
             if (a->gpu) {
@@ -807,9 +895,16 @@ static int pt_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
                 if (a->droplets) {
                     pt_cpu_force(&a->work);
                 }
+                if (a->dem) {
+                    pt_cpu_dem_forces(&a->store, &a->st, &a->work);
+                    pt_cpu_dem_kick(&a->store, &a->st, &a->work);
+                }
             }
         }
         ++a->steps;
+    }
+    if (a->dem && !a->gpu) {
+        dem_fold(a);
     }
     if (a->droplets && !a->gpu && close_force(a) != 0) {
         return -1;
@@ -875,7 +970,7 @@ static void put_d(Buf *b, double v) {
 
 static int pt_checkpoint(void *st, void **blob, size_t *size) {
     Pt *a = (Pt *)st;
-    if (sync_store(a) != 0 || close_force(a) != 0) {
+    if (sync_store(a) != 0 || close_force(a) != 0 || (a->dem && dem_fold(a) != 0)) {
         return -1;
     }
     Buf b = {0};
@@ -894,6 +989,7 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
     head[11] = (double)a->ncell;
     head[12] = a->last_record;
     head[13] = (double)a->frames_full;
+    head[14] = (double)a->nsub;
     put(&b, head, sizeof head);
     for (int k = 0; k < PT_MAX_SPECIES; ++k) {
         put_d(&b, (double)a->injected[k]);
@@ -913,6 +1009,13 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
         put(&b, f, 3u * a->ncell * sizeof(float));
         put(&b, a->work.jpub, 3u * a->ncell * sizeof(float));
     }
+    if (a->dem) {
+        put(&b, a->dem_acc, sizeof a->dem_acc);
+        put_d(&b, a->budget_ref);
+        put_d(&b, (double)a->budget_count);
+        /* the cells' present sums (elastic energy, contacts) */
+        put(&b, a->work.dtal + 4u * a->ncell, 4u * a->ncell * sizeof(float));
+    }
     const size_t cap = (size_t)a->store.cap, sn = (size_t)a->store.n;
     for (int c = 0; c < 3; ++c) {
         put(&b, a->store.x + (size_t)c * cap, sn * sizeof(float));
@@ -924,6 +1027,17 @@ static int pt_checkpoint(void *st, void **blob, size_t *size) {
     put(&b, a->store.id, sn * sizeof(uint32_t));
     for (int k = 0; k < a->store.naux; ++k) {
         put(&b, a->store.aux + (size_t)k * cap, sn * sizeof(float));
+    }
+    if (a->dem) {
+        for (int k = 0; k < PT_DEM_FLOATS; ++k) {
+            put(&b, a->store.dem + (size_t)k * cap, sn * sizeof(float));
+        }
+        for (int k = 0; k < PT_DEM_SLOTS; ++k) {
+            put(&b, a->store.cid + (size_t)k * cap, sn * sizeof(uint32_t));
+        }
+        for (int k = 0; k < PT_DEM_SLOTS * PT_DEM_HIST; ++k) {
+            put(&b, a->store.hist + (size_t)k * cap, sn * sizeof(float));
+        }
     }
     for (int i = 0; i < a->nframes; ++i) {
         const PtFrame *f = &a->frames[i];
@@ -973,14 +1087,16 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         get(&r, rem, sizeof rem) != 0 || get(&r, carry, sizeof carry) != 0) {
         return -1;
     }
-    /* version 4 is version 5 without sph side arrays and with frames of 7 channels; versions 1
-     * and 2 are version 3 without droplets; version 3 is version 4 without mpm side arrays and
-     * with frames of 5 channels (the channels a version lacks read as 0) */
+    /* version 5 is version 6 without grains and with frames of 9 channels; version 4 is version
+     * 5 without sph side arrays and with frames of 7 channels; versions 1 and 2 are version 3
+     * without droplets; version 3 is version 4 without mpm side arrays and with frames of 5
+     * channels (the channels a version lacks read as 0) */
     const double ver = head[0];
-    const int version_ok = ver == BLOB_VERSION || (ver == 4.0 && !a->st.sph) ||
-                           (ver == 3.0 && a->store.naux == 0) ||
-                           ((ver == 1.0 || ver == 2.0) && !a->droplets && a->store.naux == 0);
-    const int fch = ver >= 5.0 ? PT_FRAME_CHANNELS : (ver >= 4.0 ? 7 : 5);
+    const int version_ok =
+        ver == BLOB_VERSION || (ver == 5.0 && !a->dem) || (ver == 4.0 && !a->st.sph && !a->dem) ||
+        (ver == 3.0 && a->store.naux == 0 && !a->dem) ||
+        ((ver == 1.0 || ver == 2.0) && !a->droplets && a->store.naux == 0 && !a->dem);
+    const int fch = ver >= 6.0 ? PT_FRAME_CHANNELS : (ver >= 5.0 ? 9 : (ver >= 4.0 ? 7 : 5));
     double imp[3] = {0.0, 0.0, 0.0}, frc[3] = {0.0, 0.0, 0.0};
     float *fd = NULL;
     const size_t nf3 = 3u * a->ncell;
@@ -993,6 +1109,19 @@ static int pt_restore(void *st, const void *blob, size_t size) {
             return -1;
         }
     }
+    double dacc[4] = {0.0, 0.0, 0.0, 0.0}, dref[2] = {0.0, -1.0};
+    float *dnow = NULL;
+    if (version_ok && a->dem &&
+        (!(dnow = (float *)malloc(4u * a->ncell * sizeof(float))) ||
+         get(&r, dacc, sizeof dacc) != 0 || get(&r, dref, sizeof dref) != 0 ||
+         get(&r, dnow, 4u * a->ncell * sizeof(float)) != 0 || !finite_all(dnow, 4u * a->ncell) ||
+         !isfinite(dacc[0] + dacc[1] + dacc[2] + dacc[3] + dref[0]) ||
+         (dref[1] != -1.0 && !hem_ckpt_count_ok(dref[1], (double)LONG_MAX)) ||
+         (head[0] == BLOB_VERSION && head[14] != (double)a->nsub))) {
+        free(dnow);
+        free(fd);
+        return -1;
+    }
     if (!version_ok || head[4] != (double)a->cfg.cap || head[5] != (double)a->cfg.nspecies ||
         head[6] != (double)a->cfg.nsource || head[9] != a->cfg.dt ||
         head[10] != (double)a->cfg.seed || head[11] != (double)a->ncell ||
@@ -1003,25 +1132,31 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         !hem_ckpt_count_ok(head[8], (double)a->cfg.max_frames + 1.0) || !isfinite(head[12]) ||
         (head[13] != 0.0 && head[13] != 1.0)) {
         free(fd);
+        free(dnow);
         return -1;
     }
     for (int k = 0; k < PT_MAX_SPECIES; ++k) {
         if (!hem_ckpt_count_ok(inj[k], (double)LONG_MAX) ||
             !hem_ckpt_count_ok(rem[k], (double)LONG_MAX)) {
             free(fd);
+            free(dnow);
             return -1;
         }
     }
     for (int k = 0; k < PT_MAX_SOURCES; ++k) {
         if (!(carry[k] >= 0.0 && carry[k] < 1.0)) {
             free(fd);
+            free(dnow);
             return -1;
         }
     }
     /* read into a fresh store first: a refused blob changes nothing */
     PtStore s;
-    if (pt_store_init_aux(&s, a->cfg.cap, a->store.naux, a->st.sph) != 0) {
+    if (pt_store_init_aux(&s, a->cfg.cap, a->store.naux, a->st.sph) != 0 ||
+        (a->dem && pt_store_init_dem(&s) != 0)) {
+        pt_store_free(&s);
         free(fd);
+        free(dnow);
         return -1;
     }
     const size_t cap = (size_t)s.cap, sn = (size_t)head[2];
@@ -1054,6 +1189,20 @@ static int pt_restore(void *st, const void *blob, size_t size) {
     for (size_t i = 0; ok && s.rho && i < sn; ++i) {
         /* a liquid's density is positive; other particles carry none */
         ok = is_sph_method(a->cfg.species[s.sp[i]].method) ? s.rho[i] > 0.0f : s.rho[i] == 0.0f;
+    }
+    for (int k = 0; ok && a->dem && k < PT_DEM_FLOATS; ++k) {
+        ok = get(&r, s.dem + (size_t)k * cap, sn * sizeof(float)) == 0 &&
+             finite_all(s.dem + (size_t)k * cap, sn);
+    }
+    for (size_t i = 0; ok && a->dem && i < sn; ++i) {
+        ok = a->cfg.species[s.sp[i]].method != PT_DEM || s.dem[i] > 0.0f;
+    }
+    for (int k = 0; ok && a->dem && k < PT_DEM_SLOTS; ++k) {
+        ok = get(&r, s.cid + (size_t)k * cap, sn * sizeof(uint32_t)) == 0;
+    }
+    for (int k = 0; ok && a->dem && k < PT_DEM_SLOTS * PT_DEM_HIST; ++k) {
+        ok = get(&r, s.hist + (size_t)k * cap, sn * sizeof(float)) == 0 &&
+             finite_all(s.hist + (size_t)k * cap, sn);
     }
     const int nf = ok ? (int)head[8] : 0;
     PtFrame *frames = nf > 0 ? (PtFrame *)calloc((size_t)nf, sizeof *frames) : NULL;
@@ -1095,6 +1244,7 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         free(frames);
         pt_store_free(&s);
         free(fd);
+        free(dnow);
         return -1;
     }
     s.n = (long)sn;
@@ -1109,10 +1259,12 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         memcpy(a->work.jpub, fd + nf3, nf3 * sizeof(float));
         free(fd);
         if (a->gpu && pt_gpu_take_force(a->gpu, a->work.facc) != 0) {
+            free(dnow);
             return -1; /* (zeroes the GPU's sums) */
         }
         memset(a->work.facc, 0, 3u * a->ncell * sizeof(float));
         if (a->gpu && a->st.two_way && pt_gpu_set_published(a->gpu, a->work.jpub) != 0) {
+            free(dnow);
             return -1;
         }
     }
@@ -1131,6 +1283,17 @@ static int pt_restore(void *st, const void *blob, size_t size) {
         a->removed[k] = (long)rem[k];
     }
     memcpy(a->carry, carry, sizeof carry);
+    if (a->dem) {
+        memcpy(a->dem_acc, dacc, sizeof dacc);
+        a->budget_ref = dref[0];
+        a->budget_count = (long)dref[1];
+        memset(a->work.dtal, 0, 4u * a->ncell * sizeof(float));
+        memcpy(a->work.dtal + 4u * a->ncell, dnow, 4u * a->ncell * sizeof(float));
+        free(dnow);
+        if (a->gpu && pt_gpu_set_dem(a->gpu, a->work.dtal) != 0) {
+            return -1;
+        }
+    }
     pt_cpu_rebin(&a->store, &a->st, &a->work);
     if (a->gpu && (pt_gpu_set_store(a->gpu, &a->store) != 0 || pt_gpu_rebin(a->gpu, &a->st) != 0)) {
         return -1;
@@ -1185,10 +1348,86 @@ static void pt_stats(void *st, HemModuleStats *o) {
     if (a->st.sph) {
         o->bytes += (double)a->cfg.cap * 4.0 * 4.0;
     }
+    if (a->dem) {
+        o->bytes +=
+            (double)a->cfg.cap *
+                (2.0 * 4.0 * (PT_DEM_FLOATS + PT_DEM_SLOTS * (1 + PT_DEM_HIST)) + 4.0 * PT_DEM_PS) +
+            (double)a->ncell * PT_DEM_TALLY * 4.0;
+    }
     for (int i = 0; i < a->nframes; ++i) {
         o->bytes += (double)a->frames[i].n * (PT_FRAME_CHANNELS + 1) * 4.0;
     }
     o->steps = a->steps;
+}
+
+/* The grains' part of the report: contacts and the energy budget (binary64 from the store). */
+static int dem_report(Pt *a, PtReport *out) {
+    if (dem_fold(a) != 0) {
+        return -1;
+    }
+    const size_t nc = a->ncell, cap = (size_t)a->store.cap;
+    out->has_dem = 1;
+    out->dem_substeps = a->nsub;
+    out->dem_dt = a->cfg.dt / (double)a->nsub;
+    out->dem_contact_time = a->dem_tc;
+    out->dem_rayleigh_time = a->dem_tr;
+    out->dem_impact_speed = a->dem_vi;
+    double ke = 0.0, rot = 0.0, pe = 0.0;
+    long grains = 0;
+    for (long i = 0; i < a->store.n; ++i) {
+        const PtSpecies *sp = &a->cfg.species[a->store.sp[i]];
+        if (sp->method != PT_DEM) {
+            continue;
+        }
+        ++grains;
+        const double r = a->store.dem[i];
+        const double m = sp->density * 4.0 / 3.0 * 3.14159265358979323846 * r * r * r;
+        double v2 = 0.0, w2 = 0.0;
+        for (int c = 0; c < 3; ++c) {
+            const double v = a->store.v[(size_t)c * cap + (size_t)i];
+            const double w = a->store.dem[(size_t)(1 + c) * cap + (size_t)i];
+            v2 += v * v;
+            w2 += w * w;
+        }
+        ke += 0.5 * m * v2;
+        rot += 0.2 * m * r * r * w2;
+        if (a->have_gu) {
+            /* gravity less buoyancy (a uniform carrier density) */
+            const double b =
+                sp->drag == PT_DRAG_NONE ? 1.0 : 1.0 - a->cfg.carrier_density / sp->density;
+            for (int c = 0; c < 3; ++c) {
+                const double x = a->origin[c] + (double)a->store.x[(size_t)c * cap + (size_t)i];
+                pe -= m * b * a->gu[c] * x;
+            }
+        }
+    }
+    double el = 0.0, pairs = 0.0, walls = 0.0, ovm = 0.0;
+    for (size_t c = 0; c < nc; ++c) {
+        el += a->work.dtal[4 * nc + c];
+        pairs += a->work.dtal[5 * nc + c];
+        walls += a->work.dtal[6 * nc + c];
+        ovm = fmax(ovm, (double)a->work.dtal[7 * nc + c]);
+    }
+    out->rotational = rot;
+    out->elastic = el;
+    out->loss_damping = a->dem_acc[0];
+    out->loss_friction = a->dem_acc[1];
+    out->drag_work = a->dem_acc[2];
+    out->dem_overflow = a->dem_acc[3];
+    out->dem_contacts = pairs;
+    out->dem_wall_contacts = walls;
+    out->dem_coordination = grains > 0 ? 2.0 * pairs / (double)grains : 0.0;
+    out->dem_max_overlap = ovm;
+    const double e = ke + rot + pe + el + a->dem_acc[0] + a->dem_acc[1] - a->dem_acc[2];
+    const long count = out->injected + out->removed + out->dropped;
+    if (a->budget_count != count) {
+        /* particles came or went: the budget starts again from here */
+        a->budget_count = count;
+        a->budget_ref = e;
+    }
+    out->budget_reference = a->budget_ref;
+    out->budget_residual = e - a->budget_ref;
+    return 0;
 }
 
 int pt_module_report(void *state, PtReport *out) {
@@ -1302,7 +1541,7 @@ int pt_module_report(void *state, PtReport *out) {
         out->sph_pressure_min = pmin;
         out->sph_pressure_max = pmax;
     }
-    return 0;
+    return a->dem ? dem_report(a, out) : 0;
 }
 
 void *pt_world_module(HemWorld *w, int module, const char **name) {

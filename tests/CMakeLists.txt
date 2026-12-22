@@ -187,6 +187,16 @@ hem_test_exe(test_lagrangian_sph unit/test_lagrangian_sph.c)
 target_link_libraries(test_lagrangian_sph PRIVATE hem_cjson hem_validation)
 add_test(NAME unit.lagrangian_sph COMMAND test_lagrangian_sph)
 set_tests_properties(unit.lagrangian_sph PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# grains (dem): normal impacts against the Hertz contact time and the restitution, a sphere on
+# an incline against the sliding, rolling and rolling-resistance thresholds, settling in a
+# liquid, the energy budget, momentum, checkpoints, refusals, a coarse ISO 4324 pile; nightly:
+# the fuller pile against the measured angle of repose of glass beads
+hem_test_exe(test_dem unit/test_dem.c)
+target_link_libraries(test_dem PRIVATE hem_cjson)
+add_test(NAME unit.dem COMMAND test_dem)
+set_tests_properties(unit.dem PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+add_test(NAME nightly.dem_pile COMMAND test_dem --pile-full)
+set_tests_properties(nightly.dem_pile PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
 # Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
 # frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
 hem_test_exe(test_mcc unit/test_mcc.c)
@@ -659,6 +669,16 @@ add_test(NAME unit.cli_droplets COMMAND hem-cli world
          --lagrangian carrier_viscosity=1.0016e-3 --lg-device cpu)
 set_tests_properties(unit.cli_droplets PROPERTIES LABELS "unit" TIMEOUT 300
                      PASS_REGULAR_EXPRESSION "drag on the carrier")
+# hem-cli world with grains: sand poured into a pile and sand settling through water (two-way):
+# the grains' sub-steps, contacts and energy budget in the report; the particle CSV
+add_test(NAME unit.cli_dem COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_sand_pile.json --until 0.2 --lg-device cpu
+         --lg-csv ${CMAKE_BINARY_DIR}/cli_dem.csv)
+add_test(NAME unit.cli_dem_settling COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_sand_settling.json --until 0.03
+         --lg-device cpu --fluid device=cpu)
+set_tests_properties(unit.cli_dem unit.cli_dem_settling PROPERTIES LABELS "unit" TIMEOUT 600
+                     PASS_REGULAR_EXPRESSION "grains' energy")
 # the air spray (a dense mist, two-way coupled) on the lattice Boltzmann and projection solvers
 add_test(NAME unit.cli_spray_air_lbm COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_spray_air.json --until 0.05 --lg-device cpu

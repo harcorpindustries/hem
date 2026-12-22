@@ -41,11 +41,35 @@ int pt_store_init_aux(PtStore *s, long cap, int naux, int sph) {
     return 0;
 }
 
+int pt_work_init_dem(PtWork *w) {
+    const size_t c = w->cap > 0 ? (size_t)w->cap : 1u, nc = w->ncell ? w->ncell : 1u;
+    w->dps = (float *)calloc((size_t)PT_DEM_PS * c, sizeof(float));
+    w->dtal = (float *)calloc((size_t)PT_DEM_TALLY * nc, sizeof(float));
+    return w->dps && w->dtal && pt_store_init_dem(&w->tmp) == 0 ? 0 : -1;
+}
+
+int pt_store_init_dem(PtStore *s) {
+    const size_t c = (size_t)s->cap;
+    s->dem = (float *)calloc((size_t)PT_DEM_FLOATS * c, sizeof(float));
+    s->cid = (uint32_t *)malloc((size_t)PT_DEM_SLOTS * c * sizeof(uint32_t));
+    s->hist = (float *)calloc((size_t)PT_DEM_SLOTS * PT_DEM_HIST * c, sizeof(float));
+    if (!s->dem || !s->cid || !s->hist) {
+        return -1;
+    }
+    for (size_t i = 0; i < (size_t)PT_DEM_SLOTS * c; ++i) {
+        s->cid[i] = PT_DEM_FREE;
+    }
+    return 0;
+}
+
 void pt_store_free(PtStore *s) {
     free(s->x);
     free(s->v);
     free(s->sp);
     free(s->id);
+    free(s->dem);
+    free(s->cid);
+    free(s->hist);
     free(s->aux);
     memset(s, 0, sizeof *s);
 }
@@ -97,6 +121,8 @@ void pt_work_free(PtWork *w) {
     free(w->imp);
     free(w->facc);
     free(w->jpub);
+    free(w->dps);
+    free(w->dtal);
     pt_store_free(&w->tmp);
     memset(w, 0, sizeof *w);
 }
@@ -153,6 +179,23 @@ long pt_cpu_inject(PtStore *s, const PtInject *inj, uint64_t seed) {
         if (s->rho) {
             s->rho[slot] = inj->rho;
             s->p[slot] = 0.0f;
+        }
+        if (s->dem) {
+            /* a grain: its radius from a third word, everything else at rest, no contacts */
+            uint32_t rs[4];
+            pt_rand4(seed, id, PT_RNG_SIZE, rs);
+            const float u = 2.0f * hem_u01(rs[0]) - 1.0f;
+            const size_t c = (size_t)s->cap, q = (size_t)slot;
+            s->dem[q] = inj->radius * (1.0f + inj->size_spread * u);
+            for (int k = 1; k < PT_DEM_FLOATS; ++k) {
+                s->dem[(size_t)k * c + q] = 0.0f;
+            }
+            for (int k = 0; k < PT_DEM_SLOTS; ++k) {
+                s->cid[(size_t)k * c + q] = PT_DEM_FREE;
+            }
+            for (int k = 0; k < PT_DEM_SLOTS * PT_DEM_HIST; ++k) {
+                s->hist[(size_t)k * c + q] = 0.0f;
+            }
         }
         ++added;
     }
@@ -224,6 +267,18 @@ static void gravity_at(const PtStep *st, const float x[3], float g[3]) {
     }
 }
 
+void pt_dem_gravity(const PtStep *st, uint32_t sp, const float x[3], float g[3]) {
+    gravity_at(st, x, g);
+    if (st->drag[sp] != PT_DRAG_NONE) {
+        /* buoyancy: the carrier's weight displaced */
+        const float rf = st->carrier_rho ? pt_sample1(st->carrier_rho, st->n, st->h, x) : st->rho_f;
+        const float b = 1.0f - rf / st->rho_p[sp];
+        for (int a = 0; a < 3; ++a) {
+            g[a] = b * g[a];
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ droplets */
 
 float pt_drag_factor(uint32_t drag, float re) {
@@ -289,11 +344,9 @@ static float phi1(float x) {
  *
  * with phi(D) = (1 - e^-D) / D. Unconditionally stable; without coupling it is exact for Stokes
  * drag in a uniform carrier whatever tau / dt. 1 - e^-h comes from its series below h = 0.1. */
-void pt_droplet_coupled(const PtStep *st, uint32_t sp, const float u[3], float rf, const float g[3],
-                        const float ad[3], const float cd[3], float lambda, float x[3], float v[3],
-                        float imp[3]) {
-    float gb[3];
-    const float tau = drop_prep(st, sp, u, v, rf, g, gb);
+static void relax(const PtStep *st, float tau, const float gb[3], float mass, const float u[3],
+                  const float ad[3], const float cd[3], float lambda, float x[3], float v[3],
+                  float imp[3]) {
     const float dt = st->dt;
     const float h = dt / tau;
     const float e = expf(-h);
@@ -307,10 +360,42 @@ void pt_droplet_coupled(const PtStep *st, uint32_t sp, const float u[3], float r
         const float d0 = v[a] - kv;
         const float vx = ad[a] * (dt - tom) - cd[a] * q;
         const float vn = kv + d0 * e + vx;
-        x[a] = x[a] + dt * kv + d0 * tom + 0.5f * dt * vx;
-        imp[a] = st->mass[sp] * ((vn - v[a]) - gb[a] * dt);
+        if (x) {
+            x[a] = x[a] + dt * kv + d0 * tom + 0.5f * dt * vx;
+        }
+        imp[a] = mass * ((vn - v[a]) - gb[a] * dt);
         v[a] = vn;
     }
+}
+
+void pt_droplet_coupled(const PtStep *st, uint32_t sp, const float u[3], float rf, const float g[3],
+                        const float ad[3], const float cd[3], float lambda, float x[3], float v[3],
+                        float imp[3]) {
+    float gb[3];
+    const float tau = drop_prep(st, sp, u, v, rf, g, gb);
+    relax(st, tau, gb, st->mass[sp], u, ad, cd, lambda, x, v, imp);
+}
+
+/* The relaxation time of a grain of radius r (its own diameter 2 r in the Stokes time and the
+ * Reynolds number). */
+static float grain_tau(const PtStep *st, uint32_t sp, float r, const float u[3], const float v[3],
+                       float rf) {
+    float r2 = 0.0f;
+    for (int a = 0; a < 3; ++a) {
+        const float q = u[a] - v[a];
+        r2 = r2 + q * q;
+    }
+    const float d = 2.0f * r;
+    const float re = rf * sqrtf(r2) * d / st->mu_f;
+    const float taus = st->rho_p[sp] * d * d / (18.0f * st->mu_f);
+    return taus / pt_drag_factor(st->drag[sp], re);
+}
+
+void pt_grain_drag(const PtStep *st, uint32_t sp, float r, const float u[3], float rf,
+                   const float ad[3], const float cd[3], float lambda, float v[3], float imp[3]) {
+    const float gb[3] = {0.0f, 0.0f, 0.0f};
+    const float tau = grain_tau(st, sp, r, u, v, rf);
+    relax(st, tau, gb, pt_dem_mass(st, sp, r), u, ad, cd, lambda, NULL, v, imp);
 }
 
 void pt_droplet_step(const PtStep *st, uint32_t sp, const float u[3], float rho_f, const float g[3],
@@ -425,7 +510,21 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
             w->vals[i] = (uint32_t)i;
             continue;
         }
-        if (method == PT_SPH) {
+        if (method == PT_DEM) {
+            /* a grain: the first half kick (contact force, torque, gravity less buoyancy) and
+             * the drift of velocity Verlet */
+            float g[3];
+            pt_dem_gravity(st, sp, x, g);
+            const float r = s->dem[(size_t)i];
+            const float m = pt_dem_mass(st, sp, r);
+            const float hi = half / (0.4f * m * (r * r));
+            for (int a = 0; a < 3; ++a) {
+                const size_t q = (size_t)a * cap + (size_t)i;
+                v[a] = v[a] + half * (s->dem[4 * cap + q] / m + g[a]);
+                s->dem[cap + q] = s->dem[cap + q] + hi * s->dem[7 * cap + q];
+                x[a] = x[a] + dt * v[a];
+            }
+        } else if (method == PT_SPH) {
             /* kick then drift (symplectic Euler: v is the mid-step velocity of leapfrog) */
             float g[3];
             gravity_at(st, x, g);
@@ -562,6 +661,30 @@ static void gather(const PtStore *src, PtStore *dst, const uint32_t *vals, uint3
             dst->aux[(size_t)k * dc + i] = src->aux[(size_t)k * sc + j];
         }
     }
+    if (!src->dem || !dst->dem) {
+        return;
+    }
+    for (int k = 0; k < PT_DEM_FLOATS; ++k) {
+        const float *a = src->dem + (size_t)k * sc;
+        float *b = dst->dem + (size_t)k * dc;
+        for (uint32_t i = 0; i < n; ++i) {
+            b[i] = a[vals[i]];
+        }
+    }
+    for (int k = 0; k < PT_DEM_SLOTS; ++k) {
+        const uint32_t *a = src->cid + (size_t)k * sc;
+        uint32_t *b = dst->cid + (size_t)k * dc;
+        for (uint32_t i = 0; i < n; ++i) {
+            b[i] = a[vals[i]];
+        }
+    }
+    for (int k = 0; k < PT_DEM_SLOTS * PT_DEM_HIST; ++k) {
+        const float *a = src->hist + (size_t)k * sc;
+        float *b = dst->hist + (size_t)k * dc;
+        for (uint32_t i = 0; i < n; ++i) {
+            b[i] = a[vals[i]];
+        }
+    }
 }
 
 void pt_cpu_sort(PtStore *s, PtWork *w) {
@@ -593,6 +716,11 @@ void pt_cpu_deposit(const PtStore *s, const PtWork *w, const PtStep *st, float *
         for (uint32_t i = w->cell_start[c]; i < w->cell_start[c + 1]; ++i) {
             const uint32_t sp = s->sp[i];
             float m = st->mass[sp], vol = st->volume[sp];
+            if (st->method[sp] == PT_DEM) {
+                const float r = s->dem[i];
+                vol = PT_FOUR_PI_3 * (r * r * r);
+                m = st->rho_p[sp] * vol;
+            }
             if (st->method[sp] == PT_MPM) {
                 float F[9];
                 for (int k = 0; k < 9; ++k) {
@@ -684,13 +812,22 @@ void pt_cpu_exchange(PtStore *s, const PtStep *st, PtWork *w) {
         float mp = 0.0f, bsum = 0.0f, p[3] = {0.0f, 0.0f, 0.0f}, gs[3] = {0.0f, 0.0f, 0.0f};
         for (uint32_t i = i0; i < i1; ++i) {
             const uint32_t sp = s->sp[i];
-            if (st->method[sp] != PT_DROPLET) {
+            const int grain = st->method[sp] == PT_DEM && st->drag[sp] != PT_DRAG_NONE;
+            if (st->method[sp] != PT_DROPLET && !grain) {
                 continue;
             }
-            float x[3], v[3], u[3], g[3], gb[3], rf;
+            float x[3], v[3], u[3], g[3], gb[3], rf, tau, m;
             drop_inputs(s, st, i, du, x, v, u, &rf, g);
-            const float tau = drop_prep(st, sp, u, v, rf, g, gb);
-            const float m = st->mass[sp];
+            if (grain) {
+                /* a grain: drag only (its sub-steps carry gravity and buoyancy) */
+                const float r = s->dem[i];
+                tau = grain_tau(st, sp, r, u, v, rf);
+                m = pt_dem_mass(st, sp, r);
+                gb[0] = gb[1] = gb[2] = 0.0f;
+            } else {
+                tau = drop_prep(st, sp, u, v, rf, g, gb);
+                m = st->mass[sp];
+            }
             mp = mp + m;
             bsum = bsum + m / tau;
             for (int a = 0; a < 3; ++a) {
@@ -709,21 +846,38 @@ void pt_cpu_exchange(PtStore *s, const PtStep *st, PtWork *w) {
             ad[a] = kappa * gm;
             cd[a] = kappa * (p[a] / mp - gm / lambda);
         }
-        float sum[3] = {0.0f, 0.0f, 0.0f};
+        float sum[3] = {0.0f, 0.0f, 0.0f}, work = 0.0f;
         const size_t cap = (size_t)s->cap;
         for (uint32_t i = i0; i < i1; ++i) {
             const uint32_t sp = s->sp[i];
-            if (st->method[sp] != PT_DROPLET) {
+            const int grain = st->method[sp] == PT_DEM && st->drag[sp] != PT_DRAG_NONE;
+            if (st->method[sp] != PT_DROPLET && !grain) {
                 continue;
             }
             float x[3], v[3], u[3], g[3], rf, imp[3];
             drop_inputs(s, st, i, du, x, v, u, &rf, g);
+            if (grain) {
+                /* the velocity only: the grain drifts in its own push */
+                const float r = s->dem[i];
+                const float v0 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+                pt_grain_drag(st, sp, r, u, rf, ad, cd, lambda, v, imp);
+                const float v1 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+                work = work + 0.5f * pt_dem_mass(st, sp, r) * (v1 - v0);
+                for (int a = 0; a < 3; ++a) {
+                    s->v[(size_t)a * cap + i] = v[a];
+                    sum[a] = sum[a] + imp[a];
+                }
+                continue;
+            }
             pt_droplet_coupled(st, sp, u, rf, g, ad, cd, lambda, x, v, imp);
             for (int a = 0; a < 3; ++a) {
                 s->x[(size_t)a * cap + i] = x[a];
                 s->v[(size_t)a * cap + i] = v[a];
                 sum[a] = sum[a] + imp[a];
             }
+        }
+        if (w->dtal) {
+            w->dtal[2 * nc + c] = w->dtal[2 * nc + c] + work;
         }
         for (int a = 0; a < 3; ++a) {
             w->facc[(size_t)a * nc + c] = w->facc[(size_t)a * nc + c] - sum[a];

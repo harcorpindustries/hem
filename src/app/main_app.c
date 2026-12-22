@@ -4651,6 +4651,8 @@ static char *agent_state(App *app) {
                             : app->particle_color == HEM_PART_COLOR_PLASTIC  ? "plastic_strain"
                             : app->particle_color == HEM_PART_COLOR_STRESS   ? "stress"
                             : app->particle_color == HEM_PART_COLOR_PRESSURE ? "pressure"
+                            : app->particle_color == HEM_PART_COLOR_ROTATION ? "rotation"
+                            : app->particle_color == HEM_PART_COLOR_CONTACTS ? "contacts"
                                                                              : "energy");
     cJSON_AddNumberToObject(v, "particle_frame", app->particle_frame);
     {
@@ -5851,6 +5853,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                                   : strcmp(pc, "plastic_strain") == 0 ? HEM_PART_COLOR_PLASTIC
                                   : strcmp(pc, "stress") == 0         ? HEM_PART_COLOR_STRESS
                                   : strcmp(pc, "pressure") == 0       ? HEM_PART_COLOR_PRESSURE
+                                  : strcmp(pc, "rotation") == 0       ? HEM_PART_COLOR_ROTATION
+                                  : strcmp(pc, "contacts") == 0       ? HEM_PART_COLOR_CONTACTS
                                                                       : HEM_PART_COLOR_ENERGY;
         }
         const cJSON *pfr = cJSON_GetObjectItemCaseSensitive(req, "particle_frame");
