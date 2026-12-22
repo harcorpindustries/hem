@@ -30,10 +30,10 @@ jobs:
   coverage:
     name: coverage (gcc, gcov)
     runs-on: ubuntu-24.04
-    # the instrumented GUI suite takes 50 to 60 minutes with the glass panels drawn over the
-    # live view, more on a slow runner; with the build and the unit and GPU tests the job
-    # needs more than 90
-    timeout-minutes: 150
+    # the instrumented GUI suite takes 50 to 70 minutes with the glass panels drawn over the
+    # live view, more on a slow runner; with the build and the unit tests (about 40 minutes
+    # since the material point method) and the GPU tests (about 50) the job needs more than 150
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages

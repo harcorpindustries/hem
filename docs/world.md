@@ -136,6 +136,91 @@ Notes:
 - A plugin module outside the built-in kinds has no ports: its fields have no quantity and are
   coupled by their own names, with units checked as before.
 
+## Couplings found, not only declared
+
+The world does not wait for every coupling to be written down. From the scene alone (which
+modules are on, their regions, the objects and materials they share, the sources and their
+power) the advisor (`src/world/advisor.c`) finds where two physics interact and puts each
+interaction in one of three classes, as PLAN.md Phase 13b item 13b.1 sets out:
+
+| Class | When | What HEM does |
+| --- | --- | --- |
+| wired | Both modules are on, they share an object, and one publishes a heat source the other reads: EM losses into heat (`em.loss_density` → `heat.source`, time-averaged, conservative), particle impact heat into heat (`particles.wall_heat` → `heat.source`) | The coupler adds the coupling when the world is built, and it reports the energy it carries like any other. Shown in the health list as "Coupled", with **Not now** to keep the two apart (`world.auto_couplings: false` does it for every one). When two providers could feed one heat module, neither is wired; both are proposed. |
+| proposed | Both modules are on and share an object, but whether the coupling matters depends on size | Estimated first and offered with the estimate in words; applied only on a yes (**Couple**), as one undo step. |
+| suggested | The interaction needs a module that is off | "Turn on Heat" (or Structures) with the estimate; HEM never turns a module on by itself ([DESIGN.md](../DESIGN.md), rule A.4). |
+
+The interactions it knows today, with the measure that decides and the threshold:
+
+| Interaction | Class | Estimate | Shown when |
+| --- | --- | --- | --- |
+| EM losses heat an object | wired; suggested with heat off | the power a continuous-wave plane wave deposits: incident intensity `E0² / (2 η0)` on the object's cross-section times the fraction a slab of the object's thickness absorbs at normal incidence (transfer matrix); the object's temperature rise from it | wired: always; suggested: a rise of 1 K or more |
+| Particles heat what they strike | wired; suggested with heat off | the beam power `I V` (current times energy per charge) | wired: always; suggested: a rise of 1 K or more |
+| Heat changes temperature-dependent EM materials | proposed | the relative change of ε_r or σ of a material in the EM module's `dependence` over the expected rise (a resonance moves by about half the permittivity change; [IEC 80000-6:2022](standards.md#em-quantities)) | 1 % or more |
+| Heat causes thermal stress | proposed (static structures); suggested with structures off | `E α ΔT` of a fully restrained part against its yield strength (against 100 MPa when none is given) | 1 % of the yield strength (proposed), 10 % (suggested) |
+| Heat changes the speed of sound | proposed | `Δc / c = ΔT / (2 T)` | 1 % or more |
+| A flow and a heated solid (conjugate heat transfer) | proposed (both couplings in one step, through `fluid.setup` with `conjugate_with`) | the solid's expected rise above its surroundings | 1 K or more, while the heat module's source is free |
+
+The expected temperature rise of the objects a heat module covers is the smaller of
+`P t / (ρ c V)` over the world's `end_time` and the steady rise `P / (h A)` with
+`h = 10 W/(m² K)`, the order of natural convection in air, over the objects' surface, plus the
+distance of the module's initial temperature from the ambient one. `P` adds the module's own
+sources, the EM losses and the beam power. These are first estimates, never the answer: their
+job is to tell whether a coupling is worth running. The tests (`unit.coupling_advice`) check
+that the EM power estimate of the microwave slab is within 10 % of what the coupled run then
+carries (it is the transfer-matrix power, within about 1 %), that each fixture gives the advice
+it must and no other, and that decoupled cases (a lossless slab, a field too weak to warm
+anything, structures that cannot take a temperature or a material that does not expand, a flat
+temperature table, a heat module that neither heats nor starts away from the ambient) give
+none.
+
+Each item has an id (`couple:em.loss_density>heat.source`, `conjugate:heat<>air`,
+`suggest:heat@slab`), the operator calls that apply it (one undo step) and a key, the order of
+magnitude of its estimate. **Not now** stores `{id, key}` in `world.dismissed`; the item stays
+hidden until its estimate changes by an order of magnitude, a new reason. The app shows the items
+under the pre-run checks (the first slice of the health list); MCP gives the same items, calls
+and undo step (`coupling_advice`, `coupling_apply`, `coupling_dismiss`).
+
+Not covered yet: structure and acoustics (no module publishes a wall velocity for the sound
+field to take), the particles' own fields (they run self-consistently on the FDTD grid already),
+and estimates for sources other than a continuous plane wave (a dipole's absorbed power is
+reported by the wired coupling once the run starts, and no suggestion is made without an
+estimate).
+
+## Validity limits
+
+Each physics model states what it assumes, where it holds, the standards it follows and its
+validation evidence: its **model card** (`src/world/validity.c`; MCP `model_card`), the first
+slice of the knowledge layer of PLAN.md Phase 13b item 13b.7. HEM checks the limits it can
+measure and warns, with the numbers, the reason and the model to use instead, when a scene leaves
+a model's range before it runs, or when a world's fields leave it after steps. The app lists the
+warnings under the pre-run checks ("Outside the model: ... Instead: ..."), reading a world's
+fields only while it stands still (paused or done), so a run is never slowed; MCP
+`validity_check` gives the same list for a scene, or with `world` for an open world as well.
+
+| Model | Limit | Holds | Checked | Outside it |
+| --- | --- | --- | --- | --- |
+| Electromagnetics (FDTD) | cells per shortest wavelength in the materials | 10 or more | before the run, by the pre-run checks | smaller cells |
+| | lumped port length / free-space wavelength at the highest frequency | below 0.1 (the lumped-element condition) | before the run | a shorter gap, or a plane wave or distributed source |
+| | cell / skin depth `sqrt(2 / (ω μ σ))` of a good conductor (σ > ω ε0 ε_r) | 1 or less | before the run | a perfect conductor when its loss does not matter, or cells of half the skin depth |
+| Particles ([Birdsall and Langdon](standards.md#pic)) | cell / Debye length `sqrt(ε0 kT / (n e²))` of a plasma | 1 or less (else grid heating) | before the run | cells no larger than the Debye length |
+| | plasma frequency × time step | 0.2 or less (above 2 the leapfrog push is unstable) | before the run | a smaller time step |
+| Acoustics | shortest sound wavelength / cell | 10 or more (about 1 % phase error per wavelength) | before the run | smaller cells |
+| | peak acoustic pressure / (ρ c²) (the acoustic Mach number) | 0.01 or less (about 154 dB in air) | before the run | the compressible flow solver, which steepens waves and forms shocks |
+| Structures | shortest shear wavelength / cell (dynamic analysis) | 10 or more (15 along a free surface) | before the run | smaller cells |
+| | largest von Mises stress / Young's modulus (the strain) | 0.01 or less (small strain) | after steps | a large-deformation model (material point method ([Sulsky et al. 1994](standards.md#mpm)), Phase 6) |
+| | largest von Mises stress / yield strength | 1 or less | after steps | a plasticity model (material point method, Phase 6) |
+| Fluid flow | flow speed / speed of sound (lattice Boltzmann, projection) | below 0.3 (low Mach) | before the run (`velocity_scale`) and after steps (`u`) | the compressible solver |
+| | expansion coefficient × temperature difference (Boussinesq, β = 1/T of a gas) | 0.1 or less | after steps (`T`) | the compressible solver with heat |
+| Heat | temperature against each material's property tables | inside the table (beyond it the end value is held) | after steps | extend the table |
+| | highest temperature / boiling point | below 1 (melting is modelled, boiling is not) | after steps | a two-phase model (planned) |
+| Particles and droplets (Lagrangian) | particle diameter / cell | below 1 (point particles) | documented | resolved bodies |
+| Rigid bodies | distance moved in one step / smallest half size | below 1 (no continuous collision detection) | documented | a smaller time step |
+
+`unit.validity` checks every card (assumptions, standards, evidence and at least one limit for
+every module kind and the FDTD solver) and makes each checked limit fire on a fixture just
+outside it (5 to 20 % past the bound) and stay quiet on the same fixture just inside, with
+nothing else reported.
+
 ## Time: windows, sub-steps and couplings
 
 The world advances in synchronisation **windows** (`hem_world_step(w, dt)`). In each window every
@@ -252,7 +337,7 @@ electromagnetic domain), physics entries and couplings. Available now:
 | `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), impedance and CPML ([Roden and Gedney 2000](standards.md#cpml)) boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |
 | `fluid` | publishes `u` (m/s), `p` (Pa, gauge), `rho` (kg/m³), `vorticity` (1/s), `lighthill` (Pa/m²); with heat `T` (K) and `wall_heat` (W/m³), and each scalar; needs `gravity` (environment) for buoyancy, and `wall_temperature` (K) and `force_density` (N/m³, a particle module's drag; lattice Boltzmann and projection solvers) when a coupling feeds them | fluid flow by the lattice Boltzmann method (D3Q19 / D3Q27; BGK, TRT or regularised collisions; Smagorinsky and WALE turbulence): the scene's fluids and solid bodies on its grid, walls at their exact place, moving and spinning walls, inlets, outlets, symmetry, periodic faces and a log-law wall function; forces on bodies with drag, lift and Strouhal number, probes, flow rates, mass and energy budgets; heat (natural and forced convection, Boussinesq buoyancy with the environment's gravity, conjugate heat transfer with `heat`) and passive scalars with sources; the ambient gas from the environment (docs/physics/fluids.md) |
 | `struct` | publishes `u` (displacement, m), `v` (m/s), `stress` (Pa, 6 components), `von_mises` (Pa) | structural mechanics: elastic waves on the staggered velocity-stress grid ([Virieux 1986](standards.md#velocity-stress)), the scene's solids on its grid (void elsewhere: free surfaces), constant-Q attenuation from the materials' loss factors, free, fixed, symmetry and CPML faces, point forces, explosions, moment tensors, transducers and plane waves, receivers, an exact energy budget (docs/physics/structures.md) |
-| `lagrangian` | publishes `number_density` (1/m³), `mass_density` (kg/m³), `volume_fraction` (1), `velocity` (m/s, the mass-weighted mean) and, with droplets, `force_density` (N/m³, their drag on the carrier); needs `gravity` (environment) for ballistic and droplet species, and `carrier_velocity` (m/s, 3 components) and `carrier_density` (kg/m³) when a coupling feeds them (a flow's `u` and `rho`) | particles ([particles](physics/particles.md)): species of tracers that follow the carrier velocity, ballistic point masses under gravity, droplets dragged by the carrier (Stokes or Schiller–Naumann drag ([Stokes 1851, Schiller and Naumann 1933](standards.md#stokes-drag)), gravity, buoyancy; their drag acts back on a coupled fluid) and material points of elastic solids, sand and snow (the material point method ([Sulsky et al. 1994](standards.md#mpm)) on the region's grid), from sources that fill a box or feed it at a rate, in one store sorted by cell every step (the same order on the CPU and the GPU), with absorbing, reflecting and periodic faces; frames recorded for replay; checkpoints bit for bit |
+| `lagrangian` | publishes `number_density` (1/m³), `mass_density` (kg/m³), `volume_fraction` (1), `velocity` (m/s, the mass-weighted mean) and, with droplets, `force_density` (N/m³, their drag on the carrier); needs `gravity` (environment) for ballistic and droplet species, and `carrier_velocity` (m/s, 3 components) and `carrier_density` (kg/m³) when a coupling feeds them (a flow's `u` and `rho`) | particles ([particles](physics/particles.md)): species of tracers that follow the carrier velocity, ballistic point masses under gravity, droplets dragged by the carrier (Stokes or Schiller–Naumann drag ([Stokes 1851, Schiller and Naumann 1933](standards.md#stokes-drag)), gravity, buoyancy; their drag acts back on a coupled fluid), material points of elastic solids, sand and snow (the material point method ([Sulsky et al. 1994](standards.md#mpm)) on the region's grid) and SPH ([Monaghan 2005](standards.md#sph)) liquids with fixed wall particles (weakly compressible, sub-stepped within the acoustic limit), from sources that fill a box or feed it at a rate, in one store sorted by cell every step (the same order on the CPU and the GPU), with absorbing, reflecting and periodic faces; frames recorded for replay; checkpoints bit for bit |
 | `rigid` | publishes `body_id` (1: which body covers each cell, 0: none) and `velocity` (m/s, the bodies' rigid velocity on their cells); needs `gravity` (environment) and `force_density` (N/m³, 3 components) when a coupling feeds it | rigid-body dynamics: scene objects as bodies with mass, centre of mass and inertia from their shape and density (analytic, or summed over the region's cells), fixed and kinematic bodies, a [velocity Verlet](standards.md#rattle) step with the rotation by the [DLM splitting](standards.md#rigid-splitting), ball and hinge joints held after every step, contacts against a ground plane and between spheres, boxes and cylinders with a [coefficient of restitution](standards.md#rigid-contact) and Coulomb friction, the coupled force density summed into each body's force and torque, per-body series and an energy budget (docs/physics/rigid.md) |
 
 Electromagnetics in a world is the time-harmonic form: it answers "how much power does this

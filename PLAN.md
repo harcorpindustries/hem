@@ -131,7 +131,7 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 
 ### 1.4 Coupler and multi-rate scheduler (the hard part)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001, REQ-WLD-006, REQ-WLD-008.
 
 Physics run on wildly different time scales: EM steps are femto- to picoseconds; acoustics microseconds; fluids milliseconds; heat seconds to hours. They cannot all step together. Strategies, chosen per coupling:
 
@@ -322,7 +322,7 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 
 ## Phase 6—Particle methods (beyond today's PIC)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002, REQ-PIC-004, REQ-PIC-005, REQ-PIC-006, REQ-PIC-007, REQ-PART-001, REQ-PART-002, REQ-PART-003, REQ-PART-004, REQ-PART-010, REQ-PART-011, REQ-PART-012, REQ-PART-013, REQ-PART-014, REQ-PART-015, REQ-PART-030, REQ-PART-031, REQ-PART-032, REQ-PART-033, REQ-PART-034, REQ-PART-035, REQ-PART-036, REQ-PART-037, REQ-PART-038, REQ-PART-039.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002, REQ-PIC-004, REQ-PIC-005, REQ-PIC-006, REQ-PIC-007, REQ-PART-001, REQ-PART-002, REQ-PART-003, REQ-PART-004, REQ-PART-010, REQ-PART-011, REQ-PART-012, REQ-PART-013, REQ-PART-014, REQ-PART-015, REQ-PART-020, REQ-PART-021, REQ-PART-022, REQ-PART-023, REQ-PART-024, REQ-PART-025, REQ-PART-026, REQ-PART-027, REQ-PART-028, REQ-PART-029, REQ-PART-030, REQ-PART-031, REQ-PART-032, REQ-PART-033, REQ-PART-034, REQ-PART-035, REQ-PART-036, REQ-PART-037, REQ-PART-038, REQ-PART-039.
 
 - **PIC upgrades**: Monte Carlo collisions ([Vahedi and Surendra 1995](docs/standards.md#mcc)) (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
 - **DEM** granular (sand, powders) with GPU neighbour search (sorted cells); fluid drag.
@@ -1063,7 +1063,7 @@ names below are the planned ones.
 | 12g.15 Pie menus (optional) | Pie menus as an optional mode, off by default (owner decision, 2026-12-19), every item also in the menus, the search and on the keyboard; keyboard-navigable and named for screen readers | `gui.pie_menu`: off by default, on through Settings and MCP, Tab and arrows reach every item; `gui.a11y` | 12g.6 |
 | 12g.16 Cross-domain integration | One project through the whole path | `integration.one_tool`: a template sets Modelling, Electronics, Heat and Project management; a processor selected on the board is selected in 3D; the heat lens shows its temperature; its requirement fails; a task is assigned to the agent through MCP, which changes a variable; the requirement passes; Electronics off leaves no trace (as 12g.2) and on again gives the board back unchanged | 12g.1 to 12g.13 |
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-011, REQ-UI-012, REQ-UI-015, REQ-UI-016, REQ-UI-017.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-011, REQ-UI-012, REQ-UI-013, REQ-UI-014, REQ-UI-015, REQ-UI-016, REQ-UI-017.
 
 Order: 12g.1 to 12g.3 first (they make "everything earns its place" true and are cheap), with
 Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; then 12g.4,

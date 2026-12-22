@@ -88,6 +88,8 @@ extern const McpTool mcp_tools_world[];
 extern const int mcp_tools_world_count;
 extern const McpTool mcp_tools_couplings[];
 extern const int mcp_tools_couplings_count;
+extern const McpTool mcp_tools_validity[];
+extern const int mcp_tools_validity_count;
 /** A tool's input schema as JSON (caller deletes): written out, or made from an option set
  *  ("@<set id>|<extra properties>"). NULL when it does not parse. */
 cJSON *mcp_tool_schema(const McpTool *t);

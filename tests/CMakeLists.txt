@@ -181,6 +181,12 @@ add_test(NAME unit.mpm COMMAND test_mpm)
 set_tests_properties(unit.mpm PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 add_test(NAME unit.mpm_full COMMAND test_mpm --full)
 set_tests_properties(unit.mpm_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
+# SPH (method sph): the Wendland C2 kernel, the lattice fill, the hydrostatic pressure of a still
+# tank, the dam break of Martin and Moyce (1952) by FSV, summation density, checkpoints
+hem_test_exe(test_lagrangian_sph unit/test_lagrangian_sph.c)
+target_link_libraries(test_lagrangian_sph PRIVATE hem_cjson hem_validation)
+add_test(NAME unit.lagrangian_sph COMMAND test_lagrangian_sph)
+set_tests_properties(unit.lagrangian_sph PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
 # frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
 hem_test_exe(test_mcc unit/test_mcc.c)
@@ -221,6 +227,9 @@ hem_test_exe(test_world unit/test_world.c)
 add_test(NAME unit.world COMMAND test_world)
 hem_test_exe(test_field_catalogue unit/test_field_catalogue.c)
 add_test(NAME unit.field_catalogue COMMAND test_field_catalogue)
+hem_test_exe(test_validity unit/test_validity.c)
+add_test(NAME unit.validity COMMAND test_validity)
+set_tests_properties(unit.validity PROPERTIES LABELS "unit" TIMEOUT 600)
 set_tests_properties(unit.field_catalogue PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_frames unit/test_frames.c)
 add_test(NAME unit.frames COMMAND test_frames)
@@ -247,8 +256,14 @@ hem_test_exe(test_cad_predicates unit/test_cad_predicates.c)
 add_test(NAME unit.cad_predicates COMMAND test_cad_predicates)
 hem_test_exe(test_cad_sdf unit/test_cad_sdf.c)
 add_test(NAME unit.cad_sdf COMMAND test_cad_sdf)
+hem_test_exe(test_cad_sdf_program unit/test_cad_sdf_program.c)
+add_test(NAME unit.cad_sdf_program COMMAND test_cad_sdf_program)
 hem_test_exe(test_cad_curves unit/test_cad_curves.c)
 add_test(NAME unit.cad_curves COMMAND test_cad_curves)
+hem_test_exe(test_cad_solver unit/test_cad_solver.c)
+add_test(NAME unit.cad_solver COMMAND test_cad_solver)
+hem_test_exe(test_cad_edit unit/test_cad_edit.c)
+add_test(NAME unit.cad_edit COMMAND test_cad_edit)
 # the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
@@ -392,6 +407,10 @@ hem_test_exe(test_mcp_rigid unit/test_mcp_rigid.c)
 target_link_libraries(test_mcp_rigid PRIVATE hem_mcp)
 add_test(NAME unit.mcp_rigid COMMAND test_mcp_rigid ${CMAKE_BINARY_DIR}/mcp-rigid-out)
 set_tests_properties(unit.mcp_rigid PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_coupling_advice unit/test_coupling_advice.c)
+target_link_libraries(test_coupling_advice PRIVATE hem_mcp)
+add_test(NAME unit.coupling_advice COMMAND test_coupling_advice ${CMAKE_BINARY_DIR}/coupling-advice-out)
+set_tests_properties(unit.coupling_advice PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_lagrangian unit/test_mcp_lagrangian.c)
 target_link_libraries(test_mcp_lagrangian PRIVATE hem_mcp)
 add_test(NAME unit.mcp_lagrangian COMMAND test_mcp_lagrangian ${CMAKE_BINARY_DIR}/mcp-lagrangian-out)
@@ -419,6 +438,12 @@ hem_test_exe(test_mcp_ui unit/test_mcp_ui.c)
 target_link_libraries(test_mcp_ui PRIVATE hem_mcp)
 add_test(NAME unit.mcp_ui COMMAND test_mcp_ui ${CMAKE_BINARY_DIR}/mcp-ui-out)
 set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
+# custom features (PLAN.md C0.6): parameters validate like a built-in set, calls regenerate
+# when an input changes, undo restores, the app's inspector edits calls, MCP runs and lists them
+hem_test_exe(test_custom_feature unit/test_custom_feature.c ${CMAKE_SOURCE_DIR}/src/app/inspect.c)
+target_link_libraries(test_custom_feature PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.custom_feature COMMAND test_custom_feature ${CMAKE_BINARY_DIR}/custom-feature-out)
+set_tests_properties(unit.custom_feature PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
@@ -432,6 +457,11 @@ add_test(NAME unit.capability_suggest COMMAND test_capabilities ${CMAKE_SOURCE_D
                                               ${CMAKE_CURRENT_BINARY_DIR} suggest)
 set_tests_properties(unit.capabilities unit.capability_suggest PROPERTIES LABELS "unit"
                      TIMEOUT 120)
+# layout presets: described, following the capabilities, never a view that is off
+hem_test_exe(test_layout_presets unit/test_layout_presets.c ${CMAKE_SOURCE_DIR}/src/app/layouts.c)
+target_link_libraries(test_layout_presets PRIVATE hem_cjson)
+add_test(NAME unit.layout_presets COMMAND test_layout_presets)
+set_tests_properties(unit.layout_presets PROPERTIES LABELS "unit" TIMEOUT 120)
 # the tools registry: the Tools tab's lists for every selection kind, and the one keymap
 hem_test_exe(test_tools unit/test_tools.c)
 target_link_libraries(test_tools PRIVATE hem_cjson)
@@ -547,7 +577,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_edit
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree unit.cad_sdf
@@ -608,6 +638,13 @@ add_test(NAME unit.cli_sand_column COMMAND hem-cli world
 set_tests_properties(unit.cli_sand_column PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# the SPH dam-break example on the CPU, with a module option from the command line
+add_test(NAME unit.cli_lagrangian_sph COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_dam_break.json --until 0.05
+         --lagrangian sph_viscosity=0.03 --lg-device cpu
+         --lg-csv ${CMAKE_BINARY_DIR}/cli_lagrangian_sph.csv)
+set_tests_properties(unit.cli_lagrangian_sph PROPERTIES LABELS "unit" TIMEOUT 300
+                     PASS_REGULAR_EXPRESSION "SPH: h 0.0045 m")
 # hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
 add_test(NAME unit.cli_droplets COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_spray.json --until 0.2
@@ -810,6 +847,11 @@ add_test(NAME gpu.numerics_workgroup COMMAND ${CMAKE_COMMAND} -E env HEM_GPU_SUB
          $<TARGET_FILE:test_gpu_numerics>)
 set_tests_properties(gpu.numerics gpu.numerics_workgroup PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
+# signed distance fields in a sparse band on the GPU against the CPU reference
+hem_test_exe(test_gpu_sdf gpu/test_gpu_sdf.c)
+add_test(NAME gpu.cad_sdf COMMAND test_gpu_sdf)
+set_tests_properties(gpu.cad_sdf PROPERTIES LABELS "gpu" TIMEOUT 900)
+
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
 # every pull request: one case of each kind; nightly (.github/workflows/nightly.yml): all of them
@@ -1165,6 +1207,11 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
+  # the one keymap (DESIGN.md "One tool, not a bundle", rule B.5): no tool's shortcut clashes
+  # with a menu key or another tool's in a context
+  add_test(NAME gui.keymap_clash COMMAND hem --smoke-test 6 --size 1280x800 --keymap-check)
+  set_tests_properties(gui.keymap_clash PROPERTIES LABELS "gui" TIMEOUT 300
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # File > New project: the question with its kinds of project
   add_test(NAME gui.smoke_new_project
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet new_project
@@ -1640,9 +1687,13 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search home new)
+    foreach(mode mcp off search tools layouts home new)
       set(name gui.capabilities_mcp)
-      if(mode STREQUAL "new")
+      if(mode STREQUAL "layouts")
+        set(name gui.layout_presets)
+      elseif(mode STREQUAL "tools")
+        set(name gui.tools_panel)
+      elseif(mode STREQUAL "new")
         set(name gui.new_project)
       elseif(mode STREQUAL "home")
         set(name gui.capabilities_page)

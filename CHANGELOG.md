@@ -29,6 +29,119 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([Lisovskiy et al. 2000](docs/standards.md#argon-paschen-data)) with FSV
   ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))
   (`validation.paschen.cpu`, `unit.see`, `unit.pic_backends`, `gpu.pic`).
+- Smoothed particle hydrodynamics for splashing liquids (PLAN.md Phase 6.6;
+  docs/physics/particles.md): `lagrangian` species methods `sph` (a weakly compressible liquid,
+  [Monaghan 2005](docs/standards.md#sph)) and `sph_boundary` (fixed wall particles whose
+  density follows the liquid). Wendland C2 kernel, Tait equation of state with a reference
+  sound speed (automatic: ten times the fastest speed the sources reach), continuity or
+  summation density, Monaghan's artificial viscosity, density diffusion with its hydrostatic
+  part taken out, gravity, two or three dimensions. Neighbours come from the shared sorted
+  cell ranges in a fixed order, so CPU and GPU sums are reproducible; each `time_step` is split
+  into equal sub-steps within the acoustic and force limits. Density and pressure travel with
+  every particle through the sort, the frames and the checkpoint as side arrays after the
+  material points' (blob version 5; versions 1 to 4 still load into modules without sph
+  species), and frames gain density and pressure as their last two channels. Options `sph_spacing`, `sph_smoothing`, `sph_sound_speed`, `sph_viscosity`,
+  `sph_density_diffusion`, `sph_density`, `sph_dimensions`, `sph_courant`; sources gain
+  `fill` `lattice` and `spacing` for liquid columns and walls. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `lagrangian_report` has an
+  `sph` object (step, sub-steps, Mach number, density error, pressure range) and
+  `lagrangian_particles` and `lagrangian_frames` give density and pressure; `hem-cli world`
+  prints the SPH report and writes density and pressure to `--lg-csv`; the app colours
+  particles by pressure (Display > Particles, `particle_color` `pressure`). The methods come
+  after `mpm` in the method list, and a lattice source of an sph species takes the
+  module's `sph_spacing` on an axis given no `spacing`. Validated against
+  the hydrostatic pressure of a still tank and the dam break of
+  [Martin and Moyce 1952](docs/standards.md#dam-break) by FSV
+  ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation)); example
+  `examples/world/particles_dam_break.json`; requirements REQ-PART-020 to REQ-PART-029; tests
+  `unit.lagrangian_sph`, `unit.cli_lagrangian_sph`, SPH cases in `gpu.lagrangian` and
+  `unit.mcp_lagrangian`.
+- Custom features (PLAN.md C0.6, docs/scene-format.md "feature_types and features"): a
+  document can define its own operators in `feature_types`, each with parameters written in
+  the same JSON ([RFC 8259](docs/standards.md#json)) schema language as the built-in option sets (checked the same way) and a body
+  that is a node graph reading parameters and document values and writing values into the
+  document. Calls are kept in `features` and evaluated again in dependency order whenever an
+  operator changes the document, a cycle refused. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `op_list` and `options_schema` (with
+  `scene`) describe them and `op_call` runs them; in the app they are listed under World >
+  Feature types and Features, where a call's parameters are edited like any other option.
+  Bodies are node graphs only; script bodies wait for a licence-checked choice of language.
+  Tested by `unit.custom_feature`.
+- The left panel's tabs and the Tools tab (PLAN.md Phase 12g items 12g.5 and 12g.6; DESIGN.md
+  "One tool, not a bundle", rule B): **Project** (the scene tree) and **Tools**, the tab kept in
+  `prefs.txt`. The Tools tab lists the tools for what is selected ("1 object selected": its
+  physics set-ups, rename, remove; nothing selected: the ways to create), each with its one
+  line and shortcut, then Your recent (this session), Favourites (pinned, kept in
+  `prefs.txt`) and All tools by category, folded. Picking a tool opens its settings in the
+  panel, filled from the selection, with OK and Cancel (Enter and Esc); never a dialog over the
+  view. The command search finds every tool, those of a capability that is off with "Turn on
+  X to use this". Interactive tools (the Sketcher's) register a hook (`HemAppTool`).
+  `hem --keymap-check` fails when a tool's shortcut clashes with a menu key. The generic list
+  and property edits (`item.update`, `item.remove`, `item.duplicate`, `property.set`,
+  `property.unset`) are internal now: agents and the inspector use them, the Tools tab does not
+  list them. MCP ([MCP 2026-07-28](docs/standards.md#mcp)):
+  `app_control` `layout` `side_tab`; the state's `panels.side_tab` and `tool`.
+  `gui.tools_panel`, `gui.keymap_clash`.
+- Layout in the top bar (PLAN.md Phase 12g item 12g.8; DESIGN.md "One tool, not a bundle",
+  rule C.1): workspaces as layout presets, Simulate, Model and Results, offered as the
+  project's capabilities allow, and layouts of one's own saved by name (Save current layout,
+  Remove), kept in `prefs.txt`. A layout arranges the panels, the left panel's tab and the
+  view, and never changes the document. MCP: `app_control` `layout` `preset`, `save_as`,
+  `remove`; the state's `panels.layout`, `presets` and `yours`. `unit.layout_presets`,
+  `gui.layout_presets`.
+- CAD sketch editing operations (PLAN.md Phase C1.6, docs/suite/cad.md): `src/cad/sketch_edit.c`
+  trims, extends and splits curves, offsets chains of lines and arcs (arcs or extended lines at
+  the corners), mirrors (optionally with symmetric constraints), moves, rotates, scales and
+  copies, makes linear and circular patterns, fillets and chamfers corners, and builds
+  polylines, rectangles, slots and regular polygons with the constraints they imply. Kept
+  pieces keep their ids and new pieces record their origin (persistent naming,
+  [Kripac 1997](docs/standards.md#persistent-naming)); constraints that still hold survive and
+  the ones removed are reported with the reason. A refused operation leaves the sketch
+  unchanged and says why. Tested by `unit.cad_edit`, timed by `bench.cad`.
+- Validity limits (docs/world.md): every physics model has a model card (assumptions, limits,
+  standards, validation evidence), and HEM warns when a scene or a world leaves a limit, with
+  the numbers and the model to use instead: lumped ports longer than a tenth of the
+  wavelength, an unresolved skin depth, a plasma's Debye length and plasma period, cells per
+  sound or shear wavelength, linear acoustics past 1 % of rho c^2, flow past Mach 0.3, the
+  Boussinesq range, strain past 0.01 and stress past yield, temperatures past boiling or a
+  property table. In the app under the pre-run checks; through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) as `model_card` and `validity_check`.
+- Signed distance fields on the GPU in a sparse narrow band (PLAN.md Phase C1.8, the start of
+  C15.2, docs/suite/cad.md): `src/cad/sdf_gpu.c` and `shaders/sdf.wgsl` evaluate field trees
+  only in 8³-cell bricks near the surface. Each brick holds the distance plus extra scalar or
+  vector channels. Unions, intersections, subtractions, smooth blends, offsets and shells make
+  new grids and never fail on coincident surfaces or zero thickness. Cell volume fractions
+  mean the same as on the CPU. Positions are relative to the grid's origin, so precision does
+  not depend on where the grid sits. The CPU code stays the reference and the fallback; offset
+  and shell nodes were added to it. Tested against it on the CI software adapters
+  (`gpu.cad_sdf`, `unit.cad_sdf_program`).
+- Couplings found, not only declared (docs/world.md): HEM reads a scene and finds where its
+  physics interact. Two modules that are on and share an object, one publishing a heat source
+  the other reads (EM losses or particle impacts into heat), are wired when the world is built;
+  couplings whose importance depends on size (heat into temperature-dependent EM materials,
+  thermal stress, the speed of sound, conjugate heat transfer with a flow) are proposed with an
+  estimate in words (absorbed power, temperature rise, property change, stress against yield
+  strength); an interaction that needs a module that is off is suggested ("Turn on Heat") and
+  never turned on by itself. Each shows under the pre-run checks with its button and **Not
+  now** (remembered in `world.dismissed` until the estimate changes by an order of magnitude;
+  `world.auto_couplings: false` wires nothing by itself), and through MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) as `coupling_advice`, `coupling_apply` and
+  `coupling_dismiss`, one undo step each.
+- CAD sketch constraint solver (PLAN.md Phase C1.4, docs/suite/cad.md): `src/cad/sketch.c`
+  and `src/cad/solver.c` hold a 2D sketch (points, lines, arcs, circles, ellipses, splines)
+  with 14 geometric constraints (coincident, point on curve, horizontal, vertical, parallel,
+  perpendicular, collinear, tangent, curvature (G2), concentric, equal, symmetric, midpoint,
+  fix) and 8 dimensions (distance, horizontal and vertical distance, length, radius, diameter,
+  angle, arc length; driving or driven), and solve it with exact derivatives, minimum-norm
+  Gauss–Newton steps and Levenberg–Marquardt damping
+  ([Levenberg 1944, Marquardt 1963, Moré 1978](docs/standards.md#levenberg-marquardt)), part by
+  independent part. The solver reports the degrees of freedom left (in total and per entity),
+  redundant constraints, and the constraints in conflict, and leaves the geometry as it was
+  when it cannot solve. Tested on a library of reference sketches (`unit.cad_solver`), timed
+  by `bench.cad`.
+
+### Changed
+
+- Fuzz build image (docs/testing.md, "Fuzzing"): the pinned base builder moves to its
+  current digest (3559aac); the fuzz targets and their sanitizers are unchanged.
 
 ## [1.13.0] - 2026-12-20
 

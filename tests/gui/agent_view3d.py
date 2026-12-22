@@ -181,7 +181,13 @@ try:
     check(button(tree(), "Perspective (now orthographic)") is not None,
           "its name follows the projection")
 
-    # an object selected from the Scene tree: frame selected moves the target to it
+    # an object selected from the Scene tree: frame selected moves the target to it (the
+    # Materials group folded first, so the objects are in the panel's view: a row out of view
+    # has no node)
+    mats = find(tree(), lambda n: n.get("role") == "tree_item" and
+                n.get("name", "").startswith("Materials"))
+    if mats is not None and "expanded" in mats.get("states", ["expanded"]):
+        call("app_ui_act", {"id": mats["id"], "action": "click"})
     row = find(tree(), lambda n: n.get("role") == "tree_item" and
                re.search(r"Sphere|Box|Cylinder|Mesh", n.get("name", "")) is not None)
     check(row is not None, "an object's row in the Scene tree")

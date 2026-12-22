@@ -15,10 +15,10 @@
 /* ------------------------------------------------------------------ store */
 
 int pt_store_init(PtStore *s, long cap) {
-    return pt_store_init_aux(s, cap, 0);
+    return pt_store_init_aux(s, cap, 0, 0);
 }
 
-int pt_store_init_aux(PtStore *s, long cap, int naux) {
+int pt_store_init_aux(PtStore *s, long cap, int naux, int sph) {
     memset(s, 0, sizeof *s);
     const size_t c = cap > 0 ? (size_t)cap : 1u;
     s->x = (float *)calloc(3 * c, sizeof(float));
@@ -27,9 +27,15 @@ int pt_store_init_aux(PtStore *s, long cap, int naux) {
     s->id = (uint32_t *)calloc(c, sizeof(uint32_t));
     s->naux = naux > 0 ? naux : 0;
     s->aux = s->naux ? (float *)calloc((size_t)s->naux * c, sizeof(float)) : NULL;
-    if (!s->x || !s->v || !s->sp || !s->id || (s->naux && !s->aux)) {
+    if (!s->x || !s->v || !s->sp || !s->id || (s->naux && !s->aux) ||
+        (sph && s->naux < PT_SPH_AUX)) {
         pt_store_free(s);
         return -1;
+    }
+    if (sph) {
+        /* density and pressure: the last side arrays */
+        s->rho = s->aux + (size_t)(s->naux - PT_SPH_AUX) * c;
+        s->p = s->rho + c;
     }
     s->cap = cap > 0 ? cap : 1;
     return 0;
@@ -45,10 +51,10 @@ void pt_store_free(PtStore *s) {
 }
 
 int pt_work_init(PtWork *w, long cap, size_t ncell) {
-    return pt_work_init_aux(w, cap, ncell, 0);
+    return pt_work_init_aux(w, cap, ncell, 0, 0);
 }
 
-int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux) {
+int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux, int sph) {
     memset(w, 0, sizeof *w);
     const size_t c = cap > 0 ? (size_t)cap : 1u;
     w->keys = (uint32_t *)calloc(c, sizeof(uint32_t));
@@ -59,13 +65,17 @@ int pt_work_init_aux(PtWork *w, long cap, size_t ncell, int naux) {
     w->imp = (float *)calloc(3 * c, sizeof(float));
     w->facc = (float *)calloc(3 * (ncell ? ncell : 1u), sizeof(float));
     w->jpub = (float *)calloc(3 * (ncell ? ncell : 1u), sizeof(float));
-    if (naux > 0) {
+    if (naux >= PT_MPM_AUX) {
         w->q = (float *)calloc(9 * c, sizeof(float));
         w->grid = (float *)calloc(4 * (ncell ? ncell : 1u), sizeof(float));
     }
+    if (sph) {
+        w->acc = (float *)calloc(3 * c, sizeof(float));
+        w->drho = (float *)calloc(c, sizeof(float));
+    }
     if (!w->keys || !w->vals || !w->keys2 || !w->vals2 || !w->cell_start || !w->imp || !w->facc ||
-        !w->jpub || (naux > 0 && (!w->q || !w->grid)) ||
-        pt_store_init_aux(&w->tmp, cap, naux) != 0) {
+        !w->jpub || (naux >= PT_MPM_AUX && (!w->q || !w->grid)) || (sph && (!w->acc || !w->drho)) ||
+        pt_store_init_aux(&w->tmp, cap, naux, sph) != 0) {
         pt_work_free(w);
         return -1;
     }
@@ -80,6 +90,8 @@ void pt_work_free(PtWork *w) {
     free(w->keys2);
     free(w->vals2);
     free(w->cell_start);
+    free(w->acc);
+    free(w->drho);
     free(w->q);
     free(w->grid);
     free(w->imp);
@@ -137,6 +149,10 @@ long pt_cpu_inject(PtStore *s, const PtInject *inj, uint64_t seed) {
             s->aux[(size_t)(PT_AUX_F + 4) * c + (size_t)slot] = 1.0f;
             s->aux[(size_t)(PT_AUX_F + 8) * c + (size_t)slot] = 1.0f;
             s->aux[(size_t)PT_AUX_V0 * c + (size_t)slot] = inj->vol;
+        }
+        if (s->rho) {
+            s->rho[slot] = inj->rho;
+            s->p[slot] = 0.0f;
         }
         ++added;
     }
@@ -388,8 +404,9 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
             v[a] = s->v[(size_t)a * cap + (size_t)i];
         }
         const uint32_t sp = s->sp[i];
+        const uint32_t method = st->method[sp];
         float imp[3] = {0.0f, 0.0f, 0.0f};
-        if (st->method[sp] == PT_MPM) {
+        if (method == PT_MPM) {
             /* moved by the grid; kept inside it (never removed) */
             if (st->grid) {
                 pt_cpu_mpm_particle(s, st, i, x, v);
@@ -408,9 +425,25 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
             w->vals[i] = (uint32_t)i;
             continue;
         }
-        if (st->method[sp] == PT_DROPLET && st->two_way && i < binned) {
+        if (method == PT_SPH) {
+            /* kick then drift (symplectic Euler: v is the mid-step velocity of leapfrog) */
+            float g[3];
+            gravity_at(st, x, g);
+            for (int a = 0; a < 3; ++a) {
+                v[a] = v[a] + dt * (w->acc[(size_t)a * cap + (size_t)i] + g[a]);
+            }
+            if (st->dims == 2u) {
+                v[1] = 0.0f;
+            }
+            for (int a = 0; a < 3; ++a) {
+                x[a] = x[a] + dt * v[a];
+            }
+        } else if (method == PT_SPH_BOUNDARY) {
+            /* fixed (its density and pressure come from pt_cpu_sph) */
+            v[0] = v[1] = v[2] = 0.0f;
+        } else if (method == PT_DROPLET && st->two_way && i < binned) {
             /* moved by pt_cpu_exchange: only the faces */
-        } else if (st->method[sp] == PT_DROPLET) {
+        } else if (method == PT_DROPLET) {
             float u[3] = {0.0f, 0.0f, 0.0f}, g[3];
             if (st->carrier) {
                 pt_sample(st->carrier, st->n, st->h, x, u);
@@ -419,7 +452,7 @@ void pt_cpu_push(PtStore *s, const PtStep *st, PtWork *w, long *removed) {
                 st->carrier_rho ? pt_sample1(st->carrier_rho, st->n, st->h, x) : st->rho_f;
             gravity_at(st, x, g);
             pt_droplet_step(st, sp, u, rf, g, x, v, imp);
-        } else if (st->method[sp] == PT_TRACER) {
+        } else if (method == PT_TRACER) {
             if (st->carrier) {
                 float u1[3], xm[3], u2[3];
                 pt_sample(st->carrier, st->n, st->h, x, u1);

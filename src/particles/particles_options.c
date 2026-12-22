@@ -56,6 +56,32 @@ static const HemOption k_module[] = {
       "the same run on any device and thread count.", 0, NULL),
     O("max_particles", HEM_OPT_INTEGER, "", 1.0, 268435456.0, 0, 0, 1048576.0, NULL, NULL,
       "Most particles held; sources drop the rest (counted).", 0, NULL),
+    O("sph_spacing", HEM_OPT_NUMBER, "m", 0.0, BIG, 1, 0, 0.01, NULL, NULL,
+      "SPH: the particle spacing dx of the liquid (lattice sources place particles this far "
+      "apart; a particle's mass is its density times dx^3, or dx^2 times the region's depth "
+      "in two dimensions).", 0, NULL),
+    O("sph_smoothing", HEM_OPT_NUMBER, "1", 1.0, 3.0, 0, 0, 1.5, NULL, NULL,
+      "SPH: smoothing length h over the spacing; the Wendland C2 kernel reaches 2 h. The "
+      "region's cells (the neighbour bins) must be at least 2 h.", 0, NULL),
+    O("sph_sound_speed", HEM_OPT_NUMBER, "m/s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "SPH: reference sound speed of the Tait equation of state (0: ten times the fastest "
+      "speed the sources can reach, 2 sqrt(g H) for a column of height H plus their "
+      "velocities). Keep it at least ten times the fastest flow so density varies by about "
+      "1 %.", 0, NULL),
+    O("sph_viscosity", HEM_OPT_NUMBER, "1", 0.0, 10.0, 0, 0, 0.02, NULL, NULL,
+      "SPH: Monaghan's artificial viscosity alpha (0: none).", 0, NULL),
+    O("sph_density_diffusion", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.1, NULL, NULL,
+      "SPH: delta of the density diffusion term (0: none); its hydrostatic part is taken out "
+      "so a still liquid stays still.", ADV, NULL),
+    O("sph_density", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "continuity", "continuity|summation",
+      "SPH: density from the continuity equation (free surfaces stay at rest density) or the "
+      "kernel sum over neighbours.", ADV, NULL),
+    O("sph_dimensions", HEM_OPT_INTEGER, "", 2.0, 3.0, 0, 0, 3.0, NULL, NULL,
+      "SPH: 3, or 2 for a flow in the x-z plane (the region one cell deep in y; particles "
+      "keep their y).", 0, NULL),
+    O("sph_courant", HEM_OPT_NUMBER, "1", 0.0, 1.0, 1, 0, 0.2, NULL, NULL,
+      "SPH: Courant number of the acoustic step limit dt = C h / c0 (with the force limit "
+      "0.25 sqrt(h / g)); time_step is split into equal sub-steps within it.", ADV, NULL),
     O("record_interval", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
       "A frame of the particles (positions, speeds, species) is recorded this often for "
       "replay (0: at the end of every window).", 0, NULL),
@@ -80,13 +106,15 @@ static const HemOption k_module[] = {
 static const HemOption k_species[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Name the sources refer to.", 0,
       NULL),
-    O("method", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "tracer", "tracer|ballistic|droplet|mpm",
+    O("method", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "tracer",
+      "tracer|ballistic|droplet|mpm|sph|sph_boundary",
       "tracer: follows the coupled carrier velocity (a flow's), or keeps its own velocity "
       "without one; ballistic: a point mass moved by gravity; droplet: an inertial sphere "
       "(droplet, aerosol, dust) dragged towards the carrier velocity, with gravity and "
       "buoyancy, whose drag acts back on a coupled fluid; mpm: a material point of a "
       "continuum (an elastic solid, sand or snow) moved by the material point method on the "
-      "region's grid.", 0, NULL),
+      "region's grid; sph: a liquid of weakly compressible SPH (density is its rest density); "
+      "sph_boundary: fixed wall particles the liquid presses on.", 0, NULL),
     O("drag", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "schiller_naumann", "schiller_naumann|stokes",
       "Drag law of droplets: schiller_naumann (Stokes drag times 1 + 0.15 Re^0.687 up to a "
       "particle Reynolds number of 1000, Cd = 0.44 above) or stokes (creeping flow, Re below "
@@ -94,7 +122,8 @@ static const HemOption k_species[] = {
     O("density", HEM_OPT_NUMBER, "kg/m^3", 0.0, 1e6, 0, 0, 1000.0, NULL, NULL,
       "Density of the particles' material.", 0, NULL),
     O("diameter", HEM_OPT_NUMBER, "m", 0.0, BIG, 0, 0, 1e-4, NULL, NULL,
-      "Diameter of a particle (its mass and volume).", 0, NULL),
+      "Diameter of a particle (its mass and volume; SPH species take theirs from the "
+      "spacing).", 0, NULL),
     O("weight", HEM_OPT_NUMBER, "1", 0.0, BIG, 1, 0, 1.0, NULL, NULL,
       "Real particles one computational particle stands for.", ADV, NULL),
     O("model", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "neo_hookean", "neo_hookean|sand|snow",
@@ -134,10 +163,12 @@ static const HemOption k_source[] = {
     O("fill", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "random", "random|lattice",
       "random: count particles at random in the box; lattice: one particle at the centre of "
       "each cell of a lattice of the given spacing filling the box, at the start (for mpm: "
-      "each particle's volume is the lattice cell's).", 0, NULL),
+      "each particle's volume is the lattice cell's; for sph: a liquid column or a wall).", 0,
+      NULL),
     O("spacing", HEM_OPT_VEC3, "m", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
       "Lattice spacing (fill lattice): one number or one per axis. Half a grid cell gives the "
-      "usual eight mpm particles per cell.", 0, NULL),
+      "usual eight mpm particles per cell; sph species take the module's sph_spacing on an "
+      "axis left at 0.", 0, NULL),
     O("rate", HEM_OPT_NUMBER, "1/s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
       "Particles added per second while the source runs.", 0, NULL),
     O("start", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL, "When the rate starts.", 0,
@@ -270,11 +301,13 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
     }
     static const char *const dev[] = {"auto", "cpu", "gpu"};
     static const char *const grav[] = {"none", "environment", "standard"};
-    static const char *const meth[] = {"tracer", "ballistic", "droplet", "mpm"};
+    static const char *const meth[] = {"tracer", "ballistic", "droplet",
+                                       "mpm",    "sph",       "sph_boundary"};
     static const char *const drag[] = {"schiller_naumann", "stokes"};
     static const char *const model[] = {"neo_hookean", "sand", "snow"};
     static const char *const mwall[] = {"separate", "slip", "sticky"};
     static const char *const fill[] = {"random", "lattice"};
+    static const char *const dens[] = {"continuity", "summation"};
     static const char *const wall[] = {"absorb", "reflect", "periodic"};
     static const char *const face[] = {"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
     cfg->device = (PtDevice)choice(hem_option_string(ms, c, "device"), dev, 3);
@@ -286,6 +319,14 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
     cfg->carrier_viscosity = hem_option_number(ms, c, "carrier_viscosity");
     cfg->seed = (uint64_t)hem_option_number(ms, c, "seed");
     cfg->cap = (long)hem_option_number(ms, c, "max_particles");
+    cfg->sph.spacing = hem_option_number(ms, c, "sph_spacing");
+    cfg->sph.smoothing = hem_option_number(ms, c, "sph_smoothing");
+    cfg->sph.sound_speed = hem_option_number(ms, c, "sph_sound_speed");
+    cfg->sph.viscosity = hem_option_number(ms, c, "sph_viscosity");
+    cfg->sph.diffusion = hem_option_number(ms, c, "sph_density_diffusion");
+    cfg->sph.density = (PtSphDensity)choice(hem_option_string(ms, c, "sph_density"), dens, 2);
+    cfg->sph.dimensions = (int)hem_option_number(ms, c, "sph_dimensions");
+    cfg->sph.courant = hem_option_number(ms, c, "sph_courant");
     cfg->record_interval = hem_option_number(ms, c, "record_interval");
     cfg->record_max = (long)hem_option_number(ms, c, "record_particles");
     cfg->max_frames = (int)hem_option_number(ms, c, "max_frames");
@@ -303,7 +344,7 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
                 rc = perr(err, n, "lagrangian: two species are called '%s'", s->name);
             }
         }
-        s->method = (PtMethod)choice(hem_option_string(ss, it, "method"), meth, 4);
+        s->method = (PtMethod)choice(hem_option_string(ss, it, "method"), meth, PT_METHODS);
         s->drag = (PtDrag)choice(hem_option_string(ss, it, "drag"), drag, 2);
         s->model = (PtModel)choice(hem_option_string(ss, it, "model"), model, 3);
         s->youngs = hem_option_number(ss, it, "youngs_modulus");
@@ -366,7 +407,11 @@ int pt_config_parse(const char *json, PtConfig *cfg, char *err, size_t n) {
         q->fill = (PtFill)choice(hem_option_string(qs, it, "fill"), fill, 2);
         vec3(it, "spacing", 0.0, q->spacing);
         if (q->fill == PT_FILL_LATTICE) {
+            const PtMethod qm = cfg->species[q->species].method;
             for (int a = 0; a < 3; ++a) {
+                if (!(q->spacing[a] > 0.0) && (qm == PT_SPH || qm == PT_SPH_BOUNDARY)) {
+                    q->spacing[a] = cfg->sph.spacing; /* the liquid's own spacing */
+                }
                 if (!(q->spacing[a] > 0.0)) {
                     rc = perr(err, n, "lagrangian: source %d: a lattice needs a spacing above 0",
                               cfg->nsource);

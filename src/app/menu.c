@@ -15,6 +15,8 @@
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
+#include "app/layouts.h"
+#include "doc/tools.h"
 #include "io/si_units.h"
 #include "io/text_safe.h"
 #include "platform/menubar.h"
@@ -192,6 +194,7 @@ enum {
     M_ORTHO,       /* the 3D view: orthographic */
     M_FRAME_SEL,   /* ... frame the selection */
     M_GRID3D,      /* ... the ground grid */
+    M_LAYOUT_SAVE, /* Layout > Save current layout */
     M_CAPS_PAGE,   /* File > Project capabilities…: the project home's Capabilities page */
     M_NEW_PROJECT, /* File > New project…: "What are you making?" */
     M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
@@ -204,7 +207,7 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900, /* particles: 900 show, 901 - 903 and 907 - 908 colour, 904 - 906 frame, 910 + k
+    M_PART0 = 900, /* particles: 900 show, 901 - 903 and 907 - 909 colour, 904 - 906 frame, 910 + k
                       slab */
     M_VOL0 = 1000, /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
                     * level, 50 + quality */
@@ -220,7 +223,11 @@ enum {
     M_STRUCT_MODE0 = 1900, /* the Structures view shows mode k + 1 (the scene's mode_shown) */
     M_TL_MARKER0 = 2000,   /* the timeline shows marker k (Go to marker) */
     M_LOOK0 = 2100,        /* the 3D view looks from side k (0..5: +x, -x, +y, -y, +z, -z) */
-    M_CAP0 = 2200          /* File > Capabilities: turn capability k (registry index) on or off */
+    M_CAP0 = 2200,         /* File > Capabilities: turn capability k (registry index) on or off */
+    M_TOOL0 = 3000,        /* the command search: pick tool k (operator registry index) */
+    M_LAYOUT0 = 3600,      /* Layout: preset k */
+    M_ULAYOUT0 = 3700,     /* Layout: the person's layout k */
+    M_ULAYOUT_RM0 = 3800   /* Layout > Remove: the person's layout k */
 };
 /* before 1.13 the actions ran past 100 into the Open recent range, so View > Flow, Structures
  * and the 3D view's items did nothing from the menus */
@@ -245,21 +252,23 @@ enum {
     SUB_TL_LOOP,    /* Simulation > Loop and markers */
     SUB_TL_MARKERS, /* ... > Go to marker */
     SUB_LOOK,       /* View > Look from: the 3D view's six sides */
-    SUB_CAPS        /* File > Capabilities: the project's capabilities */
+    SUB_CAPS,       /* File > Capabilities: the project's capabilities */
+    SUB_LAYOUT_RM   /* Layout > Remove: the person's own layouts */
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
 static int g_scroll_sub_at = -1;          /* item whose submenu g_scroll_sub belongs to */
 
 /* Every title starts with its own letter: Alt + that letter opens it. */
-static const char *const k_titles[] = {"File", "Edit",    "Insert", "Simulation",
-                                       "View", "Display", "Agent",  "Help"};
+static const char *const k_titles[] = {"File",   "Edit",    "Insert", "Simulation", "View",
+                                       "Layout", "Display", "Agent",  "Help"};
 enum {
     MENU_FILE = 0,
     MENU_EDIT,
     MENU_INSERT,
     MENU_SIM,
     MENU_VIEW,
+    MENU_LAYOUT, /* workspaces as layout presets (DESIGN.md "One tool, not a bundle", C.1) */
     MENU_DISPLAY,
     MENU_AGENT,
     MENU_HELP
@@ -931,6 +940,28 @@ static void menu_items_raw(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_UI_SMALLER, "Smaller text and controls", MOD "-", 1, 0);
         add(l, MI_ACTION, M_UI_ACTUAL, "Automatic size", MOD "0", 1, 0);
         break;
+    case MENU_LAYOUT: { /* arranges the panels and the view; never the document */
+        hem_app_caps_refresh(app);
+        add(l, MI_HEAD, 0, "Presets", "", 0, 0);
+        for (int i = 0; i < hem_layout_preset_count(); ++i) {
+            const HemLayoutPreset *p = hem_layout_preset_at(i);
+            if (hem_layout_preset_offered(p, &app->caps)) {
+                add(l, MI_RADIO, M_LAYOUT0 + i, p->name, "", 1,
+                    strcmp(app->layout_current, p->name) == 0);
+            }
+        }
+        if (app->prefs.n_layouts > 0) {
+            add(l, MI_HEAD, 0, "Yours", "", 0, 0);
+            for (int i = 0; i < app->prefs.n_layouts; ++i) {
+                add(l, MI_RADIO, M_ULAYOUT0 + i, app->prefs.layouts[i].name, "", 1,
+                    strcmp(app->layout_current, app->prefs.layouts[i].name) == 0);
+            }
+        }
+        sep(l);
+        add(l, MI_ACTION, M_LAYOUT_SAVE, "Save current layout", "", 1, 0);
+        add(l, MI_SUB, SUB_LAYOUT_RM, "Remove", "", app->prefs.n_layouts > 0, 0);
+        break;
+    }
     case MENU_DISPLAY: /* how the field, and what moves in it, is drawn */
         add(l, MI_HEAD, 0, "Slice", "", 0, 0);
         add(l, MI_SUB, SUB_PLANE, "Plane", "", 1, 0);
@@ -1093,6 +1124,11 @@ static void sub_items_raw(App *app, int sub, MList *l) {
         }
         break;
     }
+    case SUB_LAYOUT_RM:
+        for (int i = 0; i < app->prefs.n_layouts; ++i) {
+            add(l, MI_ACTION, M_ULAYOUT_RM0 + i, app->prefs.layouts[i].name, "", 1, 0);
+        }
+        break;
     case SUB_CAPS: {
         /* every capability but core, in the groups of DESIGN.md ("One tool, not a bundle",
          * rule A); a check mark for each that is on. Turning one off deletes nothing. */
@@ -1184,6 +1220,8 @@ static void sub_items_raw(App *app, int sub, MList *l) {
             app->particle_color == HEM_PART_COLOR_PLASTIC);
         add(l, MI_RADIO, M_PART0 + 8, "Colour by stress", "", 1,
             app->particle_color == HEM_PART_COLOR_STRESS);
+        add(l, MI_RADIO, M_PART0 + 9, "Colour by pressure", "", 1,
+            app->particle_color == HEM_PART_COLOR_PRESSURE);
         if (hem_particles_module_count(app) > 0) {
             /* the particle modules' recorded frames (replay) */
             sep(l);
@@ -1234,6 +1272,37 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_LAYOUT0 && id < M_ULAYOUT_RM0 + HEM_USER_LAYOUTS) {
+        char err[160];
+        const int k = id >= M_ULAYOUT_RM0 ? id - M_ULAYOUT_RM0
+                      : id >= M_ULAYOUT0  ? id - M_ULAYOUT0
+                                          : id - M_LAYOUT0;
+        const char *name = id >= M_ULAYOUT0
+                               ? (k < app->prefs.n_layouts ? app->prefs.layouts[k].name : NULL)
+                           : hem_layout_preset_at(k) ? hem_layout_preset_at(k)->name
+                                                     : NULL;
+        char copy[HEM_LAYOUT_NAME];
+        snprintf(copy, sizeof copy, "%s", name ? name : "");
+        const int rc = id >= M_ULAYOUT_RM0 ? hem_app_layout_remove(app, copy, err, sizeof err)
+                                           : hem_app_layout_use(app, copy, err, sizeof err);
+        if (rc != 0) {
+            hem_app_notice(app, HEM_COL_WARN, "%s", err);
+        }
+        return;
+    }
+    if (id == M_LAYOUT_SAVE) {
+        char err[160];
+        if (hem_app_layout_save(app, NULL, err, sizeof err) != 0) {
+            hem_app_notice(app, HEM_COL_WARN, "%s", err);
+        } else {
+            hem_app_notice(app, HEM_COL_ACCENT, "Layout saved as %s", app->layout_current);
+        }
+        return;
+    }
+    if (id >= M_TOOL0 && id < M_TOOL0 + hem_operator_count()) {
+        hem_app_tool_pick(app, hem_operator_at(id - M_TOOL0)->name);
+        return;
+    }
     if (id >= M_CAP0 && id < M_CAP0 + hem_capability_count()) {
         const HemCapability *c = hem_capability_at(id - M_CAP0);
         char err[256];
@@ -1354,6 +1423,8 @@ static void menu_do(App *app, int menu, int id) {
                                            : HEM_PART_COLOR_ID;
         } else if (k == 7 || k == 8) {
             app->particle_color = k == 7 ? HEM_PART_COLOR_PLASTIC : HEM_PART_COLOR_STRESS;
+        } else if (k == 9) {
+            app->particle_color = HEM_PART_COLOR_PRESSURE;
         } else if (k == 4) {
             hem_particles_step_frame(app, 0);
         } else if (k == 5 || k == 6) {
@@ -2577,6 +2648,27 @@ static int commands(App *app, HemCommand *out, int max) {
                 }
             }
         }
+    }
+    /* every tool (the Tools tab's, by its title and one line), those of capabilities that are
+     * off only when they are kept: picking one opens it in the Tools tab */
+    for (int i = 0; i < hem_operator_count() && n < max; ++i) {
+        const HemOperator *op = hem_operator_at(i);
+        if (!hem_tool_listed(op)) {
+            continue;
+        }
+        const char *cap = hem_operator_capability(op);
+        const int on = hem_app_cap_on(app, cap);
+        if (!on && !g_keep_off) {
+            continue;
+        }
+        HemCommand *c = &out[n++];
+        memset(c, 0, sizeof *c);
+        c->menu = MENU_HELP;
+        c->id = M_TOOL0 + i;
+        c->enabled = app->sim.has_scene && !app->sim.sweep_active;
+        snprintf(c->path, sizeof c->path, "Tools" PATH_SEP "%s", op->title);
+        snprintf(c->key, sizeof c->key, "%s", hem_operator_shortcut(op));
+        snprintf(c->off, sizeof c->off, "%s", on ? "" : cap);
     }
     /* the view's navigation, findable by its words: the view no longer draws a hint line, so
      * the palette lists each gesture (WCAG 2.2 3.3.2); picking one opens the shortcuts list */

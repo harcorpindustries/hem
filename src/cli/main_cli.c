@@ -1298,6 +1298,14 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                  "dropped %ld; mass %.6g kg; kinetic %.6g J, potential %.6g J; %d frames",
                  name, rep.on_gpu ? "gpu" : "cpu", rep.time, rep.steps, rep.held, rep.injected,
                  rep.removed, rep.dropped, rep.mass, rep.kinetic, rep.potential, rep.frames);
+        if (rep.has_sph) {
+            HEM_INFO("particles '%s' SPH: h %.6g m, sound speed %.6g m/s, sub-step %.6g s (%ld per "
+                     "step); max speed %.6g m/s (Mach %.4f), density error %.4g, pressure %.6g to "
+                     "%.6g Pa",
+                     name, rep.sph_h, rep.sph_c0, rep.sph_dt, rep.sph_substeps, rep.sph_max_speed,
+                     rep.sph_mach, rep.sph_density_error, rep.sph_pressure_min,
+                     rep.sph_pressure_max);
+        }
         if (rep.two_way) {
             HEM_INFO("particles '%s': drag on the carrier %.6g %.6g %.6g N (last window), "
                      "impulse so far %.6g %.6g %.6g N s",
@@ -1320,17 +1328,18 @@ static int lagrangian_outputs(HemWorld *w, const char *csv) {
                 HEM_FAIL("world: cannot write %s", csv);
                 return -1;
             }
-            fprintf(f, "module,id,species,x,y,z,vx,vy,vz\n");
+            fprintf(f, "module,id,species,x,y,z,vx,vy,vz,density,pressure\n");
         }
         const PtStore *s = pt_module_store(st);
         const PtConfig *cfg = pt_module_config(st);
         const double *o = pt_module_origin(st);
         const size_t cap = s ? (size_t)s->cap : 0;
         for (long i = 0; s && i < s->n; ++i) {
-            fprintf(f, "%s,%u,%s,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", name, s->id[i],
+            fprintf(f, "%s,%u,%s,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", name, s->id[i],
                     cfg->species[s->sp[i] % PT_MAX_SPECIES].name, o[0] + s->x[i],
                     o[1] + s->x[cap + (size_t)i], o[2] + s->x[2 * cap + (size_t)i], s->v[i],
-                    s->v[cap + (size_t)i], s->v[2 * cap + (size_t)i]);
+                    s->v[cap + (size_t)i], s->v[2 * cap + (size_t)i],
+                    s->rho ? (double)s->rho[i] : 0.0, s->p ? (double)s->p[i] : 0.0);
         }
     }
     if (f) {

@@ -276,6 +276,13 @@ static cJSON *item_for(const HemOptionSet *set, const char *key, cJSON *v, const
             cJSON_Delete(v);
             v = cJSON_CreateString("fine");
         }
+    } else if (strcmp(set->id, "feature_type") == 0) {
+        *list = "feature_types";
+        it = cJSON_Parse("{\"name\":\"ftx\",\"body\":{\"nodes\":[],\"outputs\":[]}}");
+    } else if (strcmp(set->id, "feature") == 0) {
+        /* a call of the type "x2" test_reachable defines for it */
+        *list = "features";
+        it = cJSON_Parse("{\"type\":\"x2\",\"params\":{}}");
     } else if (strcmp(set->id, "coupling") == 0) {
         *list = "couplings";
         it = cJSON_Parse("{\"from\":\"a.q\",\"to\":\"b.source\"}");
@@ -341,6 +348,13 @@ static void test_reachable(McpServer *srv, Cap *c) {
                 ok = same(v, cJSON_GetObjectItemCaseSensitive(holder, o->key));
             } else if (strcmp(set->id, "units") == 0) {
                 const char *list = NULL;
+                const int calls = strcmp(set->id, "feature") == 0;
+                if (calls) { /* a feature calls a feature type: one named "x2" (sample()) */
+                    call0(srv, c, "item_add",
+                          "{\"list\":\"feature_types\",\"item\":{\"name\":\"x2\",\"body\":"
+                          "{\"nodes\":[],\"outputs\":[]}}}",
+                          1);
+                }
                 cJSON *item = item_for(set, o->key, cJSON_Duplicate(v, 1), &list);
                 cJSON *a = cJSON_CreateObject();
                 cJSON_AddStringToObject(a, "list", list);
@@ -576,6 +590,25 @@ static void test_reachable(McpServer *srv, Cap *c) {
                     }
                 }
                 ok = got && same(v, got);
+            } else if (strcmp(set->id, "world.dismissed") == 0) {
+                /* one dismissed coupling advice, patched into the world block */
+                cJSON *entry = cJSON_Parse("{\"id\":\"suggest:heat@ob\",\"key\":\"-\"}");
+                cJSON_ReplaceItemInObjectCaseSensitive(entry, o->key, cJSON_Duplicate(v, 1));
+                cJSON *a = cJSON_CreateObject();
+                cJSON *list = cJSON_AddArrayToObject(
+                    cJSON_AddObjectToObject(cJSON_AddObjectToObject(a, "patch"), "world"),
+                    "dismissed");
+                cJSON_AddItemToArray(list, entry);
+                cJSON *resp = NULL;
+                call(srv, c, "scene_patch", a, 1, &resp);
+                cJSON_Delete(resp);
+                doc = scene(srv, c);
+                const cJSON *got = cJSON_GetArrayItem(
+                    cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(doc, "world"),
+                                                     "dismissed"),
+                    0);
+                ok = same(v, cJSON_GetObjectItemCaseSensitive(got, o->key));
+                call0(srv, c, "scene_patch", "{\"patch\":{\"world\":{\"dismissed\":null}}}", 1);
             } else if (strcmp(set->id, "world") == 0) {
                 cJSON *a = cJSON_CreateObject();
                 cJSON_AddItemToObject(
@@ -592,6 +625,13 @@ static void test_reachable(McpServer *srv, Cap *c) {
                       "{\"patch\":{\"world\":{\"window\":0.1,\"end_time\":1}}}", 1);
             } else {
                 const char *list = NULL;
+                const int calls = strcmp(set->id, "feature") == 0;
+                if (calls) { /* a feature calls a feature type: one named "x2" (sample()) */
+                    call0(srv, c, "item_add",
+                          "{\"list\":\"feature_types\",\"item\":{\"name\":\"x2\",\"body\":"
+                          "{\"nodes\":[],\"outputs\":[]}}}",
+                          1);
+                }
                 cJSON *item = item_for(set, o->key, cJSON_Duplicate(v, 1), &list);
                 if (item) {
                     const cJSON *want = cJSON_GetObjectItemCaseSensitive(item, o->key);
@@ -611,6 +651,9 @@ static void test_reachable(McpServer *srv, Cap *c) {
                     char rm[128];
                     snprintf(rm, sizeof rm, "{\"list\":\"%s\",\"index\":%d}", list, (int)index);
                     call0(srv, c, "item_remove", rm, 1);
+                }
+                if (calls) {
+                    call0(srv, c, "item_remove", "{\"list\":\"feature_types\",\"index\":0}", 1);
                 }
             }
             if (!ok) {
