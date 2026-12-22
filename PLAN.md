@@ -1005,8 +1005,9 @@ items get their equivalents, each measured and kept only if faster:
   and voxelisation, the CPU reference solver): NEON on Apple silicon and AVX2 with run-time
   dispatch on x86, each with a plain C fallback, with results identical to the fallback. No
   inline assembly: it is not portable, MSVC has none on x64, and it is hard to maintain.
-- **CUDA is not planned**, for the same reasons as native Metal: a second GPU path to keep
-  identical to WGSL, with no measured gain to pay for it (item 13).
+- **CUDA and HIP only where measured**: no second GPU path by default, for the same reasons as
+  native Metal (item 13); Phase 14d item 9 adds native kernels one at a time, only where real
+  hardware shows WGSL cannot reach the card's limits.
 
 **Memory and compression**
 
@@ -1279,8 +1280,26 @@ start. No new physics module begins until items 1–4 are done.
    fails decides the next priorities.
 8. **Release steps as one script.** Preview build, HiDPI check, signing, version checks and
    install run from one script with a checklist report, so no step can be skipped.
+9. **Native GPU kernels, only where measured (conditional).** Nothing here is built until item 1
+   has numbers.
+   - *Measure:* on real discrete GPUs, each benchmark kernel reports the memory bandwidth it
+     reaches against the card's peak, and its compute rate where it is compute-bound.
+   - *Improve WGSL first:* where a kernel falls short, use what wgpu offers before anything
+     else: subgroups, f16 and f64 where the adapter has them, the adapter's larger buffer
+     limits, and fused dispatches. These gains reach every platform, the Mac included.
+   - *Native kernels, one at a time:* only for a kernel that still falls well short, or needs
+     what WGSL lacks (matrix units, fast f64 on data-centre cards, buffers beyond the binding
+     limit, direct GPU-to-GPU copies, captured launch sequences): a CUDA version first, a HIP
+     version for AMD only when users ask and it can be tested. The host stays C11: kernels are
+     compiled at run time through the vendor driver's C interface, and the vendor runtime is an
+     optional dependency loaded only when present, so builds without it are unchanged.
+   - *Rules:* WGSL stays the reference and the fallback on every platform. Each native kernel
+     matches its WGSL kernel in CI on real hardware (bit-identical where WGSL is, otherwise
+     within the existing validation tolerances, never loosened), is switchable off, and is
+     kept only if its measured gain holds release after release; a native kernel that stops
+     earning its place is removed.
 
-*Done when:* all eight items are complete, the validation report has real-hardware rows, and a
+*Done when:* items 1–8 are complete (item 9 follows its own measurements), the validation report has real-hardware rows, and a
 full release goes through the single release script.
 
 ## Part C—The design suite: CAD, electronics, and 3D content creation
