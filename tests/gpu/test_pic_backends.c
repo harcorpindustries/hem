@@ -19,6 +19,7 @@
 #include "hem/hem.h"
 #include "hem_test.h"
 #include "pic_mcc_cases.h"
+#include "pic_see_cases.h"
 #include "wall_heat_cases.h"
 
 #include <math.h>
@@ -634,6 +635,69 @@ static void test_collision_ionisation(void) {
     }
 }
 
+/* 9. Secondary emission: yields, the count budget, the emitted distribution, Gauss's law. */
+static void check_see(const SeeCaseResult *r, const char *what, double yield, double var1) {
+    CHECK(r->ok);
+    if (!r->ok) {
+        return;
+    }
+    printf("  [%s] emission, %s: %.0f impacts, %.0f released (%.4f per impact, expected %.4f); "
+           "%ld -> %ld particles, %ld removed, %ld dropped; Gauss %.2e\n",
+           name(g_backend), what, r->impacts, r->emitted, r->emitted / fmax(r->impacts, 1.0), yield,
+           r->count0, r->count, r->removed, r->dropped, r->gauss_rel);
+    CHECK(r->impacts * 1e3 > 5000.0 * 0.8);
+    /* the weights are 1e-3 for every species: real counts are 1000 times fewer */
+    CHECK(see_ratio_agrees(r->emitted * 1e3, r->impacts * 1e3, yield, var1));
+    CHECK(fabs(r->secondary - r->emitted * 1e3) < 0.5);
+    CHECK(r->dropped == 0);
+    CHECK(r->count == r->count0 + r->injected - r->removed);
+    CHECK(r->injected == (long)(r->emitted * 1e3 + 0.5));
+    CHECK(r->gauss_rel < (g_backend == HEM_BACKEND_GPU ? 1e-2 : 1e-3));
+    CHECK(r->dup_ids == 0);
+}
+
+static void test_secondary_emission(void) {
+    /* wall: constant 0.3, Bernoulli per impact */
+    const SeeCaseResult a = see_case(g_backend, 0);
+    check_see(&a, "wall, constant", 0.3, 0.3 * 0.7);
+    if (a.ok) {
+        /* Maxwellian flux of 2 eV: mean energy 2 T, variance 2 T^2; cosine law: mean cos 2/3,
+         * variance 1/18 */
+        const double ne = (double)a.electrons;
+        printf("  [%s] released electrons: %ld, mean energy %.4f eV (4), mean cosine %.4f "
+               "(2/3)\n",
+               name(g_backend), a.electrons, a.mean_ev, a.mean_cos);
+        CHECK(ne > 0.9 * a.emitted * 1e3);
+        CHECK(fabs(a.mean_ev - 4.0) < 5.0 * sqrt(8.0 / ne));
+        CHECK(fabs(a.mean_cos - 2.0 / 3.0) < 5.0 * sqrt(1.0 / 18.0 / ne));
+    }
+    /* object: the Ar+ fit for practical cathodes at 4 keV (Phelps and Petrovic 1999, corrected;
+     * Derzsi et al. 2015, eq. (2)), written out here on its own */
+    const double e = 4000.0;
+    const double y1 =
+        0.006 * e / (1.0 + e / 10.0) + 1.05e-4 * pow(e - 80.0, 1.2) / pow(1.0 + e / 8000.0, 1.5);
+    const SeeCaseResult b = see_case(g_backend, 1);
+    /* floor(Y + u) per impact: the variance of the rounding of Y's fraction (Y is above 1) */
+    const double f1 = y1 - floor(y1);
+    check_see(&b, "object, Ar+ fit", y1, f1 * (1.0 - f1));
+    /* electrons at the energy of the largest yield: 1.5 per impact, rounded at random */
+    const SeeCaseResult c = see_case(g_backend, 2);
+    check_see(&c, "object, electron impact", 1.5, 0.25);
+    if (g_backend == HEM_BACKEND_GPU) {
+        const SeeCaseResult ca = see_case(HEM_BACKEND_CPU, 0);
+        const SeeCaseResult cb = see_case(HEM_BACKEND_CPU, 1);
+        printf("  [gpu] emission vs CPU: impacts %.0f / %.0f, %.0f / %.0f; released %.0f / %.0f, "
+               "%.0f / %.0f\n",
+               a.impacts * 1e3, ca.impacts * 1e3, b.impacts * 1e3, cb.impacts * 1e3,
+               a.emitted * 1e3, ca.emitted * 1e3, b.emitted * 1e3, cb.emitted * 1e3);
+        CHECK(ca.ok && cb.ok);
+        CHECK(mcc_counts_agree(a.impacts * 1e3, ca.impacts * 1e3));
+        CHECK(mcc_counts_agree(a.emitted * 1e3, ca.emitted * 1e3));
+        CHECK(mcc_counts_agree(b.impacts * 1e3, cb.impacts * 1e3));
+        CHECK(mcc_counts_agree(b.emitted * 1e3, cb.emitted * 1e3));
+    }
+}
+
 /* 8c. Ids through many particles made (ionisation) and removed (absorbing walls): every live
  * id is unique, and the GPU holds exactly the CPU's ids. The second case makes thousands of
  * pairs in each step (100 eV electrons in argon at 10 Torr), so the GPU's sort of the pairs by
@@ -687,6 +751,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_wall_heat);
     RUN_TEST(test_collision_cooling);
     RUN_TEST(test_collision_ionisation);
+    RUN_TEST(test_secondary_emission);
     RUN_TEST(test_particle_ids);
     if (g_backend == HEM_BACKEND_CPU) {
         RUN_TEST(test_emission_format);

@@ -53,6 +53,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/struct.wgsl
   shaders/particles.wgsl
   shaders/pic_mcc.wgsl
+  shaders/pic_see.wgsl
   shaders/fluid_proj.wgsl
   shaders/fluid_comp.wgsl
   shaders/sdf.wgsl
@@ -97,6 +98,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/fdtd_cpu.c
   src/fdtd/pic.c
   src/fdtd/pic_gpu.c
+  src/fdtd/pic_see_gpu.c
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/fdtd_tune.c
@@ -179,6 +181,8 @@ set(HEM_CORE_SOURCES
   src/pic/mcc.c
   src/pic/mcc_setup.c
   src/pic/mcc_argon.c
+  src/pic/see.c
+  src/pic/breakdown.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -193,6 +197,7 @@ set(HEM_CORE_SOURCES
   src/world/frames.c
   src/world/quantities.c
   src/world/advisor.c
+  src/world/budget.c
   src/world/validity.c
   src/doc/capability.c
   src/doc/doc.c
@@ -211,6 +216,9 @@ set(HEM_CORE_SOURCES
   src/cad/sdf_gpu.c
   src/cad/sketch.c
   src/cad/solver.c
+  src/cad/design.c
+  src/cad/design_options.c
+  src/cad/sketch_ops.c
   src/cad/sketch_edit.c
   src/project/project.c
   src/project/project_options.c
@@ -322,6 +330,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_lagrangian.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
+  src/mcp/tools_design.c
   src/mcp/tools_validation.c
   src/mcp/resources.c
   src/mcp/prompts.c
@@ -386,6 +395,7 @@ if(HEM_BUILD_APP)
     src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
+    src/app/design_ui.c
     src/app/live_resize.c
     src/app/logbuf.c
     src/app/menu.c

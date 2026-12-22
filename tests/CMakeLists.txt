@@ -202,6 +202,9 @@ set_tests_properties(nightly.dem_pile PROPERTIES LABELS "nightly;validation" TIM
 hem_test_exe(test_mcc unit/test_mcc.c)
 add_test(NAME unit.mcc COMMAND test_mcc)
 set_tests_properties(unit.mcc PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+hem_test_exe(test_see unit/test_see.c)
+add_test(NAME unit.see COMMAND test_see)
+set_tests_properties(unit.see PROPERTIES LABELS "unit;validation" TIMEOUT 600)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -234,6 +237,9 @@ hem_test_exe(test_world unit/test_world.c)
 add_test(NAME unit.world COMMAND test_world)
 hem_test_exe(test_field_catalogue unit/test_field_catalogue.c)
 add_test(NAME unit.field_catalogue COMMAND test_field_catalogue)
+hem_test_exe(test_energy_budget unit/test_energy_budget.c)
+add_test(NAME unit.energy_budget COMMAND test_energy_budget)
+set_tests_properties(unit.energy_budget PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_validity unit/test_validity.c)
 add_test(NAME unit.validity COMMAND test_validity)
 set_tests_properties(unit.validity PROPERTIES LABELS "unit" TIMEOUT 600)
@@ -454,6 +460,11 @@ set_tests_properties(unit.custom_feature PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
+# the design sections: operators, undo, loader, versions, .hem and MCP sketch_get / design_get
+hem_test_exe(test_cad_doc unit/test_cad_doc.c)
+target_link_libraries(test_cad_doc PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.cad_doc COMMAND test_cad_doc ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.cad_doc PROPERTIES LABELS "unit" TIMEOUT 600)
 # project capabilities in the document: what each example uses, off and on byte for byte,
 # loader, writer and .hem round trips, undo, and operators refused while their capability is off
 hem_test_exe(test_capabilities unit/test_capabilities.c)
@@ -584,7 +595,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_edit
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_edit unit.cad_snap unit.doc_ids unit.graph unit.cad_expr
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree unit.cad_sdf
@@ -736,6 +747,10 @@ target_link_libraries(val_argon_swarm PRIVATE hem_validation hem_cjson)
 add_test(NAME validation.argon_swarm.cpu COMMAND val_argon_swarm)
 set_tests_properties(validation.argon_swarm.cpu PROPERTIES LABELS "nightly;validation"
                      TIMEOUT 14400)
+hem_test_exe(val_paschen validation/val_paschen.c)
+target_link_libraries(val_paschen PRIVATE hem_validation hem_cjson)
+add_test(NAME validation.paschen.cpu COMMAND val_paschen)
+set_tests_properties(validation.paschen.cpu PROPERTIES LABELS "nightly;validation" TIMEOUT 7200)
 
 hem_test_exe(val_cavity validation/val_cavity.c)
 add_test(NAME validation.cavity.cpu COMMAND val_cavity --cpu)

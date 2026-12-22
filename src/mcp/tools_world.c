@@ -202,7 +202,7 @@ static int edit_use(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) 
     *where = cJSON_CreateNumber(cJSON_GetArraySize(arr));
     cJSON_AddItemToArray(arr, cJSON_Duplicate(item, 1));
     cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
-                                           cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+                                           cJSON_CreateNumber(HEM_SCENE_SCHEMA_WORLD));
     return 0;
 }
 
@@ -710,6 +710,14 @@ static void status_into(cJSON *o, McpWorld *mw) {
         cJSON_AddNumberToObject(j, "energy_in", st.energy_in);
         cJSON_AddNumberToObject(j, "energy_out", st.energy_out);
         cJSON_AddNumberToObject(j, "energy_lost", st.energy_lost);
+        HemModuleEnergy me;
+        if (hem_world_module_energy(w, m, &me) == 0) {
+            cJSON_AddStringToObject(j, "name", hem_world_module_name(w, m));
+            cJSON_AddNumberToObject(j, "stored_change", me.stored_change);
+            cJSON_AddNumberToObject(j, "received_from_couplings", me.received);
+            cJSON_AddNumberToObject(j, "sent_to_couplings", me.sent);
+            cJSON_AddNumberToObject(j, "taken_by_couplings", me.taken);
+        }
         cJSON_AddNumberToObject(j, "steps", (double)st.steps);
         cJSON_AddItemToArray(mods, j);
         stored += st.energy_stored;
@@ -731,6 +739,19 @@ static void status_into(cJSON *o, McpWorld *mw) {
         cJSON_AddNumberToObject(j, "exchanges", (double)cs.exchanges);
         cJSON_AddNumberToObject(j, "iterations", (double)cs.iterations);
         cJSON_AddNumberToObject(j, "last_change", cs.last_change);
+        HemCouplingEnergy ce;
+        if (hem_world_coupling_energy(w, k, &ce) == 0) {
+            cJSON_AddStringToObject(j, "from", ce.from);
+            cJSON_AddStringToObject(j, "to", ce.to);
+            cJSON_AddStringToObject(j, "quantity", ce.quantity);
+            cJSON_AddStringToObject(j, "carries",
+                                    ce.carries_energy ? "energy"
+                                    : ce.environment  ? "environment"
+                                                      : "state");
+            cJSON_AddNumberToObject(j, "energy_uncovered", ce.uncovered);
+            cJSON_AddNumberToObject(j, "energy_pending", ce.pending);
+            cJSON_AddNumberToObject(j, "energy_startup", ce.startup);
+        }
         cJSON_AddItemToArray(cps, j);
         sent += cs.energy_sent;
         received += cs.energy_received;
@@ -745,6 +766,14 @@ static void status_into(cJSON *o, McpWorld *mw) {
     cJSON_AddNumberToObject(e, "coupling_received", received);
     /* what the modules took in either stayed or was lost */
     cJSON_AddNumberToObject(e, "balance", in - lost - (stored - mw->stored0));
+    HemWorldEnergy we;
+    if (hem_world_energy(w, &we) == 0) {
+        /* emitted but carried by no coupling, or delivered but not taken in */
+        cJSON_AddNumberToObject(e, "unaccounted", we.unaccounted);
+        cJSON_AddNumberToObject(e, "coupling_uncovered", we.uncovered);
+        cJSON_AddNumberToObject(e, "coupling_pending", we.pending);
+        cJSON_AddNumberToObject(e, "energy_couplings", we.energy_couplings);
+    }
 }
 
 cJSON *mcp_world_resource(McpServer *srv, int id) {
@@ -1460,9 +1489,12 @@ const McpTool mcp_tools_world[] = {
      "'dt':{'type':'number','description':'Window length, s'}}}",
      0, t_world_run},
     {"world_status", "World status",
-     "Time, every module's energy (stored, received, emitted, lost) and steps, every "
-     "coupling's "
-     "energy sent and received and Picard iterations, and the energy balance.",
+     "Time, every module's energy (stored, its change since the world was set up, received, "
+     "emitted, lost, and the part of each that came from or went to couplings) and steps; every "
+     "coupling (environment fills too) with what it carries (energy, a state or an environment "
+     "quantity, and its catalogue quantity), its energy sent, received and not covered by the "
+     "destination, and Picard iterations; and the balance, with the energy no coupling "
+     "accounts for (unaccounted).",
      "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_world_status},
     {"world_fields", "World fields",

@@ -4,6 +4,8 @@
  */
 #include "doc/tools.h"
 
+#include "cad/sketch_ops.h"
+
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,7 +63,7 @@ static const HemSelectionKind *core_kinds(int *count) {
 
 /* Every domain's kinds, the most specific first (the Sketcher's go before the core's). */
 typedef const HemSelectionKind *(*KindTable)(int *count);
-static const KindTable k_kind_tables[] = {core_kinds};
+static const KindTable k_kind_tables[] = {hem_design_selection_kinds, core_kinds};
 #define N_KIND_TABLES ((int)(sizeof k_kind_tables / sizeof k_kind_tables[0]))
 
 int hem_selection_kind_count(void) {

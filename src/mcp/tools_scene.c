@@ -180,7 +180,7 @@ void mcp_scene_upgrade(cJSON *doc) {
     }
     if (v2) {
         cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
-                                               cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+                                               cJSON_CreateNumber(HEM_SCENE_SCHEMA_WORLD));
     }
 }
 

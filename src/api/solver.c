@@ -13,6 +13,7 @@
 #include "fdtd/pic.h"
 #include "fdtd/pic_id.h"
 #include "pic/mcc_setup.h"
+#include "pic/see.h"
 #include "fdtd/photons.h"
 #include "fdtd/sparams.h"
 #include "gpu/gpu_context.h"
@@ -1272,6 +1273,59 @@ static void add_collision_stats(HemSolver *sv, HemParticleStats *out) {
     }
 }
 
+/* The emission tallies of either solver, or NULL without emission. */
+static const HemPicSeeTally *see_tally(HemSolver *sv) {
+    if (!sv->setup.pic || !sv->setup.pic->see) {
+        return NULL;
+    }
+    const HemPic *p = solver_pic(sv);
+    return p ? &p->see : hem_fdtd_gpu_pic_see(&sv->g);
+}
+
+static void add_emission_stats(HemSolver *sv, HemParticleStats *out) {
+    const HemPicSeeTally *t = see_tally(sv);
+    if (!t) {
+        return;
+    }
+    const SeeSetup *m = sv->setup.pic->see;
+    for (int k = 0; k < m->nsurf * m->nspecies; ++k) {
+        out->secondary_electrons += t->emi[k];
+    }
+}
+
+int hem_solver_emission(HemSolver *sv, int surface, int species, double *impacts, double *emitted) {
+    if (!sv || !has_particles(sv)) {
+        return sv ? FAIL(sv, "the scene has no particles") : -1;
+    }
+    const HemPicSeeTally *t = see_tally(sv);
+    if (!t) {
+        return FAIL(sv, "the scene has no secondary emission");
+    }
+    const HemPicSetup *ps = sv->setup.pic;
+    const SeeSetup *m = ps->see;
+    if (species < 0 || species >= m->nspecies) {
+        return FAIL(sv, "no species %d", species);
+    }
+    int f = -1;
+    if (surface >= ps->nshapes && surface < ps->nshapes + SEE_WALLS) {
+        f = m->npec + (surface - ps->nshapes);
+    }
+    for (int k = 0; k < m->npec && f < 0; ++k) {
+        f = ps->pec_index[k] == surface ? k : -1;
+    }
+    if (f < 0) {
+        return FAIL(sv, "surface %d is neither a metal object nor a face of the domain", surface);
+    }
+    const size_t at = (size_t)f * (size_t)m->nspecies + (size_t)species;
+    if (impacts) {
+        *impacts = t->imp[at] * ps->w[species];
+    }
+    if (emitted) {
+        *emitted = t->emi[at] * ps->w[species];
+    }
+    return 0;
+}
+
 int hem_solver_collision_counts(HemSolver *sv, int species, double *counts, int *kinds, int max) {
     if (!sv || !has_particles(sv)) {
         return sv ? FAIL(sv, "the scene has no particles") : -1;
@@ -1316,6 +1370,7 @@ int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
         out->field_energy = field_energy(&sv->setup, sv->cpu.E, sv->cpu.H);
         out->escaped_charge = p->escaped;
         add_collision_stats(sv, out);
+        add_emission_stats(sv, out);
         return 0;
     }
     HemPicGpuStats st;
@@ -1329,6 +1384,7 @@ int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
     out->kinetic_energy = st.kinetic_energy;
     out->escaped_charge = st.escaped_charge;
     add_collision_stats(sv, out);
+    add_emission_stats(sv, out);
     /* summed on the GPU, as the kinetic energy: no field readback */
     if (hem_fdtd_gpu_field_energy(&sv->g, &out->field_energy) != 0) {
         return FAIL(sv, "GPU: %s", sv->g.error[0] ? sv->g.error : "field energy failed");

@@ -9,7 +9,9 @@
  * devices, so no two particles ever share one:
  *   - a plasma at the start: in the order it is loaded;
  *   - particles added through the API: when they are added (before the next step);
- *   - each step, after the push: the pairs ionisation makes, in the order of their parents' ids
+ *   - each step, after the push: the electrons secondary emission releases, in the order of the
+ *     impacting particles' ids and, within an impact, in release order; then the pairs
+ *     ionisation makes, in the order of their parents' ids
  *     (electron then ion: ids next + 2 r and next + 2 r + 1 for the r-th smallest parent id);
  *     then the beams' particles of the step, in the order the host makes them; then cathode
  *     emission, cell by cell in the emitters' order and in release order within a cell.

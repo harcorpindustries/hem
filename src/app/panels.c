@@ -502,6 +502,14 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
     }
 }
 
+int hem_panels_tree_group(App *app, int bit, const char *label, int count) {
+    return tree_group(app, bit, label, count);
+}
+
+void hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color) {
+    tree_row(app, kind, index, text, color);
+}
+
 /* ------------------------------------------------------------ property editors */
 
 /* Editors write straight into the in-memory scene and mark it dirty; "Apply" rebuilds the
@@ -1488,6 +1496,70 @@ static void edit_collisions(App *app, HemScene *sc) {
     }
 }
 
+/* Secondary electron emission (particles.secondary_emission): on or off, then the rules, each
+ * removable; a new rule takes the first positive species as the impacting one and the first
+ * negative one as the electrons it releases. */
+static void edit_emission(App *app, HemScene *sc) {
+    struct nk_context *ctx = app->w->nk;
+    HemParticles *pp = sc->particles;
+    subsection(app, "Secondary emission");
+    if (!pp->emission) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        nk_bool on = 0;
+        if (hem_ui_toggle(ctx, "Secondary emission", &on, app->w->scale) && on) {
+            HemEmission *e = hem_scene_emission(sc);
+            if (e) {
+                e->enabled = 1;
+            }
+            app->scene_dirty = 1;
+        }
+        return;
+    }
+    HemEmission *e = pp->emission;
+    edit_options(app, hem_option_set_find("emission"), e);
+    if (!e->enabled) {
+        return;
+    }
+    for (int k = 0; k < e->n_rules; ++k) {
+        char title[2 * HEM_NAME_MAX + 32];
+        snprintf(title, sizeof title, "%s on %s", e->rules[k].species,
+                 e->rules[k].surface[0] ? e->rules[k].surface : "every surface");
+        subsection(app, title);
+        edit_options(app, hem_option_set_find("emission_rule"), &e->rules[k]);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        nk_spacing(ctx, 1);
+        if (hem_ui_button(ctx, "Remove rule", HEM_ICON_MINUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->w->scale)) {
+            memmove(&e->rules[k], &e->rules[k + 1],
+                    (size_t)(e->n_rules - k - 1) * sizeof e->rules[0]);
+            --e->n_rules;
+            app->scene_dirty = 1;
+            break;
+        }
+    }
+    if (e->n_rules < HEM_MAX_EMISSION_RULES && pp->n_species > 0) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        if (hem_ui_button(ctx, "Add rule", HEM_ICON_PLUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->w->scale)) {
+            HemEmissionRule r;
+            hem_emission_rule_defaults(&r);
+            int ion = -1, el = -1;
+            for (int i = 0; i < pp->n_species; ++i) {
+                if (pp->species[i].charge > 0.0 && ion < 0) {
+                    ion = i;
+                }
+                if (pp->species[i].charge < 0.0 && el < 0) {
+                    el = i;
+                }
+            }
+            snprintf(r.species, sizeof r.species, "%s", pp->species[ion >= 0 ? ion : 0].name);
+            snprintf(r.electrons, sizeof r.electrons, "%s", pp->species[el >= 0 ? el : 0].name);
+            hem_scene_add_emission_rule(sc, &r);
+            app->scene_dirty = 1;
+        }
+    }
+}
+
 static void particle_properties(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemScene *sc = &app->sim.scene;
@@ -1513,6 +1585,7 @@ static void particle_properties(App *app) {
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
         hem_ui_label_fit(ctx, "Static fields act on the particles only", HEM_COL_TEXT_DIM, s);
         edit_collisions(app, sc);
+        edit_emission(app, sc);
     } else if (app->sel_kind == HEM_SEL_SPECIES && app->sel_index < pp->n_species) {
         HemSpecies *sp = &pp->species[app->sel_index];
         edit_name(app, "Name", sp->name, (int)sizeof sp->name);
@@ -1751,6 +1824,8 @@ static void properties(App *app) {
         }
     } else if (app->sel_kind == HEM_SEL_WORLD) {
         world_properties(app);
+    } else if (app->sel_kind == HEM_SEL_DESIGN) {
+        hem_design_properties(app);
     } else if (app->sel_kind >= HEM_SEL_SPECIES) {
         particle_properties(app);
     }
@@ -2217,6 +2292,7 @@ static void scene_panel(App *app) {
     }
     if (sim->has_scene) {
         world_tree(app);
+        hem_design_tree(app);
     } else if (!sim->error[0]) {
         note(app,
              "No scene open: File > Open, an example (File > Examples), or drop a scene file on "
@@ -2387,6 +2463,10 @@ static const char *selection_name(const App *app) {
     case HEM_SEL_WORLD: {
         const HemWorldPageInfo *pg = hem_world_page(hem_world_sel_page(i));
         return pg ? pg->title : "";
+    }
+    case HEM_SEL_DESIGN: {
+        static char name[96];
+        return hem_design_selection_name(app, name, sizeof name);
     }
     default:
         return "";

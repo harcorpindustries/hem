@@ -716,6 +716,96 @@ static const HemOption k_collision_set[] = {
              HemCollisionSet, charge_exchange, cs_ion),
 };
 
+/* ------------------------------------------------------------------ secondary emission */
+
+static const HemOption k_emission[] = {
+    {.key = "enabled",
+     .label = "Secondary emission",
+     .help = "Charged particles that hit metal release electrons (ion-induced emission, the "
+             "gamma of Townsend breakdown, and electron-induced emission)",
+     .type = HEM_OPT_BOOL,
+     .unit = "",
+     .offset = offsetof(HemEmission, enabled)},
+};
+
+static int er_constant(const void *o) {
+    return ((const HemEmissionRule *)o)->model != HEM_YIELD_ELECTRON;
+}
+static int er_electron(const void *o) {
+    return ((const HemEmissionRule *)o)->model == HEM_YIELD_ELECTRON;
+}
+
+static const char *const k_yield[4] = {"Constant", "Ar+ on a practical cathode (fit)",
+                                       "Ar+ on a clean metal (fit)", "Electron impact (Vaughan)"};
+static const char *const k_yield_json[4] = {"constant", "argon_ion", "argon_ion_clean", "electron"};
+static const int k_yield_v[4] = {HEM_YIELD_CONSTANT, HEM_YIELD_ARGON_ION, HEM_YIELD_ARGON_ION_CLEAN,
+                                 HEM_YIELD_ELECTRON};
+static const char *const k_emit_e[2] = {"Maxwellian flux", "Chung-Everhart"};
+static const char *const k_emit_e_json[2] = {"maxwellian", "chung_everhart"};
+static const int k_emit_e_v[2] = {HEM_EMIT_MAXWELLIAN, HEM_EMIT_CHUNG_EVERHART};
+
+static const HemOption k_emission_rule[] = {
+    OPT_STR("surface", "Surface",
+            "Where: an object's or a material's name, walls, one wall (x_min .. z_max), or empty "
+            "for every metal surface",
+            HemEmissionRule, surface),
+    OPT_STR("species", "Impacting species", "The species whose impacts release electrons",
+            HemEmissionRule, species),
+    OPT_STR("electrons", "Electrons released", "The species of the released electrons",
+            HemEmissionRule, electrons),
+    {.key = "yield",
+     .label = "Yield",
+     .help = "Electrons per impact: constant, the published argon-ion fits (energy-dependent), "
+             "or the electron-impact curve",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 4,
+     .items = k_yield,
+     .json_items = k_yield_json,
+     .values = k_yield_v,
+     .offset = offsetof(HemEmissionRule, model)},
+    {.key = "gamma",
+     .label = "Gamma",
+     .help = "Electrons per impact (constant), or a factor on the argon fit (1: as published)",
+     .type = HEM_OPT_NUMBER,
+     .unit = "",
+     .min = 0.0,
+     .max = 100.0,
+     .offset = offsetof(HemEmissionRule, gamma),
+     .visible = er_constant},
+    {.key = "yield_max",
+     .label = "Largest yield",
+     .help = "Electron impact: the most secondary electrons per impact",
+     .type = HEM_OPT_NUMBER,
+     .unit = "",
+     .min = 0.0,
+     .max = 100.0,
+     .offset = offsetof(HemEmissionRule, yield_max),
+     .visible = er_electron},
+    {.key = "energy_max_ev",
+     .label = "Energy of the largest yield",
+     .help = "Electron impact: the impact energy where the yield peaks",
+     .type = HEM_OPT_NUMBER,
+     .unit = "eV",
+     .min = 20.0,
+     .max = 1e5,
+     .offset = offsetof(HemEmissionRule, energy_max_ev),
+     .visible = er_electron},
+    {.key = "energy",
+     .label = "Emitted energy",
+     .help = "Energy distribution of the released electrons (cosine-law directions)",
+     .type = HEM_OPT_ENUM,
+     .unit = "",
+     .n_items = 2,
+     .items = k_emit_e,
+     .json_items = k_emit_e_json,
+     .values = k_emit_e_v,
+     .offset = offsetof(HemEmissionRule, energy)},
+    NUM("emit_ev", "Emission energy",
+        "Maxwellian: the temperature; Chung-Everhart: the surface's work function", "eV", 1e-3,
+        100.0, HemEmissionRule, emit_ev),
+};
+
 /* ------------------------------------------------------------------ the sets */
 
 #define SET(i, t, loc, opts)                                                                       \
@@ -741,6 +831,8 @@ static const HemOptionSet k_sets[] = {
     SET("pole", "Dispersion term", "materials[].poles[]", k_pole_opts),
     SET("collisions", "Gas collisions", "particles.collisions", k_collisions),
     SET("collision_set", "Collision set", "particles.collisions.sets[]", k_collision_set),
+    SET("emission", "Secondary emission", "particles.secondary_emission", k_emission),
+    SET("emission_rule", "Emission rule", "particles.secondary_emission.rules[]", k_emission_rule),
 };
 
 const HemOptionSet *hem_schema_item_sets(int *count) {

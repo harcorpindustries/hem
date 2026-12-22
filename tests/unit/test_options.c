@@ -184,6 +184,14 @@ static void test_parity(void) {
     set_all(hem_option_set_find("collisions"), col);
     set_all(hem_option_set_find("collision_set"), &col->sets[0]);
     col->sets[0].kind = HEM_COLL_ELECTRON; /* the electron processes are the ones shown */
+    /* secondary emission: one rule with a constant yield (gamma is the key shown) */
+    HemEmissionRule erule;
+    hem_emission_rule_defaults(&erule);
+    hem_scene_add_emission_rule(&s, &erule);
+    HemEmission *emi = hem_scene_emission(&s);
+    set_all(hem_option_set_find("emission"), emi);
+    set_all(hem_option_set_find("emission_rule"), &emi->rules[0]);
+    emi->rules[0].model = HEM_YIELD_CONSTANT;
 
     char *text = hem_scene_to_json(&s);
     CHECK(text != NULL);
@@ -221,6 +229,15 @@ static void test_parity(void) {
             CHECK(keys_present(hem_option_set_find("collision_set"), &col->sets[0],
                                cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(co, "sets"), 0),
                                "collision_set"));
+        }
+        const cJSON *eo = cJSON_GetObjectItemCaseSensitive(
+            cJSON_GetObjectItemCaseSensitive(root, "particles"), "secondary_emission");
+        CHECK(eo != NULL);
+        if (eo) {
+            CHECK(keys_present(hem_option_set_find("emission"), emi, eo, "emission"));
+            CHECK(keys_present(hem_option_set_find("emission_rule"), &emi->rules[0],
+                               cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(eo, "rules"), 0),
+                               "emission_rule"));
         }
     }
     cJSON_Delete(root);

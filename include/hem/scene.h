@@ -343,6 +343,51 @@ typedef struct HemCollisions {
     double reserved[8]; /* zero; room for new fields within 1.x */
 } HemCollisions;
 
+/* ---- Secondary electron emission at surfaces (particles.secondary_emission) */
+
+#define HEM_MAX_EMISSION_RULES 32
+
+/** How many electrons one impact releases (the yield), per real impacting particle. */
+typedef enum HemYieldModel {
+    HEM_YIELD_CONSTANT = 0,    /* `gamma` per impact, whatever the energy */
+    HEM_YIELD_ARGON_ION,       /* Ar+ on a practical (oxidised, gas-covered) metal cathode: the
+                                * fit of Phelps and Petrovic 1999, times `gamma` */
+    HEM_YIELD_ARGON_ION_CLEAN, /* Ar+ on an atomically clean metal: their other fit, times gamma */
+    HEM_YIELD_ELECTRON         /* electron impact: Vaughan 1989 from `yield_max` at
+                                * `energy_max_ev` (true secondaries) */
+} HemYieldModel;
+
+/** The energy the released electrons leave with (their direction follows the cosine law). */
+typedef enum HemEmitEnergy {
+    HEM_EMIT_MAXWELLIAN = 0, /* the flux of a Maxwellian of temperature `emit_ev` */
+    HEM_EMIT_CHUNG_EVERHART  /* Chung and Everhart 1974 with work function `emit_ev`, below 50 eV */
+} HemEmitEnergy;
+
+/** One rule: impacts of `species` on `surface` release electrons of species `electrons`. */
+typedef struct HemEmissionRule {
+    char surface[HEM_NAME_MAX];   /* "" every metal surface and PEC wall; "walls"; one wall
+                                   * ("x_min" .. "z_max"); an object's name; a material's name */
+    char species[HEM_NAME_MAX];   /* the impacting species */
+    char electrons[HEM_NAME_MAX]; /* the species of the released electrons */
+    int model;                    /* HemYieldModel */
+    int energy;                   /* HemEmitEnergy */
+    double gamma;                 /* constant yield; a factor on the argon fits (1: as published) */
+    double yield_max;             /* electron impact: the largest yield */
+    double energy_max_ev;         /* electron impact: the impact energy of the largest yield, eV */
+    double emit_ev;               /* Maxwellian: temperature, eV; Chung-Everhart: work function */
+    double reserved[4];           /* zero; room for new fields within 1.x */
+} HemEmissionRule;
+
+/** Secondary electron emission where charged particles hit metal (particles.secondary_emission).
+ *  The first rule that matches an impact's species and surface applies. */
+typedef struct HemEmission {
+    int enabled;
+    int n_rules, cap_rules;
+    int pad;
+    HemEmissionRule *rules;
+    double reserved[4]; /* zero; room for new fields within 1.x */
+} HemEmission;
+
 /** Particle settings and lists (HemScene.particles; NULL in a scene without particles). */
 typedef struct HemParticles {
     HemSpecies *species;
@@ -361,7 +406,9 @@ typedef struct HemParticles {
     /* Monte Carlo collisions with a background gas, or NULL (takes one of the reserved slots;
      * since 1.13) */
     HemCollisions *collisions;
-    double reserved[6]; /* zero; room for new fields within 1.x */
+    /* secondary electron emission at surfaces, or NULL (a reserved slot; since 1.13) */
+    HemEmission *emission;
+    double reserved[5]; /* zero; room for new fields within 1.x */
 } HemParticles;
 
 #define HEM_PARTICLES_DEFAULT_MAX 1000000L
@@ -372,17 +419,19 @@ typedef struct HemParticles {
  * phase change, and the description of a multiphysics world (regions, physics modules,
  * couplings, outputs). Scenes with none of it stay schema_version 1. See docs/scene-format.md. */
 
-#define HEM_SCENE_SCHEMA_MAX 2  /* newest schema_version read and written */
-#define HEM_PROP_POINTS      16 /* points of a property table */
-#define HEM_MAX_REGIONS      64
-#define HEM_MAX_PHYSICS      64
-#define HEM_MAX_COUPLINGS    128
-#define HEM_MAX_OUTPUTS      64
-#define HEM_MAX_FRAMES       63
-#define HEM_FIELD_NAME_MAX   (2 * HEM_NAME_MAX) /* "module.field" */
-#define HEM_ACOUSTIC_POLES   4                  /* relaxation processes of an acoustic material */
-#define HEM_DISMISSED_MAX    192                /* "id|key" of a dismissed coupling advice */
-#define HEM_MAX_DISMISSED    64
+#define HEM_SCENE_SCHEMA_MAX    3  /* newest schema_version read and written */
+#define HEM_SCENE_SCHEMA_WORLD  2  /* the world model (this section) */
+#define HEM_SCENE_SCHEMA_DESIGN 3  /* the design sections: variables, datums, sketches (CAD) */
+#define HEM_PROP_POINTS         16 /* points of a property table */
+#define HEM_MAX_REGIONS         64
+#define HEM_MAX_PHYSICS         64
+#define HEM_MAX_COUPLINGS       128
+#define HEM_MAX_OUTPUTS         64
+#define HEM_MAX_FRAMES          63
+#define HEM_FIELD_NAME_MAX      (2 * HEM_NAME_MAX) /* "module.field" */
+#define HEM_ACOUSTIC_POLES      4   /* relaxation processes of an acoustic material */
+#define HEM_DISMISSED_MAX       192 /* "id|key" of a dismissed coupling advice */
+#define HEM_MAX_DISMISSED       64
 
 /** A material property: unset (n = 0), a constant (n = 1, v[0]), or a table against
  *  temperature (n >= 2, T ascending in kelvin, linear between points, constant beyond). */
@@ -610,6 +659,12 @@ HEM_API HemCollisions *hem_scene_collisions(HemScene *s);
 /** A collision set with every process of `kind` on and the built-in argon cross-sections. */
 HEM_API void hem_collision_set_defaults(HemCollisionSet *cs, HemCollisionKind kind);
 HEM_API int hem_scene_add_collision_set(HemScene *s, const HemCollisionSet *cs); /* index, -1 */
+/** The particles' secondary emission block, created on first use (disabled, no rules; NULL
+ *  when out of memory). */
+HEM_API HemEmission *hem_scene_emission(HemScene *s);
+/** A rule with a constant yield 0.07, Maxwellian electrons of 2 eV, every surface. */
+HEM_API void hem_emission_rule_defaults(HemEmissionRule *r);
+HEM_API int hem_scene_add_emission_rule(HemScene *s, const HemEmissionRule *r); /* index, -1 */
 /** The gas's number density, 1/m^3: p / (k T) when a pressure is set, else `density`. */
 HEM_API double hem_collisions_density(const HemCollisions *c);
 /** Fill a species from a preset: "electron", "positron", "proton" or "ion" (charge_state
@@ -689,12 +744,12 @@ HEM_API const char *hem_material_library_name(int index);
 HEM_API int hem_material_library_get(const char *name, HemMaterial *em, HemMaterialPhysics *phys,
                                      char *err, size_t err_size);
 
-/** Load / parse a JSON scene (schema_version 1 or 2). 0 on success, else message in err. */
+/** Load / parse a JSON scene (schema_version 1, 2 or 3). 0 on success, else message in err. */
 HEM_API int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
 HEM_API int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);
 
-/** Serialise a scene to JSON (schema_version 1, or 2 when hem_scene_has_world); free() the
- *  result. NULL on failure.
+/** Serialise a scene to JSON (schema_version 1; 2 when hem_scene_has_world; 3 when it has the
+ *  design sections: variables, datums, sketches); free() the result. NULL on failure.
  *  The text parses back with hem_scene_parse_json to an identical scene. */
 HEM_API char *hem_scene_to_json(const HemScene *s);
 /** Write a scene as a JSON file. 0 on success, else message in err. */

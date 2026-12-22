@@ -162,6 +162,14 @@ static const char *k_base =
     "\"max\":0}],\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}],"
+    "\"ids\":{\"seed\":\"00000000000c0ffe\",\"next\":20},"
+    "\"variables\":[{\"id\":\"0000000000000a01\",\"name\":\"w\",\"expression\":\"3 mm\"}],"
+    "\"datums\":[{\"id\":\"0000000000000a02\",\"name\":\"D1\",\"kind\":\"plane\"}],"
+    "\"sketches\":[{\"id\":\"0000000000000a03\",\"name\":\"S1\",\"plane\":\"XY\","
+    "\"entities\":[{\"id\":\"0000000000000a04\",\"name\":\"P1\",\"kind\":\"point\","
+    "\"at\":[0,0]},{\"id\":\"0000000000000a05\",\"name\":\"P2\",\"kind\":\"point\","
+    "\"at\":[0.01,0]}],\"constraints\":[{\"id\":\"0000000000000a06\",\"name\":\"K1\","
+    "\"kind\":\"fix\",\"of\":[\"0000000000000a05\"]}]}],"
     "\"feature_types\":[{\"name\":\"t1\",\"options\":[{\"key\":\"v\",\"type\":\"number\","
     "\"default\":1}],\"body\":{\"nodes\":[],\"outputs\":[]}}],"
     "\"features\":[{\"type\":\"t1\",\"params\":{}}]}";
@@ -225,6 +233,12 @@ static const struct {
     {"material.mechanical", "materials/m/mechanical"},
     {"material.acoustic", "materials/m/acoustic"},
     {"material.phase_change", "materials/m/phase_change"},
+    {"variable", "variables/w"},
+    {"datum", "datums/D1"},
+    {"sketch", "sketches/S1"},
+    {"sketch.entity", "sketches/S1/entities/P1"},
+    {"sketch.constraint", "sketches/S1/constraints/K1"},
+    {"sketch.solve", "sketches/S1/solve"},
     {"feature_type", "feature_types/0"},
     {"feature", "features/0"},
 };
@@ -653,6 +667,11 @@ static void test_bound_sets(McpServer *srv, Cap *c) {
     hem_collision_set_defaults(&cset, HEM_COLL_ELECTRON);
     hem_scene_add_collision_set(&s, &cset);
     HemCollisions *col = hem_scene_collisions(&s);
+    /* secondary emission: one rule */
+    HemEmissionRule erule;
+    hem_emission_rule_defaults(&erule);
+    hem_scene_add_emission_rule(&s, &erule);
+    HemEmission *emi = hem_scene_emission(&s);
     struct {
         const char *id;
         void *owner;
@@ -673,6 +692,8 @@ static void test_bound_sets(McpServer *srv, Cap *c) {
         {"pole", &s.materials[mi].poles[0], "materials/0/poles/0"},
         {"collisions", col, "particles/collisions"},
         {"collision_set", &col->sets[0], "particles/collisions/sets/0"},
+        {"emission", emi, "particles/secondary_emission"},
+        {"emission_rule", &emi->rules[0], "particles/secondary_emission/rules/0"},
     };
     const int nmap = (int)(sizeof map / sizeof map[0]);
     for (int k = 0; k < nmap; ++k) {
@@ -683,6 +704,11 @@ static void test_bound_sets(McpServer *srv, Cap *c) {
     snprintf(col->sets[0].ion_species, sizeof col->sets[0].ion_species, "ion1");
     col->sets[0].kind = HEM_COLL_ELECTRON;
     col->sets[0].data = HEM_XS_ARGON;
+    /* the rule must name species and a surface that exist */
+    snprintf(emi->rules[0].species, sizeof emi->rules[0].species, "ion1");
+    snprintf(emi->rules[0].electrons, sizeof emi->rules[0].electrons, "e");
+    emi->rules[0].surface[0] = '\0';
+    emi->rules[0].model = HEM_YIELD_CONSTANT;
     s.monitors[0].type = HEM_MONITOR_DFT_PLANE;
     s.monitors[1].type = HEM_MONITOR_PHOTON_DETECTOR;
     s.materials[mi].pec = 0;
@@ -765,6 +791,8 @@ static void test_lists(void) {
     HemScene s;
     char err[256] = "";
     CHECK(hem_scene_parse_json(k_base, &s, err, sizeof err) == 0);
+    /* the parity scene's sketch as the operators keep it: solved */
+    CHECK(hem_inspect_op(&s, "sketch.solve", NULL, NULL, err, sizeof err) == 0);
     for (int p = 0; p < HEM_PAGE_COUNT; ++p) {
         if (!hem_world_page(p)->is_list) {
             continue;
