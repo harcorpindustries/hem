@@ -61,7 +61,7 @@ static inline int dem_impact(const char *device, double e, int wall, double *e_o
     char phys[3072], json[4096];
     if (wall) {
         snprintf(phys, sizeof phys,
-                 "\"device\":\"%s\",\"gravity\":\"none\",\"time_step\":%.17g,"
+                 "\"device\":\"%s\",\"gravity\":\"none\",\"time_step\":%.17g,\"max_particles\":64,"
                  "\"record_interval\":1,\"contact_steps\":100,\"rayleigh_fraction\":1,\"impact_"
                  "speed\":1,"
                  "\"wall_youngs_modulus\":%g,\"wall_poisson_ratio\":%g,"
@@ -76,7 +76,7 @@ static inline int dem_impact(const char *device, double e, int wall, double *e_o
                  device, h, DEM_E, DEM_NU, e, DEM_RHO, DEM_D, DEM_E, DEM_NU, e);
     } else {
         snprintf(phys, sizeof phys,
-                 "\"device\":\"%s\",\"gravity\":\"none\",\"time_step\":%.17g,"
+                 "\"device\":\"%s\",\"gravity\":\"none\",\"time_step\":%.17g,\"max_particles\":64,"
                  "\"record_interval\":1,\"contact_steps\":100,\"rayleigh_fraction\":1,\"impact_"
                  "speed\":1,"
                  "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","

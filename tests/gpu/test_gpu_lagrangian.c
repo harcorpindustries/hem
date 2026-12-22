@@ -587,7 +587,7 @@ static const char *const k_dem_impacts[2] = {
 static HemWorld *dem_impact_world(const char *device, int k) {
     char phys[4096], json[8192];
     snprintf(phys, sizeof phys,
-             "\"device\":\"%s\",\"gravity\":\"none\",\"time_step\":0.0001,"
+             "\"device\":\"%s\",\"gravity\":\"none\",\"time_step\":0.0001,\"max_particles\":64,"
              "\"record_interval\":1,\"ground\":\"plane\",\"ground_height\":0.03,"
              "\"species\":[{\"name\":\"g\",\"method\":\"dem\",\"drag\":\"none\","
              "\"density\":2500,\"diameter\":0.01,\"restitution\":0.5,\"friction\":0.5,"
