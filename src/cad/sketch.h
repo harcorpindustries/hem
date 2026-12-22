@@ -180,6 +180,10 @@ void hem_solve_report_free(HemSolveReport *r);
  *  which and why (report may be NULL). */
 int hem_sketch_solve(HemSketch *s, const HemSolveOptions *o, HemSolveReport *report);
 
+/** An angle (rad) into (-pi, pi], in closed form: a value that is not finite comes back as it
+ *  is, and a huge one (1e300) takes no longer than a small one (the solver's angle residuals). */
+double hem_solver_wrap(double a);
+
 /** Which constraints hold at the current geometry, without solving: holds[i] = 1 when every
  *  residual of constraint i is within the linear resolution (m) and the angular one (rad);
  *  driven dimensions always hold. The sketch must pass hem_sketch_check. 0 or -1. */

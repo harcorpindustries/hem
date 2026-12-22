@@ -16,6 +16,7 @@
 #include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "app/layouts.h"
+#include "app/sketch_view.h"
 #include "doc/tools.h"
 #include "io/si_units.h"
 #include "io/text_safe.h"
@@ -197,6 +198,7 @@ enum {
     M_LAYOUT_SAVE, /* Layout > Save current layout */
     M_CAPS_PAGE,   /* File > Project capabilities…: the project home's Capabilities page */
     M_NEW_PROJECT, /* File > New project…: "What are you making?" */
+    M_NEW_SKETCH,  /* Insert > New sketch: on XY, opened in the Sketch view (Modelling) */
     M_ACTIONS_END, /* the actions above stay below every range (a static check below) */
     /* ranges */
     M_RECENT0 = 180,
@@ -322,6 +324,9 @@ static const char *const k_insert_heads[] = {"Geometry", "Sources", "Measurement
                                              "Charged particles"};
 static const int k_insert_groups[] = {0, 1,  2,  3,  4,  8, -1, 5, 13, 14, -1,
                                       6, 15, 16, 17, -1, 7, -1, 9, 10, 11, 12};
+/* ... and last, the Design group (Modelling): New sketch */
+static const char k_insert_design[] = "Design";
+static const char k_new_sketch[] = "New sketch";
 
 static const int k_slab[] = {1, 2, 4, 8, 0}; /* cells across the slab; 0 all */
 #define N_SLAB ((int)(sizeof k_slab / sizeof k_slab[0]))
@@ -357,6 +362,8 @@ static const char *item_cap(MiKind kind, int id) {
     case M_SWEEP:
     case M_PML:
         return "physics.em";
+    case M_NEW_SKETCH:
+        return "modelling";
     case M_VIEW_PHOTONS:
     case M_EXP_PHOTONS:
         return "physics.particles";
@@ -507,6 +514,8 @@ static void insert_items(const App *app, MList *l) {
             add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
         }
     }
+    add(l, MI_HEAD, 0, k_insert_design, "", 0, 0);
+    add(l, MI_ACTION, M_NEW_SKETCH, k_new_sketch, "", ok, 0);
 }
 
 /* Rows shared by the menus and the context menus, so both offer a command the same way. */
@@ -1781,6 +1790,9 @@ static void menu_do(App *app, int menu, int id) {
     case M_SHOW_ALL:
         hem_app_visibility(app, HEM_VIS_SHOW_ALL, -1);
         break;
+    case M_NEW_SKETCH:
+        (void)hem_sketch_new(app, "XY");
+        break;
     case M_PROBE_AT:
         if (app->w->point_valid) {
             hem_app_probe_at(app, app->w->point);
@@ -2746,13 +2758,16 @@ int hem_menu_insert_rows(const App *app, const char **labels, int *kinds, int ma
     for (int i = 0; i < l.n && n < max; ++i) {
         const MItem *it = &l.it[i];
         if (it->kind == MI_HEAD) {
-            labels[n] = NULL;
+            labels[n] = strcmp(it->label, k_insert_design) == 0 ? k_insert_design : NULL;
             for (size_t h = 0; h < sizeof k_insert_heads / sizeof k_insert_heads[0]; ++h) {
                 if (strcmp(k_insert_heads[h], it->label) == 0) {
                     labels[n] = k_insert_heads[h];
                 }
             }
             kinds[n++] = -2;
+        } else if (it->id == M_NEW_SKETCH) {
+            labels[n] = k_new_sketch;
+            kinds[n++] = -3;
         } else if (it->id >= M_ADD0 &&
                    it->id < M_ADD0 + (int)(sizeof k_add_kind / sizeof k_add_kind[0])) {
             labels[n] = k_add_items[it->id - M_ADD0];

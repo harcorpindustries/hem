@@ -2278,7 +2278,9 @@ static void scene_panel(App *app) {
                 if (kinds[i] == -2) {
                     hem_ui_label(ctx, labels[i], HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
                 } else if (nk_combo_item_label(ctx, labels[i], NK_TEXT_LEFT)) {
-                    if (kinds[i] < 0) {
+                    if (kinds[i] == -3) {
+                        (void)hem_sketch_new(app, "XY"); /* New sketch */
+                    } else if (kinds[i] < 0) {
                         app->request_add_mesh = 1;
                     } else {
                         app->request_add = kinds[i] + 1;

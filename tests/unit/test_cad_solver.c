@@ -435,7 +435,47 @@ static void test_chain(void) {
     hem_sketch_free(&s);
 }
 
+/* Angles wrap in closed form (a loop of 2 pi steps never ended for inf or |a| > 1e16), and a
+ * sketch whose lines lie far out still solves or fails in bounded time. */
+static void test_wrap_and_far_geometry(void) {
+    CHECK(isinf(hem_solver_wrap(INFINITY)) && hem_solver_wrap(INFINITY) > 0.0);
+    CHECK(isinf(hem_solver_wrap(-INFINITY)));
+    CHECK(isnan(hem_solver_wrap(NAN)));
+    const double big[4] = {1e300, -1e17, 1e16 + 3.0, -1e300};
+    for (int i = 0; i < 4; ++i) {
+        const double w = hem_solver_wrap(big[i]);
+        CHECK(w > -PI && w <= PI);
+    }
+    CHECK_NEAR(hem_solver_wrap(0.5), 0.5, 1e-15);
+    CHECK_NEAR(hem_solver_wrap(PI), PI, 1e-15);
+    CHECK_NEAR(hem_solver_wrap(-PI), PI, 1e-15);
+    CHECK_NEAR(hem_solver_wrap(3.0 * PI), PI, 1e-12);
+    CHECK_NEAR(hem_solver_wrap(-2.5 * PI), -0.5 * PI, 1e-12);
+    CHECK_NEAR(hem_solver_wrap(7.0), 7.0 - 2.0 * PI, 1e-12);
+    CHECK_NEAR(hem_solver_wrap(-7.0), -7.0 + 2.0 * PI, 1e-12);
+    /* an angle between two lines with coordinates near 1e300 and 1e17: returns */
+    const double far[2] = {1e300, 1e17};
+    for (int k = 0; k < 2; ++k) {
+        const double f = far[k];
+        HemSketch s;
+        hem_sketch_init(&s);
+        const int a = hem_sketch_point(&s, f, -f), b = hem_sketch_point(&s, -f, f * 0.5);
+        const int c = hem_sketch_point(&s, 0.3 * f, f), d = hem_sketch_point(&s, -f, -0.7 * f);
+        const int l1 = hem_sketch_line(&s, a, b), l2 = hem_sketch_line(&s, c, d);
+        hem_sketch_constrain(&s, HEM_SKC_ANGLE, l1, l2, -1, 1e17);
+        hem_sketch_constrain(&s, HEM_SKC_ANGLE, l1, l2, -1, PI / 3.0);
+        HemSolveOptions o;
+        hem_solve_options_init(&o);
+        HemSolveReport r;
+        (void)hem_sketch_solve(&s, &o, &r); /* any outcome, as long as it returns */
+        CHECK(1);
+        hem_solve_report_free(&r);
+        hem_sketch_free(&s);
+    }
+}
+
 int main(void) {
+    RUN_TEST(test_wrap_and_far_geometry);
     RUN_TEST(test_free_and_minimal_move);
     RUN_TEST(test_rectangle);
     RUN_TEST(test_triangle);

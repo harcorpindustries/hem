@@ -102,7 +102,10 @@ int hem_curve2_offset(const HemCurve2 *c, double d, double tol, HemCurve2 *out);
 
 /** Points along the curve whose chords stay within chord_tol (m) of it and turn by at most
  *  angle_tol (rad) per segment. *pts gets 2 * count values and *ts count parameters
- *  (malloc'd; caller frees). The count, or -1. */
+ *  (malloc'd; caller frees). The count, or -1. A tolerance so small that the curve would need
+ *  more than about HEM_CURVE2_TESS_MAX points stops there (the chords may then be further from
+ *  the curve than asked), so the time it takes is bounded. */
+#define HEM_CURVE2_TESS_MAX 65536
 int hem_curve2_tessellate(const HemCurve2 *c, double chord_tol, double angle_tol, double **pts,
                           double **ts);
 

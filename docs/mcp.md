@@ -196,7 +196,16 @@ layout class), `speed`,
 automatic) and `struct_mode`, the mode a modal analysis shows: it sets the scene's `mode_shown`,
 an edit that `undo` takes back. The state reports them under `view.structures` with the module,
 its analysis, its report, the natural frequencies and the mode shown
-(docs/physics/structures.md, "In the app").
+(docs/physics/structures.md, "In the app"). The Sketch view (view mode `sketch`, while
+Modelling is on) takes `sketch`: a sketch's name or id opens it there, as Edit sketch does,
+and `""` finishes it, as Finish sketch does; `sketch_zoom` (pixels per metre, 1e-3 to 1e12,
+as the wheel zooms; 0 fits, as F) and `sketch_centre` (`[u, v]` m in the sketch plane at the
+view's centre, as panning). The state reports `view.sketch` (the open sketch's id, `""` with
+none), `view.sketch_zoom` and `view.sketch_centre`. Mode `sketch` with no sketch open shows the
+view's empty state (New sketch on XY / YZ / XZ and the sketches with Edit). The state also
+gives `frame_ms`, the last drawn frame's time from its start to presenting, and
+`frame_ms_max`, the longest since the state was last read (reading it starts the count
+again).
 
 Glass and motion follow the system's accessibility settings unless the user overrides them
 (Settings > Appearance; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
@@ -842,6 +851,11 @@ tools. A batch is one undo step, so a whole sketch built in one `batch` goes awa
   JSON, its `solve` report, each constraint with the names of what it holds, its value as text
   (`"20 mm"`) and whether it is redundant or conflicting, and `curves`: the plane's frame and
   every curve tessellated in the plane and in world coordinates, with every point.
+- In the app, every way to start a sketch (the Sketch view's New sketch on XY / YZ / XZ,
+  Insert > New sketch, the Tools tab's New sketch) runs `sketch.create` and then opens the new
+  sketch; an agent does the same with `op_call` `sketch.create` (`plane` `XY`, `YZ`, `ZX` or a
+  plane datum) and `app_control` `view` with `sketch` set to its name. `app_control` `search`
+  with `query` `new sketch` and `run` runs Insert > New sketch itself.
 - `design_get` returns the variables with their values (`value` in SI, `text` as `"30 mm"`, or
   the `error`), the datums with the frames planes place (`placed`: origin, axes, normal), and
   each sketch's plane, size, status and degrees of freedom.

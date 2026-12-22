@@ -345,6 +345,9 @@
 #define HEM_UI_SK_GRID_MIN    24.0f          /* the grid's least spacing on screen */
 #define HEM_UI_SK_FIT_MARGIN  48.0f          /* room round the sketch when it is fitted */
 #define HEM_UI_SK_DRAG_SLOP   4.0f           /* a press that moves less than this is a click */
+#define HEM_UI_SK_EMPTY_W     320.0f         /* the empty state's column of buttons */
+#define HEM_UI_SK_EMPTY_H     96.0f          /* the empty state's title and hint */
+#define HEM_UI_SK_EDIT_W      64.0f          /* a sketch's Edit button in the empty state */
 #define HEM_COL_SK_GRID       HEM_COL_GRID3D /* the Sketch view's grid: the 3D view's */
 #define HEM_COL_SK_CHIP       HEM_COL_GIZMO_INK /* the chips behind glyphs and values */
 #define HEM_A_SK_GRID_MINOR   0x29 /* the grid's lines, every fifth line, and its axes */

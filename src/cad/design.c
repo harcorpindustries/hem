@@ -1592,7 +1592,7 @@ int hem_design_entity_curve(const HemSketch *s, int i, HemCurve2 *c) {
         const double r = hypot(p1[0] - p0[0], p1[1] - p0[1]);
         const double a0 = atan2(p1[1] - p0[1], p1[0] - p0[0]);
         double a1 = atan2(p2[1] - p0[1], p2[0] - p0[0]);
-        while (a1 <= a0) {
+        for (int k = 0; k < 2 && a1 <= a0; ++k) { /* both from atan2: at most twice */
             a1 += 2.0 * PI;
         }
         if (!(r > 0.0)) {

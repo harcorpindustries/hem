@@ -109,8 +109,49 @@ void hem_sketch_finish(App *app) {
     }
 }
 
+int hem_sketch_new(App *app, const char *plane) {
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "plane", plane && plane[0] ? plane : "XY");
+    cJSON *res = NULL;
+    char err[256] = "";
+    int rc = hem_app_tool_run(app, "sketch.create", p, &res, err, sizeof err);
+    cJSON_Delete(p);
+    const char *id = sget(res, "id");
+    if (rc == 0 && (!id || hem_sketch_edit(app, id) != 0)) {
+        rc = -1;
+        snprintf(err, sizeof err, "the new sketch was not found");
+    }
+    if (rc == 0) {
+        const char *name = sget(res, "name") ? sget(res, "name") : id;
+        hem_app_notice(app, HEM_COL_ACCENT, "New sketch %s on %s", name,
+                       plane && plane[0] ? plane : "XY");
+    } else {
+        hem_app_notice(app, HEM_COL_WARN, "No new sketch: %s", err);
+    }
+    cJSON_Delete(res);
+    return rc;
+}
+
+/* The Tools tab's New sketch: after its OK, the new sketch opens in the Sketch view. */
+static void created(App *app, const cJSON *result) {
+    const char *id = sget(result, "id");
+    if (id) {
+        (void)hem_sketch_edit(app, id);
+    }
+}
+
+static const HemAppTool k_app_tools[] = {{"sketch.create", NULL, NULL, NULL, created}};
+
+const HemAppTool *hem_sketch_app_tools(int *count) {
+    *count = (int)(sizeof k_app_tools / sizeof k_app_tools[0]);
+    return k_app_tools;
+}
+
 const char *hem_sketch_view_title(const App *app) {
     static char title[96];
+    if (!app->design.editing[0]) {
+        return "Sketch";
+    }
     cJSON *doc = hem_inspect_doc(&app->sim.scene);
     const cJSON *sk =
         hem_design_find(cJSON_GetObjectItemCaseSensitive(doc, "sketches"), app->design.editing);
@@ -272,25 +313,73 @@ static float text_w(const struct nk_user_font *fnt, const char *s) {
     return fnt->width(fnt->userdata, fnt->height, s, (int)strlen(s));
 }
 
-static void dashed(App *app, struct nk_command_buffer *cv, const float *p, int n, float thick,
-                   struct nk_color c) {
-    const float dash = S(HEM_UI_SK_DASH);
-    float carry = 0.0f; /* how far into the dash pattern the segment starts */
-    for (int i = 0; i + 1 < n; ++i) {
-        const float x0 = p[2 * i], y0 = p[2 * i + 1], x1 = p[2 * i + 2], y1 = p[2 * i + 3];
-        const float len = hypotf(x1 - x0, y1 - y0);
-        float t = 0.0f;
-        while (t < len) {
-            const float phase = fmodf(carry + t, 2.0f * dash);
-            const float step = fminf(len - t, phase < dash ? dash - phase : 2.0f * dash - phase);
-            if (phase < dash && len > 0.0f) {
-                const float a = t / len, b = (t + step) / len;
-                hem_vec_stroke_line(cv, x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, x0 + (x1 - x0) * b,
-                                    y0 + (y1 - y0) * b, thick, c);
-            }
-            t += step > 1e-3f ? step : 1e-3f;
+/* The part of the segment (x0, y0)-(x1, y1) inside the rectangle (Liang-Barsky), as
+ * parameters 0 <= *t0 <= *t1 <= 1 along it; 0 when none of it is inside. */
+static int clip_segment(struct nk_rect r, double x0, double y0, double x1, double y1, double *t0,
+                        double *t1) {
+    const double dx = x1 - x0, dy = y1 - y0;
+    const double p[4] = {-dx, dx, -dy, dy};
+    const double q[4] = {x0 - r.x, r.x + r.w - x0, y0 - r.y, r.y + r.h - y0};
+    double a = 0.0, b = 1.0;
+    for (int k = 0; k < 4; ++k) {
+        if (!isfinite(p[k]) || !isfinite(q[k])) {
+            return 0;
         }
-        carry = fmodf(carry + len, 2.0f * dash);
+        if (p[k] == 0.0) {
+            if (q[k] < 0.0) {
+                return 0;
+            }
+        } else {
+            const double t = q[k] / p[k];
+            if (p[k] < 0.0) {
+                a = fmax(a, t);
+            } else {
+                b = fmin(b, t);
+            }
+        }
+    }
+    *t0 = a;
+    *t1 = b;
+    return a < b;
+}
+
+/* A dashed polyline, clipped to `clip`. Each segment's dashes are counted with an integer in
+ * double maths, at most HEM_SK_MAX_DASHES of them; a segment that would need more is drawn
+ * solid, so a long line zoomed far in costs no more than a short one. */
+#define HEM_SK_MAX_DASHES 512
+static void dashed(App *app, struct nk_command_buffer *cv, const float *p, int n, float thick,
+                   struct nk_color c, struct nk_rect clip) {
+    const double dash = S(HEM_UI_SK_DASH), period = 2.0 * dash;
+    double carry = 0.0; /* how far into the dash pattern the segment starts */
+    for (int i = 0; i + 1 < n; ++i) {
+        const double x0 = p[2 * i], y0 = p[2 * i + 1], x1 = p[2 * i + 2], y1 = p[2 * i + 3];
+        const double len = hypot(x1 - x0, y1 - y0);
+        double ta, tb;
+        if (!(len > 0.0) || !isfinite(len) || !clip_segment(clip, x0, y0, x1, y1, &ta, &tb)) {
+            carry = isfinite(len) ? fmod(carry + len, period) : 0.0;
+            continue;
+        }
+        const double s0 = ta * len, s1 = tb * len; /* the visible part, along the segment */
+        const double k0 = floor((carry + s0) / period), k1 = ceil((carry + s1) / period);
+        if (!(k1 - k0 <= HEM_SK_MAX_DASHES)) {
+            hem_vec_stroke_line(cv, (float)(x0 + (x1 - x0) * ta), (float)(y0 + (y1 - y0) * ta),
+                                (float)(x0 + (x1 - x0) * tb), (float)(y0 + (y1 - y0) * tb), thick,
+                                c);
+        } else {
+            const int m = (int)(k1 - k0);
+            for (int k = 0; k < m; ++k) {
+                /* dash k: from (k0 + k) periods to half a period further, along the line */
+                const double d0 = fmax((k0 + k) * period - carry, s0);
+                const double d1 = fmin((k0 + k) * period + dash - carry, s1);
+                if (d1 > d0) {
+                    const double a = d0 / len, b = d1 / len;
+                    hem_vec_stroke_line(cv, (float)(x0 + (x1 - x0) * a),
+                                        (float)(y0 + (y1 - y0) * a), (float)(x0 + (x1 - x0) * b),
+                                        (float)(y0 + (y1 - y0) * b), thick, c);
+                }
+            }
+        }
+        carry = fmod(carry + len, period);
     }
 }
 
@@ -314,11 +403,14 @@ static void grid(App *app, const Frame *f, struct nk_command_buffer *cv) {
     double u0, v0, u1, v1;
     to_plane(f, f->area.x, f->area.y + f->area.h, &u0, &v0);
     to_plane(f, f->area.x + f->area.w, f->area.y, &u1, &v1);
-    const long i0 = (long)floor(u0 / sp), i1 = (long)ceil(u1 / sp);
-    const long j0 = (long)floor(v0 / sp), j1 = (long)ceil(v1 / sp);
-    if (!(sp > 0.0) || i1 - i0 > 2000 || j1 - j0 > 2000) {
+    /* in doubles first: far out or zoomed far in, u / sp is past what a long holds */
+    const double di0 = floor(u0 / sp), di1 = ceil(u1 / sp);
+    const double dj0 = floor(v0 / sp), dj1 = ceil(v1 / sp);
+    if (!(sp > 0.0) || !(di1 - di0 <= 2000.0) || !(dj1 - dj0 <= 2000.0) ||
+        !(fabs(di0) < 1e15 && fabs(di1) < 1e15 && fabs(dj0) < 1e15 && fabs(dj1) < 1e15)) {
         return;
     }
+    const long i0 = (long)di0, i1 = (long)di1, j0 = (long)dj0, j1 = (long)dj1;
     const float th = S(HEM_UI_SK_STROKE_GRID);
     for (long i = i0; i <= i1; ++i) {
         float x, y;
@@ -365,7 +457,13 @@ static void grid(App *app, const Frame *f, struct nk_command_buffer *cv) {
 /* The screen polyline of curve k (malloc'd, 2 floats a point); its count. */
 static int curve_poly(const Frame *f, int k, float **out) {
     double *pts = NULL, *ts = NULL;
-    const int n = hem_curve2_tessellate(&f->curves[k], 0.25 / f->ppm, 0.2, &pts, &ts);
+    /* a quarter pixel, but no finer than a millionth of the curve's size: zoomed far in on a
+     * big curve, the pixel tolerance would ask for millions of points each frame */
+    double lo[2], hi[2];
+    hem_curve2_box(&f->curves[k], lo, hi);
+    const double size = hypot(hi[0] - lo[0], hi[1] - lo[1]);
+    const double tol = fmax(0.25 / f->ppm, isfinite(size) ? 1e-6 * size : 0.0);
+    const int n = hem_curve2_tessellate(&f->curves[k], tol, 0.2, &pts, &ts);
     *out = NULL;
     if (n > 0) {
         *out = (float *)malloc((size_t)n * 2 * sizeof(float));
@@ -397,7 +495,7 @@ static void draw_geometry(App *app, const Frame *f, struct nk_command_buffer *cv
         }
         const float th = S(picked ? HEM_UI_SK_STROKE_PICK : HEM_UI_SK_STROKE);
         if (f->s.ent[e].construction) {
-            dashed(app, cv, p, n, th, hem_nk(col, 255));
+            dashed(app, cv, p, n, th, hem_nk(col, 255), f->area);
         } else {
             hem_vec_stroke_polyline(cv, p, n, th, hem_nk(col, 255));
         }
@@ -732,7 +830,7 @@ static void draw_snap(App *app, const Frame *f, struct nk_command_buffer *cv, co
         float rx, ry;
         to_screen(f, ru, rv, &rx, &ry);
         const float pts[4] = {rx, ry, x, y};
-        dashed(app, cv, pts, 2, th, hem_nk(HEM_COL_TITLE, HEM_A_SK_PREVIEW));
+        dashed(app, cv, pts, 2, th, hem_nk(HEM_COL_TITLE, HEM_A_SK_PREVIEW), f->area);
         hem_vec_stroke_line(cv, x - h, y, x + h, y, th, c);
         hem_vec_stroke_line(cv, x, y - h, x, y + h, th, c);
         break;
@@ -1025,12 +1123,96 @@ static void describe(const Frame *f, char *buf, size_t size) {
              cJSON_GetArraySize(f->cons), state);
 }
 
+double hem_sketch_zoom_clamp(double ppm) {
+    return isfinite(ppm) ? fmin(fmax(ppm, 1e-3), 1e12) : 1.0;
+}
+
+/* ------------------------------------------------------------------ no sketch open */
+
+/* A row of the empty state's column: `col` wide, centred in `area`, with `n` widgets after
+ * the margin (the caller pushes their widths). */
+static void column_row(App *app, struct nk_rect area, float col, int n) {
+    struct nk_context *ctx = app->w->nk;
+    const float pad = 0.5f * (area.w - col) - ctx->style.window.spacing.x;
+    nk_layout_row_begin(ctx, NK_STATIC, S(HEM_UI_ROW), n + 1);
+    nk_layout_row_push(ctx, pad > 0.0f ? pad : 0.0f);
+    nk_spacing(ctx, 1);
+}
+
+/* The view with no sketch open (DESIGN.md "Sketcher", "Empty, loading and error states"): what
+ * is missing and how to start, the three New sketch buttons (sketch.create on a principal
+ * plane, then the new sketch opens here) and the sketches there are, each with Edit. */
+static void empty_view(App *app, struct nk_rect area) {
+    struct nk_context *ctx = app->w->nk;
+    const float sc = app->w->scale;
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(doc, "sketches");
+    const int n = cJSON_GetArraySize(list);
+    const float room = area.w - 2.0f * S(HEM_UI_INSET);
+    const float col = room < S(HEM_UI_SK_EMPTY_W) ? room : S(HEM_UI_SK_EMPTY_W);
+    nk_layout_row_dynamic(ctx, S(HEM_UI_SK_EMPTY_H), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
+        hem_ui_state(ctx, b, HEM_UI_STATE_EMPTY, "No sketch open",
+                     n > 0 ? "Start a sketch on a plane, or edit one of the sketches below"
+                           : "Start a sketch on a plane");
+    }
+    /* XZ is the plane the document calls ZX (normal Y) */
+    static const char *const labels[3] = {"New sketch on XY", "New sketch on YZ",
+                                          "New sketch on XZ"};
+    static const char *const planes[3] = {"XY", "YZ", "ZX"};
+    for (int k = 0; k < 3; ++k) {
+        column_row(app, area, col, 1);
+        nk_layout_row_push(ctx, col);
+        const HemButtonKind kind = k == 0 ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY;
+        if (hem_ui_button(ctx, labels[k], HEM_ICON_NONE, kind, HEM_COL_ACCENT, sc)) {
+            (void)hem_sketch_new(app, planes[k]);
+        }
+        nk_layout_row_end(ctx);
+    }
+    if (n > 0) {
+        column_row(app, area, col, 1);
+        nk_layout_row_push(ctx, col);
+        struct nk_rect h;
+        if (nk_widget(&h, ctx) != NK_WIDGET_INVALID) {
+            hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, "Sketches", h);
+            hem_ui_text_bottom(nk_window_get_canvas(ctx), ctx->style.font, h.x,
+                               h.y + (h.h + ctx->style.font->height) * 0.5f, "Sketches",
+                               HEM_COL_TEXT_DIM);
+        }
+        nk_layout_row_end(ctx);
+    }
+    const float bw = S(HEM_UI_SK_EDIT_W);
+    const float tw = col - bw - ctx->style.window.spacing.x;
+    const cJSON *sk;
+    cJSON_ArrayForEach(sk, list) {
+        const char *name = sget(sk, "name") ? sget(sk, "name") : "";
+        char text[160], named[160];
+        snprintf(text, sizeof text, "%s  \xc2\xb7  %s", name,
+                 sget(sk, "plane") ? sget(sk, "plane") : "XY");
+        snprintf(named, sizeof named, "Edit %s", name);
+        column_row(app, area, col, 2);
+        nk_layout_row_push(ctx, tw > 0.0f ? tw : 0.0f);
+        hem_ui_label(ctx, text, HEM_COL_TEXT, NK_TEXT_LEFT);
+        nk_layout_row_push(ctx, bw);
+        if (hem_ui_button_named(ctx, "Edit", named, HEM_BTN_SECONDARY, sc) && sget(sk, "id")) {
+            (void)hem_sketch_edit(app, sget(sk, "id"));
+        }
+        nk_layout_row_end(ctx);
+    }
+    cJSON_Delete(doc);
+}
+
 void hem_sketch_view_draw(App *app, struct nk_rect area) {
     struct nk_context *ctx = app->w->nk;
     HemDesignUi *d = &app->design;
     Frame f;
-    if (!d->editing[0] || frame_load(app, &f) != 0) {
-        hem_sketch_finish(app); /* the sketch is gone */
+    if (d->editing[0] && frame_load(app, &f) != 0) {
+        d->editing[0] = 0; /* the sketch is gone (deleted, or its creation undone) */
+        hem_sketch_set_tool(app, HEM_SKT_SELECT);
+    }
+    if (!d->editing[0]) {
+        empty_view(app, area);
         return;
     }
     f.area = area;
@@ -1079,7 +1261,7 @@ void hem_sketch_view_draw(App *app, struct nk_rect area) {
     }
     if (!d->fake && over && in->mouse.scroll_delta.y != 0.0f) {
         const double k = pow(1.15, in->mouse.scroll_delta.y);
-        const double nppm = fmin(fmax(d->ppm * k, 1e-3), 1e12);
+        const double nppm = hem_sketch_zoom_clamp(d->ppm * k);
         double pu, pv;
         to_plane(&f, mx, my, &pu, &pv);
         d->cx = pu - (pu - d->cx) * d->ppm / nppm;

@@ -166,6 +166,8 @@ typedef struct App {
     unsigned long input_drawn;  /* input_serial when the last frame was drawn */
     double mouse_drawn[2];      /* the pointer when the last frame was drawn */
     double t_drawn;             /* glfwGetTime of the last frame drawn */
+    double frame_ms;            /* the last drawn frame's work, start to presented (ms) */
+    double frame_ms_max;        /* the longest since the agent's state was last read (ms) */
     double display_hz;          /* refresh rate of the window's display (0: unknown) */
     double t_display_hz;        /* when display_hz was read */
     long view_frames;           /* frames drawn (the loop's, not the resize callbacks') */
@@ -314,6 +316,7 @@ typedef struct App {
     int fullscreen;                   /* window covers its monitor */
     int win_x, win_y, win_w0, win_h0; /* windowed position and size to go back to */
     unsigned tree_closed;             /* scene tree groups folded: bit per group */
+    int modelling_seen;               /* Modelling was on when the capabilities were last read */
 
     /* viewport layout of this frame: overlays share these (compute_layout) */
 
@@ -484,6 +487,7 @@ void hem_app_rename_commit(App *app);
 /** Rows of the scene tree, for groups drawn outside panels.c (the Design group): a group
  *  header (1 while open; `bit` of App.tree_closed) and a selectable row. */
 int hem_panels_tree_group(App *app, int bit, const char *label, int count);
+#define HEM_TREE_GROUP_DESIGN 6 /* the Design group's bit: opened when Modelling turns on */
 int hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color);
 /** Rename item `index` of selection kind `sel_kind`. 0, or -1 with `err`. */
 int hem_app_rename(App *app, int sel_kind, int index, const char *name, char *err, size_t err_size);
@@ -554,7 +558,8 @@ int hem_menu_run_off(App *app, const HemCommand *cmd);
 /** Run a command (as picking it from its menu would). */
 void hem_menu_run(App *app, const HemCommand *cmd);
 /** The Insert menu's rows for the Scene panel's Insert list: `labels[i]` with `kinds[i]` a
- *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption; only the rows of
+ *  HemAddKind, -1 for an STL mesh (file picker), -2 for a group caption or -3 for New sketch
+ *  (hem_sketch_new on XY); only the rows of
  *  capabilities that are on. Returns the count. */
 int hem_menu_insert_rows(const App *app, const char **labels, int *kinds, int max);
 /** macOS: put the menus in the system menu bar (and take their titles out of the top bar).
@@ -823,6 +828,8 @@ typedef struct HemAppTool {
     void (*preview)(App *app, const struct cJSON *params);
     /* Esc or Cancel: drop the preview; the document stays as it was (NULL: nothing to do) */
     void (*cancel)(App *app);
+    /* OK ran the operator: `result` is its report (NULL: nothing to do) */
+    void (*done)(App *app, const struct cJSON *result);
 } HemAppTool;
 
 /** The hook registered for an operator, or NULL (tools_tab.c's list of domain tables). */
@@ -838,9 +845,10 @@ int hem_app_tool_ok(App *app);
 /** Cancel (Esc): close the open tool; the document is unchanged. */
 void hem_app_tool_cancel(App *app);
 /** Run an operator from the app (a tool's OK, an interactive tool's end): one undo step, the
- *  capabilities' gate, Recent tools. 0, or -1 with a message. */
-int hem_app_tool_run(App *app, const char *op, const struct cJSON *params, char *err,
-                     size_t err_size);
+ *  capabilities' gate, Recent tools. 0, or -1 with a message. `result` (may be NULL) gets
+ *  the operator's report, the caller's to delete. */
+int hem_app_tool_run(App *app, const char *op, const struct cJSON *params,
+                     struct cJSON **result, char *err, size_t err_size);
 /** The Tools tab's content (panels.c calls it in the left panel). */
 void hem_tools_tab(App *app);
 /** 1 when operator `op` is in the Favourites; toggle pins or unpins it (kept in prefs.txt). */

@@ -1,7 +1,7 @@
 /*
  * The Sketch view (DESIGN.md, "Sketcher"; docs/suite/cad.md, "The app: placement of the
  * Sketcher"): a working-area view, view mode HEM_VIEW_SKETCH, that appears while a sketch is
- * open. It looks straight at the sketch plane with a grid, pans and zooms (no orbit), and draws
+ * open (with none open, its empty state starts or opens one). It looks straight at the sketch plane with a grid, pans and zooms (no orbit), and draws
  * nothing over the view but the sketch, its constraint glyphs and dimensions, and the snapping
  * cues. The drawing tools (sketch_tools.c) place geometry with the pointer through the snapping
  * of src/cad/snap.c, and every change is a document operator.
@@ -32,7 +32,14 @@ typedef enum HemSketchTool {
  * there is no such sketch. Finish returns to the view shown before. */
 int hem_sketch_edit(struct App *app, const char *sketch);
 void hem_sketch_finish(struct App *app);
-/* "Sketch · Sketch1": the view's title. */
+/* New sketch: sketch.create on `plane` (XY, YZ, ZX or a plane datum; one undo step, as the
+ * Tools tab and MCP run it), then the new sketch opens in the Sketch view. 0, or -1 (a notice
+ * says why). The Sketch view's empty state, Insert > New sketch and the Scene panel's Insert
+ * list use it. */
+int hem_sketch_new(struct App *app, const char *plane);
+/* The Sketcher's Tools tab hooks (tools_tab.c): New sketch opens what it made. */
+const struct HemAppTool *hem_sketch_app_tools(int *count);
+/* "Sketch · Sketch1": the view's title ("Sketch" with none open). */
 const char *hem_sketch_view_title(const struct App *app);
 /* The sketch being edited is still there (its view closes when it is gone). */
 int hem_sketch_editing(const struct App *app);
@@ -43,6 +50,9 @@ void hem_sketch_view_draw(struct App *app, struct nk_rect area);
 int hem_sketch_view_key(struct App *app, int key, int mods);
 /* The sketches as curves on their planes in the 3D view (marks over the image). */
 void hem_sketch_marks_3d(struct App *app);
+
+/* A zoom (pixels per metre) within what the view allows: 1e-3 to 1e12. */
+double hem_sketch_zoom_clamp(double ppm);
 
 /* Choose a drawing tool (HEM_SKT_*); its clicks start again. */
 void hem_sketch_set_tool(struct App *app, int tool);

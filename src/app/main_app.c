@@ -4546,8 +4546,19 @@ static char *agent_state(App *app) {
     if (sim->error[0]) {
         cJSON_AddStringToObject(o, "error", sim->error);
     }
+    /* how long drawn frames take: the last, and the longest since the state was last read */
+    cJSON_AddNumberToObject(o, "frame_ms", app->frame_ms);
+    cJSON_AddNumberToObject(o, "frame_ms_max", app->frame_ms_max);
+    app->frame_ms_max = app->frame_ms;
     cJSON *v = cJSON_AddObjectToObject(o, "view");
     cJSON_AddStringToObject(v, "mode", k_view_names[app->w->view_mode % N_VIEW_NAMES]);
+    /* the sketch open in the Sketch view (its id), "" with none */
+    cJSON_AddStringToObject(v, "sketch", app->design.editing);
+    cJSON_AddNumberToObject(v, "sketch_zoom", app->design.ppm);
+    {
+        const double sc[2] = {app->design.cx, app->design.cy};
+        cJSON_AddItemToObject(v, "sketch_centre", cJSON_CreateDoubleArray(sc, 2));
+    }
     {
         const HemFlowView *fv = &app->fv;
         cJSON *fo = cJSON_AddObjectToObject(v, "flow");
@@ -5738,6 +5749,36 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 return -1;
             }
             app->w->view_mode = i;
+        }
+        /* sketch: open that sketch (name or id) in the Sketch view, as Edit sketch does; ""
+         * finishes the open one, as Finish sketch does */
+        const cJSON *skv = cJSON_GetObjectItemCaseSensitive(req, "sketch");
+        if (cJSON_IsString(skv)) {
+            if (!skv->valuestring[0]) {
+                hem_sketch_finish(app);
+            } else if (!hem_app_cap_on(app, "modelling")) {
+                snprintf(err, err_size,
+                         "sketches belong to Modelling, which is turned off in this project: turn "
+                         "it on with op_call project.capability.set {capability: \"modelling\", "
+                         "on: true}");
+                return -1;
+            } else if (hem_sketch_edit(app, skv->valuestring) != 0) {
+                snprintf(err, err_size, "no sketch '%s' (design_get lists them)", skv->valuestring);
+                return -1;
+            }
+        }
+        /* the Sketch view's zoom (pixels per metre, as the wheel sets it; 0 fits, as F) and
+         * the point of the plane at its centre (m), as panning sets them */
+        const cJSON *zm = cJSON_GetObjectItemCaseSensitive(req, "sketch_zoom");
+        const cJSON *ce = cJSON_GetObjectItemCaseSensitive(req, "sketch_centre");
+        if (cJSON_IsArray(ce) && cJSON_GetArraySize(ce) == 2 &&
+            cJSON_IsNumber(cJSON_GetArrayItem(ce, 0)) &&
+            cJSON_IsNumber(cJSON_GetArrayItem(ce, 1))) {
+            app->design.cx = cJSON_GetArrayItem(ce, 0)->valuedouble;
+            app->design.cy = cJSON_GetArrayItem(ce, 1)->valuedouble;
+        }
+        if (cJSON_IsNumber(zm)) {
+            app->design.ppm = zm->valuedouble > 0.0 ? hem_sketch_zoom_clamp(zm->valuedouble) : 0.0;
         }
         if (mode &&
             (strcmp(mode, "sound") == 0 || strcmp(mode, "flow") == 0 ||
@@ -9782,6 +9823,8 @@ int main(int argc, char **argv) {
         ++app.frame;
         app.view_frames++;
         app.t_drawn = t_frame_begin;
+        app.frame_ms = (glfwGetTime() - t_frame_begin) * 1000.0;
+        app.frame_ms_max = fmax(app.frame_ms_max, app.frame_ms);
         app.input_drawn = app.input_serial;
         app.mouse_drawn[0] = app.w->mouse_x;
         app.mouse_drawn[1] = app.w->mouse_y;

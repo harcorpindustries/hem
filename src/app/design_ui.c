@@ -219,7 +219,7 @@ void hem_design_tree(App *app) {
     for (int l = 0; l < 3; ++l) {
         total += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(doc, k_lists[l]));
     }
-    if (hem_panels_tree_group(app, 6, "Design", total)) {
+    if (hem_panels_tree_group(app, HEM_TREE_GROUP_DESIGN, "Design", total)) {
         for (int l = 0; l < 3; ++l) {
             const cJSON *list = cJSON_GetObjectItemCaseSensitive(doc, k_lists[l]);
             char buf[200];

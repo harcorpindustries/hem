@@ -62,7 +62,7 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 /* ------------------------------------------------------------------ view tabs */
 
 /* The tabs in order (view_mode of each: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
- * Sound 5, Flow 6, Structures 7, and Sketch while a sketch is open). Full names always
+ * Sound 5, Flow 6, Structures 7, Sketch 8: Modelling's, open or not). Full names always
  * (DESIGN.md, "Results views"). Only the views of capabilities that are on are tabs (DESIGN.md
  * "One tool, not a bundle", rule A.1). */
 static const char *const k_tab_items[9] = {"Slice", "3D",   "Far field",  "S-parameters", "Photons",
@@ -73,11 +73,9 @@ static const int k_mode_of_tab[9] = {0, 3, 1, 2, 4, 5, 6, 7, HEM_VIEW_SKETCH};
 static int shown_tabs(const App *app, const char *names[9], int modes[9]) {
     int n = 0;
     for (int t = 0; t < 9; ++t) {
-        /* the Sketch tab is there while a sketch is open in this window's view */
-        const int on = k_mode_of_tab[t] == HEM_VIEW_SKETCH
-                           ? hem_sketch_editing(app)
-                           : hem_app_cap_on(app, hem_view_mode_capability(k_mode_of_tab[t]));
-        if (on) {
+        /* the Sketch tab is there while Modelling is on, a sketch open or not (with none, the
+         * view's empty state starts one) */
+        if (hem_app_cap_on(app, hem_view_mode_capability(k_mode_of_tab[t]))) {
             names[n] = k_tab_items[t];
             modes[n++] = k_mode_of_tab[t];
         }
