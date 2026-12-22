@@ -486,6 +486,7 @@ int hem_world_setup(HemWorld *w) {
     }
     w->ready = 1;
     w->error[0] = 0;
+    hem_world_budget_start(w, 0);
     return 0;
 }
 
@@ -523,6 +524,17 @@ static double power_of(HemWorld *w, int field, const float *values) {
     const Field *f = &w->field[field];
     const HemSamples s = hem_samples(&w->region[f->info.region].g, f->info.location, 0);
     return hem_cell_integral(&s, values) * hem_world_field_factor(w, field);
+}
+
+double hem_world_coupling_pending(HemWorld *w, int coupling) {
+    if (!w || coupling < 0 || coupling >= w->ncouples) {
+        return 0.0;
+    }
+    const Couple *c = &w->couple[coupling];
+    if (!c->power || c->d.kind != HEM_COUPLE_TIME_AVERAGED || !c->acc || !(c->acc_t > 0.0)) {
+        return 0.0;
+    }
+    return power_of(w, c->src, c->acc); /* acc is the integral over the window so far */
 }
 
 static int refresh(HemWorld *w, int field) {
@@ -768,8 +780,12 @@ int hem_world_step(HemWorld *w, double dt) {
                 if (deliver(w, ci, c->acc, dt) != 0) {
                     return -1;
                 }
-            } else if (refresh(w, c->src) != 0 || deliver(w, ci, f->data, dt) != 0) {
-                return -1;
+            } else {
+                const double before = c->st.energy_sent;
+                if (refresh(w, c->src) != 0 || deliver(w, ci, f->data, dt) != 0) {
+                    return -1;
+                }
+                c->startup += c->st.energy_sent - before;
             }
             memset(c->acc, 0, f->info.values * sizeof(float));
             c->acc_t = 0.0;
