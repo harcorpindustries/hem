@@ -38,6 +38,7 @@
 #define TAG_MODL TAG('M', 'O', 'D', 'L')
 #define TAG_FELD TAG('F', 'E', 'L', 'D')
 #define TAG_CPLG TAG('C', 'P', 'L', 'G')
+#define TAG_BUDG TAG('B', 'U', 'D', 'G')
 #define TAG_END  TAG('E', 'N', 'D', ' ')
 
 /* ------------------------------------------------------------------ CRC-32 (IEEE) */
@@ -192,7 +193,7 @@ int hem_world_save_memory(HemWorld *w, void **data, size_t *size) {
     put(&b, "HEMWORLD", 8);
     put_u32(&b, CKPT_VERSION);
     const uint32_t chunks =
-        2u + (uint32_t)w->nmodules + (uint32_t)w->nfields + (uint32_t)w->ncouples;
+        3u + (uint32_t)w->nmodules + (uint32_t)w->nfields + (uint32_t)w->ncouples;
     put_u32(&b, chunks);
     put_u32(&b, 0);
     if (!b.oom) {
@@ -200,6 +201,17 @@ int hem_world_save_memory(HemWorld *w, void **data, size_t *size) {
     }
     size_t at = chunk_open(&b, TAG_TIME);
     put_f64(&b, w->t);
+    chunk_close(&b, at);
+    /* the energy each module held when the budget started */
+    at = chunk_open(&b, TAG_BUDG);
+    put_u32(&b, (uint32_t)w->nmodules);
+    for (int m = 0; m < w->nmodules; ++m) {
+        put_f64(&b, w->module[m].stored0);
+    }
+    put_u32(&b, (uint32_t)w->ncouples);
+    for (int ci = 0; ci < w->ncouples; ++ci) {
+        put_f64(&b, w->couple[ci].startup);
+    }
     chunk_close(&b, at);
     int rc = 0;
     for (int m = 0; m < w->nmodules && rc == 0; ++m) {
@@ -325,6 +337,9 @@ static int get_name(Rd *r, char *dst, size_t cap) {
 
 typedef struct Plan {
     double t;
+    double stored0[HEM_WORLD_MAX_MODULES];
+    double startup[HEM_WORLD_MAX_COUPLES];
+    int have_budget;
     const unsigned char *blob[HEM_WORLD_MAX_MODULES];
     size_t blob_len[HEM_WORLD_MAX_MODULES];
     const unsigned char *values[HEM_WORLD_MAX_FIELDS]; /* raw f32 bytes */
@@ -365,6 +380,29 @@ static int plan_chunk(HemWorld *w, Plan *pl, const Chunk *ch, int *have_time) {
             return hem_world_fail(w, "checkpoint: bad time chunk");
         }
         *have_time = 1;
+    } else if (ch->tag == TAG_BUDG) {
+        /* optional (files from before it have none): one start energy per module */
+        const uint32_t n = get_u32(&r);
+        if (r.bad || pl->have_budget || n != (uint32_t)w->nmodules) {
+            return hem_world_fail(w, "checkpoint: bad energy budget chunk");
+        }
+        for (uint32_t m = 0; m < n; ++m) {
+            pl->stored0[m] = get_f64(&r);
+            if (r.bad || !(fabs(pl->stored0[m]) <= 1e300)) {
+                return hem_world_fail(w, "checkpoint: bad energy budget chunk");
+            }
+        }
+        const uint32_t nc = get_u32(&r);
+        if (r.bad || nc != (uint32_t)w->ncouples) {
+            return hem_world_fail(w, "checkpoint: bad energy budget chunk");
+        }
+        for (uint32_t ci = 0; ci < nc; ++ci) {
+            pl->startup[ci] = get_f64(&r);
+            if (r.bad || !(fabs(pl->startup[ci]) <= 1e300)) {
+                return hem_world_fail(w, "checkpoint: bad energy budget chunk");
+            }
+        }
+        pl->have_budget = 1;
     } else if (ch->tag == TAG_MODL) {
         if (get_name(&r, name, sizeof name) != 0) {
             return hem_world_fail(w, "checkpoint: bad module chunk");
@@ -530,6 +568,13 @@ int hem_world_load_memory(HemWorld *w, const void *data, size_t size) {
     }
     if (rc == 0) {
         w->t = pl->t;
+        for (int m = 0; m < w->nmodules; ++m) {
+            /* a file from before the budget chunk: the start is not known */
+            w->module[m].stored0 = pl->have_budget ? pl->stored0[m] : NAN;
+        }
+        for (int ci = 0; ci < w->ncouples; ++ci) {
+            w->couple[ci].startup = pl->have_budget ? pl->startup[ci] : NAN;
+        }
         for (int f = 0; f < w->nfields; ++f) {
             f32s_from(w->field[f].data, pl->values[f], w->field[f].info.values);
         }

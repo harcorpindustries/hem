@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The world's energy budget covers every coupling (docs/world.md, "Energy bookkeeping"): each
+  coupling with what it carries (energy, a state or an environment quantity) and its energy
+  sent, received and not covered by the destination; each module's stored change since setup
+  and the energy it received from and sent to couplings; and the energy no coupling accounts
+  for, which a cross-domain test (EM to heat to EM and structures, a reference source to a
+  store on a misaligned grid) holds below 1e-6 of what moved. The budget's start is saved in
+  the checkpoint. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `world_status` and
+  `hem-cli world` report it.
 - Smoothed particle hydrodynamics for splashing liquids (PLAN.md Phase 6.6;
   docs/physics/particles.md): `lagrangian` species methods `sph` (a weakly compressible liquid,
   [Monaghan 2005](docs/standards.md#sph)) and `sph_boundary` (fixed wall particles whose

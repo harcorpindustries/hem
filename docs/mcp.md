@@ -658,8 +658,12 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   options checked against its schema) and returns its id and field registry. `world_step`
   advances whole windows, `world_run` advances to a time (default the scene's
   `world.end_time`) with progress and cancellation. `world_status` gives each module's energy
-  (stored, received, emitted, lost) and steps, each coupling's energy sent and received and
-  Picard iterations, and the balance `received - lost - (stored - stored at open)`.
+  (stored, its change since setup, received, emitted, lost, and the parts received from and
+  sent to couplings) and steps, every coupling (environment fills too) with what it carries
+  (`energy`, `state` or `environment`, and its catalogue quantity), its energy sent, received
+  and not covered by the destination, and Picard iterations, and the balance
+  `received - lost - (stored - stored at open)` with `unaccounted`, the energy no coupling
+  accounts for.
   `world_fields` lists the registry with each field's catalogue quantity and its minimum,
   maximum and mean; `world_field_read` returns
   one component at the sample nearest a point, or its values thinned to `max_values`.
