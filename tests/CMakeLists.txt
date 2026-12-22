@@ -429,6 +429,12 @@ hem_test_exe(test_mcp_ui unit/test_mcp_ui.c)
 target_link_libraries(test_mcp_ui PRIVATE hem_mcp)
 add_test(NAME unit.mcp_ui COMMAND test_mcp_ui ${CMAKE_BINARY_DIR}/mcp-ui-out)
 set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
+# custom features (PLAN.md C0.6): parameters validate like a built-in set, calls regenerate
+# when an input changes, undo restores, the app's inspector edits calls, MCP runs and lists them
+hem_test_exe(test_custom_feature unit/test_custom_feature.c ${CMAKE_SOURCE_DIR}/src/app/inspect.c)
+target_link_libraries(test_custom_feature PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.custom_feature COMMAND test_custom_feature ${CMAKE_BINARY_DIR}/custom-feature-out)
+set_tests_properties(unit.custom_feature PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
@@ -447,6 +453,11 @@ add_test(NAME unit.capability_suggest COMMAND test_capabilities ${CMAKE_SOURCE_D
                                               ${CMAKE_CURRENT_BINARY_DIR} suggest)
 set_tests_properties(unit.capabilities unit.capability_suggest PROPERTIES LABELS "unit"
                      TIMEOUT 120)
+# layout presets: described, following the capabilities, never a view that is off
+hem_test_exe(test_layout_presets unit/test_layout_presets.c ${CMAKE_SOURCE_DIR}/src/app/layouts.c)
+target_link_libraries(test_layout_presets PRIVATE hem_cjson)
+add_test(NAME unit.layout_presets COMMAND test_layout_presets)
+set_tests_properties(unit.layout_presets PROPERTIES LABELS "unit" TIMEOUT 120)
 # the tools registry: the Tools tab's lists for every selection kind, and the one keymap
 hem_test_exe(test_tools unit/test_tools.c)
 target_link_libraries(test_tools PRIVATE hem_cjson)
@@ -1683,9 +1694,11 @@ if(HEM_BUILD_APP)
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # project capabilities (PLAN.md 12g.1 to 12g.3): MCP and app parity, nothing of a turned-off
     # capability in the UI tree or the menus, and the command search turning one on
-    foreach(mode mcp off search tools home new)
+    foreach(mode mcp off search tools layouts home new)
       set(name gui.capabilities_mcp)
-      if(mode STREQUAL "tools")
+      if(mode STREQUAL "layouts")
+        set(name gui.layout_presets)
+      elseif(mode STREQUAL "tools")
         set(name gui.tools_panel)
       elseif(mode STREQUAL "new")
         set(name gui.new_project)

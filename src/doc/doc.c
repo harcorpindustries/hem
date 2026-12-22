@@ -323,10 +323,11 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
     }
     const HemOptionSet *s = NULL;
     const char *key = NULL;
-    static const char *const lists[][2] = {{"regions", "region"}, {"couplings", "coupling"},
-                                           {"outputs", "output"}, {"frames", "frame"},
-                                           {"objects", "object"}, {"variables", "variable"},
-                                           {"datums", "datum"},   {"sketches", "sketch"}};
+    static const char *const lists[][2] = {
+        {"regions", "region"},   {"couplings", "coupling"}, {"outputs", "output"},
+        {"frames", "frame"},     {"objects", "object"},     {"feature_types", "feature_type"},
+        {"features", "feature"}, {"variables", "variable"}, {"datums", "datum"},
+        {"sketches", "sketch"}};
     if (n == 2 && strcmp(segs[0], "world") == 0) {
         s = hem_option_set_find("world");
         key = segs[1];

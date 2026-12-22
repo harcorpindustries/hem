@@ -959,9 +959,10 @@ static int t_scene_patch(McpCall *c, const cJSON *args, McpResult *r) {
     return edit_scene(c, args, r, edit_patch, NULL);
 }
 
-static const char *const k_lists[] = {
-    "materials",        "objects", "sources", "probes",    "monitors", "ports", "species",
-    "particle_sources", "regions", "physics", "couplings", "outputs",  "frames"};
+static const char *const k_lists[] = {"materials", "objects",       "sources",   "probes",
+                                      "monitors",  "ports",         "species",   "particle_sources",
+                                      "regions",   "physics",       "couplings", "outputs",
+                                      "frames",    "feature_types", "features"};
 
 static const char *list_arg(const cJSON *args, McpResult *r) {
     const char *l = mcp_arg_str(args, "list");
@@ -971,7 +972,8 @@ static const char *list_arg(const cJSON *args, McpResult *r) {
         }
     }
     mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports, "
-                "species, particle_sources, regions, physics, couplings, outputs, frames");
+                "species, particle_sources, regions, physics, couplings, outputs, frames, "
+                "feature_types, features");
     return NULL;
 }
 
@@ -1478,7 +1480,8 @@ static int t_mesh_info(McpCall *c, const cJSON *args, McpResult *r) {
     "'scene':{'type':'string','description':'Scene id (default: the most recent scene)'}"
 #define LIST_PROP                                                                                  \
     "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports'," \
-    "'species','particle_sources','regions','physics','couplings','outputs','frames']}"
+    "'species','particle_sources','regions','physics','couplings','outputs','frames',"             \
+    "'feature_types','features']}"
 
 const McpTool mcp_tools_scene[] = {
     {"examples", "List example scenes",
@@ -1493,9 +1496,10 @@ const McpTool mcp_tools_scene[] = {
      "set: id, title, location in the scene file (e.g. plane_wave, ports[], regions[]), a JSON "
      "schema with one property per key (label, help, unit, range, choices; nested sets "
      "included) and the options with their flags (animatable, readonly, advanced). set picks "
-     "one by id; without it every set is listed.",
-     "{'type':'object','properties':{'set':{'type':'string'}}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
-     mcp_tool_options_schema},
+     "one by id; without it every set is listed. With scene, the option sets of that scene's "
+     "custom features (feature.<name>) are listed too.",
+     "{'type':'object','properties':{'set':{'type':'string'},'scene':{'type':'string'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, mcp_tool_options_schema},
     {"scene_new", "New scene",
      "Create an empty scene: a box-shaped domain with absorbing (CPML) walls and no objects. "
      "Add materials, objects, sources and probes with item_add.",

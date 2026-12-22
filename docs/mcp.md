@@ -448,6 +448,14 @@ as it was.
   object selected"). Each operator lists the selection kinds it `applies_to` (`none` is
   nothing selected), and `selection_kinds` lists the kinds (`object`, `region`, `material`,
   ...; each domain adds its own). `op_call` records its undo step under the operator's label.
+- Custom features (docs/scene-format.md, "feature_types and features"): a scene's
+  `feature_types` are operators too. `op_list` lists them (with `custom` true, their `scene`
+  and their parameters' JSON Schema; `scene` picks the scene, default the most recent),
+  `options_schema` with `scene` lists their option sets (`feature.<name>`), and `op_call` and
+  `batch` run them by name, checking their parameters as a built-in operator's: each call is
+  added to `features` and evaluated, one undo step under the type's title. Define or change a
+  type with `item_add`, `item_update` or `prop_set` on `feature_types`; every edit evaluates
+  the calls again, so they follow their inputs.
 - Undo history: every edit tool makes one step, `batch` one step for all its calls (labelled
   `label`, else the first call's label and how many more: "Add line and 2 more"), and the
   list tools a step named by what changed ("Add material copper"). `history` lists the steps
@@ -473,6 +481,9 @@ as it was.
   `app_control` `layout` takes `side_tab` (`project` or `tools`), and the app's state gives
   `panels.side_tab`, the tool whose settings are open (`tool`: its `op`, `params` and the
   `error` of a refused OK) and the open `sheet` (0: none).
+- Layout presets: `app_control` `layout` with `preset` (Simulate, Model, Results, as the
+  capabilities offer them, or a saved layout's name), `save_as` and `remove`; a layout changes
+  the panels, the side panel's tab and the view, never the scene.
   follows its contents and refuses nothing, as before. `capabilities_get` also lists the
   `suggestions` (a capability that is off and what in the design it would help with:
   `reason`, `key`; HEM never acts on one by itself; `op_call project.capability.dismiss {key}`
