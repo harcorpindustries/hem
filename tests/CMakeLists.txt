@@ -1701,16 +1701,22 @@ if(HEM_BUILD_APP)
     # starting a sketch is easy to find (DESIGN.md "Sketcher"): Modelling on opens the Design
     # group, the Sketch tab with no sketch open and its empty state, New sketch on XY, Insert >
     # New sketch, the Tools tab's New sketch, op_call sketch.create plus app_control view sketch
+    # (and in a short window, where the Design group starts scrolled out of view)
     add_test(NAME gui.agent_sketch_start
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_start.py
                      $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json)
+    add_test(NAME gui.agent_sketch_start_narrow
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_start.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json
+                     1024x640 1)
     # the Sketch view at extreme zoom with huge and tiny geometry: no frame over 250 ms
     add_test(NAME gui.agent_sketch_extremes
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_extremes.py
                      $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json
                      1280x720 1)
-    set_tests_properties(gui.agent_sketch_start gui.agent_sketch_extremes PROPERTIES LABELS "gui"
-                         TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    set_tests_properties(gui.agent_sketch_start gui.agent_sketch_start_narrow
+                         gui.agent_sketch_extremes PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the UI tree over MCP with screen-reader support off (the flag, then the environment
     # variable): read it, act on a switch and a value field, open and close Settings
     add_test(NAME gui.agent_ui_tree

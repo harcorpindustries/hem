@@ -1435,11 +1435,12 @@ int hem_sketch_new_row(App *app) {
     nk_spacing(ctx, 1);
     nk_layout_row_push(ctx, w);
     struct nk_rect b;
-    int chosen = 0;
-    if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
-        int hover, down;
-        chosen = control(app, b, "New sketch", "A sketch on XY, opened in the Sketch view", &hover,
-                         &down);
+    int hover, down;
+    const int shown = nk_widget(&b, ctx) != NK_WIDGET_INVALID;
+    /* scrolled out of view too: its Tab place, and a button screen readers and agents find */
+    const int chosen = control(app, b, "New sketch", "A sketch on XY, opened in the Sketch view",
+                               &hover, &down);
+    if (shown) {
         if (hover) {
             nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * sc,
                          hem_nk(down ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));

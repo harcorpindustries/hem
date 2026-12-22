@@ -414,7 +414,22 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     const int open = !(app->tree_closed & (1u << bit));
     const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale); /* keeps its place in Tab order */
+        /* scrolled out of view: it keeps its place in the Tab order, and screen readers and
+         * agents still find it (marked off screen) and can open or fold it, as tree rows */
+        int toggle = hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+        char name[96];
+        snprintf(name, sizeof name, "%s  %d", label, count);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, name, b);
+        if (ak) {
+            ak->expanded = (signed char)open;
+            ak->actions |=
+                HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+            toggle |= hem_a11y_ui_take(
+                ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL);
+        }
+        if (toggle) {
+            app->tree_closed ^= 1u << bit;
+        }
         return open;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
