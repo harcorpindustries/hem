@@ -243,12 +243,13 @@ typedef struct App {
     char tool_error[256];
     char tool_recent[8][48];
     int n_tool_recent;
-    unsigned tools_open;    /* bit per All tools group, in their order */
-    int request_tool_ok;    /* Enter while a tool's settings are open */
-    int caps_page_open;     /* the project home's Capabilities page covers the working area */
-    int new_choice;         /* File > New project: the row chosen (0 empty, 1 + template) */
-    char new_template[24];  /* the template the next new project starts from ("": none) */
-    char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
+    unsigned tools_open;     /* bit per All tools group, in their order */
+    int request_tool_ok;     /* Enter while a tool's settings are open */
+    char layout_current[32]; /* the layout last applied from Layout ("" none) */
+    int caps_page_open;      /* the project home's Capabilities page covers the working area */
+    int new_choice;          /* File > New project: the row chosen (0 empty, 1 + template) */
+    char new_template[24];   /* the template the next new project starts from ("": none) */
+    char current_path[512];  /* file the scene was loaded from or saved to; "" = none */
     int request_undo, request_redo;
     int confirm_open;       /* "Save changes?" dialog is up */
     int confirm_choice;     /* 1 save, 2 don't save, 3 cancel; 0 = not answered */
@@ -796,6 +797,17 @@ const char *hem_add_kind_capability(int kind);
 void hem_capabilities_page(App *app);
 /** A view mode that is on: `mode` itself, or the Slice. */
 int hem_app_view_allowed(const App *app, int mode);
+
+/* ------------------------------------------------------------------ layouts (workspaces.c) */
+
+/** Apply a layout preset (Simulate, Model, Results: app/layouts.h) or one of the person's own,
+ *  by name: panels, the left panel's tab and the view; never the document. 0, or -1. */
+int hem_app_layout_use(App *app, const char *name, char *err, size_t err_size);
+/** Save the current layout under `name` (NULL or "": "My layout N"), replacing one of that name;
+ *  kept in prefs.txt. 0, or -1. */
+int hem_app_layout_save(App *app, const char *name, char *err, size_t err_size);
+/** Remove one of the person's own layouts. 0, or -1. */
+int hem_app_layout_remove(App *app, const char *name, char *err, size_t err_size);
 
 /* ------------------------------------------------------------------ the Tools tab (tools_tab.c) */
 

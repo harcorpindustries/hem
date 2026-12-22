@@ -276,6 +276,13 @@ static cJSON *item_for(const HemOptionSet *set, const char *key, cJSON *v, const
             cJSON_Delete(v);
             v = cJSON_CreateString("fine");
         }
+    } else if (strcmp(set->id, "feature_type") == 0) {
+        *list = "feature_types";
+        it = cJSON_Parse("{\"name\":\"ftx\",\"body\":{\"nodes\":[],\"outputs\":[]}}");
+    } else if (strcmp(set->id, "feature") == 0) {
+        /* a call of the type "x2" test_reachable defines for it */
+        *list = "features";
+        it = cJSON_Parse("{\"type\":\"x2\",\"params\":{}}");
     } else if (strcmp(set->id, "coupling") == 0) {
         *list = "couplings";
         it = cJSON_Parse("{\"from\":\"a.q\",\"to\":\"b.source\"}");
@@ -345,6 +352,13 @@ static void test_reachable(McpServer *srv, Cap *c) {
                 ok = same(v, cJSON_GetObjectItemCaseSensitive(holder, o->key));
             } else if (strcmp(set->id, "units") == 0) {
                 const char *list = NULL;
+                const int calls = strcmp(set->id, "feature") == 0;
+                if (calls) { /* a feature calls a feature type: one named "x2" (sample()) */
+                    call0(srv, c, "item_add",
+                          "{\"list\":\"feature_types\",\"item\":{\"name\":\"x2\",\"body\":"
+                          "{\"nodes\":[],\"outputs\":[]}}}",
+                          1);
+                }
                 cJSON *item = item_for(set, o->key, cJSON_Duplicate(v, 1), &list);
                 cJSON *a = cJSON_CreateObject();
                 cJSON_AddStringToObject(a, "list", list);
@@ -615,6 +629,13 @@ static void test_reachable(McpServer *srv, Cap *c) {
                       "{\"patch\":{\"world\":{\"window\":0.1,\"end_time\":1}}}", 1);
             } else {
                 const char *list = NULL;
+                const int calls = strcmp(set->id, "feature") == 0;
+                if (calls) { /* a feature calls a feature type: one named "x2" (sample()) */
+                    call0(srv, c, "item_add",
+                          "{\"list\":\"feature_types\",\"item\":{\"name\":\"x2\",\"body\":"
+                          "{\"nodes\":[],\"outputs\":[]}}}",
+                          1);
+                }
                 cJSON *item = item_for(set, o->key, cJSON_Duplicate(v, 1), &list);
                 if (item) {
                     const cJSON *want = cJSON_GetObjectItemCaseSensitive(item, o->key);
@@ -634,6 +655,9 @@ static void test_reachable(McpServer *srv, Cap *c) {
                     char rm[128];
                     snprintf(rm, sizeof rm, "{\"list\":\"%s\",\"index\":%d}", list, (int)index);
                     call0(srv, c, "item_remove", rm, 1);
+                }
+                if (calls) {
+                    call0(srv, c, "item_remove", "{\"list\":\"feature_types\",\"index\":0}", 1);
                 }
             }
             if (!ok) {

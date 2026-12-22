@@ -11,6 +11,7 @@
 #include "app/plot_cols.h"
 #include "app/ui_drawdata.h"
 #include "doc/doc.h"
+#include "doc/feature.h"
 #include "doc/tools.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -1264,6 +1265,20 @@ static void world_properties(App *app) {
         char path[96];
         snprintf(path, sizeof path, "%s/%d", pg->key, entry);
         edit_json_options(app, hem_inspect_entry_set(page, e), doc, e, path, 0);
+        if (page == HEM_PAGE_FEATURES) {
+            /* a custom feature's parameters, with its type's own option set */
+            HemOptionSet *ps = hem_inspect_feature_params(doc, e);
+            char pp[112];
+            snprintf(pp, sizeof pp, "%s/params", path);
+            if (ps) {
+                subsection(app, "Parameters");
+                edit_json_options(app, ps, doc, cJSON_GetObjectItemCaseSensitive(e, "params"), pp,
+                                  1);
+                hem_option_set_free(ps);
+            } else {
+                note(app, "Its feature type is not defined.", HEM_COL_WARN);
+            }
+        }
         char buf[96];
         snprintf(buf, sizeof buf, "Remove %s", pg->noun);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
@@ -2290,9 +2305,14 @@ static void world_tree(App *app) {
         }
         total += info->is_list ? page_shown(app, pg, v) : (v != NULL);
     }
+    /* custom features show once the document defines a feature type (MCP or the file) */
+    const int features = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(doc, "feature_types"));
     if (tree_group(app, 5, "World", total)) {
         for (int pg = 0; pg < HEM_PAGE_COUNT; ++pg) {
             const HemWorldPageInfo *info = hem_world_page(pg);
+            if ((pg == HEM_PAGE_FEATURE_TYPES || pg == HEM_PAGE_FEATURES) && features == 0) {
+                continue;
+            }
             const cJSON *v = cJSON_GetObjectItemCaseSensitive(doc, info->key);
             char buf[160];
             if (!world_on && (pg == HEM_PAGE_ENVIRONMENT || pg == HEM_PAGE_FRAMES)) {

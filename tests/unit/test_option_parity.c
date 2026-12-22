@@ -169,7 +169,10 @@ static const char *k_base =
     "\"entities\":[{\"id\":\"0000000000000a04\",\"name\":\"P1\",\"kind\":\"point\","
     "\"at\":[0,0]},{\"id\":\"0000000000000a05\",\"name\":\"P2\",\"kind\":\"point\","
     "\"at\":[0.01,0]}],\"constraints\":[{\"id\":\"0000000000000a06\",\"name\":\"K1\","
-    "\"kind\":\"fix\",\"of\":[\"0000000000000a05\"]}]}]}";
+    "\"kind\":\"fix\",\"of\":[\"0000000000000a05\"]}]}],"
+    "\"feature_types\":[{\"name\":\"t1\",\"options\":[{\"key\":\"v\",\"type\":\"number\","
+    "\"default\":1}],\"body\":{\"nodes\":[],\"outputs\":[]}}],"
+    "\"features\":[{\"type\":\"t1\",\"params\":{}}]}";
 
 /* Where each JSON-kept set's object sits in k_base. A set missing here fails the test: add it
  * (and an entry of it to k_base) with the set. */
@@ -236,6 +239,8 @@ static const struct {
     {"sketch.entity", "sketches/S1/entities/P1"},
     {"sketch.constraint", "sketches/S1/constraints/K1"},
     {"sketch.solve", "sketches/S1/solve"},
+    {"feature_type", "feature_types/0"},
+    {"feature", "features/0"},
 };
 
 static const char *where_of(const char *set) {

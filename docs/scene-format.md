@@ -76,6 +76,8 @@ refuses (and writes nothing) when a name set through the C API is not UTF-8.
 | `particle_sources` | array | none | Particle beams and plasmas. See [particle_sources](#particle_sources). |
 | `particles` | object | defaults below | Particle settings. See [particles](#particles). |
 | `ids` | object | none | The document's id seed and counter for stable ids of design items. See [ids](#ids). |
+| `feature_types` | array | none | Operators the document defines (custom features). See [feature_types and features](#feature_types-and-features). |
+| `features` | array | none | Calls of those operators, evaluated whenever the document changes. See [feature_types and features](#feature_types-and-features). |
 | `capabilities` | object | none | The project's capabilities, when it names them. See [capabilities](#capabilities). |
 
 ## domain
@@ -691,6 +693,67 @@ Operators add and advance it; it is not edited by hand. A path segment (MCP `pro
 `prop_set`, operators) may name a list item by its id as well as by its name or index; a
 16-digit id made only of digits is an id, not an index. A document without design items has no
 `ids` and is written exactly as before.
+
+## feature_types and features
+
+A document can define its own operators, **custom features** (docs/suite/cad.md, C0.6). Each
+entry of `feature_types` (option set `feature_type`) is one:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `name` | name | Required. The operator's name: MCP `op_call` runs it by this name, after the built-in operators (a type may not take a built-in name). |
+| `title` | string | What people see, and its undo label. |
+| `description` | string | One line, as `op_list` shows it. |
+| `options` | array | Its parameters, in the schema language `options_schema` describes every set in: `key`, `type` (`number`, `integer`, `boolean`, `string`, `enum`, `vec3` or `name`), `label`, `description`, `unit`, `min`, `max`, `min_exclusive`, `required`, `default` and, for an enum, `choices`. A call's parameters are checked exactly as a built-in operator's are; unknown keys are refused. |
+| `body` | object | What it does: a node graph, `nodes` and `outputs` (below). |
+
+Body nodes are `{id, kind, ...}`, at most 128:
+
+- `parameter` with `parameter`: the call's value of that option (a number, integer or boolean
+  as a number, a `vec3` as a vector);
+- `read` with `path` (a property path, `{key}` filled in with a parameter) and `type`
+  `number` (default) or `vector`: a value of the document;
+- a node kind with `inputs` (`"id"` or `"id:socket"`, one per input socket, types checked)
+  and `params` (numbers): `number` (one number from its param), `add`, `subtract`,
+  `multiply`, `divide` (two numbers in, one out), `vector` (three numbers in, a vector out),
+  `vector_constant` (a vector from three params), `separate` (a vector in, its three numbers
+  out on sockets 0, 1, 2), `vector_add` and `scale` (a vector times a number).
+
+`outputs` (at most 64) are `{node, socket, path}`: the node's output (socket 0 unless given) is
+written to the property path, a number or `[x, y, z]`, with `{key}` filled in from the
+parameters.
+
+Each entry of `features` (option set `feature`) is a call: `type` (a name of
+`feature_types`) and `params`. Whenever an operator changes the document (MCP edit tools, the
+app's inspector), every call is evaluated again and its outputs written: the calls are ordered
+by the document's dependency graph, so a call that reads what another writes comes after it,
+and a cycle is refused with the cycle named ("features/0 -> features/1 -> features/0"), as is
+a call that reads what it writes, a call of an unknown type and parameters its type refuses.
+The operator that caused it is then refused as a whole and the document stays as it was.
+Paths are compared as written, so name a list entry the same way (by name or by index) in
+reads and outputs.
+
+A body is a node graph only. Script bodies are not supported: a script language for them is a
+later decision, taken with a licence check.
+
+```json
+"feature_types": [{
+  "name": "lift", "title": "Lift probe",
+  "options": [
+    {"key": "probe", "type": "name", "required": true},
+    {"key": "factor", "type": "number", "unit": "m", "min": 0, "max": 0.001, "default": 0.0001}
+  ],
+  "body": {
+    "nodes": [
+      {"id": "f", "kind": "parameter", "parameter": "factor"},
+      {"id": "steps", "kind": "read", "path": "time/steps"},
+      {"id": "z", "kind": "multiply", "inputs": ["f", "steps"]}
+    ],
+    "outputs": [{"node": "z", "path": "probes/{probe}/position/2"}]
+  }
+}],
+"features": [{"type": "lift", "params": {"probe": "p", "factor": 0.0002}}]
+```
 
 ## capabilities
 

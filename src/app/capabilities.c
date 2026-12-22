@@ -7,6 +7,7 @@
  */
 #include "app/app.h"
 #include "app/inspect.h"
+#include "app/layouts.h"
 #include "app/windows.h"
 
 #include <stdio.h>
@@ -45,17 +46,7 @@ int hem_app_cap_on(const App *app, const char *id) {
 }
 
 const char *hem_view_mode_capability(int mode) {
-    static const char *const caps[8] = {
-        "core",              /* Slice */
-        "physics.em",        /* Far field */
-        "physics.em",        /* S-parameters */
-        "core",              /* 3D */
-        "physics.particles", /* Photons */
-        "physics.acoustics", /* Sound */
-        "physics.fluid",     /* Flow */
-        "physics.structures" /* Structures */
-    };
-    return mode >= 0 && mode < 8 ? caps[mode] : "core";
+    return hem_layout_view_capability(mode);
 }
 
 const char *hem_add_kind_capability(int kind) {
