@@ -124,10 +124,22 @@ The test approach is in [testing.md](testing.md).
 | REQ-WLD-004 | A scene scaled from millimetre to 10 nm cells, with frequencies scaled to match, shall give the same probe signals step for step. | Phase 1.1b | T | `unit.scale`, `gui.smoke_nano` |
 | REQ-WLD-005 | Every field a built-in module publishes or needs shall name one quantity of the field catalogue, with the same unit dimensions and components, and a coupling end may name the quantity instead of the module's own field. | Phase 1.2 | T | `unit.field_catalogue` |
 | REQ-WLD-006 | Where two modules that are on share an object and one publishes a heat source the other reads, the world shall wire that coupling unless it was set aside; couplings whose importance depends on size shall be proposed with an estimate and applied only on a yes; an interaction that needs a module that is off shall only be suggested; the app and MCP ([MCP 2026-07-28](standards.md#mcp)) shall give the same advice and apply it as one undo step. | Phase 1.4 | T | `unit.coupling_advice` |
+| REQ-WLD-007 | The world's energy budget shall report every coupling with what it carries and every module's energy with the part that came from and went to couplings, and close within 1e-6 of the energy moved across a cross-domain world. | Phase 1.4 | T | `unit.energy_budget` |
 | REQ-WLD-008 | Every module shall state its assumptions, validity limits, standards and validation evidence, and HEM shall warn, with the limit, the value and the higher-fidelity alternative, when a scene or a world leaves a checked limit, in the app and through MCP ([MCP 2026-07-28](standards.md#mcp)). | Phase 1.4 | T | `unit.validity` |
 | REQ-DOC-001 | Every edit shall be an operator that either succeeds completely or changes nothing. | Phase C0 | T | `unit.doc`, `unit.entity` |
 | REQ-DOC-002 | Undo shall restore the document exactly as it was before the edit, and a batch shall undo as one step. | Phase C0 | T | `unit.history`, `unit.doc` |
 | REQ-DOC-003 | Removing or renaming an entity shall update or remove everything that refers to it. | Phase C0 | T | `unit.entity` |
+
+## Design (CAD)
+
+| ID | Requirement | Source | Verification | Tests |
+| --- | --- | --- | --- | --- |
+| REQ-CAD-001 | Variables, datums, sketches and every sketch entity and constraint shall have an immutable id, references between them shall be stored by id, and renaming a variable shall rename it in every expression that uses it. | Phase C1.5 | T | `unit.cad_doc`, `unit.doc_ids` |
+| REQ-CAD-002 | Every design operator shall leave the document solved and undo exactly as one step (a batch too); a change of a variable shall solve again exactly the sketches that use it. | Phase C1.5 | T | `unit.cad_doc` |
+| REQ-CAD-003 | A sketch whose constraints conflict shall be kept with its solve report naming the conflicting constraints, and its geometry shall stay as it was. | Phase C1.5, C1.4 | T | `unit.cad_doc`, `unit.cad_solver` |
+| REQ-CAD-004 | The loader shall refuse design sections with a bad id, name, kind, reference, expression, dimension or cycle, with a message naming the item. | Phase C1.5 | T | `unit.cad_doc` |
+| REQ-CAD-005 | A document without design sections shall be written exactly as before (schema_version 1 or 2); one with them as schema_version 3, in scene files and `.hem` projects alike. | Phase C1.5 | T | `unit.cad_doc`, `unit.doc_ids` |
+| REQ-CAD-006 | Every design option and operator shall be editable in the app and through [MCP 2026-07-28](standards.md#mcp) alike. | Phase C1.5, C1.7 | T | `unit.option_parity`, `unit.operator_parity` |
 
 ## Project files
 

@@ -380,6 +380,7 @@ op_list, op_call, batch                  operators by name; several as one trans
 capabilities_get                         the project's capabilities: on, used by the contents
 prop_get, prop_set                       any property by its path, with its option
 entity_get                               an object with all its aspects
+sketch_get, design_get                   a sketch solved, with its report and curves; the design
 undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
 heat_setup                               heat physics on an object or region, in one undo step
@@ -664,8 +665,12 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   options checked against its schema) and returns its id and field registry. `world_step`
   advances whole windows, `world_run` advances to a time (default the scene's
   `world.end_time`) with progress and cancellation. `world_status` gives each module's energy
-  (stored, received, emitted, lost) and steps, each coupling's energy sent and received and
-  Picard iterations, and the balance `received - lost - (stored - stored at open)`.
+  (stored, its change since setup, received, emitted, lost, and the parts received from and
+  sent to couplings) and steps, every coupling (environment fills too) with what it carries
+  (`energy`, `state` or `environment`, and its catalogue quantity), its energy sent, received
+  and not covered by the destination, and Picard iterations, and the balance
+  `received - lost - (stored - stored at open)` with `unaccounted`, the energy no coupling
+  accounts for.
   `world_fields` lists the registry with each field's catalogue quantity and its minimum,
   maximum and mean; `world_field_read` returns
   one component at the sample nearest a point, or its values thinned to `max_values`.
@@ -818,6 +823,38 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on
   one world take turns; closing a world another call is using frees it when that call ends.
+
+### Design: variables, datums and sketches
+
+The design sections of a scene (docs/scene-format.md, "Version 3"; docs/suite/cad.md) are
+edited with operators through `op_call` and `batch`, like everything else, and read with two
+tools. A batch is one undo step, so a whole sketch built in one `batch` goes away with one
+`undo`.
+
+- Operators: `variable.set` (create, change the expression, rename with `new_name`: every
+  expression that uses it follows), `variable.remove` (refused while used; the message names the
+  users), `datum.add`, `datum.update`, `datum.remove`, `sketch.create`, `sketch.remove`,
+  `sketch.rename`, `sketch.set_plane`, `sketch.add_entity` (its `points` are existing points by
+  name or id, or `[x, y]` for new ones), `sketch.add_polyline`, `sketch.add_rectangle`,
+  `sketch.remove_entity` (with what depends on it), `sketch.move_point`, `sketch.drag` (the
+  solver's drag: the point follows as far as the constraints allow), `sketch.set_construction`,
+  `sketch.constrain` (a dimension without `value` keeps the size it has), `sketch.remove_constraint`,
+  `sketch.set_dimension` (an expression with units, or `driving: false`) and `sketch.solve`.
+  `op_list` gives each one's parameters, its capability (`modelling`), category (`sketch`,
+  `datum`, `variable`), default key and whether it is relevant to a `selection` of paths
+  (`sketches/Sketch1/entities/L1`): with two lines picked, `sketch.constrain` is relevant.
+- Every operator returns the document solved: the sketches it changed, and those that use a
+  variable whose value changed (found through the dependency graph), are solved again, and the
+  reply's `solved` lists them with their reports. A conflicting constraint is kept with the
+  report (`over_conflicting`, the `conflicting` ids) and the geometry as it was, so it can be
+  seen and fixed.
+- `sketch_get` (`sketch`: name or id; `chord_tolerance`, default 1e-5 m) returns the sketch's
+  JSON, its `solve` report, each constraint with the names of what it holds, its value as text
+  (`"20 mm"`) and whether it is redundant or conflicting, and `curves`: the plane's frame and
+  every curve tessellated in the plane and in world coordinates, with every point.
+- `design_get` returns the variables with their values (`value` in SI, `text` as `"30 mm"`, or
+  the `error`), the datums with the frames planes place (`placed`: origin, axes, normal), and
+  each sketch's plane, size, status and degrees of freedom.
 
 ## Example session
 

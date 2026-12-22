@@ -1284,8 +1284,9 @@ static int parse_scene(const char *text, const char *base, HemMeshGate *gate, He
     if (get_number(&c, root, "schema_version", &schema, 1, "scene") < 0) {
         goto done;
     }
-    if (schema != 1.0 && schema != (double)HEM_SCENE_SCHEMA_MAX) {
-        fail(&c, "unsupported schema_version %g (expected 1 or %d)", schema, HEM_SCENE_SCHEMA_MAX);
+    if (schema != 1.0 && schema != (double)HEM_SCENE_SCHEMA_WORLD &&
+        schema != (double)HEM_SCENE_SCHEMA_DESIGN) {
+        fail(&c, "unsupported schema_version %g (expected 1 to %d)", schema, HEM_SCENE_SCHEMA_MAX);
         goto done;
     }
     c.schema = (int)schema;

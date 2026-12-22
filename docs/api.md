@@ -253,7 +253,8 @@ documented columns, the GUI, and command-line output formatting.
 The experimental world engine (`hem/world.h`, docs/world.md) is outside this guarantee. Its
 field registry names each field's catalogue quantity (`hem_world_field_quantity`: "temperature",
 "heat_source_density", ...), and `hem_world_find_field` accepts a quantity's name in place of a
-module's own field name (`heat.temperature` for `heat.T`).
+module's own field name (`heat.temperature` for `heat.T`). Its energy budget covers every
+coupling (`hem_world_coupling_energy`, `hem_world_module_energy`, `hem_world_energy`).
 
 `HemWorldScene` gained `auto_couplings`, `n_dismissed` and `dismissed` (coupling detection,
 docs/world.md) in place of two of its `reserved` doubles; zero keeps the coupler's default.
@@ -261,8 +262,12 @@ docs/world.md) in place of two of its `reserved` doubles; zero keeps the coupler
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
 `HemScene` gained `design` (1.13) in place of one of its `reserved` doubles: the document's
-design sections (`ids`, and the CAD sections as they are added) as JSON text, owned by the scene
-and freed by `hem_scene_free`; NULL, as zero always was, means there are none.
+design sections (`ids`, `variables`, `datums` and `sketches`) as JSON text, owned by the scene
+and freed by `hem_scene_free`; NULL, as zero always was, means there are none. A scene with
+`variables`, `datums` or `sketches` is written with `schema_version` 3
+(`HEM_SCENE_SCHEMA_DESIGN`); `HEM_SCENE_SCHEMA_MAX` is now 3 and `HEM_SCENE_SCHEMA_WORLD` (2)
+names the world model's version. Scenes without them are written as version 1 or 2, exactly as
+before, so files older releases wrote load and save unchanged.
 
 Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
 `HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8), `HEM_MAX_PHOTONS` (10,000,000

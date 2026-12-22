@@ -23,6 +23,7 @@ typedef struct Module {
     int region;
     int picard;      /* part of a Picard group */
     double scale[3]; /* SI value of its length, time and energy units */
+    double stored0;  /* J stored when the world was set up (or a checkpoint loaded) */
 } Module;
 
 typedef struct Field {
@@ -45,6 +46,9 @@ typedef struct Couple {
     float *blend;
     HemCouplingStats st;
     char env[32]; /* filled from the environment (src is -1): the quantity */
+    /* time-averaged: energy the first exchange delivered from the start value, before any
+     * window average existed (J; the budget's start-up term) */
+    double startup;
 } Couple;
 
 struct HemWorld {
@@ -87,6 +91,14 @@ void hem_world_field_pending(HemWorld *w, int field);
 /* Bring every pending field up to date (a reader outside the world is about to look, or the
  * host waits for the GPU work queued so far). 0 or -1. */
 int hem_world_sync(HemWorld *w);
+
+/* Energy a time-averaged coupling holds for its next exchange: the integral of the source
+ * over the window so far (J; 0 for other couplings). */
+double hem_world_coupling_pending(HemWorld *w, int coupling);
+
+/* Take every module's stored energy as the start of the budget (setup), or the stored energy
+ * the saved run's own budget implies (after a checkpoint load: stored - (in - out - lost)). */
+void hem_world_budget_start(HemWorld *w, int after_load);
 
 /* Set the world's error message; returns -1. */
 int hem_world_fail(HemWorld *w, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);

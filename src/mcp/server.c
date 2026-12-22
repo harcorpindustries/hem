@@ -255,6 +255,7 @@ static const ToolGroup k_groups[] = {
     {mcp_tools_rigid, &mcp_tools_rigid_count},
     {mcp_tools_lagrangian, &mcp_tools_lagrangian_count},
     {mcp_tools_doc, &mcp_tools_doc_count},
+    {mcp_tools_design, &mcp_tools_design_count},
     {mcp_tools_validation, &mcp_tools_validation_count},
     {mcp_tools_app, &mcp_tools_app_count},
 };

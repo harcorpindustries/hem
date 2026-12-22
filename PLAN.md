@@ -131,7 +131,7 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 
 ### 1.4 Coupler and multi-rate scheduler (the hard part)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001, REQ-WLD-006, REQ-WLD-008.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001, REQ-WLD-006, REQ-WLD-007, REQ-WLD-008.
 
 Physics run on wildly different time scales: EM steps are femto- to picoseconds; acoustics microseconds; fluids milliseconds; heat seconds to hours. They cannot all step together. Strategies, chosen per coupling:
 
@@ -1328,6 +1328,8 @@ Design: [docs/suite/cad.md](docs/suite/cad.md). Geometry is binary64 ([IEEE 754-
 | C1.7 The Sketcher in the app | The Design group in the Scene tree, the Sketch view (nothing over it but the sketch, glyphs, dimensions and snapping cues), sketch tools in the left panel's Tools tab by selection relevance with parameters in the tab, constraints, dimensions, solve status and DOF in the inspector and problems in the health list, free points shown, conflicting constraints listed (Modelling capability); the 3D view draws sketches on their planes; every tool in the palette with a shortcut; DESIGN.md section | `gui.sketcher` driven through `app_ui_act`: draw, constrain to fully defined, conflict shown, undo; screenshots at 1x, 2x and the narrow window; `gui.a11y` walk of every new control; token lint | C1.6, after the 3D navigation work (PR #277) |
 | C1.8 Implicit geometry, stage 1 | Signed-distance primitives, smooth booleans and extrude/revolve of a closed sketch profile as field nodes (CPU reference and GPU), voxelised into simulation regions by the existing code; this CPU binary64 code is the reference for the sparse GPU field geometry kernel of Phase C15 (item C15.2), which evaluates the same node trees | `unit.cad_sdf`: distances exact for primitives, GPU within binary32 tolerance of the CPU reference, voxelised volume against the analytic volume | C1.5, C0.4 |
 | C1.9 Cross-domain integration | A sketch drives a heat region: profile → field extrude → material → heat module; changing a dimension variable re-evaluates the shape, the region and the run setup; undo restores all of it | `integration.design_heat` in CI | C1.8 |
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-CAD-001, REQ-CAD-002, REQ-CAD-003, REQ-CAD-004, REQ-CAD-005, REQ-CAD-006 (C1.5, C1.7).
 
 Stage 2 (exact B-rep booleans, fillets and chamfers with persistent names) and stage 3 (healing imported geometry) follow C1 as their own items, before and alongside Phase C2.
 
