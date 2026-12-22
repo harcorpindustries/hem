@@ -14,6 +14,7 @@
 #include "app/a11y_ui.h"
 #include "app/app.h"
 #include "app/cam3d.h"
+#include "app/glass.h"
 #include "app/inspect.h"
 #include "app/ui_drawdata.h"
 #include "app/ui_theme.h"
@@ -23,6 +24,7 @@
 #include "cad/snap.h"
 #include "cad/sketch_ops.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1129,78 +1131,318 @@ double hem_sketch_zoom_clamp(double ppm) {
 
 /* ------------------------------------------------------------------ no sketch open */
 
-/* A row of the empty state's column: `col` wide, centred in `area`, with `n` widgets after
- * the margin (the caller pushes their widths). */
-static void column_row(App *app, struct nk_rect area, float col, int n) {
-    struct nk_context *ctx = app->w->nk;
-    const float pad = 0.5f * (area.w - col) - ctx->style.window.spacing.x;
-    nk_layout_row_begin(ctx, NK_STATIC, S(HEM_UI_ROW), n + 1);
-    nk_layout_row_push(ctx, pad > 0.0f ? pad : 0.0f);
-    nk_spacing(ctx, 1);
+/* `text` wrapped at spaces into lines `w` wide from (x, y) (drawn when cv is not NULL); the
+ * height it takes. */
+static float wrap_text(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
+                       float w, const char *text, unsigned color) {
+    const float lh = f->height * HEM_UI_SK_LEADING;
+    float h = 0.0f;
+    const char *p = text;
+    while (*p) {
+        while (*p == ' ') {
+            ++p;
+        }
+        if (!*p) {
+            break;
+        }
+        int take = -1;
+        for (int i = 0; p[i]; ++i) {
+            if (p[i + 1] == ' ' || !p[i + 1]) {
+                if (f->width(f->userdata, f->height, p, i + 1) > w && take > 0) {
+                    break;
+                }
+                take = i + 1;
+            }
+        }
+        if (cv) {
+            nk_draw_text(cv, nk_rect(x, y + h, w, f->height), p, take, f, hem_nk(HEM_COL_NONE, 0),
+                         hem_nk(color, 255));
+        }
+        h += lh;
+        p += take;
+    }
+    return h > 0.0f ? h - (lh - f->height) : 0.0f;
 }
 
-/* The view with no sketch open (DESIGN.md "Sketcher", "Empty, loading and error states"): what
- * is missing and how to start, the three New sketch buttons (sketch.create on a principal
- * plane, then the new sketch opens here) and the sketches there are, each with Edit. */
+static float text_width(const struct nk_user_font *f, const char *s) {
+    return f->width(f->userdata, f->height, s, (int)strlen(s));
+}
+
+/* A control drawn here (a plane tile, the tree's New sketch): hover and press, the focus ring
+ * and its Tab place, a button for screen readers and agents. 1 when chosen. */
+static int control(App *app, struct nk_rect b, const char *name, const char *desc, int *hover,
+                   int *down) {
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_input *in = &ctx->input;
+    *hover = nk_input_is_mouse_hovering_rect(in, b) && !app->w->menu_open && !app->sheet;
+    *down = *hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
+    int chosen = *hover && hem_ui_clicked(ctx, b);
+    chosen |= hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
+                                  app->w->scale);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, name, b);
+    if (ak) {
+        snprintf(ak->description, sizeof ak->description, "%s", desc ? desc : "");
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        chosen |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+    }
+    return chosen;
+}
+
+/* A sketch's state in a few words, with the colour of its dot (never the only sign). */
+static void state_words(const cJSON *sk, char *buf, size_t size, unsigned *color) {
+    const cJSON *solve = cJSON_GetObjectItemCaseSensitive(sk, "solve");
+    const char *st = sget(solve, "status");
+    const cJSON *dof = cJSON_GetObjectItemCaseSensitive(solve, "dof");
+    *color = HEM_COL_TEXT_DIM;
+    if (!st) {
+        snprintf(buf, size, "not solved yet");
+    } else if (strcmp(st, "well") == 0) {
+        snprintf(buf, size, "fully defined");
+        *color = HEM_COL_TEXT; /* as the view draws defined geometry; free is the accent */
+    } else if (strcmp(st, "under") == 0) {
+        snprintf(buf, size, "%d left to define", cJSON_IsNumber(dof) ? dof->valueint : 0);
+        *color = HEM_COL_ACCENT;
+    } else if (strcmp(st, "over_redundant") == 0) {
+        snprintf(buf, size, "a constraint repeats");
+        *color = HEM_COL_WARN;
+    } else {
+        snprintf(buf, size, "%s", strcmp(st, "over_conflicting") == 0 ? "constraints conflict"
+                                                                       : "no solution");
+        *color = HEM_COL_ALERT;
+    }
+}
+
+/* The three planes to start on: the icon is the plane in its normal's axis colour (DESIGN.md
+ * "Sketcher": the owner's Start mockup), outlines in HEM_UI_SK_PLANE_ICON_W x _H units. */
+static const struct {
+    const char *label, *hint, *name, *plane;
+    unsigned color;
+    int n;
+    float pts[12];
+} k_planes[3] = {
+    {"XY plane", "top, normal to z", "New sketch on the XY plane", "XY", HEM_COL_AXIS_Z, 4,
+     {14, 6, 52, 6, 42, 34, 4, 34}},
+    {"YZ plane", "side, normal to x", "New sketch on the YZ plane", "YZ", HEM_COL_AXIS_X, 4,
+     {10, 10, 30, 4, 30, 34, 10, 40}},
+    {"XZ plane", "front, normal to y", "New sketch on the XZ plane", "ZX", HEM_COL_AXIS_Y, 6,
+     {8, 8, 42, 8, 48, 12, 48, 38, 14, 38, 8, 34}},
+};
+
+static void plane_tile(App *app, struct nk_rect b, int k) {
+    struct nk_context *ctx = app->w->nk;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const float sc = app->w->scale;
+    const struct nk_user_font *bf = ctx->style.font;
+    const struct nk_user_font *sf = hem_theme_font_small() ? hem_theme_font_small() : bf;
+    int hover, down;
+    const int chosen = control(app, b, k_planes[k].name, k_planes[k].hint, &hover, &down);
+    const float rr = hem_theme_radius(HEM_UI_R_SM) * sc;
+    nk_fill_rect(cv, b, rr,
+                 hem_nk(down ? HEM_COL_PRESSED : hover ? HEM_COL_HOVER : HEM_COL_RAISED, 255));
+    nk_stroke_rect(cv, b, rr, S(HEM_UI_SK_STROKE_GRID), hem_nk(HEM_COL_TEXT, HEM_A_SK_EDGE));
+    const float iw = S(HEM_UI_SK_PLANE_ICON_W), ih = S(HEM_UI_SK_PLANE_ICON_H);
+    const float total = ih + S(HEM_UI_S2) + bf->height + S(HEM_UI_S1) + sf->height;
+    const float y0 = b.y + 0.5f * (b.h - total), cx = b.x + 0.5f * b.w;
+    float pts[12];
+    for (int i = 0; i < k_planes[k].n; ++i) {
+        pts[2 * i] = cx - 0.5f * iw + k_planes[k].pts[2 * i] * sc;
+        pts[2 * i + 1] = y0 + k_planes[k].pts[2 * i + 1] * sc;
+    }
+    hem_vec_fill_polygon(cv, pts, k_planes[k].n, hem_nk(k_planes[k].color, HEM_A_SK_PLANE));
+    hem_vec_stroke_polygon(cv, pts, k_planes[k].n, S(HEM_UI_STROKE_EMPH),
+                           hem_nk(k_planes[k].color, 255));
+    const float ly = y0 + ih + S(HEM_UI_S2);
+    const float lw = text_width(bf, k_planes[k].label), hw = text_width(sf, k_planes[k].hint);
+    nk_draw_text(cv, nk_rect(cx - 0.5f * lw, ly, lw + 1.0f, bf->height), k_planes[k].label,
+                 (int)strlen(k_planes[k].label), bf, hem_nk(HEM_COL_NONE, 0),
+                 hem_nk(HEM_COL_TITLE, 255));
+    nk_draw_text(cv, nk_rect(cx - 0.5f * hw, ly + bf->height + S(HEM_UI_S1), hw + 1.0f, sf->height),
+                 k_planes[k].hint, (int)strlen(k_planes[k].hint), sf, hem_nk(HEM_COL_NONE, 0),
+                 hem_nk(HEM_COL_TEXT_DIM, 255));
+    if (chosen) {
+        (void)hem_sketch_new(app, k_planes[k].plane);
+    }
+}
+
+/* A widget's place at `r` (window coordinates) in the layout space; its rectangle, or 0 when
+ * it is not drawn. */
+static int place(struct nk_context *ctx, struct nk_rect r, struct nk_rect *b) {
+    nk_layout_space_push(ctx, nk_layout_space_rect_to_local(ctx, r));
+    return nk_widget(b, ctx) != NK_WIDGET_INVALID;
+}
+
+/* The view with no sketch open (DESIGN.md "Sketcher", "Empty, loading and error states"; the
+ * owner's Start mockup): a glass card in the middle of the view with "Start a sketch", the
+ * three planes to start on (sketch.create, then the sketch opens here), the sketches with
+ * their state and Edit, and where else New sketch is. */
 static void empty_view(App *app, struct nk_rect area) {
     struct nk_context *ctx = app->w->nk;
     const float sc = app->w->scale;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *bf = ctx->style.font;
+    const struct nk_user_font *tf = hem_theme_font_title() ? hem_theme_font_title() : bf;
+    const struct nk_user_font *sf = hem_theme_font_small() ? hem_theme_font_small() : bf;
+    const float top = nk_widget_bounds(ctx).y;
+    const float room_h = area.y + area.h - top;
+    if (room_h <= 0.0f) {
+        return;
+    }
     cJSON *doc = hem_inspect_doc(&app->sim.scene);
     const cJSON *list = cJSON_GetObjectItemCaseSensitive(doc, "sketches");
     const int n = cJSON_GetArraySize(list);
-    const float room = area.w - 2.0f * S(HEM_UI_INSET);
-    const float col = room < S(HEM_UI_SK_EMPTY_W) ? room : S(HEM_UI_SK_EMPTY_W);
-    nk_layout_row_dynamic(ctx, S(HEM_UI_SK_EMPTY_H), 1);
-    struct nk_rect b;
-    if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
-        hem_ui_state(ctx, b, HEM_UI_STATE_EMPTY, "No sketch open",
-                     n > 0 ? "Start a sketch on a plane, or edit one of the sketches below"
-                           : "Start a sketch on a plane");
+    nk_layout_space_begin(ctx, NK_STATIC, room_h, INT_MAX);
+    const struct nk_rect sp = nk_layout_space_bounds(ctx);
+    const float pad = S(HEM_UI_SK_START_PAD), gap = S(HEM_UI_SK_START_GAP);
+    const float rgap = S(HEM_UI_S2), row_h = S(HEM_UI_SK_ROW_H), tile_h = S(HEM_UI_SK_TILE_H);
+    const float cw = fminf(sp.w - 2.0f * S(HEM_UI_INSET), S(HEM_UI_SK_START_W));
+    const float iw = cw - 2.0f * pad;
+    static const char hint[] = "Pick the plane to draw on. You can change it later in Properties.";
+    static const char foot[] = "New sketch is also in the Insert menu and the Tools tab. This tab "
+                               "shows while Modelling is on (File \xe2\x80\xba Capabilities).";
+    const float hint_h = wrap_text(NULL, bf, 0.0f, 0.0f, iw, hint, 0);
+    const float foot_h = wrap_text(NULL, sf, 0.0f, 0.0f, iw, foot, 0);
+    /* the card's height with `k` sketch rows; as many rows as the view has room for */
+    int shown = n;
+    float ch = 0.0f;
+    for (;; --shown) {
+        ch = pad + tf->height + S(HEM_UI_S1) + hint_h + gap + tile_h +
+             (shown > 0 ? gap + sf->height + rgap + (float)shown * (row_h + rgap) - rgap : 0.0f) +
+             gap + foot_h + pad;
+        if (shown == 0 || ch <= sp.h - 2.0f * S(HEM_UI_INSET_Y)) {
+            break;
+        }
     }
-    /* XZ is the plane the document calls ZX (normal Y) */
-    static const char *const labels[3] = {"New sketch on XY", "New sketch on YZ",
-                                          "New sketch on XZ"};
-    static const char *const planes[3] = {"XY", "YZ", "ZX"};
+    const float cy0 = sp.y + fmaxf(S(HEM_UI_INSET_Y), 0.5f * (sp.h - ch));
+    const struct nk_rect card = nk_rect(sp.x + 0.5f * (sp.w - cw), cy0, cw, ch);
+    if (cw > 0.0f) {
+        hem_ui_glass(cv, card, hem_theme_radius(HEM_UI_R_LG) * sc, HEM_GLASS_SHADOW);
+    }
+    const float x0 = card.x + pad;
+    float y = card.y + pad;
+    hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, "Start a sketch", nk_rect(x0, y, iw, tf->height));
+    nk_draw_text(cv, nk_rect(x0, y, iw, tf->height), "Start a sketch", 14, tf,
+                 hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TITLE, 255));
+    y += tf->height + S(HEM_UI_S1);
+    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, hint, nk_rect(x0, y, iw, hint_h));
+    wrap_text(cv, bf, x0, y, iw, hint, HEM_COL_TEXT_DIM);
+    y += hint_h + gap;
+    /* the planes, side by side */
+    const float tgap = S(HEM_UI_S3), tw = (iw - 2.0f * tgap) / 3.0f;
     for (int k = 0; k < 3; ++k) {
-        column_row(app, area, col, 1);
-        nk_layout_row_push(ctx, col);
-        const HemButtonKind kind = k == 0 ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY;
-        if (hem_ui_button(ctx, labels[k], HEM_ICON_NONE, kind, HEM_COL_ACCENT, sc)) {
-            (void)hem_sketch_new(app, planes[k]);
+        struct nk_rect b;
+        if (place(ctx, nk_rect(x0 + (float)k * (tw + tgap), y, tw, tile_h), &b)) {
+            plane_tile(app, b, k);
         }
-        nk_layout_row_end(ctx);
     }
-    if (n > 0) {
-        column_row(app, area, col, 1);
-        nk_layout_row_push(ctx, col);
-        struct nk_rect h;
-        if (nk_widget(&h, ctx) != NK_WIDGET_INVALID) {
-            hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, "Sketches", h);
-            hem_ui_text_bottom(nk_window_get_canvas(ctx), ctx->style.font, h.x,
-                               h.y + (h.h + ctx->style.font->height) * 0.5f, "Sketches",
-                               HEM_COL_TEXT_DIM);
+    y += tile_h + gap;
+    if (shown > 0) {
+        char cap[96];
+        if (shown < n) {
+            snprintf(cap, sizeof cap,
+                     "OR KEEP WORKING ON ONE  \xc2\xb7  %d MORE IN THE DESIGN GROUP", n - shown);
+        } else {
+            snprintf(cap, sizeof cap, "OR KEEP WORKING ON ONE");
         }
-        nk_layout_row_end(ctx);
+        hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, "Or keep working on one",
+                        nk_rect(x0, y, iw, sf->height));
+        nk_draw_text(cv, nk_rect(x0, y, iw, sf->height), cap, (int)strlen(cap), sf,
+                     hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+        y += sf->height + rgap;
     }
-    const float bw = S(HEM_UI_SK_EDIT_W);
-    const float tw = col - bw - ctx->style.window.spacing.x;
+    const float bw = S(HEM_UI_SK_EDIT_W), bh = S(HEM_UI_S8), rin = S(HEM_UI_S3);
+    const float dot = S(HEM_UI_SK_DOT), rr = hem_theme_radius(HEM_UI_R_SM) * sc;
+    int i = 0;
     const cJSON *sk;
     cJSON_ArrayForEach(sk, list) {
+        if (i++ >= shown) {
+            break;
+        }
         const char *name = sget(sk, "name") ? sget(sk, "name") : "";
-        char text[160], named[160];
-        snprintf(text, sizeof text, "%s  \xc2\xb7  %s", name,
-                 sget(sk, "plane") ? sget(sk, "plane") : "XY");
+        const char *plane = sget(sk, "plane") ? sget(sk, "plane") : "XY";
+        char words[64], right[96], named[160], whole[224];
+        unsigned dcol;
+        state_words(sk, words, sizeof words, &dcol);
+        snprintf(right, sizeof right, "%s  \xc2\xb7  %s", strcmp(plane, "ZX") == 0 ? "XZ" : plane,
+                 words);
         snprintf(named, sizeof named, "Edit %s", name);
-        column_row(app, area, col, 2);
-        nk_layout_row_push(ctx, tw > 0.0f ? tw : 0.0f);
-        hem_ui_label(ctx, text, HEM_COL_TEXT, NK_TEXT_LEFT);
-        nk_layout_row_push(ctx, bw);
-        if (hem_ui_button_named(ctx, "Edit", named, HEM_BTN_SECONDARY, sc) && sget(sk, "id")) {
+        snprintf(whole, sizeof whole, "%s  \xc2\xb7  %s", name, right);
+        const struct nk_rect row = nk_rect(x0, y, iw, row_h);
+        nk_fill_rect(cv, row, rr, hem_nk(HEM_COL_RAISED, 255));
+        nk_stroke_rect(cv, row, rr, S(HEM_UI_SK_STROKE_GRID), hem_nk(HEM_COL_TEXT, HEM_A_SK_EDGE));
+        hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, whole, row);
+        const float cy = y + 0.5f * row_h;
+        hem_vec_fill_circle(cv, nk_rect(x0 + rin, cy - dot, 2.0f * dot, 2.0f * dot),
+                            hem_nk(dcol, 255));
+        const struct nk_rect eb = nk_rect(x0 + iw - rin - bw, cy - 0.5f * bh, bw, bh);
+        const float rw = text_width(sf, right);
+        const float rx = eb.x - rin - rw;
+        const float nx = x0 + rin + 2.0f * dot + rin;
+        char shown_name[96];
+        snprintf(shown_name, sizeof shown_name, "%s", name);
+        hem_ui_fit_text(bf, shown_name, sizeof shown_name, rx - rin - nx);
+        nk_draw_text(cv, nk_rect(nx, cy - 0.5f * bf->height, rx - nx, bf->height), shown_name,
+                     (int)strlen(shown_name), bf, hem_nk(HEM_COL_NONE, 0),
+                     hem_nk(HEM_COL_TEXT, 255));
+        nk_draw_text(cv, nk_rect(rx, cy - 0.5f * sf->height, rw + 1.0f, sf->height), right,
+                     (int)strlen(right), sf, hem_nk(HEM_COL_NONE, 0),
+                     hem_nk(HEM_COL_TEXT_DIM, 255));
+        nk_layout_space_push(ctx, nk_layout_space_rect_to_local(ctx, eb));
+        if (hem_ui_button_named(ctx, "Edit", named, HEM_BTN_PRIMARY, sc) && sget(sk, "id")) {
             (void)hem_sketch_edit(app, sget(sk, "id"));
         }
-        nk_layout_row_end(ctx);
+        y += row_h + rgap;
     }
+    if (shown > 0) {
+        y += gap - rgap;
+    }
+    /* where else New sketch is, under a hairline */
+    hem_vec_stroke_line(cv, x0, y - 0.5f * gap, x0 + iw, y - 0.5f * gap, S(HEM_UI_SK_STROKE_GRID),
+                        hem_nk(HEM_COL_TEXT, HEM_A_SK_EDGE));
+    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, foot, nk_rect(x0, y, iw, foot_h));
+    wrap_text(cv, sf, x0, y, iw, foot, HEM_COL_TEXT_DIM);
+    nk_layout_space_end(ctx);
     cJSON_Delete(doc);
+}
+
+int hem_sketch_new_row(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const float sc = app->w->scale;
+    const float indent = S(HEM_UI_TREE_TEXT_X) + S(HEM_UI_S6);
+    const float isz = S(HEM_UI_ICON_SM), pad = S(HEM_UI_S3);
+    const float w = pad + isz + S(HEM_UI_S2) + text_width(f, "New sketch") + pad;
+    nk_layout_row_begin(ctx, NK_STATIC, S(HEM_UI_SK_NEW_ROW_H), 2);
+    nk_layout_row_push(ctx, indent);
+    nk_spacing(ctx, 1);
+    nk_layout_row_push(ctx, w);
+    struct nk_rect b;
+    int chosen = 0;
+    if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
+        int hover, down;
+        chosen = control(app, b, "New sketch", "A sketch on XY, opened in the Sketch view",
+                         &hover, &down);
+        if (hover) {
+            nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * sc,
+                         hem_nk(down ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+        }
+        /* a dashed outline: something to add, not something there */
+        const float p[10] = {b.x, b.y, b.x + b.w, b.y, b.x + b.w, b.y + b.h, b.x, b.y + b.h,
+                             b.x, b.y};
+        dashed(app, cv, p, 5, S(HEM_UI_SK_STROKE_GRID), hem_nk(HEM_COL_TEXT, HEM_A_SK_DASH_EDGE),
+               nk_rect(b.x - 1.0f, b.y - 1.0f, b.w + 2.0f, b.h + 2.0f));
+        const float cx = b.x + pad + 0.5f * isz, cy = b.y + 0.5f * b.h, h = 0.5f * isz;
+        const struct nk_color c = hem_nk(HEM_COL_TEXT, 255);
+        hem_vec_stroke_line(cv, cx - h, cy, cx + h, cy, S(HEM_UI_STROKE_EMPH), c);
+        hem_vec_stroke_line(cv, cx, cy - h, cx, cy + h, S(HEM_UI_STROKE_EMPH), c);
+        nk_draw_text(cv, nk_rect(cx + h + S(HEM_UI_S2), cy - 0.5f * f->height, w, f->height),
+                     "New sketch", 10, f, hem_nk(HEM_COL_NONE, 0), c);
+    }
+    nk_layout_row_end(ctx);
+    if (chosen) {
+        (void)hem_sketch_new(app, "XY");
+    }
+    return chosen;
 }
 
 void hem_sketch_view_draw(App *app, struct nk_rect area) {

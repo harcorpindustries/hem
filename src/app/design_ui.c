@@ -257,6 +257,9 @@ void hem_design_tree(App *app) {
                 }
                 ++i;
             }
+            if (l == 2 && hem_app_cap_on(app, "modelling")) {
+                (void)hem_sketch_new_row(app); /* New sketch, right under the sketches */
+            }
         }
     }
     cJSON_Delete(doc);

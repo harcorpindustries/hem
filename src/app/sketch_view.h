@@ -1,8 +1,9 @@
 /*
  * The Sketch view (DESIGN.md, "Sketcher"; docs/suite/cad.md, "The app: placement of the
- * Sketcher"): a working-area view, view mode HEM_VIEW_SKETCH, that appears while a sketch is
- * open (with none open, its empty state starts or opens one). It looks straight at the sketch plane with a grid, pans and zooms (no orbit), and draws
- * nothing over the view but the sketch, its constraint glyphs and dimensions, and the snapping
+ * Sketcher"): a working-area view, view mode HEM_VIEW_SKETCH, whose tab is there while
+ * Modelling is on; with no sketch open it shows the Start a sketch card. With one open it looks
+ * straight at the sketch plane with a grid, pans and zooms (no orbit), and draws nothing over
+ * the view but the sketch, its constraint glyphs and dimensions, and the snapping
  * cues. The drawing tools (sketch_tools.c) place geometry with the pointer through the snapping
  * of src/cad/snap.c, and every change is a document operator.
  */
@@ -37,6 +38,9 @@ void hem_sketch_finish(struct App *app);
  * says why). The Sketch view's empty state, Insert > New sketch and the Scene panel's Insert
  * list use it. */
 int hem_sketch_new(struct App *app, const char *plane);
+/* The scene tree's dashed New sketch row, under the Sketches (Modelling): makes a sketch on XY
+ * and opens it, as Insert > New sketch does. 1 when it was chosen. */
+int hem_sketch_new_row(struct App *app);
 /* The Sketcher's Tools tab hooks (tools_tab.c): New sketch opens what it made. */
 const struct HemAppTool *hem_sketch_app_tools(int *count);
 /* "Sketch · Sketch1": the view's title ("Sketch" with none open). */

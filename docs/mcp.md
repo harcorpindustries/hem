@@ -202,7 +202,8 @@ and `""` finishes it, as Finish sketch does; `sketch_zoom` (pixels per metre, 1e
 as the wheel zooms; 0 fits, as F) and `sketch_centre` (`[u, v]` m in the sketch plane at the
 view's centre, as panning). The state reports `view.sketch` (the open sketch's id, `""` with
 none), `view.sketch_zoom` and `view.sketch_centre`. Mode `sketch` with no sketch open shows the
-view's empty state (New sketch on XY / YZ / XZ and the sketches with Edit). The state also
+view's empty state, the Start a sketch card (the XY, YZ and XZ planes, its buttons named "New
+sketch on the XY plane" ..., and the sketches with Edit). The state also
 gives `frame_ms`, the last drawn frame's time from its start to presenting, and
 `frame_ms_max`, the longest since the state was last read (reading it starts the count
 again).

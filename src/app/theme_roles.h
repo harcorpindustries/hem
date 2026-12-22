@@ -345,9 +345,21 @@
 #define HEM_UI_SK_GRID_MIN    24.0f          /* the grid's least spacing on screen */
 #define HEM_UI_SK_FIT_MARGIN  48.0f          /* room round the sketch when it is fitted */
 #define HEM_UI_SK_DRAG_SLOP   4.0f           /* a press that moves less than this is a click */
-#define HEM_UI_SK_EMPTY_W     320.0f         /* the empty state's column of buttons */
-#define HEM_UI_SK_EMPTY_H     96.0f          /* the empty state's title and hint */
-#define HEM_UI_SK_EDIT_W      64.0f          /* a sketch's Edit button in the empty state */
+/* the Sketch view with no sketch open: the Start a sketch card (the owner's mockup) */
+#define HEM_UI_SK_START_W       600.0f /* the card's width at most */
+#define HEM_UI_SK_START_PAD     32.0f  /* inside it */
+#define HEM_UI_SK_START_GAP     20.0f  /* between its parts */
+#define HEM_UI_SK_TILE_H        132.0f /* a plane's tile */
+#define HEM_UI_SK_PLANE_ICON_W  56.0f  /* the plane drawn on it */
+#define HEM_UI_SK_PLANE_ICON_H  40.0f
+#define HEM_UI_SK_ROW_H         48.0f  /* a sketch's row */
+#define HEM_UI_SK_DOT           5.0f   /* its state's dot (radius) */
+#define HEM_UI_SK_EDIT_W        56.0f  /* its Edit button */
+#define HEM_UI_SK_NEW_ROW_H     32.0f  /* the scene tree's dashed New sketch row */
+#define HEM_UI_SK_LEADING       1.45f  /* line spacing of the card's wrapped text */
+#define HEM_A_SK_EDGE           0x1F   /* the tiles' and rows' hairline edge, and the divider */
+#define HEM_A_SK_DASH_EDGE      0x38   /* the New sketch row's dashed edge */
+#define HEM_A_SK_PLANE          0x2E   /* a plane's fill on its tile */
 #define HEM_COL_SK_GRID       HEM_COL_GRID3D /* the Sketch view's grid: the 3D view's */
 #define HEM_COL_SK_CHIP       HEM_COL_GIZMO_INK /* the chips behind glyphs and values */
 #define HEM_A_SK_GRID_MINOR   0x29 /* the grid's lines, every fifth line, and its axes */

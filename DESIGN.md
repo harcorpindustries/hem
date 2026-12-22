@@ -2109,7 +2109,7 @@ title in the alert colour after "Error:", so the colour is never the only sign.
 | Far field | No far-field box · Computing the far field (progress) · Not computed yet |
 | S-parameters | No ports · Sweep running · No S-parameters yet |
 | Photons | No photon detector · Not ready · No light at the detector yet |
-| Sketch | No sketch open (New sketch on XY, YZ, XZ; the sketches, each with Edit) |
+| Sketch | Start a sketch (the XY, YZ and XZ planes; the sketches, each with Edit) |
 | Probe plot | No scene · Not built yet · No probes · Recording · No signal yet |
 | Scene panel | No scene open (with the ways to open one); a load error as an alert note |
 | Properties | Select an item above to edit it |
@@ -2829,22 +2829,31 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
   (text, choices, yes / no / default), with **Run** and **Close**. Nothing opens over the view.
 - **Starting a sketch** is never more than one step away while Modelling is on, and every
   way runs `sketch.create` (one undo step, as MCP runs it), then opens the new sketch in the
-  Sketch view: the Sketch view's empty state (**New sketch on XY**, **on YZ**, **on XZ**: the
+  Sketch view: the Sketch view's **Start a sketch** card (the XY, YZ and XZ planes; XZ is the
   document's ZX plane), **Insert > New sketch** (on XY; also in the Scene panel's Insert list
   and Find a command…), the Tools tab's **New sketch** (listed with nothing or a sketch
-  selected) and the Sketches row's New sketch. Turning Modelling on (File > Capabilities, the
+  selected), the dashed **New sketch** row right under the sketches in the Design group (on
+  XY), and the Sketches row's New sketch. Turning Modelling on (File > Capabilities, the
   Capabilities page, an undo or an agent's `project.capability.set`) opens the Design group of
-  the scene tree, so its Sketches are in view.
+  the scene tree, so its Sketches and New sketch are in view.
 - **Edit sketch** (the sketch page's first button, a double click or Enter on its row in the
   Design group, or Edit by its name in the Sketch view's empty state) opens the **Sketch view**
   (`src/app/sketch_view.c`): a working-area view whose **Sketch** tab is there whenever
-  Modelling is on, also in view windows. With no sketch open it shows its empty state ("No
-  sketch open"; `hem_ui_state`) over a centred column: the three New sketch buttons (the first
-  primary) and the sketches, each a row with its name, its plane and an **Edit** button
-  (named "Edit Sketch1" for screen readers); every control is in the Tab order, at least
-  24 × 24 px, its colours from the tokens. Deleting the open sketch, or undoing its creation,
-  leaves the empty state; turning Modelling off closes the sketch and the tab. It looks
-  straight at
+  Modelling is on, also in view windows. With no sketch open it shows its empty state, the
+  owner's **Start a sketch** card: floating glass in the middle of the view with the title,
+  "Pick the plane to draw on. You can change it later in Properties.", three plane tiles side
+  by side (each the plane drawn in its normal's axis colour, its name, "top, normal to z" /
+  "side, normal to x" / "front, normal to y"; screen readers get "New sketch on the XY plane"
+  ...), **Or keep working on one** with a row per sketch (a dot, its name, its plane and state
+  in words: "fully defined", "3 left to define"; the dot in the colours the view draws defined
+  and free geometry in, so never colour alone; and an **Edit** button, named "Edit Sketch1",
+  primary as the mockup has it: each starts the sketch's own view), and under a hairline where
+  else New sketch is. Rows that do not fit are counted in the caption ("2 more in the Design
+  group"). Every control is in the Tab order, at least 24 × 24 px, its colours from the tokens
+  (`HEM_COL_RAISED` tiles and rows, `HEM_COL_HOVER` and `HEM_COL_PRESSED` states, hairlines of
+  `HEM_COL_TEXT` at `HEM_A_SK_EDGE`, the planes in `HEM_COL_AXIS_*`). Deleting the open sketch,
+  or undoing its creation, leaves the empty state; turning Modelling off closes the sketch and
+  the tab. It looks straight at
   the sketch plane: the 3D view's grid in 1-2-5 steps with the plane's x axis in red and y in
   green, each with its letter; the right or middle button pans, the wheel zooms about the
   pointer, F fits; no orbit. Nothing is drawn over it but the sketch, its constraint glyphs,

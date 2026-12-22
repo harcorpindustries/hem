@@ -2,10 +2,11 @@
 agent link and the UI tree, as a screen reader would:
 
 - Modelling turned on (op_call project.capability.set) opens the Design group of the scene
-  tree, folded before;
-- the Sketch tab is there with no sketch open, and its view shows the empty state: "No sketch
-  open", New sketch on XY / YZ / XZ;
-- New sketch on XY makes a sketch on XY and opens it; the empty state lists it with Edit;
+  tree, folded before, with its dashed New sketch row;
+- the Sketch tab is there with no sketch open, and its view shows the Start a sketch card: the
+  XY, YZ and XZ planes ("New sketch on the XY plane" ...);
+- the XY plane makes a sketch on XY and opens it; the card lists it with Edit;
+- the scene tree's New sketch row makes one and opens it;
 - Insert > New sketch (through the command search) makes one and opens it;
 - the Tools tab lists New sketch with nothing selected and with a sketch selected, and its OK
   opens the new sketch;
@@ -239,6 +240,7 @@ try:
     check(row is not None and "expanded" in row.get("states", []),
           "turning Modelling on opens the Design group (%s)" % (row or {}).get("states"))
     check("sketch" in view_state().get("available", []), "the state offers the sketch view")
+    check(button("New sketch") is not None, "the Design group has a New sketch row")
 
     # the Tools tab, nothing selected: New sketch is listed
     call("app_control", {"action": "layout", "side_tab": "tools"})
@@ -253,13 +255,14 @@ try:
     mode = until(lambda: view_state().get("mode"), lambda m: m == "sketch")
     check(mode == "sketch", "the Sketch view is shown (%s)" % mode)
     check(open_id() == "", "no sketch is open")
-    check(find(lambda n: n.get("name") == "No sketch open") is not None,
-          "the empty state says No sketch open")
+    check(find(lambda n: n.get("role") == "heading" and n.get("name") == "Start a sketch")
+          is not None, "the empty state is the Start a sketch card")
     for plane in ("XY", "YZ", "XZ"):
-        check(button("New sketch on " + plane) is not None, "New sketch on %s is offered" % plane)
+        check(button("New sketch on the %s plane" % plane) is not None,
+              "the %s plane is offered" % plane)
 
-    # New sketch on XY: made and opened
-    check(act(button("New sketch on XY")), "New sketch on XY")
+    # the XY plane: a sketch made and opened
+    check(act(button("New sketch on the XY plane")), "New sketch on the XY plane")
     sid = until(open_id, lambda v: v != "")
     check(sid != "", "the new sketch is open (%s)" % sid)
     sk = [s for s in sketches() if s.get("id") == sid]
@@ -298,6 +301,14 @@ try:
     sid3 = until(open_id, lambda v: v not in ("", sid, sid2))
     check(sid3 not in ("", sid, sid2), "the Tools tab's New sketch opened it (%s)" % sid3)
     call("app_control", {"action": "layout", "side_tab": "project"})
+
+    # the scene tree's New sketch row
+    call("app_control", {"action": "view", "sketch": ""})
+    until(open_id, lambda v: v == "")
+    row = button("New sketch")
+    check(row is not None and act(row), "the Design group's New sketch row")
+    sid4 = until(open_id, lambda v: v not in ("", sid, sid2, sid3))
+    check(sid4 not in ("", sid, sid2, sid3), "the tree's New sketch opened a sketch (%s)" % sid4)
 
     # MCP parity: op_call sketch.create, then app_control view sketch
     res, d, _ = call("op_call", {"scene": "app", "op": "sketch.create",

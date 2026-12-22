@@ -40,10 +40,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   every tool and constraint; Finish sketch returns to the previous view. The 3D view draws
   sketches as curves on their planes. Tests `gui.sketcher` and `gui.agent_sketcher_*`.
 - Starting a sketch is easy to find (DESIGN.md, "Sketcher"): while Modelling is on the Sketch
-  tab is always there, and with no sketch open its view shows New sketch on XY, YZ and XZ and
-  the sketches with Edit; Insert > New sketch (also in the Scene panel's Insert list and the
-  command search); the Tools tab's New sketch opens what it made; turning Modelling on opens
-  the Design group. All of them run `sketch.create`. [MCP 2026-07-28](docs/standards.md#mcp)
+  tab is always there, and with no sketch open its view shows the Start a sketch card (the XY,
+  YZ and XZ planes, and the sketches with their state and Edit); Insert > New sketch (also in
+  the Scene panel's Insert list and the command search); a dashed New sketch row under the
+  sketches in the Design group; the Tools tab's New sketch opens what it made; turning
+  Modelling on opens the Design group. All of them run `sketch.create`. [MCP 2026-07-28](docs/standards.md#mcp)
   `app_control` `view` takes `sketch` (open one by name or id, `""` finishes it),
   `sketch_zoom` and `sketch_centre`, and `mode` `sketch`; the state gives `view.sketch`,
   `view.sketch_zoom`, `view.sketch_centre`, `frame_ms` and `frame_ms_max`. Test
