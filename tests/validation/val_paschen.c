@@ -16,7 +16,7 @@
  *   (a) the Townsend-Paschen formula V_b = B pd / ln(A pd / ln(1 + 1/gamma)) with A and B fitted
  *       to this code's own Townsend coefficient alpha/p = A exp(-B p / E), measured by electron
  *       swarms over the reduced fields of the breakdown points, and the Townsend criterion with
- *       the swarms' alpha itself (printed: V_b lies 35 to 50 % above both, because the gap
+ *       the swarms' alpha itself (printed: V_b lies 8 to 48 % above them, because the gap
  *       multiplies less than exp(alpha d) and some electrons return to the cathode);
  *   (a') Townsend's criterion with the gap's own multiplication M and escape share f_e, both
  *       measured at V_b: gamma f_e (M - 1) = 1 within its expanded counting uncertainty (k = 2);
@@ -704,7 +704,10 @@ int main(int argc, char **argv) {
         printf("  FSV against Lisovskiy et al.: ADM %.3f (%s), FDM %.3f (%s), GDM %.3f (%s)\n",
                f.adm, vv_fsv_category_name(f.grade[0] - 1), f.fdm,
                vv_fsv_category_name(f.grade[1] - 1), f.gdm, vv_fsv_category_name(f.grade[2] - 1));
-        CHECK(f.gdm <= 0.4); /* "Good" or better (IEEE Std 1597.1 categories) */
+        /* "Good" or better (IEEE Std 1597.1 categories; REQ-PIC-007). A known limitation: with
+         * the constant yield the curve is flatter than the measured one and FSV grades it Poor
+         * (GDM 0.615), so this check fails until the cathode's yield follows E/N (PLAN.md 6.3b) */
+        CHECK(f.gdm <= 0.4);
     }
     return TEST_EXIT();
 }

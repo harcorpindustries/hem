@@ -378,10 +378,30 @@ in argon at 1 Torr with the built-in cross-sections, collisionless ions and a co
 yield γ = 0.01, and finds the breakdown voltage by the growth of the secondary emission over
 three generation times; see
 [physics/particles.md](physics/particles.md#breakdown-and-secondary-emission-63). It also checks
-the Townsend coefficient α/N of electron swarms against Kruithof's measurements as tabulated by
+the Townsend coefficient ([Paschen 1889, Lieberman and Lichtenberg 2005](standards.md#paschen)) α/N of electron swarms against Kruithof's measurements as tabulated by
 Dutton ([Nakamura and Kurachi 1988](standards.md#argon-swarm) entry, Table 7.3).
 
-PASCHEN_TABLE
+Measured with `val_paschen --full` on the CPU (binary32, [IEEE 754-2019](standards.md#ieee-754)):
+
+| pd (Torr cm) | V_b (V) | Measured (V) | Difference | γ f_e (M − 1) at V_b (u of ln) |
+| --- | --- | --- | --- | --- |
+| 0.6 | 273.0 | 268 | +1.9 % | 0.760 (0.149) |
+| 0.8 | 263.2 | 230 | +14.5 % | 0.909 (0.123) |
+| 1.1 | 254.3 | 217 | +17.5 % | 0.869 (0.125) |
+| 1.8 | 259.1 | 227 | +14.4 % | 0.815 (0.126) |
+| 3 | 289.1 | 255 | +13.5 % | 0.902 (0.106) |
+| 5 | 331.9 | 299 | +11.0 % | 0.840 (0.105) |
+
+Every point lies within the 25 % band of the measurements, and Townsend's criterion with the
+gap's own multiplication and escape share, γ f_e (M − 1) = 1, holds at every V_b within its
+expanded uncertainty (k = 2). **Known limitation:** FSV
+([IEEE Std 1597.1-2022](standards.md#cem-validation)) of the curve against the measurements
+gives GDM 0.615 (Poor), short of the GDM 0.4 that REQ-PIC-007 asks, so the `--full` run reports
+its FSV check as failing. The case holds the cathode's yield at γ = 0.01, while a real cathode's
+effective yield rises with E/N ([Phelps and Petrović 1999](standards.md#argon-see)); the
+simulated curve is flatter than the measured one. An effective yield against E/N is PLAN.md
+6.3b. The nightly run (`validation.paschen.cpu`) checks the swarm at 300 Td and the verdicts at
+pd = 1 Torr cm, 25 % below and above the measured V_b.
 
 ## Known limits
 

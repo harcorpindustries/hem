@@ -478,7 +478,89 @@ electron); `hem-cli run` prints it for scenes with collisions or emission.
 
 ### Validation
 
-PAS_VALIDATION
+`validation.paschen.cpu` (`tests/validation/val_paschen.c`) sets up parallel plates in argon at
+1 Torr and 300 K: the built-in electron cross-sections (elastic, excitation, ionisation), ions
+that cross the gap without colliding (1 u: their mass sets only how long a generation takes), a
+constant ion-induced yield γ = 0.01 at the cathode and an ideal source holding the voltage.
+Seed electrons (300) start at the cathode. A run lasts three generation times (one ion and one
+electron crossing each) and counts the secondary electrons released in each; the growth
+indicator `g = ln(S3/S2)` is positive when each generation makes more electrons than the one
+before. The breakdown voltage V_b is found by false position on the sign of `g`. Measured on
+the CPU (binary32) with `val_paschen --full`; the nightly CI run checks the swarm at 300 Td and
+the pd = 1 Torr cm point (below).
+
+**Townsend coefficient of the swarms.** Electrons in a uniform field in a periodic box (4000
+each), `α/N = ν_i / (N W)`, against Kruithof's measured steady-state α/N as tabulated by Dutton
+([Nakamura and Kurachi 1988](../standards.md#argon-swarm) entry, Table 7.3); tolerance 25 %:
+
+| E/N (Td) | W (m/s) | α/N (10⁻²¹ m²) | Kruithof | Difference |
+| --- | --- | --- | --- | --- |
+| 100 | 7.65 × 10⁴ | 1.032 | 0.917 | +12.6 % |
+| 150 | 1.10 × 10⁵ | 2.286 | 2.113 | +8.2 % |
+| 200 | 1.47 × 10⁵ | 3.574 | 3.409 | +4.8 % |
+| 300 | 2.07 × 10⁵ | 6.433 | 6.028 | +6.7 % |
+| 450 | 2.98 × 10⁵ | 10.73 | 9.753 | +10.1 % |
+| 650 | 4.10 × 10⁵ | 16.23 | 14.31 | +13.5 % |
+| 1000 | 5.93 × 10⁵ | 24.76 | 20.45 | +21.1 % |
+
+**Breakdown voltage.** Against the measured curve of
+[Lisovskiy et al. 2000](../standards.md#argon-paschen-data) (tolerance 25 %), the
+Townsend–Paschen formula with A and B fitted to the swarms' α (A = 11.08 /(Torr cm),
+B = 152 V/(Torr cm), from the swarms at 200 to 1000 Td) and the Townsend criterion
+`α(E/N) d = ln(1 + 1/γ)` with the swarms' α itself:
+
+| pd (Torr cm) | V_b (V) | Measured (V) | Against measured | Townsend–Paschen (V) | Against it | Townsend with α (V) | Against it |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.6 | 273.0 | 268 | +1.9 % | 250 | +9.1 % | 186 | +46.6 % |
+| 0.8 | 263.2 | 230 | +14.5 % | 186 | +41.1 % | 185 | +42.1 % |
+| 1.1 | 254.3 | 216 | +17.5 % | 172 | +47.6 % | 189 | +34.3 % |
+| 1.8 | 259.1 | 226 | +14.4 % | 187 | +38.5 % | 206 | +25.8 % |
+| 3 | 289.1 | 255 | +13.5 % | 231 | +25.1 % | 236 | +22.5 % |
+| 5 | 331.9 | 299 | +11.0 % | 306 | +8.5 % | 279 | +18.8 % |
+
+FSV ([IEEE Std 1597.1-2022](../standards.md#cem-validation)) of the curve against the
+measurements on 41 values of pd from 0.6 to 5 Torr cm: ADM 0.333, FDM 0.471, GDM 0.615 (the means; graded Fair, Poor and Poor by their histograms). REQ-PIC-007 asks for GDM
+0.4 or less ("Good"): **the case does not meet it** (known limitation below).
+
+**Why V_b lies above Townsend's formula.** The simulated V_b is 19 to 47 % above the Townsend
+criterion evaluated with the code's own swarm α (8 to 48 % above the fitted formula). That gap is physical, not an error: Townsend's
+criterion assumes that an electron leaving the cathode multiplies to `exp(α d)` and that every
+emitted electron leaves the cathode. Measured in the gap itself (`val_paschen --product`: M from
+a run without the cathode's yield, the escape share f_e from the run with it; exp(α d) from a
+swarm at the same E/N), at V_b
+
+| pd (Torr cm) | V_b (V) | exp(α d) | M | M / exp(α d) | Escape f_e | γ f_e (M − 1) (u of ln, k = 1) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.6 | 273.0 | 552 | 90.1 | 0.163 | 0.853 | 0.760 (0.149) |
+| 0.8 | 263.2 | 691 | 115.6 | 0.167 | 0.793 | 0.909 (0.123) |
+| 1.1 | 254.3 | 585 | 123.2 | 0.211 | 0.711 | 0.869 (0.125) |
+| 1.8 | 259.1 | 510 | 131.7 | 0.258 | 0.624 | 0.815 (0.126) |
+| 3 | 289.1 | 495 | 169.1 | 0.342 | 0.537 | 0.902 (0.106) |
+| 5 | 331.9 | 476 | 182.4 | 0.383 | 0.463 | 0.840 (0.105) |
+
+- **The gap multiplies less than exp(α d)**, by a factor 2.6 to 6. Part of it is the swarm's α
+  itself: `ν_i / (N W)` with the swarm's mean (flux) drift velocity is the growth of a swarm in
+  time, and lies 5 to 21 % above the steady-state spatial α Kruithof measured (table above); the
+  rest is the cathode region, where the electrons start with a few eV and must fall through a
+  part of the potential before they reach the swarm's energies and ionise at its rate. Both
+  weigh more at small pd, where the gap is fewer ionisation lengths long.
+- **Some electrons never leave**: 15 % (0.6 Torr cm) to 54 % (5 Torr cm) of the electrons
+  emitted at the cathode diffuse back to it in their first collisions and are absorbed, so the
+  effective yield is γ f_e.
+
+With the gap's own M and f_e, Townsend's criterion `γ f_e (M − 1) = 1` holds at every
+simulated V_b within its expanded counting uncertainty (k = 2; the coverage of [ASME V&V 20-2009 (R2021)](../standards.md#vv-20)): the
+`--full` run checks it, and the nightly run checks that the same product is below 1 at the
+voltage where the discharge dies out and above 1 where it grows (pd = 1 Torr cm, 25 % below
+and above the measured V_b: 0.165 and 1.18).
+
+**Known limitation: FSV against the measurements.** The cathode's yield is held at γ = 0.01,
+whatever the field. A real cathode's effective yield (ions, fast atoms and photons together)
+rises with E/N ([Phelps and Petrović 1999](../standards.md#argon-see)), which lowers the left
+branch of the measured curve and deepens its minimum; with a constant yield the simulated
+curve is flatter, within 2 to 18 % of the measurements but of another shape, and FSV, which
+weighs the shape of a curve that varies by only about ±15 % here, grades it Poor (GDM 0.615).
+An E/N-dependent effective yield for breakdown cases is planned (PLAN.md 6.3b).
 
 ## Droplets and aerosols (6.4)
 

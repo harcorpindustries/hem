@@ -28,7 +28,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   coefficient and against the measured curve
   ([Lisovskiy et al. 2000](docs/standards.md#argon-paschen-data)) with FSV
   ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))
-  (`validation.paschen.cpu`, `unit.see`, `unit.pic_backends`, `gpu.pic`).
+  (`validation.paschen.cpu`, `unit.see`, `unit.pic_backends`, `gpu.pic`): V_b within 2 to 18 %
+  of the measurements, Townsend's criterion with the gap's own multiplication and escape share
+  holds at every V_b; FSV grades the curve Poor (GDM 0.615, the requirement asks 0.4), a known
+  limitation of the constant yield (PLAN.md 6.3b). Emitted electrons take permanent ids.
 - Smoothed particle hydrodynamics for splashing liquids (PLAN.md Phase 6.6;
   docs/physics/particles.md): `lagrangian` species methods `sph` (a weakly compressible liquid,
   [Monaghan 2005](docs/standards.md#sph)) and `sph_boundary` (fixed wall particles whose
