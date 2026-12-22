@@ -116,8 +116,7 @@ static cJSON *params_from_selection(const App *app, const HemOperator *op) {
         return p;
     }
     const char *slash = strchr(paths[0], '/');
-    if (hem_option_find(set, "sketch") && strncmp(paths[0], "sketches/", 9) == 0 &&
-        paths[0][9]) {
+    if (hem_option_find(set, "sketch") && strncmp(paths[0], "sketches/", 9) == 0 && paths[0][9]) {
         char id[64]; /* the sketch itself, also when its geometry is picked */
         snprintf(id, sizeof id, "%s", paths[0] + 9);
         char *cut = strchr(id, '/');

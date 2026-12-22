@@ -57,8 +57,8 @@ int hem_layout_preset_offered(const HemLayoutPreset *p, const HemCapabilitySet *
 }
 
 const char *hem_layout_view_capability(int mode) {
-    static const char *const caps[9] = {"core",          "physics.em",        "physics.em",
-                                        "core",          "physics.particles", "physics.acoustics",
+    static const char *const caps[9] = {"core",          "physics.em",         "physics.em",
+                                        "core",          "physics.particles",  "physics.acoustics",
                                         "physics.fluid", "physics.structures", "modelling"};
     return mode >= 0 && mode < 9 ? caps[mode] : "core";
 }

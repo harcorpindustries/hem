@@ -847,8 +847,8 @@ void hem_app_tool_cancel(App *app);
 /** Run an operator from the app (a tool's OK, an interactive tool's end): one undo step, the
  *  capabilities' gate, Recent tools. 0, or -1 with a message. `result` (may be NULL) gets
  *  the operator's report, the caller's to delete. */
-int hem_app_tool_run(App *app, const char *op, const struct cJSON *params,
-                     struct cJSON **result, char *err, size_t err_size);
+int hem_app_tool_run(App *app, const char *op, const struct cJSON *params, struct cJSON **result,
+                     char *err, size_t err_size);
 /** The Tools tab's content (panels.c calls it in the left panel). */
 void hem_tools_tab(App *app);
 /** 1 when operator `op` is in the Favourites; toggle pins or unpins it (kept in prefs.txt). */

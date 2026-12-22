@@ -332,41 +332,41 @@
 #define HEM_UI_PARTICLE_LEGEND_W  180.0f /* the particles' energy legend */
 
 /* ---- the Sketch view (DESIGN.md "Sketcher") ------------------------------------------------ */
-#define HEM_UI_SK_STROKE      1.5f           /* sketch curves */
-#define HEM_UI_SK_STROKE_PICK 2.5f           /* picked curves, and the halo of picked points */
-#define HEM_UI_SK_STROKE_GRID 1.0f           /* the grid and the dimension lines */
-#define HEM_UI_SK_POINT       3.5f           /* a point's radius */
-#define HEM_UI_SK_REACH       8.0f           /* how near the pointer picks and snaps */
-#define HEM_UI_SK_DASH        6.0f           /* the dashes of construction geometry */
-#define HEM_UI_SK_GLYPH       18.0f          /* a constraint glyph's chip (height) */
-#define HEM_UI_SK_GLYPH_PAD   4.0f           /* text inside a chip, and chips apart */
-#define HEM_UI_SK_DIM_OFFSET  20.0f          /* a dimension line's distance from what it measures */
-#define HEM_UI_SK_SNAP        6.0f           /* the snap cue's marker (half its size) */
-#define HEM_UI_SK_GRID_MIN    24.0f          /* the grid's least spacing on screen */
-#define HEM_UI_SK_FIT_MARGIN  48.0f          /* room round the sketch when it is fitted */
-#define HEM_UI_SK_DRAG_SLOP   4.0f           /* a press that moves less than this is a click */
+#define HEM_UI_SK_STROKE      1.5f  /* sketch curves */
+#define HEM_UI_SK_STROKE_PICK 2.5f  /* picked curves, and the halo of picked points */
+#define HEM_UI_SK_STROKE_GRID 1.0f  /* the grid and the dimension lines */
+#define HEM_UI_SK_POINT       3.5f  /* a point's radius */
+#define HEM_UI_SK_REACH       8.0f  /* how near the pointer picks and snaps */
+#define HEM_UI_SK_DASH        6.0f  /* the dashes of construction geometry */
+#define HEM_UI_SK_GLYPH       18.0f /* a constraint glyph's chip (height) */
+#define HEM_UI_SK_GLYPH_PAD   4.0f  /* text inside a chip, and chips apart */
+#define HEM_UI_SK_DIM_OFFSET  20.0f /* a dimension line's distance from what it measures */
+#define HEM_UI_SK_SNAP        6.0f  /* the snap cue's marker (half its size) */
+#define HEM_UI_SK_GRID_MIN    24.0f /* the grid's least spacing on screen */
+#define HEM_UI_SK_FIT_MARGIN  48.0f /* room round the sketch when it is fitted */
+#define HEM_UI_SK_DRAG_SLOP   4.0f  /* a press that moves less than this is a click */
 /* the Sketch view with no sketch open: the Start a sketch card (the owner's mockup) */
-#define HEM_UI_SK_START_W       600.0f /* the card's width at most */
-#define HEM_UI_SK_START_PAD     32.0f  /* inside it */
-#define HEM_UI_SK_START_GAP     20.0f  /* between its parts */
-#define HEM_UI_SK_TILE_H        132.0f /* a plane's tile */
-#define HEM_UI_SK_PLANE_ICON_W  56.0f  /* the plane drawn on it */
-#define HEM_UI_SK_PLANE_ICON_H  40.0f
-#define HEM_UI_SK_ROW_H         48.0f  /* a sketch's row */
-#define HEM_UI_SK_DOT           5.0f   /* its state's dot (radius) */
-#define HEM_UI_SK_EDIT_W        56.0f  /* its Edit button */
-#define HEM_UI_SK_NEW_ROW_H     32.0f  /* the scene tree's dashed New sketch row */
-#define HEM_UI_SK_LEADING       1.45f  /* line spacing of the card's wrapped text */
-#define HEM_A_SK_EDGE           0x1F   /* the tiles' and rows' hairline edge, and the divider */
-#define HEM_A_SK_DASH_EDGE      0x38   /* the New sketch row's dashed edge */
-#define HEM_A_SK_PLANE          0x2E   /* a plane's fill on its tile */
-#define HEM_COL_SK_GRID       HEM_COL_GRID3D /* the Sketch view's grid: the 3D view's */
-#define HEM_COL_SK_CHIP       HEM_COL_GIZMO_INK /* the chips behind glyphs and values */
-#define HEM_A_SK_GRID_MINOR   0x29 /* the grid's lines, every fifth line, and its axes */
-#define HEM_A_SK_GRID_MAJOR   0x57
-#define HEM_A_SK_GRID_AXIS    0xD9
-#define HEM_A_SK_CHIP         0xD9 /* a chip's fill */
-#define HEM_A_SK_PREVIEW      0xB3 /* what the tool will add, before the last click */
+#define HEM_UI_SK_START_W      600.0f /* the card's width at most */
+#define HEM_UI_SK_START_PAD    32.0f  /* inside it */
+#define HEM_UI_SK_START_GAP    20.0f  /* between its parts */
+#define HEM_UI_SK_TILE_H       132.0f /* a plane's tile */
+#define HEM_UI_SK_PLANE_ICON_W 56.0f  /* the plane drawn on it */
+#define HEM_UI_SK_PLANE_ICON_H 40.0f
+#define HEM_UI_SK_ROW_H        48.0f /* a sketch's row */
+#define HEM_UI_SK_DOT          5.0f  /* its state's dot (radius) */
+#define HEM_UI_SK_EDIT_W       56.0f /* its Edit button */
+#define HEM_UI_SK_NEW_ROW_H    32.0f /* the scene tree's dashed New sketch row */
+#define HEM_UI_SK_LEADING      1.45f /* line spacing of the card's wrapped text */
+#define HEM_A_SK_EDGE          0x1F  /* the tiles' and rows' hairline edge, and the divider */
+#define HEM_A_SK_DASH_EDGE     0x38  /* the New sketch row's dashed edge */
+#define HEM_A_SK_PLANE         0x2E  /* a plane's fill on its tile */
+#define HEM_COL_SK_GRID        HEM_COL_GRID3D    /* the Sketch view's grid: the 3D view's */
+#define HEM_COL_SK_CHIP        HEM_COL_GIZMO_INK /* the chips behind glyphs and values */
+#define HEM_A_SK_GRID_MINOR    0x29 /* the grid's lines, every fifth line, and its axes */
+#define HEM_A_SK_GRID_MAJOR    0x57
+#define HEM_A_SK_GRID_AXIS     0xD9
+#define HEM_A_SK_CHIP          0xD9 /* a chip's fill */
+#define HEM_A_SK_PREVIEW       0xB3 /* what the tool will add, before the last click */
 
 /* ---- data colours (hem-kept (c): Harc has no data palette; DESIGN.md "Plot traces") -------- */
 #define HEM_COL_NONE        0x000000 /* nothing: the background of text drawn alone (alpha 0) */

@@ -32,7 +32,7 @@ def check(cond, what):
         failures.append(what)
 
 
-token = "sketch-extreme-token-0123456789abcd"
+token = "sketch-extreme-test-0123456789abcd"
 env = dict(os.environ, HEM_AGENT_TOKEN=token)
 p = subprocess.Popen([exe, scene_path, "--agent-port", "0", "--smoke-test", "1000000",
                       "--size", size, "--scale", scale, "--view", "3d"],

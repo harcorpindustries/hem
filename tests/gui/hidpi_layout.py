@@ -136,9 +136,10 @@ def check_layout(c, lay, tag, size, expect_scale=None, platform=None, need_windo
         c.check(need_window in names, "%s: UI window %r is shown (%s)" % (tag, need_window, names))
 
 
-# the view tabs' names, never shortened (DESIGN.md, "Results views")
+# the view tabs' names, never shortened (DESIGN.md, "Results views"); Sketch is there while
+# Modelling is on, as it is with every capability on (DESIGN.md, "Sketcher")
 TAB_NAMES = ["Slice", "3D", "Far field", "S-parameters", "Photons", "Sound", "Flow",
-             "Structures"]
+             "Structures", "Sketch"]
 
 
 def check_view_tabs(c, lay, tag, want_rows=None):

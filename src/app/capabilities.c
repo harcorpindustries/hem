@@ -40,12 +40,13 @@ void hem_app_caps_refresh(App *app) {
     /* untracked scenes are worked out again next time */
     app->caps_ready = cur != NULL || !app->sim.has_scene;
     /* Modelling turned on (the app, an undo or an agent's project.capability.set): the Design
-     * group opens, so its Sketches are in view; turned off: no sketch stays open */
+     * group opens, so its Sketches are in view; turned off: no sketch stays open (only on the
+     * change: a sketch just made is open before the tracked scene says Modelling is on) */
     const int modelling = app->sim.has_scene && hem_capabilities_on(&app->caps, "modelling");
     if (modelling && !app->modelling_seen) {
         app->tree_closed &= ~(1u << HEM_TREE_GROUP_DESIGN);
     }
-    if (!modelling) {
+    if (!modelling && app->modelling_seen) {
         app->design.editing[0] = 0;
     }
     app->modelling_seen = modelling;

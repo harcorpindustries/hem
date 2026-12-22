@@ -1177,8 +1177,8 @@ static int control(App *app, struct nk_rect b, const char *name, const char *des
     *hover = nk_input_is_mouse_hovering_rect(in, b) && !app->w->menu_open && !app->sheet;
     *down = *hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
     int chosen = *hover && hem_ui_clicked(ctx, b);
-    chosen |= hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                                  app->w->scale);
+    chosen |=
+        hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, app->w->scale);
     HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, name, b);
     if (ak) {
         snprintf(ak->description, sizeof ak->description, "%s", desc ? desc : "");
@@ -1206,8 +1206,8 @@ static void state_words(const cJSON *sk, char *buf, size_t size, unsigned *color
         snprintf(buf, size, "a constraint repeats");
         *color = HEM_COL_WARN;
     } else {
-        snprintf(buf, size, "%s", strcmp(st, "over_conflicting") == 0 ? "constraints conflict"
-                                                                       : "no solution");
+        snprintf(buf, size, "%s",
+                 strcmp(st, "over_conflicting") == 0 ? "constraints conflict" : "no solution");
         *color = HEM_COL_ALERT;
     }
 }
@@ -1220,11 +1220,26 @@ static const struct {
     int n;
     float pts[12];
 } k_planes[3] = {
-    {"XY plane", "top, normal to z", "New sketch on the XY plane", "XY", HEM_COL_AXIS_Z, 4,
+    {"XY plane",
+     "top, normal to z",
+     "New sketch on the XY plane",
+     "XY",
+     HEM_COL_AXIS_Z,
+     4,
      {14, 6, 52, 6, 42, 34, 4, 34}},
-    {"YZ plane", "side, normal to x", "New sketch on the YZ plane", "YZ", HEM_COL_AXIS_X, 4,
+    {"YZ plane",
+     "side, normal to x",
+     "New sketch on the YZ plane",
+     "YZ",
+     HEM_COL_AXIS_X,
+     4,
      {10, 10, 30, 4, 30, 34, 10, 40}},
-    {"XZ plane", "front, normal to y", "New sketch on the XZ plane", "ZX", HEM_COL_AXIS_Y, 6,
+    {"XZ plane",
+     "front, normal to y",
+     "New sketch on the XZ plane",
+     "ZX",
+     HEM_COL_AXIS_Y,
+     6,
      {8, 8, 42, 8, 48, 12, 48, 38, 14, 38, 8, 34}},
 };
 
@@ -1238,7 +1253,10 @@ static void plane_tile(App *app, struct nk_rect b, int k) {
     const int chosen = control(app, b, k_planes[k].name, k_planes[k].hint, &hover, &down);
     const float rr = hem_theme_radius(HEM_UI_R_SM) * sc;
     nk_fill_rect(cv, b, rr,
-                 hem_nk(down ? HEM_COL_PRESSED : hover ? HEM_COL_HOVER : HEM_COL_RAISED, 255));
+                 hem_nk(down    ? HEM_COL_PRESSED
+                        : hover ? HEM_COL_HOVER
+                                : HEM_COL_RAISED,
+                        255));
     nk_stroke_rect(cv, b, rr, S(HEM_UI_SK_STROKE_GRID), hem_nk(HEM_COL_TEXT, HEM_A_SK_EDGE));
     const float iw = S(HEM_UI_SK_PLANE_ICON_W), ih = S(HEM_UI_SK_PLANE_ICON_H);
     const float total = ih + S(HEM_UI_S2) + bf->height + S(HEM_UI_S1) + sf->height;
@@ -1420,15 +1438,15 @@ int hem_sketch_new_row(App *app) {
     int chosen = 0;
     if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
         int hover, down;
-        chosen = control(app, b, "New sketch", "A sketch on XY, opened in the Sketch view",
-                         &hover, &down);
+        chosen = control(app, b, "New sketch", "A sketch on XY, opened in the Sketch view", &hover,
+                         &down);
         if (hover) {
             nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * sc,
                          hem_nk(down ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
         }
         /* a dashed outline: something to add, not something there */
-        const float p[10] = {b.x, b.y, b.x + b.w, b.y, b.x + b.w, b.y + b.h, b.x, b.y + b.h,
-                             b.x, b.y};
+        const float p[10] = {b.x,       b.y, b.x + b.w, b.y, b.x + b.w,
+                             b.y + b.h, b.x, b.y + b.h, b.x, b.y};
         dashed(app, cv, p, 5, S(HEM_UI_SK_STROKE_GRID), hem_nk(HEM_COL_TEXT, HEM_A_SK_DASH_EDGE),
                nk_rect(b.x - 1.0f, b.y - 1.0f, b.w + 2.0f, b.h + 2.0f));
         const float cx = b.x + pad + 0.5f * isz, cy = b.y + 0.5f * b.h, h = 0.5f * isz;
@@ -1780,6 +1798,12 @@ int hem_sketch_self_test(App *app, long frame) {
     }
     const long k = frame - 20;
     if (k == 0) {
+        char err[256] = "";
+        if (hem_app_set_capability(app, "modelling", 1, err, sizeof err) != 0) {
+            HEM_FAIL("sketch test: Modelling not turned on (%s)", err);
+            done = 1;
+            return 1;
+        }
         cJSON *p = cJSON_CreateObject();
         cJSON_AddStringToObject(p, "name", "Plate");
         if (hem_design_op(app, "sketch.create", p, NULL) != 0 ||
