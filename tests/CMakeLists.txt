@@ -181,6 +181,12 @@ add_test(NAME unit.mpm COMMAND test_mpm)
 set_tests_properties(unit.mpm PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 add_test(NAME unit.mpm_full COMMAND test_mpm --full)
 set_tests_properties(unit.mpm_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
+# SPH (method sph): the Wendland C2 kernel, the lattice fill, the hydrostatic pressure of a still
+# tank, the dam break of Martin and Moyce (1952) by FSV, summation density, checkpoints
+hem_test_exe(test_lagrangian_sph unit/test_lagrangian_sph.c)
+target_link_libraries(test_lagrangian_sph PRIVATE hem_cjson hem_validation)
+add_test(NAME unit.lagrangian_sph COMMAND test_lagrangian_sph)
+set_tests_properties(unit.lagrangian_sph PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # Monte Carlo collisions: the unscattered fraction, elastic cooling at a constant collision
 # frequency, inelastic thresholds, charge exchange to the gas temperature, the LXCat reader
 hem_test_exe(test_mcc unit/test_mcc.c)
@@ -629,6 +635,13 @@ add_test(NAME unit.cli_sand_column COMMAND hem-cli world
 set_tests_properties(unit.cli_sand_column PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_lagrangian_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# the SPH dam-break example on the CPU, with a module option from the command line
+add_test(NAME unit.cli_lagrangian_sph COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/particles_dam_break.json --until 0.05
+         --lagrangian sph_viscosity=0.03 --lg-device cpu
+         --lg-csv ${CMAKE_BINARY_DIR}/cli_lagrangian_sph.csv)
+set_tests_properties(unit.cli_lagrangian_sph PROPERTIES LABELS "unit" TIMEOUT 300
+                     PASS_REGULAR_EXPRESSION "SPH: h 0.0045 m")
 # hem-cli world with droplets in a flow, two-way coupled: the drag force and impulse in the report
 add_test(NAME unit.cli_droplets COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/particles_spray.json --until 0.2

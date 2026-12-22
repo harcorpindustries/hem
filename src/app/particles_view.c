@@ -387,14 +387,15 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
         void *st = hem_particles_module_at(app, i, &name);
         const int k = hem_particles_frame_shown(app, st);
         const PtFrame *fr = pt_module_frame(st, k);
-        char t[32], buf[256];
+        char t[32], buf[320];
         hem_format_si(fr ? fr->time : 0.0, "s", 3, 1, t, sizeof t);
         if (fr) {
-            /* the top of the ramp when it shows plastic strain or stress */
+            /* the top of the ramp when it shows plastic strain or stress, the ends when it shows
+             * pressure */
             const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
                            : app->particle_color == HEM_PART_COLOR_STRESS ? 6
                                                                           : 0;
-            char top[64] = "";
+            char top[96] = "";
             if (ch) {
                 double mx = 0.0;
                 for (long q = 0; q < fr->n; ++q) {
@@ -407,6 +408,17 @@ static float modules_legend(App *app, struct nk_command_buffer *cv, const struct
                     hem_format_number(mx, 3, val, sizeof val);
                 }
                 snprintf(top, sizeof top, ", %s to %s", ch == 6 ? "stress" : "plastic strain", val);
+            } else if (app->particle_color == HEM_PART_COLOR_PRESSURE && fr->n > 0) {
+                float plo = fr->data[8], phi = fr->data[8];
+                for (long q = 1; q < fr->n; ++q) {
+                    const float pq = fr->data[(size_t)q * PT_FRAME_CHANNELS + 8];
+                    plo = pq < plo ? pq : plo;
+                    phi = pq > phi ? pq : phi;
+                }
+                char lo[32], hi[32];
+                hem_format_si(plo, "Pa", 3, 1, lo, sizeof lo);
+                hem_format_si(phi, "Pa", 3, 1, hi, sizeof hi);
+                snprintf(top, sizeof top, ", pressure %s to %s", lo, hi);
             }
             snprintf(buf, sizeof buf, "%s: %ld at %s (frame %d of %d%s)%s", name, fr->held, t,
                      k + 1, pt_module_frame_count(st), app->particle_frame < 0 ? ", latest" : "",
@@ -525,10 +537,12 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
         const int ch = app->particle_color == HEM_PART_COLOR_PLASTIC  ? 5
                        : app->particle_color == HEM_PART_COLOR_STRESS ? 6
                                                                       : 3;
-        float top = 0.0f;
+        float top = 0.0f, plo = 0.0f, phi = 0.0f;
         for (long k = 0; k < f->n; ++k) {
-            const float sp = f->data[(size_t)k * PT_FRAME_CHANNELS + ch];
-            top = sp > top ? sp : top;
+            const float *d = f->data + (size_t)k * PT_FRAME_CHANNELS;
+            top = d[ch] > top ? d[ch] : top;
+            plo = k == 0 || d[8] < plo ? d[8] : plo;
+            phi = k == 0 || d[8] > phi ? d[8] : phi;
         }
         const long stride = f->n > max - m ? (f->n + (max - m) - 1) / (max - m) : 1;
         for (long k = 0; k < f->n && m < max; k += stride) {
@@ -538,6 +552,8 @@ static long module_points(App *app, float *pos, unsigned *rgb, long m, long max)
                 rgb[m] = k_species_colors[(unsigned)d[4] % 6u];
             } else if (app->particle_color == HEM_PART_COLOR_ID) {
                 rgb[m] = k_species_colors[f->id[k] % 6u];
+            } else if (app->particle_color == HEM_PART_COLOR_PRESSURE && phi > plo) {
+                rgb[m] = hem_particles_ramp((double)((d[8] - plo) / (phi - plo)));
             } else {
                 rgb[m] = hem_particles_ramp(top > 0.0f ? (double)(d[ch] / top) : 0.0);
             }

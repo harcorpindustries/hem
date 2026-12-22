@@ -17,7 +17,7 @@ marked *planned* describe work not merged yet.
 | Tracers and ballistic points | Massless points that follow a flow (streaklines, mixing, residence time); point masses under gravity | `src/particles/`, world module `lagrangian`, methods `tracer` and `ballistic` | Shipped (6.1) |
 | Droplets and aerosols | Inertial particles with drag ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)), gravity and buoyancy, one- or two-way coupled to a fluid; evaporation planned | `lagrangian`, method `droplet` | Shipped (6.4) |
 | Discrete elements | Grains with Hertz–Mindlin contacts, friction and rolling resistance ([Cundall and Strack 1979](../standards.md#dem)) | `lagrangian`, method `dem` | Planned (6.5) |
-| Smoothed particle hydrodynamics | Free-surface liquids as particles ([Monaghan 2005](../standards.md#sph)) | `lagrangian`, method `sph` | Planned (6.6) |
+| Smoothed particle hydrodynamics | Free-surface liquids as particles ([Monaghan 2005](../standards.md#sph)): weakly compressible, Wendland C2 kernel, fixed boundary particles | `lagrangian`, methods `sph` and `sph_boundary` | Shipped (6.6) |
 | Material point method | Elastic and plastic continua on a background grid: snow, soil, sand ([Sulsky et al. 1994](../standards.md#mpm)); fracture planned | `lagrangian`, method `mpm` | Shipped (6.7) |
 
 Charged particles stay inside the electromagnetic solver because their push is interleaved
@@ -39,14 +39,17 @@ with 32-bit indices and ids (the f32 / 32-bit default of HEM):
 | `v` (3) | velocity, m/s |
 | `species` | index into the module's species list |
 | `id` | unique 32-bit id, never reused within a run; it keys the particle's random numbers |
-| method side arrays | radius and angular velocity (DEM ([Cundall and Strack 1979](../standards.md#dem))), density and pressure (SPH), deformation gradient, affine velocity matrix and plastic state (MPM), diameter and temperature (droplets) |
+| method side arrays | with mpm species: deformation gradient, affine velocity matrix, initial volume and plastic state (MPM); with sph species, last: density (kg/m^3) and pressure (Pa) of SPH particles (0 for other methods); sorted, gathered, recorded in frames and checkpointed with the rest; planned: radius and angular velocity (DEM ([Cundall and Strack 1979](../standards.md#dem))), diameter and temperature (droplets) |
 
-Each species (`species[]`) has a name, a method (`tracer`, `ballistic`, `droplet` or `mpm` so far), a material
+Each species (`species[]`) has a name, a method (`tracer`, `ballistic`, `droplet`, `mpm`, `sph` or `sph_boundary`), a material
 density, a diameter and a weight (real particles per computational particle), which give the
 mass and volume of one computational particle (`weight ρ π d³ / 6`, `weight π d³ / 6`). Particles are added by sources (`sources[]`: a box, or a point when `min` equals `max`,
 filled with `count` particles at the start and fed at `rate` particles per second between
 `start` and `stop`, each particle uniformly placed in the box with the source's `velocity`
-plus a uniform spread of up to `velocity_spread` per component) and removed by absorbing faces;
+plus a uniform spread of up to `velocity_spread` per component; with `fill` `lattice` the box
+is instead filled at the start with particles on a regular lattice of `spacing` (for SPH
+species, the module's `sph_spacing` on an axis given none): cell centres from the low corner,
+one layer on `min` of a flat axis) and removed by absorbing faces;
 removal happens in the sort, so the order of the remaining particles never depends on the
 thread count. When the store holds `max_particles`, further particles are dropped and
 counted.
@@ -108,13 +111,16 @@ The `lagrangian` module follows the module interface of [world.md](../world.md):
   any fluid solver; `lagrangian.setup` with `carrier_from` makes the coupling),
   `carrier_density` (kg/m^3, a flow's `rho`; `density_from`) and `gravity` (m/s^2) from the
   environment when `gravity` is `environment`.
-- **Steps** at its own `time_step`, sub-cycled inside the world's windows (later methods add
-  their limits: CFL on the bin grid, contact time for DEM, sound speed for SPH; the material
-  point method's elastic wave limit is shipped).
+- **Steps** at its own `time_step`, sub-cycled inside the world's windows. A method with a
+  stability limit bounds the step: the material point method's elastic wave limit shortens
+  `time_step` itself; SPH splits each `time_step` into equal sub-steps within its acoustic
+  and force limits (below); DEM's contact time is planned. Sources feed the first sub-step;
+  frames and fields follow the whole step.
 - **Devices**: `device` `cpu`, `gpu` or `auto` (the GPU from 65,536 particles of capacity on,
   when there is one). On the GPU nothing is read back while it steps: the GPU counts the
   particles it holds, and the fields are read back when someone looks at them.
-- **Checkpoint and restore** carry the whole store, the sources' carries and the counters, so a
+- **Checkpoint and restore** carry the whole store (side arrays included: blob version 5;
+  versions 1 to 4, from before SPH, still load into modules without sph species), the sources' carries and the counters, so a
   restarted run equals the continuous run bit for bit, and `.hem` projects
   ([hem-format.md](../hem-format.md)) save, resume and replay particle runs.
 - **Budgets**: particles injected, held, removed and dropped per species
@@ -127,9 +133,10 @@ The `lagrangian` module follows the module interface of [world.md](../world.md):
 
 One point renderer in the 3D view draws every particle source: the PIC sample of the
 electromagnetic solver and every `lagrangian` module (DESIGN.md, "Charged particles"), as
-crosses coloured by energy (for modules, the speed), by species or by particle (its id).
+crosses coloured by energy (for modules, the speed), by species, by particle (its id) or by
+pressure (SPH).
 Each module records frames: an even sample of up to `record_particles` particles of the sorted
-store (position, speed, species, id) every `record_interval` (0: at the end of every window),
+store (position, speed, species, density, pressure, id) every `record_interval` (0: at the end of every window),
 at most `max_frames`. The frames are part of the module's checkpoint, so `.hem` projects keep
 them; the 3D view shows the latest frame or steps back through them (Display > Particles),
 and MCP ([MCP 2026-07-28](../standards.md#mcp)) reads them with `lagrangian_frames`.
@@ -146,9 +153,126 @@ recorded frames (`lagrangian_frames`). `hem-cli world` takes `--lagrangian KEY=V
 `--lg-device` and `--lg-csv FILE.csv`, and prints each module's report. The app's Display >
 Particles menu and the legend's module lines show the colouring and the frame shown.
 
-Examples: `examples/world/particles_hopper.json` (sand poured into a box and a smoke plume)
-and `examples/world/particles_cavity_tracers.json` (tracers carried by a lid-driven cavity's
-flow).
+Examples: `examples/world/particles_hopper.json` (sand poured into a box and a smoke plume),
+`examples/world/particles_cavity_tracers.json` (tracers carried by a lid-driven cavity's
+flow) and `examples/world/particles_dam_break.json` (the SPH dam break of [Martin and Moyce 1952](../standards.md#dam-break) below).
+
+## Smoothed particle hydrodynamics (6.6)
+
+Method `sph` is a liquid of weakly compressible smoothed particle hydrodynamics (WCSPH,
+[Monaghan 2005](../standards.md#sph)); method `sph_boundary` is a fixed wall particle the
+liquid presses on. Both share the store, the sort and the neighbour bins of every other
+species; tracers and ballistic particles in the same module neither feel nor push the liquid.
+
+### Theory
+
+A field `A` is carried by the particles as `A_i ≈ Σ_j (m_j / ρ_j) A_j W(x_i − x_j, h)`, with
+`W` the Wendland C2 kernel of smoothing length `h` (reach `2h`, `q = r / h`):
+
+- `W = α_d (1 − q/2)^4 (2q + 1)` for `q < 2`, with `α_d = 7 / (4π h²)` in two dimensions and
+  `21 / (16π h³)` in three;
+- `∇_i W = F (x_i − x_j)`, `F = −5 α_d (1 − q/2)³ / h²`.
+
+The liquid is weakly compressible: the Tait equation of state
+`p = B ((ρ / ρ0)^7 − 1)`, `B = ρ0 c0² / 7`, with a reference sound speed `c0` at least ten
+times the fastest flow keeps the density within about 1 % of `ρ0` (Mach 0.1). The equations of
+each liquid particle `i` over its neighbours `j` (liquid and wall):
+
+- **Density**, continuity (default):
+  `dρ_i/dt = Σ_j m_j (v_i − v_j) · ∇_i W + D_i`, with the density diffusion of delta-SPH
+  `D_i = δ h c0 Σ_j (m_j / ρ_j) 2 (ρ_j − ρ_i − ρ^H_ji) (x_j − x_i) · ∇_i W / (r² + η²)`
+  between liquid particles, from which the hydrostatic part `ρ^H_ji = −ρ0 g · (x_i − x_j) / c0²`
+  (linearised from the equation of state) is taken out, so a liquid at rest under gravity
+  stays at rest; `η² = 0.01 h²`. With `sph_density` `summation`, `ρ_i = Σ_j m_j W_ij`
+  (itself included) instead, then the pressures, then the forces.
+- **Momentum**:
+  `dv_i/dt = −Σ_j m_j (p_i / ρ_i² + p_j / ρ_j² + Π_ij) ∇_i W + g`, with Monaghan's
+  artificial viscosity `Π_ij = −α c0 μ_ij / ρ̄_ij`, `μ_ij = h v_ij · r_ij / (r² + η²)` for
+  approaching pairs (`v_ij · r_ij < 0`), else 0.
+- **Walls**: `sph_boundary` particles do not move; their density follows the continuity
+  equation from the liquid around them (never below `ρ0`) and their pressure the equation of
+  state, so liquid approaching a wall raises its pressure and is pushed back (dynamic boundary
+  particles). Three layers of spacing `dx` cover the kernel's reach `2h = 3 dx`. Faces of the
+  region behind them (`reflect`) keep any particle in the region.
+
+Each particle's mass is `ρ0 dx³` (three dimensions) or `ρ0 dx²` per unit depth in two, where
+the deposited mass is `ρ0 dx² D` with `D` the region's depth, so `mass_density` stays in kg/m^3.
+
+### Numerics
+
+- **Neighbours** are the particles of the 27 bins around a particle's bin (9 in two
+  dimensions, where the region is one cell deep), read from the cell ranges of the last sort.
+  The bins are the region's cells, which must be at least `2h` (`h = sph_smoothing × dx`,
+  1.5 dx by default); periodic faces wrap the bins and take the nearest image, with at least
+  3 cells across. Each particle sums its own neighbours in a fixed order (bin shifts z, then y,
+  then x, each −1, 0, 1; within a bin the sorted order), in binary32, on the CPU and the GPU
+  (`pt_sph_density`, `pt_sph_apply` and `pt_sph_rates` in `shaders/particles.wgsl`). The sums do not depend
+  on threads, and the GPU follows the CPU to rounding.
+- **Time**: a symplectic Euler step in three passes over the neighbours' sums. First the
+  density, `ρ ← ρ + Δt dρ/dt` from the velocities at the start of the sub-step (or the
+  kernel sum), and `p ← p(ρ)`; then the acceleration from the new pressures; then kick and
+  drift, `v ← v + Δt (dv/dt)`, `x ← x + Δt v`. Updating the density before the velocity makes
+  the pair a symplectic step of the acoustic waves, which grow without bound when both are
+  updated from the old state.
+- **Step limit**: `Δt ≤ C h / c0` (`sph_courant` C = 0.2 by default) and `Δt ≤ 0.25 sqrt(h / g)`
+  ([Monaghan 2005](../standards.md#sph)). The module's fixed `time_step` is split into
+  `n = ceil(time_step / Δt_max)` equal sub-steps; the report gives the sub-step, `n`, the
+  largest speed and Mach number, so a run whose flow reaches Mach 0.1 shows it.
+- **Sound speed**: `sph_sound_speed` 0 (the default) takes ten times the fastest speed the
+  liquid's sources can reach: `2 sqrt(g H)` for a box of height `H` along gravity (the front
+  speed of a collapsing column) plus their velocity and spread.
+- **Start**: a lattice source of liquid under uniform gravity starts hydrostatic, with
+  `p = ρ0 |g| (s_top − s)` below its top `s_top` (the highest particle plus `dx / 2` along
+  `−g`) and the density of the equation of state; wall particles start at `ρ0`.
+- **Mass** is exactly conserved: particles are neither made nor lost inside closed walls and
+  each keeps its mass; the report's mass is the count per species times the particle mass.
+
+Options of `module.lagrangian`: `sph_spacing` (m), `sph_smoothing` (h / dx, 1 to 3),
+`sph_sound_speed` (m/s, 0 automatic), `sph_viscosity` (α, 0.02), `sph_density_diffusion`
+(δ, 0.1), `sph_density` (`continuity` or `summation`), `sph_dimensions` (3, or 2 for a flow in
+the x-z plane on a region one cell deep), `sph_courant` (0.2). Sources take `fill` (`random`
+or `lattice`) and `spacing`. MCP `lagrangian_report` returns an `sph` object (smoothing
+length, sound speed, sub-step, sub-steps, largest speed, Mach number, largest density error
+and pressure range); `lagrangian_particles` and `lagrangian_frames` give each particle's
+density and pressure (frames in their last two channels); `hem-cli world` prints the SPH line of the report and writes density and
+pressure to `--lg-csv`; the app colours particles by pressure.
+
+### Validation
+
+All cases run in CI on the CPU (`unit.lagrangian_sph`) and the GPU against the CPU
+(`gpu.lagrangian`), in two dimensions with `dx = a / 20`, `h = 1.5 dx`, the automatic sound
+speed, `α = 0.02` and `δ = 0.1`. Numbers measured on the local development machine (Release build):
+
+| Case | Reference | Tolerance (stated in the test) | Result |
+| --- | --- | --- | --- |
+| Kernel | `∫W dV = 1`; `∇W` against a central difference | 1e-3 | integral 1.000000 (2D, 3D); gradient within 6e-5 |
+| Still tank 0.1 m deep, 400 liquid particles, after 1 s | `ρ0 g (H − z)` | rms 2 %, largest 5 % of `ρ0 g H`; bottom row 2 %; settled below 1 % of `sqrt(g H)` | rms 0.3 %, largest 1.0 %, bottom row +0.4 % |
+| Dam break, `n² = 2`, `a` = 0.06 m, 800 liquid particles | Surge front `Z = z / a` against `T = t sqrt(2 g / a)`, table 2 of [Martin and Moyce 1952](../standards.md#dam-break) (`a` = 1⅛ in, mean of the records, `T` 0.41 to 3.33) | every point within 0.25 `a` on the measurements' time origin (they set `T` = 1.19 at `Z` = 1.44); FSV GDM "good" or better | largest difference 0.17 `a` (0.27 `a` on the raw time origin, the computed front ahead); FSV ([IEEE Std 1597.1-2022](../standards.md#cem-validation)) ADM 0.048, FDM 0.040, GDM 0.067: all "excellent" |
+| Dam break, Ritter's dry-bed front | `Z = 1 + 2 T` (shallow water, no resistance: an upper bound) | computed front behind it | behind it at every step |
+| Mass | particles kept, mass at the start | exact | exact (1418 particles, no removal) |
+| GPU against CPU, 30 ms (750 sub-steps) | the CPU reference | position 1e-3 `dx`, density 1e-4 `ρ0`, pressure 1e-3 of the largest | 1.7e-5 `dx`, 3.1e-7 `ρ0`, 0.18 Pa of 3.7 kPa; front at `T` = 1.5 equal to 4 digits |
+| Checkpoint in the middle | the run that never stopped | bit for bit | bit for bit (CPU and GPU), densities, pressures and frames included |
+
+The measured times in the paper are normalized (the instant of release was not recorded), so
+the comparison takes the measurements' own time origin; on the raw origin the computed front
+leads by about 0.2 in `T`, as weakly compressible SPH of an instant release usually does.
+Because the reading of the table from the scanned paper is the reference, its 15 points are
+listed in the test. The analytic early-time Ritter solution is the secondary check above.
+Uncertainty in the sense of [ASME V&V 20-2009 (R2021)](../standards.md#vv-20) is not yet
+estimated: one resolution runs in CI.
+
+### Limits
+
+- Weakly compressible: the density varies by about `(Mach)²`; the default sound speed keeps
+  it near 1 %, at the price of a small step (`C h / c0`).
+- Surface tension and turbulence models are not included; the artificial viscosity is a
+  numerical damping, not the liquid's viscosity.
+- Wall particles are fixed (no moving walls yet); walls are built from `sph_boundary`
+  lattice sources, three layers thick.
+- Summation density lowers the density at a free surface (missing neighbours) and so its
+  pressure; continuity, the default, does not.
+- One smoothing length per module; all `sph` species share `c0`, `h` and the step.
+- A particle injected at a rate joins its neighbours' sums from the next sub-step.
 
 ## Monte Carlo collisions (6.2)
 
@@ -631,7 +755,7 @@ terms of use recorded.
 | Stokes settling ([Stokes 1851, Schiller and Naumann 1933](../standards.md#stokes-drag)) velocity and relaxation time | Exact solution; Schiller–Naumann correlation above Re 1 (shipped, see [Droplets and aerosols](#droplets-and-aerosols-64)) | 6.4 |
 | Two-way momentum coupling | Droplets plus fluid momentum conserved (shipped) | 6.4 |
 | Normal impact of two spheres; granular angle of repose | Hertz contact time and restitution; measured angles ([ISO 4324:1977](../standards.md#angle-of-repose) procedure) | 6.5 |
-| Dam break | Surge front of [Martin and Moyce 1952](../standards.md#dam-break), FSV | 6.6 |
+| Hydrostatic pressure in a still tank; dam break | `ρ0 g (H − z)`; surge front of [Martin and Moyce 1952](../standards.md#dam-break), FSV (`unit.lagrangian_sph`, shipped) | 6.6 |
 | Elastic column; granular column collapse | Exact period and static sag; run-out and height scaling of [Lube et al. 2005](../standards.md#column-collapse) (shipped, see the section above) | 6.7 |
 
 ## Limits
