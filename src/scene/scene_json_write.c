@@ -328,7 +328,9 @@ static void particles(cJSON *root, const HemParticles *p, const char *base) {
 static cJSON *build(const HemScene *s, const char *base) {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "schema_version",
-                            hem_scene_has_world(s) ? HEM_SCENE_SCHEMA_MAX : HEM_SCENE_SCHEMA);
+                            hem_scene_design_present(s) ? HEM_SCENE_SCHEMA_DESIGN
+                            : hem_scene_has_world(s)    ? HEM_SCENE_SCHEMA_WORLD
+                                                        : HEM_SCENE_SCHEMA);
     cJSON_AddStringToObject(root, "name", s->name);
 
     cJSON *d = cJSON_AddObjectToObject(root, "domain");

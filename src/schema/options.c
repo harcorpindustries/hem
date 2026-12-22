@@ -8,6 +8,7 @@
 #include "schema/options.h"
 
 #include "acoustics/acoustics_options.h"
+#include "cad/sketch_ops.h"
 #include "fluid/fluid_options.h"
 #include "heat/heat_options.h"
 #include "particles/particles_options.h"
@@ -38,7 +39,7 @@ static const SetTable k_tables[] = {
     hem_schema_item_sets,       hem_schema_world_sets,     hem_em_option_sets,
     hem_heat_option_sets,       hem_acoustics_option_sets, hem_fluid_option_sets,
     hem_struct_option_sets,     hem_particles_option_sets, hem_rigid_option_sets,
-    hem_lagrangian_option_sets, hem_project_option_sets};
+    hem_lagrangian_option_sets, hem_design_option_sets,    hem_project_option_sets};
 #define N_TABLES ((int)(sizeof k_tables / sizeof k_tables[0]))
 
 int hem_option_set_count(void) {

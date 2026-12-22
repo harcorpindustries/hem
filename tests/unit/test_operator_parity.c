@@ -248,6 +248,55 @@ static const struct {
     {"project.capability.set", "{\"capability\":\"core\",\"on\":false}"},
     {"project.capability.dismiss", "{\"key\":\"physics.heat:thermal:al\"}"},
     {"project.template.apply", "{\"template\":\"cooling\"}"},
+    {"variable.set", "{\"name\":\"w\",\"expression\":\"30 mm\"}"},
+    {"datum.add", "{\"kind\":\"plane\",\"method\":\"offset\",\"offset\":\"5 mm\"}"},
+    {"sketch.create", "{\"name\":\"S\",\"plane\":\"YZ\"}"},
+};
+
+/* A scene with a sketch, for the design operators that need one (src/cad/sketch_ops.c). */
+static const char *k_design =
+    "{\"schema_version\":3,\"name\":\"design\",\"domain\":{\"min\":0,\"max\":0.1,\"cell\":"
+    "0.01},\"time\":{\"steps\":10},\"frames\":[{\"name\":\"f1\"}],"
+    "\"ids\":{\"seed\":\"00000000000c0ffe\",\"next\":20},"
+    "\"variables\":[{\"id\":\"0000000000000a01\",\"name\":\"w\",\"expression\":\"30 mm\"}],"
+    "\"datums\":[{\"id\":\"0000000000000a02\",\"name\":\"D1\",\"kind\":\"plane\"}],"
+    "\"sketches\":[{\"id\":\"0000000000000a03\",\"name\":\"S1\",\"plane\":\"XY\","
+    "\"entities\":[{\"id\":\"0000000000000a04\",\"name\":\"P1\",\"kind\":\"point\","
+    "\"at\":[0,0]},{\"id\":\"0000000000000a05\",\"name\":\"P2\",\"kind\":\"point\","
+    "\"at\":[0.02,0.001]},{\"id\":\"0000000000000a06\",\"name\":\"L1\",\"kind\":\"line\","
+    "\"points\":[\"0000000000000a04\",\"0000000000000a05\"]}],\"constraints\":[{\"id\":"
+    "\"0000000000000a07\",\"name\":\"D1\",\"kind\":\"length\",\"of\":[\"0000000000000a06\"],"
+    "\"value\":\"w\"}]}]}";
+
+static const struct {
+    const char *op;
+    const char *params;
+} k_design_params[] = {
+    {"variable.set", "{\"name\":\"w\",\"expression\":\"25 mm\",\"new_name\":\"width\"}"},
+    {"variable.remove", "{\"variable\":\"w\"}"},
+    {"datum.add", "{\"kind\":\"axis\",\"method\":\"two_points\",\"p2\":[1,1,1],"
+                  "\"frame\":\"f1\"}"},
+    {"datum.update", "{\"datum\":\"D1\",\"method\":\"offset\",\"offset\":\"w\"}"},
+    {"datum.remove", "{\"datum\":\"D1\"}"},
+    {"sketch.create", "{\"plane\":\"D1\"}"},
+    {"sketch.remove", "{\"sketch\":\"S1\"}"},
+    {"sketch.rename", "{\"sketch\":\"S1\",\"name\":\"Base\"}"},
+    {"sketch.set_plane", "{\"sketch\":\"S1\",\"plane\":\"D1\"}"},
+    {"sketch.add_entity", "{\"sketch\":\"S1\",\"kind\":\"circle\",\"points\":[\"P2\"],"
+                          "\"radius\":0.005}"},
+    {"sketch.add_polyline", "{\"sketch\":\"S1\",\"points\":[\"P2\",[0.03,0.01],[0.01,0.02]],"
+                            "\"closed\":true}"},
+    {"sketch.add_rectangle", "{\"sketch\":\"S1\",\"corner\":[0.05,0.05],\"opposite\":[0.06,"
+                             "0.07],\"from\":\"centre\"}"},
+    {"sketch.remove_entity", "{\"sketch\":\"S1\",\"entity\":\"P1\"}"},
+    {"sketch.move_point", "{\"sketch\":\"S1\",\"point\":\"P2\",\"to\":[0.01,0.03]}"},
+    {"sketch.drag", "{\"sketch\":\"S1\",\"point\":\"P2\",\"to\":[0.01,0.03]}"},
+    {"sketch.set_construction", "{\"sketch\":\"S1\",\"entity\":[\"L1\"]}"},
+    {"sketch.constrain", "{\"sketch\":\"S1\",\"kind\":\"horizontal\",\"of\":[\"L1\"]}"},
+    {"sketch.constrain", "{\"sketch\":\"S1\",\"kind\":\"distance\",\"of\":[\"P1\",\"P2\"]}"},
+    {"sketch.remove_constraint", "{\"sketch\":\"S1\",\"constraint\":\"D1\"}"},
+    {"sketch.set_dimension", "{\"sketch\":\"S1\",\"constraint\":\"D1\",\"value\":\"w/2\"}"},
+    {"sketch.solve", "{}"},
 };
 
 static void parity_one(McpServer *srv, Cap *c, const HemOperator *op, const char *params,
@@ -258,6 +307,7 @@ static void parity_one(McpServer *srv, Cap *c, const HemOperator *op, const char
     cJSON *p = cJSON_Parse(params);
     cJSON *res = cJSON_CreateObject();
     char err[512] = "";
+    char *orig = canonical(doc);
     const int direct = hem_operator_run(op, doc, p, res, err, sizeof err);
     char *want = direct == 0 ? canonical(doc) : NULL;
     /* through MCP: success or refusal must agree */
@@ -304,10 +354,13 @@ static void parity_one(McpServer *srv, Cap *c, const HemOperator *op, const char
         CHECK(got && want && strcmp(got, want) == 0);
         free(got);
         cJSON_Delete(g);
-        cJSON *u = call(srv, c, "undo", "{}", 1);
-        cJSON_Delete(u);
+        if (!orig || strcmp(orig, want) != 0) { /* a call that changed nothing left no step */
+            cJSON *u = call(srv, c, "undo", "{}", 1);
+            cJSON_Delete(u);
+        }
     }
     free(want);
+    free(orig);
     free(args);
     cJSON_Delete(p);
     cJSON_Delete(res);
@@ -345,6 +398,20 @@ static void test_mcp(McpServer *srv, Cap *c) {
     }
     printf("  %d operator calls changed the scene through both paths alike\n", ran);
     CHECK(ran >= 10);
+    /* the design operators on a scene with a sketch */
+    {
+        char *dargs = (char *)malloc(strlen(k_design) + 32);
+        snprintf(dargs, strlen(k_design) + 32, "{\"json\":%s}", k_design);
+        cJSON_Delete(call(srv, c, "scene_set", dargs, 1));
+        free(dargs);
+        int dran = 0;
+        for (size_t k = 0; k < sizeof k_design_params / sizeof k_design_params[0]; ++k) {
+            parity_one(srv, c, hem_operator_find(k_design_params[k].op), k_design_params[k].params,
+                       &dran);
+        }
+        printf("  %d design operator calls changed the scene through both paths alike\n", dran);
+        CHECK(dran == (int)(sizeof k_design_params / sizeof k_design_params[0]) - 1);
+    }
 }
 
 int main(int argc, char **argv) {

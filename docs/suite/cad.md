@@ -541,6 +541,53 @@ face) and stores its geometry in the plane's 2D coordinates, in metres:
   rotate, scale and copy with constraints kept where they still hold, convert to and from
   construction, project geometry from another sketch or datum.
 
+Built (C1.5): the `variables`, `datums` and `sketches` sections (docs/scene-format.md,
+"Version 3", which lists every key) with their option sets, checked by the loader
+(`src/cad/design.c`), and the design operators (`src/cad/sketch_ops.c`): `variable.set` and
+`.remove`; `datum.add`, `.update` and `.remove`; `sketch.create`, `.remove`, `.rename`,
+`.set_plane`, `.add_entity`, `.add_polyline`, `.add_rectangle`, `.remove_entity`,
+`.move_point`, `.drag`, `.set_construction`, `.constrain`, `.remove_constraint`,
+`.set_dimension` and `.solve`. Details beyond the outline above:
+
+- **One format for every kind.** An entity's points are one list, `points`, in the order the
+  solver's sketch keeps them (line: start, end; arc: centre, start, end; circle: centre;
+  ellipse: centre, end of the major semi-axis; spline: control points). A constraint names its
+  entities in `of`. The example above is written this way in the file, by id.
+- **Always solved.** `hem_operator_run` hands every operator's result to
+  `hem_design_update`, which evaluates the variables (a failing one refuses the change, with its
+  message), then solves every sketch that is new, whose content changed, or that uses a variable
+  whose value changed: the variables, datums and sketches form one dependency graph
+  (`src/doc/graph.c`; edges from the names expressions use, from an offset plane's base and from
+  a sketch's plane), and the sketches downstream of the changed variables are the ones solved
+  again. Generic edits (`property.set`, `scene.patch`) go through the same step, so no path leaves
+  a stored sketch unsolved, and the result is checked as the loader would check it before the
+  operator returns.
+- **The solver's choices are kept.** Tangency, G2 and point-to-line distance keep which of two
+  solutions they hold (`sense`, `ends`), chosen from the geometry when the constraint is made,
+  so a reloaded sketch solves to the same shape.
+- **Conflicts are kept.** A constraint that contradicts the others is stored; the sketch's
+  `solve` block says `over_conflicting` and names the smallest set of constraints in conflict,
+  and the geometry stays where it was, so the app and agents can show it and fix it.
+- **Ids from the document.** New items take ids minted from the document's `ids` seed; a
+  document that has none gets a seed from its content, so the same call made by the app and
+  by MCP on the same document gives the same ids (`unit.operator_parity` compares them).
+- **Variables by name, references by id.** Expressions name variables; renaming one with
+  `variable.set` (`new_name`) rewrites every expression that uses it (names that follow a
+  number are units and are left alone). A variable whose name is a unit, a function or `pi` is
+  refused.
+- **MCP**: `sketch_get` (the sketch, its report, constraints with names and values as text,
+  curves tessellated in the plane and in the world) and `design_get` (variables with values,
+  datums with the frames they place, sketches with their state).
+
+`unit.cad_doc` builds a document through every design operator and checks that each undoes
+exactly and leaves every sketch solved; that a rectangle goes from 4 degrees of freedom to fully
+defined, that a wrong fifth length conflicts with the geometry unchanged and the conflict
+named, that the right one is redundant and a driven one measures; that a variable's change
+solves only the sketch that uses it (directly or through another variable) and the same value
+solves nothing; 26 refused documents, each with the message naming the item; version 3 only
+with a design section, every example written as before; a `.hem` round trip; and through MCP a
+whole sketch in one `batch` (one undo step), `sketch_get` and `design_get`.
+
 Built (C1.6, geometric core): `src/cad/sketch_edit.c` holds the editing operations on the
 in-memory sketch; the document's `sketch.*` operators (C1.5) wrap them. Every operation runs on
 a working copy and replaces the sketch only when it succeeds, so a refused one changes nothing

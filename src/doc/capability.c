@@ -6,6 +6,7 @@
 #include "doc/doc.h"
 #include "doc/tools.h"
 
+#include "cad/sketch_ops.h"
 #include "schema/options.h"
 
 #include <stdio.h>
@@ -81,7 +82,7 @@ static const HemOperatorInfo *core_info(int *count) {
 
 /* Every domain's metadata table (the Sketcher adds hem_sketch_operator_info here). */
 typedef const HemOperatorInfo *(*InfoTable)(int *count);
-static const InfoTable k_info_tables[] = {core_info};
+static const InfoTable k_info_tables[] = {core_info, hem_sketch_operator_info};
 
 const HemOperatorInfo *hem_operator_info(const HemOperator *op) {
     for (size_t t = 0; op && t < sizeof k_info_tables / sizeof k_info_tables[0]; ++t) {

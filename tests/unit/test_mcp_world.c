@@ -315,9 +315,13 @@ static void test_reachable(McpServer *srv, Cap *c) {
     int checked = 0;
     for (int si = 0; si < hem_option_set_count(); ++si) {
         const HemOptionSet *set = hem_option_set_at(si);
-        if (hem_option_set_is_operator(set) || set->bound || hem_option_set_is_project(set)) {
+        if (hem_option_set_is_operator(set) || set->bound || hem_option_set_is_project(set) ||
+            strcmp(set->id, "variable") == 0 || strcmp(set->id, "datum") == 0 ||
+            strncmp(set->id, "sketch", 6) == 0) {
             continue; /* operator parameters; bound sets: unit.option_parity; project settings
-                         (not in the scene): unit.project */
+                         (not in the scene): unit.project; the design sets, whose items carry
+                         ids and references the loader checks: unit.option_parity and
+                         unit.cad_doc */
         }
         for (int k = 0; k < set->count; ++k) {
             const HemOption *o = &set->options[k];

@@ -502,6 +502,14 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
     }
 }
 
+int hem_panels_tree_group(App *app, int bit, const char *label, int count) {
+    return tree_group(app, bit, label, count);
+}
+
+void hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color) {
+    tree_row(app, kind, index, text, color);
+}
+
 /* ------------------------------------------------------------ property editors */
 
 /* Editors write straight into the in-memory scene and mark it dirty; "Apply" rebuilds the
@@ -1751,6 +1759,8 @@ static void properties(App *app) {
         }
     } else if (app->sel_kind == HEM_SEL_WORLD) {
         world_properties(app);
+    } else if (app->sel_kind == HEM_SEL_DESIGN) {
+        hem_design_properties(app);
     } else if (app->sel_kind >= HEM_SEL_SPECIES) {
         particle_properties(app);
     }
@@ -2217,6 +2227,7 @@ static void scene_panel(App *app) {
     }
     if (sim->has_scene) {
         world_tree(app);
+        hem_design_tree(app);
     } else if (!sim->error[0]) {
         note(app,
              "No scene open: File > Open, an example (File > Examples), or drop a scene file on "
@@ -2387,6 +2398,10 @@ static const char *selection_name(const App *app) {
     case HEM_SEL_WORLD: {
         const HemWorldPageInfo *pg = hem_world_page(hem_world_sel_page(i));
         return pg ? pg->title : "";
+    }
+    case HEM_SEL_DESIGN: {
+        static char name[96];
+        return hem_design_selection_name(app, name, sizeof name);
     }
     default:
         return "";

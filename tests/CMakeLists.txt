@@ -447,6 +447,11 @@ set_tests_properties(unit.custom_feature PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
+# the design sections: operators, undo, loader, versions, .hem and MCP sketch_get / design_get
+hem_test_exe(test_cad_doc unit/test_cad_doc.c)
+target_link_libraries(test_cad_doc PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.cad_doc COMMAND test_cad_doc ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.cad_doc PROPERTIES LABELS "unit" TIMEOUT 600)
 # project capabilities in the document: what each example uses, off and on byte for byte,
 # loader, writer and .hem round trips, undo, and operators refused while their capability is off
 hem_test_exe(test_capabilities unit/test_capabilities.c)
@@ -577,7 +582,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review unit.cad_snap
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
-                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_edit
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity unit.cad_predicates unit.cad_curves unit.cad_solver unit.cad_sdf_program unit.cad_edit unit.cad_snap unit.doc_ids unit.graph unit.cad_expr
                      unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.cam3d unit.plot_cols unit.brand_fit unit.graph
                      unit.a11y unit.a11y_tree unit.cad_sdf

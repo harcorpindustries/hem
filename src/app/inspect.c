@@ -46,9 +46,15 @@ static const char *const k_bound[] = {"waveform",  "source",     "probe",      "
                                       "far_field", "boundaries", "pml",        "material",
                                       "pole",      "solver",     "collisions", "collision_set"};
 /* and the sets it opens as JSON inside an item's editor (panels.c: material and object) */
-static const char *const k_json[] = {"material.thermal",      "material.fluid",
-                                     "material.mechanical",   "material.acoustic",
-                                     "material.phase_change", "object"};
+static const char *const k_json[] = {"material.thermal",
+                                     "material.fluid",
+                                     "material.mechanical",
+                                     "material.acoustic",
+                                     "material.phase_change",
+                                     "object",
+                                     "variable",
+                                     "datum",
+                                     "sketch"};
 
 int hem_inspect_bound_set_count(void) {
     return COUNT(k_bound);

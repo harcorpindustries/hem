@@ -1,12 +1,13 @@
 /*
  * The design sections of a scene document (HemScene.design; docs/suite/cad.md, "Files and
  * migration"): top-level keys the solvers do not read, kept as one JSON object so the document
- * round-trips through HemScene unchanged. Each key is checked here; the CAD sections are added
- * to the list as they are built. "capabilities" is the project's set of capabilities
- * (doc/doc.h, hem_capabilities_*).
+ * round-trips through HemScene unchanged. Each key is checked here: the document's ids,
+ * "capabilities" (the project's set of capabilities, doc/doc.h hem_capabilities_*), and
+ * the CAD sections (variables, datums, sketches) by src/cad/design.c.
  */
 #include "scene/scene_design.h"
 
+#include "cad/design.h"
 #include "doc/feature.h"
 #include "schema/options.h"
 
@@ -16,7 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const k_keys[] = {"ids", "capabilities", "feature_types", "features"};
+static const char *const k_keys[] = {"ids",       "capabilities", "feature_types", "features",
+                                     "variables", "datums",       "sketches"};
 #define N_KEYS ((int)(sizeof k_keys / sizeof k_keys[0]))
 
 static int derr(char *err, size_t n, const char *fmt, ...) {
@@ -160,6 +162,9 @@ int hem_scene_design_key(const char *key) {
 int hem_scene_design_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
     free(s->design);
     s->design = NULL;
+    if (hem_design_check(root, err, n) != 0) { /* variables, datums and sketches */
+        return -1;
+    }
     cJSON *d = NULL;
     for (int i = 0; i < N_KEYS; ++i) {
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, k_keys[i]);
@@ -191,6 +196,16 @@ int hem_scene_design_parse(const cJSON *root, HemScene *s, char *err, size_t n) 
         }
     }
     return 0;
+}
+
+int hem_scene_design_present(const HemScene *s) {
+    if (!s || !s->design) {
+        return 0;
+    }
+    cJSON *d = cJSON_Parse(s->design);
+    const int any = d && hem_design_present(d);
+    cJSON_Delete(d);
+    return any;
 }
 
 void hem_scene_design_write(cJSON *root, const HemScene *s) {

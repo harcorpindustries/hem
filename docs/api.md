@@ -256,8 +256,12 @@ docs/world.md) in place of two of its `reserved` doubles; zero keeps the coupler
 Example: `HemMaterialPhysics` gained `loss_factor` and `shear_loss_factor` (mechanical damping)
 in place of two of its `reserved` doubles; zero means a perfectly elastic material, as before.
 `HemScene` gained `design` (1.13) in place of one of its `reserved` doubles: the document's
-design sections (`ids`, and the CAD sections as they are added) as JSON text, owned by the scene
-and freed by `hem_scene_free`; NULL, as zero always was, means there are none.
+design sections (`ids`, `variables`, `datums` and `sketches`) as JSON text, owned by the scene
+and freed by `hem_scene_free`; NULL, as zero always was, means there are none. A scene with
+`variables`, `datums` or `sketches` is written with `schema_version` 3
+(`HEM_SCENE_SCHEMA_DESIGN`); `HEM_SCENE_SCHEMA_MAX` is now 3 and `HEM_SCENE_SCHEMA_WORLD` (2)
+names the world model's version. Scenes without them are written as version 1 or 2, exactly as
+before, so files older releases wrote load and save unchanged.
 
 Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
 `HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8), `HEM_MAX_PHOTONS` (10,000,000

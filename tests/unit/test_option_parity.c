@@ -162,6 +162,14 @@ static const char *k_base =
     "\"max\":0}],\"boundaries\":[{\"where\":\"all\",\"type\":\"reflect\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}],"
+    "\"ids\":{\"seed\":\"00000000000c0ffe\",\"next\":20},"
+    "\"variables\":[{\"id\":\"0000000000000a01\",\"name\":\"w\",\"expression\":\"3 mm\"}],"
+    "\"datums\":[{\"id\":\"0000000000000a02\",\"name\":\"D1\",\"kind\":\"plane\"}],"
+    "\"sketches\":[{\"id\":\"0000000000000a03\",\"name\":\"S1\",\"plane\":\"XY\","
+    "\"entities\":[{\"id\":\"0000000000000a04\",\"name\":\"P1\",\"kind\":\"point\","
+    "\"at\":[0,0]},{\"id\":\"0000000000000a05\",\"name\":\"P2\",\"kind\":\"point\","
+    "\"at\":[0.01,0]}],\"constraints\":[{\"id\":\"0000000000000a06\",\"name\":\"K1\","
+    "\"kind\":\"fix\",\"of\":[\"0000000000000a05\"]}]}],"
     "\"feature_types\":[{\"name\":\"t1\",\"options\":[{\"key\":\"v\",\"type\":\"number\","
     "\"default\":1}],\"body\":{\"nodes\":[],\"outputs\":[]}}],"
     "\"features\":[{\"type\":\"t1\",\"params\":{}}]}";
@@ -225,6 +233,12 @@ static const struct {
     {"material.mechanical", "materials/m/mechanical"},
     {"material.acoustic", "materials/m/acoustic"},
     {"material.phase_change", "materials/m/phase_change"},
+    {"variable", "variables/w"},
+    {"datum", "datums/D1"},
+    {"sketch", "sketches/S1"},
+    {"sketch.entity", "sketches/S1/entities/P1"},
+    {"sketch.constraint", "sketches/S1/constraints/K1"},
+    {"sketch.solve", "sketches/S1/solve"},
     {"feature_type", "feature_types/0"},
     {"feature", "features/0"},
 };
@@ -765,6 +779,8 @@ static void test_lists(void) {
     HemScene s;
     char err[256] = "";
     CHECK(hem_scene_parse_json(k_base, &s, err, sizeof err) == 0);
+    /* the parity scene's sketch as the operators keep it: solved */
+    CHECK(hem_inspect_op(&s, "sketch.solve", NULL, NULL, err, sizeof err) == 0);
     for (int p = 0; p < HEM_PAGE_COUNT; ++p) {
         if (!hem_world_page(p)->is_list) {
             continue;

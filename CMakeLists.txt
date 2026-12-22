@@ -211,6 +211,9 @@ set(HEM_CORE_SOURCES
   src/cad/sdf_gpu.c
   src/cad/sketch.c
   src/cad/solver.c
+  src/cad/design.c
+  src/cad/design_options.c
+  src/cad/sketch_ops.c
   src/cad/sketch_edit.c
   src/project/project.c
   src/project/project_options.c
@@ -322,6 +325,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_lagrangian.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
+  src/mcp/tools_design.c
   src/mcp/tools_validation.c
   src/mcp/resources.c
   src/mcp/prompts.c
@@ -386,6 +390,7 @@ if(HEM_BUILD_APP)
     src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
+    src/app/design_ui.c
     src/app/live_resize.c
     src/app/logbuf.c
     src/app/menu.c

@@ -202,7 +202,7 @@ static int edit_use(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) 
     *where = cJSON_CreateNumber(cJSON_GetArraySize(arr));
     cJSON_AddItemToArray(arr, cJSON_Duplicate(item, 1));
     cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
-                                           cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+                                           cJSON_CreateNumber(HEM_SCENE_SCHEMA_WORLD));
     return 0;
 }
 
