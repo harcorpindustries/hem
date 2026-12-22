@@ -1614,6 +1614,24 @@ static void print_budget(HemWorld *w) {
         stored += st.energy_stored;
     }
     printf("  balance (in - lost - stored): %.3g J\n", in - lost - stored);
+    for (int c = 0; c < hem_world_coupling_count(w); ++c) {
+        HemCouplingEnergy e;
+        if (hem_world_coupling_energy(w, c, &e) != 0) {
+            continue;
+        }
+        if (e.carries_energy) {
+            printf("  coupling %s -> %s (%s): sent %.6g J, received %.6g J\n", e.from, e.to,
+                   e.quantity, e.sent, e.received);
+        } else {
+            printf("  coupling %s -> %s (%s): %s, no energy\n", e.from, e.to, e.quantity,
+                   e.environment ? "from the environment" : "a state");
+        }
+    }
+    HemWorldEnergy we;
+    if (hem_world_energy(w, &we) == 0 && we.energy_couplings) {
+        printf("  energy no coupling accounts for: %.3g J of %.6g J moved\n", we.unaccounted,
+               we.sent);
+    }
 }
 
 static void print_fields(HemWorld *w) {

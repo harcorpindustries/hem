@@ -192,6 +192,7 @@ set(HEM_CORE_SOURCES
   src/world/frames.c
   src/world/quantities.c
   src/world/advisor.c
+  src/world/budget.c
   src/world/validity.c
   src/doc/capability.c
   src/doc/doc.c
