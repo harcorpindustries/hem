@@ -1243,6 +1243,46 @@ an agent alike. Two boundaries cover everything that reaches HEM:
 - **Honest limit**: HEM cannot control what an outside agent writes elsewhere; it guarantees that
   nothing that reaches the engine or the repository breaks the rules.
 
+## Phase 14d—Hardening after v1.14.0 (depth before breadth)
+
+HEM grew quickly in breadth; this phase makes what exists dependable before new physics areas
+start. No new physics module begins until items 1–4 are done.
+
+1. **Validation on real GPU hardware.** A scheduled workflow runs the validation suite on real
+   discrete GPUs from at least two vendors besides Apple silicon, on short-lived rented machines
+   within the project's runner budget. Results join the nightly report
+   ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation) for EM cases, [ASME V&V 20-2009
+   (R2021)](docs/standards.md#vv-20) for the rest) as their own rows beside the software-adapter
+   runs, so driver differences, memory limits and speed are measured, not assumed.
+2. **Finish what is open.** 6.3b (cathode yield against E/N, so the Paschen curve meets FSV GDM
+   ≤ 0.4), 6.7b (grid-independent granular rheology), 6.8 (the Phase 6 integration scene), the
+   cross-check of the built-in argon collision data against the reviewed Phelps and Petrović set,
+   the next 12g batch and C0.5. Each closes with its stated validation, tolerances unchanged.
+3. **Every feature reachable and usable.** For each GUI feature, a scripted test starts from
+   launch and reaches it using only visible controls (menus, tabs, buttons, shortcuts), then uses
+   it, within a frame-time budget (no frame over 250 ms, steady interaction at the display's rate).
+   A feature that is hidden behind another panel's state fails the test. The README feature list
+   is generated from the capability registry, so it cannot fall behind a release.
+4. **CI within a time budget.** Each test declares a time budget; the suite fails when a test
+   exceeds it, instead of raising job limits. GPU tests use small particle and grid capacities
+   and read results back only where the check needs them. The slowest platform job is split
+   across parallel jobs. Target: a PR's slowest required job under 60 minutes.
+5. **No endless loops.** A static check flags loops whose exit depends on a floating-point value
+   that can be infinite or NaN, or on a step that can underflow to no progress
+   ([CWE](docs/standards.md#cwe)-835); every such loop gets an iteration bound or an integer
+   count. Fuzzing extends to the sketch solver and sketch geometry (huge, tiny, infinite and NaN
+   coordinates).
+6. **Error budget per module.** Each module's docs page states where f32 is enough and where it
+   uses compensated sums or wider precision, with a test for its longest supported run.
+7. **Early users.** A small opt-in preview group gets each release candidate. Crash reports are
+   local first and sent only with the user's consent, with no scene data; what is used and what
+   fails decides the next priorities.
+8. **Release steps as one script.** Preview build, HiDPI check, signing, version checks and
+   install run from one script with a checklist report, so no step can be skipped.
+
+*Done when:* all eight items are complete, the validation report has real-hardware rows, and a
+full release goes through the single release script.
+
 ## Part C—The design suite: CAD, electronics, and 3D content creation
 
 HEM becomes the place where things are **designed, built, animated and simulated** in one document: a part drawn in CAD, the circuit board inside it, the textured and animated model of the product, and the physics of all of it share one data model, one undo history, one file and one MCP surface. Nothing is exported between tools to be simulated; the design *is* the simulation input.
