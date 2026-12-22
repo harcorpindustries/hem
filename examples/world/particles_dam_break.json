@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "name": "Particles: dam break of a water column (SPH, Martin and Moyce n^2 = 2)",
+  "domain": { "min": 0, "max": 1, "cell": 0.5 },
+  "time": { "steps": 1 },
+  "world": { "window": 0.01, "end_time": 0.6 },
+  "regions": [ { "name": "tank", "min": [-0.01, 0, -0.01], "max": [0.31, 0.01, 0.15], "cell": 0.01 } ],
+  "physics": [
+    { "name": "water", "kind": "lagrangian", "region": "tank", "gravity": "standard",
+      "device": "auto", "time_step": 0.001, "record_interval": 0.01, "max_particles": 4096,
+      "sph_dimensions": 2, "sph_spacing": 0.003, "sph_smoothing": 1.5, "sph_viscosity": 0.02,
+      "species": [
+        { "name": "water", "method": "sph", "density": 1000 },
+        { "name": "wall", "method": "sph_boundary", "density": 1000 } ],
+      "sources": [
+        { "name": "column", "species": "water", "fill": "lattice",
+          "min": [0, 0.005, 0], "max": [0.06, 0.005, 0.12] },
+        { "name": "floor", "species": "wall", "fill": "lattice",
+          "min": [-0.009, 0.005, -0.009], "max": [0.309, 0.005, 0] },
+        { "name": "left wall", "species": "wall", "fill": "lattice",
+          "min": [-0.009, 0.005, 0], "max": [0, 0.005, 0.15] },
+        { "name": "right wall", "species": "wall", "fill": "lattice",
+          "min": [0.3, 0.005, 0], "max": [0.309, 0.005, 0.15] } ],
+      "boundaries": [ { "where": "all", "type": "reflect" } ] }
+  ]
+}

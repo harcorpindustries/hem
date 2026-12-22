@@ -17,6 +17,9 @@
  *     oscillation) and a sand column collapse on the GPU against the CPU (the same particles
  *     kept, the same mass to the bit, positions and run-out to stated bounds); a GPU restart
  *     of sand bit for bit with its side arrays
+ *   - SPH: the dam break on both devices, the same counts and mass, every particle's position,
+ *     density and pressure close to the CPU's, the surge front alike, and a GPU restart of it
+ *     bit for bit
  */
 #include "lagrangian_cases.h"
 
@@ -434,6 +437,97 @@ static void test_mpm_checkpoint_gpu(void) {
     hem_world_destroy(d);
 }
 
+/* The farthest liquid particle (species 0) of the module. */
+static double sph_front(void *st) {
+    const PtStore *s = pt_module_store(st);
+    double f = 0.0;
+    for (long i = 0; s && i < s->n; ++i) {
+        f = s->sp[i] == 0 ? fmax(f, (double)s->x[i]) : f;
+    }
+    return f;
+}
+
+static void test_sph_cpu_gpu(void) {
+    static char json[16384];
+    pt_dam_scene(json, sizeof json, "cpu", "");
+    HemWorld *c = pt_must_build(json);
+    pt_dam_scene(json, sizeof json, "gpu", "");
+    HemWorld *g = pt_must_build(json);
+    if (c && g) {
+        /* 30 ms: every particle; then to T = 1.5 (83 ms): the front */
+        CHECK(pt_run(c, 0.03, 0.01) == 0 && pt_run(g, 0.03, 0.01) == 0);
+        PtReport rc, rg;
+        memset(&rc, 0, sizeof rc);
+        memset(&rg, 0, sizeof rg);
+        CHECK(pt_module_report(pt_state(c), &rc) == 0);
+        CHECK(pt_module_report(pt_state(g), &rg) == 0);
+        CHECK(rg.on_gpu && rc.held == rg.held && rc.mass == rg.mass && rc.steps == rg.steps);
+        double *xc = NULL, *vc = NULL, *xg = NULL, *vg = NULL;
+        uint32_t *ic = NULL, *ig = NULL;
+        const long n = pt_by_id(pt_state(c), &xc, &vc, &ic);
+        const long m = pt_by_id(pt_state(g), &xg, &vg, &ig);
+        double dx = 0.0;
+        for (long i = 0; n == m && i < 3 * n; ++i) {
+            dx = fmax(dx, fabs(xc[i] - xg[i]));
+        }
+        /* densities and pressures by id */
+        const PtStore *sc = pt_module_store(pt_state(c)), *sg = pt_module_store(pt_state(g));
+        double drho = 0.0, dp = 0.0, pmax = 0.0;
+        static float rho_c[200000], p_c[200000];
+        for (long i = 0; sc && i < sc->n && sc->id[i] < 200000u; ++i) {
+            rho_c[sc->id[i]] = sc->rho[i];
+            p_c[sc->id[i]] = sc->p[i];
+            pmax = fmax(pmax, fabs((double)sc->p[i]));
+        }
+        for (long i = 0; sg && i < sg->n && sg->id[i] < 200000u; ++i) {
+            drho = fmax(drho, fabs((double)sg->rho[i] - rho_c[sg->id[i]]) / 1000.0);
+            dp = fmax(dp, fabs((double)sg->p[i] - p_c[sg->id[i]]));
+        }
+        const double spacing = PT_DAM_A / 20.0;
+        printf("  SPH dam break, 30 ms (%ld sub-steps) on the GPU and the CPU: %ld "
+               "particles each; largest position difference %.3e m (%.2e of dx), density %.3e "
+               "of rho0, pressure %.3e Pa (of %.1f Pa)\n",
+               rc.steps * rc.sph_substeps, n, dx, dx / spacing, drho, dp, pmax);
+        /* tolerances: binary32 rounding, summed in the same order on both devices (fused
+         * multiply-adds may differ), grown over the steps: 1e-3 of a spacing, 1e-4 of rest
+         * density and 1e-3 of the largest pressure */
+        CHECK(n == m && dx < 1e-3 * spacing);
+        CHECK(drho < 1e-4);
+        CHECK(dp < 1e-3 * pmax);
+        free(xc);
+        free(vc);
+        free(ic);
+        free(xg);
+        free(vg);
+        free(ig);
+        CHECK(pt_run(c, 0.083, 0.001) == 0 && pt_run(g, 0.083, 0.001) == 0);
+        const double fc = sph_front(pt_state(c)) / PT_DAM_A, fg = sph_front(pt_state(g)) / PT_DAM_A;
+        printf("  surge front at 83 ms (T = 1.5): CPU Z %.4f, GPU Z %.4f\n", fc, fg);
+        CHECK(fabs(fc - fg) < 0.02);
+    }
+    hem_world_destroy(c);
+    hem_world_destroy(g);
+    /* a GPU restart of the dam break, bit for bit */
+    HemWorld *a = pt_must_build(json), *b = pt_must_build(json), *d = pt_must_build(json);
+    if (a && b && d) {
+        CHECK(pt_run(a, 0.02, 0.01) == 0 && pt_run(b, 0.01, 0.01) == 0);
+        void *data = NULL;
+        size_t size = 0;
+        CHECK(hem_world_save_memory(b, &data, &size) == 0);
+        CHECK(data && hem_world_load_memory(d, data, size) == 0);
+        hem_world_free(data);
+        CHECK(pt_run(d, 0.02, 0.01) == 0);
+        const PtStore *s = pt_module_store(pt_state(a)), *t = pt_module_store(pt_state(d));
+        CHECK(same_gpu_store(pt_state(a), pt_state(d)) && s && t &&
+              memcmp(s->rho, t->rho, (size_t)s->n * 4) == 0 &&
+              memcmp(s->p, t->p, (size_t)s->n * 4) == 0);
+        printf("  GPU: the dam break restarted at 10 ms equals the run that never stopped\n");
+    }
+    hem_world_destroy(a);
+    hem_world_destroy(b);
+    hem_world_destroy(d);
+}
+
 int main(void) {
     RUN_TEST(test_sort_gpu);
     RUN_TEST(test_busy_cpu_gpu);
@@ -445,5 +539,6 @@ int main(void) {
     RUN_TEST(test_mpm_column_gpu);
     RUN_TEST(test_mpm_collapse_gpu);
     RUN_TEST(test_mpm_checkpoint_gpu);
+    RUN_TEST(test_sph_cpu_gpu);
     return TEST_EXIT();
 }

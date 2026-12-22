@@ -207,7 +207,7 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900, /* particles: 900 show, 901 - 903 and 907 - 908 colour, 904 - 906 frame, 910 + k
+    M_PART0 = 900, /* particles: 900 show, 901 - 903 and 907 - 909 colour, 904 - 906 frame, 910 + k
                       slab */
     M_VOL0 = 1000, /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
                     * level, 50 + quality */
@@ -1220,6 +1220,8 @@ static void sub_items_raw(App *app, int sub, MList *l) {
             app->particle_color == HEM_PART_COLOR_PLASTIC);
         add(l, MI_RADIO, M_PART0 + 8, "Colour by stress", "", 1,
             app->particle_color == HEM_PART_COLOR_STRESS);
+        add(l, MI_RADIO, M_PART0 + 9, "Colour by pressure", "", 1,
+            app->particle_color == HEM_PART_COLOR_PRESSURE);
         if (hem_particles_module_count(app) > 0) {
             /* the particle modules' recorded frames (replay) */
             sep(l);
@@ -1421,6 +1423,8 @@ static void menu_do(App *app, int menu, int id) {
                                            : HEM_PART_COLOR_ID;
         } else if (k == 7 || k == 8) {
             app->particle_color = k == 7 ? HEM_PART_COLOR_PLASTIC : HEM_PART_COLOR_STRESS;
+        } else if (k == 9) {
+            app->particle_color = HEM_PART_COLOR_PRESSURE;
         } else if (k == 4) {
             hem_particles_step_frame(app, 0);
         } else if (k == 5 || k == 6) {
