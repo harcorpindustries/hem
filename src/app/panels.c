@@ -1863,16 +1863,25 @@ static int tool_row(App *app, const HemOperator *op) {
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW) + sf->height + S(HEM_UI_S1), 1);
     struct nk_rect b;
     const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
+    const char *key = hem_operator_shortcut(op);
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale); /* keeps its place in Tab order */
-        return 0;
+        /* scrolled out of view: it keeps its place in the Tab order, and screen readers and
+         * agents still find it (marked off screen) and can pick it, as scene tree rows */
+        int pick = hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, op->title, b);
+        if (ak) {
+            snprintf(ak->description, sizeof ak->description, "%s%s%s", op->description,
+                     key[0] ? " Shortcut: " : "", key);
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pick |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        return pick;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, b);
     if (hover) {
         nk_fill_rect(cv, b, ring_r, hem_nk(HEM_COL_HOVER, 255));
     }
-    const char *key = hem_operator_shortcut(op);
     float right = b.x + b.w - S(HEM_UI_S2);
     if (key[0]) { /* the shortcut, right-aligned in dim mono text */
         const float kw = m->width(m->userdata, m->height, key, (int)strlen(key));

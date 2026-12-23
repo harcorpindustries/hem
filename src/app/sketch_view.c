@@ -1438,8 +1438,8 @@ int hem_sketch_new_row(App *app) {
     int hover, down;
     const int shown = nk_widget(&b, ctx) != NK_WIDGET_INVALID;
     /* scrolled out of view too: its Tab place, and a button screen readers and agents find */
-    const int chosen = control(app, b, "New sketch", "A sketch on XY, opened in the Sketch view",
-                               &hover, &down);
+    const int chosen =
+        control(app, b, "New sketch", "A sketch on XY, opened in the Sketch view", &hover, &down);
     if (shown) {
         if (hover) {
             nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * sc,

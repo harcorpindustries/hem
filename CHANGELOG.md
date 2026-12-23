@@ -186,9 +186,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   (`HEM_CURVE2_TESS_MAX`). Tests `unit.cad_solver`, `unit.cad_curves` and
   `gui.agent_sketch_extremes` (no frame over 250 ms at zoom 1e-3 to 1e12 px/m, geometry
   1e6 m away and 1e-9 m small).
-- A scene tree group header scrolled out of view stays in the accessibility tree (marked off
-  screen), so screen readers and agents can still find, open and fold it, as its rows could
-  already. Test `gui.agent_sketch_start_narrow`.
+- A scene tree group header or a Tools tab row scrolled out of view stays in the accessibility
+  tree (marked off screen), so screen readers and agents can still find, open and fold or pick
+  it, as scene tree rows could already. Test `gui.agent_sketch_start_narrow`.
 
 ## [1.13.0] - 2026-12-20
 
