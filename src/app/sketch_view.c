@@ -1933,7 +1933,7 @@ static int eval_typed(const Frame *f, const char *text, HemDesignQty q, double *
     return hem_design_eval(&f->vars, e, q, v, msg, sizeof msg);
 }
 
-static void tool_click(App *app, Frame *f, double u, double v, const Snap *sn);
+static int tool_click(App *app, Frame *f, double u, double v, const Snap *sn);
 
 /* Enter with typed values: the next point where they put it, then the dimensions they ask for
  * (a typed length is kept as a length dimension, a level angle as horizontal or vertical). */
@@ -1986,9 +1986,7 @@ static void draw_commit(App *app, Frame *f) {
     entry_close(d);
     Snap none;
     memset(&none, 0, sizeof none);
-    const int before = d->n_clicks;
-    tool_click(app, f, c0 + du, c1 + dv, &none);
-    const int committed = d->n_clicks == 0 && before > 0;
+    const int committed = tool_click(app, f, c0 + du, c1 + dv, &none);
     const char *sk = d->editing;
     if (committed && has0 && d->made[0][0]) {
         cJSON *p = cJSON_CreateObject();
@@ -2018,11 +2016,12 @@ static void draw_commit(App *app, Frame *f) {
 
 /* ------------------------------------------------------------------ the pointer's tools */
 
-/* A click of a drawing tool at (u, v) in the plane, snapped as `sn` says. */
-static void tool_click(App *app, Frame *f, double u, double v, const Snap *sn) {
+/* A click of a drawing tool at (u, v) in the plane, snapped as `sn` says: 1 when it finished
+ * the tool's shape (added to the sketch). */
+static int tool_click(App *app, Frame *f, double u, double v, const Snap *sn) {
     HemDesignUi *d = &app->design;
     if (!draws(d->draw_tool) || d->n_clicks >= 64) {
-        return;
+        return 0;
     }
     const int i = d->n_clicks++;
     d->clicks[i][0] = u;
@@ -2037,7 +2036,9 @@ static void tool_click(App *app, Frame *f, double u, double v, const Snap *sn) {
                        hypot(u - d->clicks[0][0], v - d->clicks[0][1]) < 1e-12;
     if ((need > 0 && d->n_clicks >= need) || closes) {
         commit_tool(app, f);
+        return 1;
     }
+    return 0;
 }
 
 /* A click of the dimension, trim, extend or split tool on the entity under the pointer. */
@@ -3606,7 +3607,7 @@ void hem_sketch_view_draw(App *app, struct nk_rect area) {
             }
             d->live_u = cu;
             d->live_v = cv2;
-            tool_click(app, &f, cu, cv2, &cs);
+            (void)tool_click(app, &f, cu, cv2, &cs);
         } else if (d->draw_tool != HEM_SKT_SELECT) {
             entity_click(app, &f, sx, sy, cu, cv2);
         } else {
@@ -3647,7 +3648,7 @@ void hem_sketch_view_draw(App *app, struct nk_rect area) {
             if (d->entry == HEM_SKE_DRAW) {
                 entry_close(d); /* the click wins over what was typed */
             }
-            tool_click(app, &f, u, v, &sn);
+            (void)tool_click(app, &f, u, v, &sn);
         } else if (f.built) {
             entity_click(app, &f, mx, my, u, v);
         }
