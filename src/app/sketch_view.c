@@ -1767,7 +1767,7 @@ static int edit_run(App *app, const Frame *f) {
         if (hem_design_eval(&f->vars, v[0], HEM_QTY_NUMBER, &count, msg, sizeof msg) != 0 ||
             hem_design_eval(&f->vars, v[1], HEM_QTY_LENGTH, &step, msg, sizeof msg) != 0) {
             cJSON_Delete(p);
-            snprintf(d->message, sizeof d->message, "Pattern: %s", msg);
+            snprintf(d->message, sizeof d->message, "Pattern: %.200s", msg);
             return -1;
         }
         cJSON_AddNumberToObject(p, "count", floor(count + 0.5));
@@ -2870,7 +2870,7 @@ static void value_field(App *app, struct nk_rect r, const char *label, const cha
             if (d->entry == HEM_SKE_NONE) {
                 d->entry = HEM_SKE_DRAW;
             }
-            snprintf(d->entry_text[field], sizeof d->entry_text[field], "%s", a.value);
+            snprintf(d->entry_text[field], sizeof d->entry_text[field], "%.63s", a.value);
             d->entry_field = field;
         }
     }
