@@ -38,7 +38,7 @@ static void ln(const Pen *p, float x0, float y0, float x1, float y1) {
 
 /* An open polyline through n points (grid units). */
 static void pl(const Pen *p, int n, const float *xy) {
-    float q[2 * 16];
+    float q[2 * 16] = {0};
     for (int i = 0; i < n && i < 16; ++i) {
         q[2 * i] = px(p, xy[2 * i]);
         q[2 * i + 1] = py(p, xy[2 * i + 1]);
@@ -47,7 +47,7 @@ static void pl(const Pen *p, int n, const float *xy) {
 }
 
 static void pg(const Pen *p, int n, const float *xy) {
-    float q[2 * 16];
+    float q[2 * 16] = {0};
     for (int i = 0; i < n && i < 16; ++i) {
         q[2 * i] = px(p, xy[2 * i]);
         q[2 * i + 1] = py(p, xy[2 * i + 1]);
@@ -67,7 +67,7 @@ static void dot(const Pen *p, float x, float y, float r) {
 
 /* An arc about (x, y) from a0 to a1 degrees, screen angles (y down: 270 is up). */
 static void arc(const Pen *p, float x, float y, float r, float a0, float a1) {
-    float q[2 * 16];
+    float q[2 * 16] = {0};
     for (int i = 0; i < 16; ++i) {
         const double a = (a0 + (a1 - a0) * i / 15.0) * PI / 180.0;
         q[2 * i] = px(p, x + r * (float)cos(a));
