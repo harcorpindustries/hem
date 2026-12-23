@@ -189,7 +189,7 @@ try:
     bar = find(lambda n: n.get("role") == "pane" and n.get("name") == "Constrain and edit",
                wait=5.0) or {}
     controls = [n for n in list(walk(draw)) + list(walk(bar)) if n.get("role") == "button"]
-    check(len(controls) >= 20, "the rail and the bar have their buttons (%d)" % len(controls))
+    check(len(controls) >= 15, "the rail and the bar have their buttons (%d)" % len(controls))
     for n in controls:
         b = n.get("bounds") or [0, 0, 0, 0]
         check(bool((n.get("name") or "").strip()), "a named button (%s)" % n.get("id"))
@@ -197,8 +197,18 @@ try:
         check("focus" in n.get("actions", []) or "disabled" in n.get("states", []),
               "%s is in the Tab order" % n.get("name"))
     dis = [n for n in controls if "disabled" in n.get("states", [])]
-    check(len(dis) > 0 and all("Select" in (n.get("description") or "") for n in dis),
-          "disabled tools say what to select (%d)" % len(dis))
+    if any(n.get("name") == "Constrain" for n in controls):
+        # folded (a small window): the constraints are in the Constrain menu
+        check(act([n for n in controls if n.get("name") == "Constrain"][0]),
+              "the Constrain menu opens")
+        rows = [n for n in walk(tree()) if n.get("role") == "menu_item" and
+                n.get("name") in ("Coincident", "Parallel", "Fix")]
+        check(len(rows) == 3 and all("disabled" in n.get("states", []) for n in rows),
+              "its constraints are told as disabled with nothing selected")
+        view(sketch_keys=["Escape"])
+    else:
+        check(len(dis) > 0 and all("Select" in (n.get("description") or "") for n in dis),
+              "disabled tools say what to select (%d)" % len(dis))
     # the Tab order: toolbar, canvas, Properties
     ids = [n.get("id") for n in nodes]
     canvas = find(lambda n: n.get("role") == "image" and n.get("name") == "Sketch view", wait=5.0)
