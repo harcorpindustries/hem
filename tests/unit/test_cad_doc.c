@@ -151,6 +151,8 @@ static const struct {
     {"sketch.add_entity", "{\"sketch\":\"Edits\",\"name\":\"Q\",\"kind\":\"point\","
                           "\"at\":[0.01,0.01]}"},
     {"sketch.mirror", "{\"sketch\":\"Edits\",\"entity\":[\"Q\"],\"axis\":\"Cut\"}"},
+    {"sketch.drag", "{\"sketch\":\"Edits\",\"entity\":\"Hole\",\"from\":[0.03,0.01],"
+                    "\"to\":[0.031,0.011]}"},
     {"sketch.pattern", "{\"sketch\":\"Edits\",\"entity\":[\"Q\"],\"count\":3,"
                        "\"step\":[0,0.002]}"},
     {"sketch.pattern", "{\"sketch\":\"Edits\",\"entity\":[\"Hole\"],\"kind\":\"circular\","

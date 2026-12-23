@@ -2890,6 +2890,31 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
   undo key.
 - **Geometry** in the view: free points as rings (filled when defined), construction geometry
   dashed, picked geometry thicker on a dark halo; Show free points rings each free point.
+- **Direct manipulation.** In Select, dragging a point or a curve moves it as far as its
+  remaining freedom allows (`sketch.drag`, which takes a curve as `entity` with `from`, where
+  it was grabbed). Dragging on empty space draws a selection box: from left to right it is
+  solid and takes what lies wholly inside, from right to left it is dashed and takes what it
+  crosses; Shift adds to the selection, Delete removes it. A right click that does not move
+  opens a menu on glass at the pointer with what fits the selection: the constraints that
+  take it, Dimension, Make construction, Trim, Extend or Split there, the editing tools that
+  take it, and Delete; on a constraint, Change value and Delete constraint; on nothing, Zoom
+  to fit, the grid, Undo, Redo and Shortcuts. F zooms to fit; G, the rail's Grid switch and
+  the menu show and hide the grid (snapping to it stays).
+- **First-use tip.** The first time a sketch opens, a small glass card right of the rail says
+  how to start ("Pick a tool on the left, or press its key ... Press ? for every key"); Got it
+  closes it for good (the preferences keep it).
+- **Smoothness.** While a sketch is open in the Sketch view and the run goes, the run keeps to
+  the drag's frame budget (`HEM_SIM_DRAG_BUDGET`, the same as for any drag), so the frame
+  stays for sketching; the Simulation panel says "The run slows down while you draw, so
+  sketching stays smooth. It goes back to full speed when you stop." A drag's solve that takes
+  longer than its 8 ms budget lets the next frames pass with the last good shape, and the hint
+  line says "Solving...", rather than holding the frame.
+- **Accessibility.** Every tool, constraint and menu row is a named button or menu item of at
+  least 24 × 24 px in the Tab order; the canvas follows the toolbar in the Tab order and is
+  described in words; disabled tools say what to select; the hint line is a polite live
+  status; the value fields are text fields screen readers can set. Nothing in the view
+  animates, so Reduce Motion has nothing to stop; Increase Contrast draws the glass solid and
+  every curve as thick as a clashing one.
 - **Constraint badges and dimensions.** Each geometric constraint is a 24 px badge with its
   icon by what it holds; hovering one names it on a card ("Horizontal · L1", what it keeps,
   "Click to select it; Delete removes it") and lights its curves; the selected or hovered badge
@@ -2901,7 +2926,7 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
 - **Keys in the Sketch view only** (they never reach the app's own shortcuts while it has a
   sketch open, so the global keymap is unchanged): Select (Esc), Line (L), Polyline (P),
   Rectangle (R), Circle (C), Arc (A), Ellipse (E), Spline (S), Point (.), Dimension (D), Trim
-  (T), Offset (O), Mirror (M), Construction geometry (X), Fit (F), and **?** for the
+  (T), Offset (O), Mirror (M), Construction geometry (X), Fit (F), Grid (G), and **?** for the
   **shortcut sheet** (the owner's Shortcuts mockup). The constraints act on the picks:
   H, V, Shift+C coincident, Shift+O point on curve, Shift+P parallel, Shift+N perpendicular,
   Shift+T tangent, Shift+M concentric, =, Shift+S symmetric, Shift+F fix, Shift+D length,

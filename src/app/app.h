@@ -205,6 +205,7 @@ typedef struct App {
     int force_reduce_transparency; /* --reduce-transparency and the others: on for */
     int force_increase_contrast;   /* this run, whatever the settings say */
     int force_reduce_motion;
+    int contrast_on; /* Increase Contrast is in effect (settings, the system or forced) */
     int force_welcome_motion; /* --welcome-motion: the welcome background moves unfocused too */
     int start_open;           /* start screen covers the middle columns */
     int welcome_moving;       /* its background moves this frame (app/welcome_bg.h) */

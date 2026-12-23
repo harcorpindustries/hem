@@ -91,6 +91,7 @@ typedef struct HemPrefs {
     float glass_transparency; /* 1 the lightest contrast-safe glass tint, 0 the most solid */
     int refraction_bend;      /* glass bends what is behind it (over static backdrops only) */
     int welcome_motion;       /* the welcome screen's background moves (its Pause background) */
+    int sketch_tip_done;      /* the Sketch view's first-use tip was dismissed (shown once) */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int n_wins;                        /* view windows open at the last exit */

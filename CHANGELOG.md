@@ -102,6 +102,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `sketch_tool`, `sketch_click`, `sketch_keys` and `sketch_type`, and the state gives
   `view.sketch_view` (tool, hint, selection, typed values, menu, status, degrees of freedom,
   clashing constraints). Tests `gui.agent_sketch_toolbar` and `gui.agent_sketch_toolbar_narrow`.
+- Sketcher direct manipulation and smoothness (DESIGN.md, "Sketcher"): drag points and curves
+  within their remaining freedom (`sketch.drag` takes a curve as `entity`); box selection
+  (left to right: inside; right to left: crossing; Shift adds); a right-click menu with what
+  fits the selection; a grid switch (G); a first-use tip shown once; the Tools tab in the
+  toolbar's groups (Draw, Constrain with what fits first, Edit). While a sketch is open the
+  run keeps to the drag's frame budget and the Simulation panel says so; a slow drag solve lets
+  frames pass with the last good shape ("Solving..."). The toolbar is before the canvas in the
+  Tab order, and the canvas describes the sketch. [MCP 2026-07-28](docs/standards.md#mcp)
+  `app_control` `view` takes `sketch_box` (with `sketch_add`), `sketch_context`, `sketch_grid`
+  and `sketch_tip`; `view.sketch_view` adds `run_slowed`, `grid`, `tip_shown`, `solving` and
+  `solve_ms`. Tests `gui.agent_sketch_direct`, `gui.agent_sketch_smooth`,
+  `gui.agent_sketch_a11y`, `gui.agent_sketch_a11y_narrow` and `unit.a11y` (the state colours'
+  contrast).
 - Sketch editing operators: `sketch.trim`, `sketch.extend`, `sketch.split`, `sketch.offset`,
   `sketch.mirror`, `sketch.fillet`, `sketch.chamfer` and `sketch.pattern` wrap the sketch
   editing library as undoable document steps for the app and agents alike. Kept geometry keeps

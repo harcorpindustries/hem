@@ -42,7 +42,7 @@ enum {
 };
 
 /* The menus over the Sketch view. */
-enum { HEM_SKM_NONE = 0, HEM_SKM_EDIT, HEM_SKM_CONSTRAIN, HEM_SKM_MORE };
+enum { HEM_SKM_NONE = 0, HEM_SKM_EDIT, HEM_SKM_CONSTRAIN, HEM_SKM_MORE, HEM_SKM_CONTEXT };
 
 /* Keys typed into the Sketch view's value fields (a dimension's value, exact values while
  * drawing): called before the app's focus keys. 1 when the key was used. */
@@ -54,6 +54,22 @@ int hem_sketch_tool_by_name(struct App *app, const char *name);
 void hem_sketch_agent_click(struct App *app, double u, double v);
 int hem_sketch_agent_key(struct App *app, const char *name);
 void hem_sketch_agent_type(struct App *app, const char *text);
+/* Agents: a box selection from (u0, v0) to (u1, v1) in the plane (left to right takes what is
+ * inside, right to left what it crosses; `add` keeps the selection), and the right-click menu
+ * at (u, v), as the pointer would do them, on the next frame. */
+void hem_sketch_agent_box(struct App *app, const double uv[4], int add);
+void hem_sketch_agent_context(struct App *app, double u, double v);
+/* The editing tools, for the Tools tab: how many, a tool's title and key, whether it takes the
+ * selection, and choose it as the Edit menu does. */
+int hem_sketch_edit_count(void);
+const char *hem_sketch_edit_title(int i);
+const char *hem_sketch_edit_key(int i);
+int hem_sketch_edit_fits(struct App *app, int i);
+void hem_sketch_edit_pick(struct App *app, int i);
+/* A sketch is open in the main window's Sketch view while the run goes: the run keeps to
+ * the drag's frame budget (sim.h), so sketching stays smooth, and the Simulation panel says
+ * so. */
+int hem_sketch_slows_run(const struct App *app);
 /* The view's state for agents: tool, hint, picks, typed values, menu, sketch state. */
 struct cJSON;
 void hem_sketch_view_state(const struct App *app, struct cJSON *out);

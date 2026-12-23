@@ -77,6 +77,22 @@ static void test_states_not_colour_only(void) {
     CHECK(hem_a11y_contrast(HEM_COL_TOGGLE_OFF, HEM_COL_RAISED) >= 3.0);
 }
 
+/* The Sketch view's state colours (DESIGN.md "Sketcher"): each stands out from the view's
+ * well and from the glass cards' solid patch at 3:1 or more (WCAG 2.2 SC 1.4.11), and the
+ * hint and value text at 4.5:1 (SC 1.4.3); the states also differ by more than colour
+ * (clashing curves are dashed, the legend and the conflict card say it in words). */
+static void test_sketch_colours(void) {
+    const unsigned state[5] = {HEM_COL_SK_UNDER, HEM_COL_SK_DEFINED, HEM_COL_SK_CONFLICT,
+                               HEM_COL_SK_SNAP, HEM_COL_SK_INFO};
+    for (int i = 0; i < 5; ++i) {
+        CHECK(hem_a11y_contrast(state[i], HEM_COL_PLOT_WELL) >= 3.0);
+        CHECK(hem_a11y_contrast(state[i], HEM_COL_RAISED) >= 3.0);
+    }
+    CHECK(hem_a11y_contrast(HEM_COL_TEXT, HEM_COL_RAISED) >= 4.5);
+    CHECK(hem_a11y_contrast(HEM_COL_TITLE, HEM_COL_SK_KBD) >= 4.5);
+    CHECK(hem_a11y_contrast(HEM_COL_ON_PRIMARY, HEM_COL_PRIMARY) >= 4.5); /* the active tool */
+}
+
 static void test_target_size(void) {
     /* big enough */
     const HemA11yRect big[2] = {{0, 0, 24, 24}, {24, 0, 100, 24}};
@@ -140,6 +156,7 @@ int main(void) {
     RUN_TEST(test_focus_visible);
     RUN_TEST(test_states_not_colour_only);
     RUN_TEST(test_target_size);
+    RUN_TEST(test_sketch_colours);
     RUN_TEST(test_hidden);
     RUN_TEST(test_order);
     RUN_TEST(test_collide);

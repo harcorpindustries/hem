@@ -1022,6 +1022,11 @@ R, C, A, D, T, O, M ...) act only while it has a sketch open and come before the
 shortcuts there, so the menus' keys above keep their meaning everywhere else.
 `gui.agent_sketch_toolbar` drives the toolbar, typed values, the Edit menu, in-place
 dimensions and the conflict card through the UI tree, at the usual size and a narrow one.
+`gui.agent_sketch_direct` covers box selection, dragging a curve within its freedom, the
+right-click menu, the grid, the first-use tip and the Tools tab's groups;
+`gui.agent_sketch_smooth` keeps sketching smooth with the run going (the run keeps to the
+drag's frame budget while a sketch is open); `gui.agent_sketch_a11y` checks names, roles,
+target sizes and the Tab order of the toolbar, the canvas and the cards.
 
 ## Order of the work, and why
 

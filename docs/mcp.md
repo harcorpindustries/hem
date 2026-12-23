@@ -211,7 +211,14 @@ agents too: `sketch_tool` chooses a tool by name (`select`, `point`, `line`, `po
 tool, its clicks so far, the hint line, the selection (entity ids), the picked and hovered
 constraint, the typed values (`entry`: `kind` none, draw, dimension or value; `field`,
 `text`, `target`), the open menu, whether the shortcut sheet is open, the last refusal, and
-the sketch's `status`, `dof` and `conflicting` constraints (id, name, kind). Mode `sketch` with no sketch open shows the
+the sketch's `status`, `dof` and `conflicting` constraints (id, name, kind). `sketch_box`
+(`[u0, v0, u1, v1]` m, with `sketch_add: true` to keep the selection) selects as a box dragged
+from the first corner to the second does (left to right: what lies inside; right to left: what
+it crosses); `sketch_context` (`[u, v]`) opens the right-click menu there, its rows menu items
+for `app_ui_act`; `sketch_grid` shows or hides the grid; `sketch_tip` `true` shows the
+first-use tip again and `false` dismisses it. The state adds `run_slowed` (the run keeps to
+the drag's frame budget while a sketch is open), `grid`, `tip_shown`, `solving` and `solve_ms`
+(the last drag solve's time). Mode `sketch` with no sketch open shows the
 view's empty state, the Start a sketch card (the XY, YZ and XZ planes, its buttons named "New
 sketch on the XY plane" ..., and the sketches with Edit). The state also
 gives `frame_ms`, the last drawn frame's time from its start to presenting, and
@@ -862,7 +869,8 @@ tools. A batch is one undo step, so a whole sketch built in one `batch` goes awa
   `sketch.rename`, `sketch.set_plane`, `sketch.add_entity` (its `points` are existing points by
   name or id, or `[x, y]` for new ones), `sketch.add_polyline`, `sketch.add_rectangle`,
   `sketch.remove_entity` (with what depends on it), `sketch.move_point`, `sketch.drag` (the
-  solver's drag: the point follows as far as the constraints allow), `sketch.set_construction`,
+  solver's drag: the point follows as far as the constraints allow; with `entity`, a curve,
+  and `from`, where it was grabbed, each of its points is dragged by `to` less `from`), `sketch.set_construction`,
   `sketch.constrain` (a dimension without `value` keeps the size it has), `sketch.remove_constraint`,
   `sketch.set_dimension` (an expression with units, or `driving: false`), `sketch.solve`, and
   the editing operators: `sketch.trim` and `sketch.split` (`entity`, `at`: the point picked on

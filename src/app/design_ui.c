@@ -1225,12 +1225,18 @@ int hem_design_constraint_key(App *app, int key, int shift) {
     return 0;
 }
 
-/* The Sketch view's drawing tools, while a sketch is open in it. */
-static void sketch_tool_rows(App *app) {
+/* The Sketch view's tools, while a sketch is open in it, in the toolbar's groups (DESIGN.md
+ * "Sketcher"): Draw; Constrain, the constraints that take the selection first; Edit, the
+ * editing tools that take it first and the rest dimmed. */
+void hem_design_sketch_groups(App *app) {
     HemDesignUi *d = &app->design;
-    caption(app, "Sketch tools");
-    for (int t = 0; t < HEM_SKT_COUNT; ++t) {
-        char row[160];
+    char row[160];
+    caption(app, "Draw");
+    static const int draw[9] = {HEM_SKT_SELECT, HEM_SKT_LINE,    HEM_SKT_POLYLINE,
+                                 HEM_SKT_RECTANGLE, HEM_SKT_CIRCLE, HEM_SKT_ARC,
+                                 HEM_SKT_ELLIPSE,   HEM_SKT_SPLINE, HEM_SKT_POINT};
+    for (int i = 0; i < 9; ++i) {
+        const int t = draw[i];
         snprintf(row, sizeof row, "%s  \xc2\xb7  %s", hem_sketch_tool_name(t),
                  hem_sketch_tool_key(t));
         if (pick_row(app, row, d->draw_tool == t, HEM_COL_TEXT)) {
@@ -1242,6 +1248,43 @@ static void sketch_tool_rows(App *app) {
     }
     nk_layout_row_dynamic(app->w->nk, S(HEM_UI_ROW), 1);
     hem_ui_toggle(app->w->nk, "Construction geometry (X)", &d->construction, app->w->scale);
+    caption(app, "Constrain");
+    int fitting = 0;
+    for (int k = 0; k < HEM_SKC_COUNT; ++k) {
+        /* the dimensions are under Dimension */
+        if (hem_design_con_is_dimension((HemSkCon)k) || !hem_design_con_fits(app, k)) {
+            continue;
+        }
+        ++fitting;
+        snprintf(row, sizeof row, "%s%s%s", k_con_titles[k], k_con_keys[k][0] ? "  \xc2\xb7  " : "",
+                 k_con_keys[k]);
+        if (pick_row(app, row, 0, HEM_COL_TEXT)) {
+            (void)constrain_picks(app, k);
+        }
+    }
+    if (!fitting) {
+        note(app, "Select a curve or point to see the constraints that fit it.",
+             HEM_COL_TEXT_DIM);
+    }
+    if (pick_row(app, "Dimension  \xc2\xb7  D", d->draw_tool == HEM_SKT_DIMENSION,
+                 HEM_COL_TEXT)) {
+        (void)hem_sketch_view_key(app, 'D', 0);
+    }
+    caption(app, "Edit");
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < hem_sketch_edit_count(); ++i) {
+            const int fits = hem_sketch_edit_fits(app, i);
+            if (fits != (pass == 0)) {
+                continue;
+            }
+            const char *key = hem_sketch_edit_key(i);
+            snprintf(row, sizeof row, "%s%s%s%s", hem_sketch_edit_title(i),
+                     key[0] ? "  \xc2\xb7  " : "", key, fits ? "" : "  \xc2\xb7  needs a selection");
+            if (pick_row(app, row, 0, fits ? HEM_COL_TEXT : HEM_COL_TEXT_DIM)) {
+                hem_sketch_edit_pick(app, i);
+            }
+        }
+    }
     nk_layout_row_dynamic(app->w->nk, S(HEM_UI_ROW), 1);
     if (button(app, "Finish sketch  \xc2\xb7  Esc", HEM_BTN_SECONDARY)) {
         hem_sketch_finish(app);
@@ -1258,7 +1301,7 @@ void hem_design_tools(App *app) {
     Tool tools[96];
     const int n = collect_tools(app, doc, tools, 96);
     if (hem_sketch_editing(app)) {
-        sketch_tool_rows(app);
+        hem_design_sketch_groups(app);
     }
     caption(app, "Design tools");
     for (int pass = 0; pass < 2; ++pass) {

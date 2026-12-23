@@ -336,6 +336,13 @@ void hem_sk_icon(struct nk_command_buffer *cv, HemSkIcon icon, float cx, float c
         ln(&p, 6, 6, 18, 18);
         ln(&p, 18, 6, 6, 18);
         break;
+    case HEM_SKI_GRID:
+        rect(&p, 4, 4, 16, 16);
+        ln(&p, 9.3f, 4, 9.3f, 20);
+        ln(&p, 14.7f, 4, 14.7f, 20);
+        ln(&p, 4, 9.3f, 20, 9.3f);
+        ln(&p, 4, 14.7f, 20, 14.7f);
+        break;
     default:
         break;
     }
