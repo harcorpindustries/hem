@@ -173,7 +173,10 @@ try:
                                    "points": [[0.02, 0.01]], "radius": 0.004}) is not None,
           "a circle")
     # a known state: the tip dismissed unless the test is about it, Select, the grid shown
-    check(view(mode="sketch", sketch="Bar", sketch_zoom=0, sketch_tool="select",
+    # a fixed zoom, 40 px a millimetre: clicks land on what they name whatever the window's
+    # size (fitted into a small view, a point nearby would be picked first)
+    check(view(mode="sketch", sketch="Bar", sketch_zoom=40000.0, sketch_centre=[0.02, 0.01],
+               sketch_tool="select",
                sketch_tip=False, sketch_grid=True), "the sketch is open, Select chosen")
     time.sleep(1.0)
 
