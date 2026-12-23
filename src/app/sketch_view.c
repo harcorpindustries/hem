@@ -2307,7 +2307,7 @@ static void make_hint(const App *app, Hint *h) {
         hint_key(h, "Esc", "cancel");
         return;
     }
-    static const char *const first[HEM_SKT_COUNT] = {"Click geometry to select it; Shift adds",
+    static const char *const first[HEM_SKT_COUNT] = {"Click, or drag a box, to select; drag to move",
                                                      "Click to place a point",
                                                      "Click the start point",
                                                      "Click the first corner",
