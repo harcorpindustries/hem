@@ -590,7 +590,7 @@ static void draw_geometry(App *app, const Frame *f, struct nk_command_buffer *cv
                                     hem_nk(HEM_COL_GIZMO_INK, 255));
         }
         /* Increase Contrast: plain curves as thick as the clashing ones */
-        const float th = S(picked                   ? HEM_UI_SK_STROKE_PICK
+        const float th = S(picked                      ? HEM_UI_SK_STROKE_PICK
                            : clash || app->contrast_on ? HEM_UI_SK_STROKE_CONFLICT
                                                        : HEM_UI_SK_STROKE);
         if (f->s.ent[e].construction || clash) {
@@ -2080,7 +2080,6 @@ static int inside(struct nk_rect r, float x, float y) {
     return r.w > 0.0f && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
-
 /* A drag's solve gets this much of a frame; a slower one lets frames pass (the last good shape
  * stays, the hint says "Solving") rather than hold the frame (token-lint: ok: a time). */
 #define SOLVE_BUDGET_MS 8.0
@@ -2308,19 +2307,20 @@ static void make_hint(const App *app, Hint *h) {
         hint_key(h, "Esc", "cancel");
         return;
     }
-    static const char *const first[HEM_SKT_COUNT] = {"Click, or drag a box, to select; drag to move",
-                                                     "Click to place a point",
-                                                     "Click the start point",
-                                                     "Click the first corner",
-                                                     "Click the centre",
-                                                     "Click the centre",
-                                                     "Click the centre",
-                                                     "Click the first control point",
-                                                     "Click a corner",
-                                                     "Click a line, circle or arc, or two points",
-                                                     "Click the piece to cut away",
-                                                     "Click near the end to extend",
-                                                     "Click where to split"};
+    static const char *const first[HEM_SKT_COUNT] = {
+        "Click, or drag a box, to select; drag to move",
+        "Click to place a point",
+        "Click the start point",
+        "Click the first corner",
+        "Click the centre",
+        "Click the centre",
+        "Click the centre",
+        "Click the first control point",
+        "Click a corner",
+        "Click a line, circle or arc, or two points",
+        "Click the piece to cut away",
+        "Click near the end to extend",
+        "Click where to split"};
     const char *step = first[t];
     if (n > 0) {
         switch (t) {
@@ -2521,14 +2521,13 @@ static void layout_chrome(App *app, const Frame *f, struct nk_rect area, float t
     c->has_menu = d->menu != HEM_SKM_NONE;
     /* the first-use tip, right of the rail, until it is dismissed */
     if (!app->prefs.sketch_tip_done) {
-        const float tw2 = fminf(S(HEM_UI_SK_TIP_CARD_W), area.x + area.w - in - (c->rail.x +
-                                                                                 c->rail.w + in));
+        const float tw2 =
+            fminf(S(HEM_UI_SK_TIP_CARD_W), area.x + area.w - in - (c->rail.x + c->rail.w + in));
         const float th2 = hem_sk_wrap(NULL, fnt, 0, 0, tw2 - S(HEM_UI_S3 * 2.0f), k_first_tip, 0) +
                           fnt->height + S(HEM_UI_SK_BTN + HEM_UI_S3 * 3.0f);
         c->first = nk_rect(c->rail.x + c->rail.w + S(HEM_UI_S3), c->rail.y, tw2, th2);
     }
 }
-
 
 /* The pointer is on something drawn over the view. */
 static int on_chrome(const App *app, const Chrome *c, float x, float y) {
@@ -2595,19 +2594,19 @@ static void menu_open(App *app, int which) {
 
 /* The rows of the menus over the view: what each does when chosen. */
 enum {
-    MA_CON = 0,       /* a constraint on the picks (arg: HemSkCon) */
-    MA_DIM,           /* Dimension */
-    MA_EDIT,          /* an editing tool (arg: its index) */
-    MA_EDIT_HERE,     /* trim, extend or split the picked curve where the menu opened */
+    MA_CON = 0,   /* a constraint on the picks (arg: HemSkCon) */
+    MA_DIM,       /* Dimension */
+    MA_EDIT,      /* an editing tool (arg: its index) */
+    MA_EDIT_HERE, /* trim, extend or split the picked curve where the menu opened */
     MA_UNDO,
     MA_REDO,
-    MA_CONSTRUCTION,  /* the picks become construction geometry, or normal again */
-    MA_DELETE,        /* the picks, or the picked constraint */
-    MA_VALUE,         /* the picked dimension's value, edited in place */
+    MA_CONSTRUCTION, /* the picks become construction geometry, or normal again */
+    MA_DELETE,       /* the picks, or the picked constraint */
+    MA_VALUE,        /* the picked dimension's value, edited in place */
     MA_FIT,
     MA_GRID,
     MA_HELP,
-    MA_SEP            /* a separator */
+    MA_SEP /* a separator */
 };
 
 typedef struct MenuItem {
@@ -2636,7 +2635,7 @@ static int one_curve_kind(const App *app, const Frame *f) {
     const HemDesignUi *d = &app->design;
     const int e = d->n_picks == 1 ? hem_design_index(f->ents, d->picks[0]) : -1;
     return e >= 0 && e < f->s.n_ent && f->s.ent[e].kind != HEM_SK_POINT ? (int)f->s.ent[e].kind
-                                                                         : -1;
+                                                                        : -1;
 }
 
 /* The rows of the menu open now. */
@@ -3715,13 +3714,14 @@ void hem_sketch_view_draw(App *app, struct nk_rect area) {
      * to left (takes what it crosses) */
     if (d->box && d->pressed && hypot(mx - d->press_x, my - d->press_y) > S(HEM_UI_SK_DRAG_SLOP)) {
         const float x0 = (float)fmin(d->press_x, mx), y0 = (float)fmin(d->press_y, my);
-        const struct nk_rect r = nk_rect(x0, y0, fabsf(mx - (float)d->press_x),
-                                         fabsf(my - (float)d->press_y));
+        const struct nk_rect r =
+            nk_rect(x0, y0, fabsf(mx - (float)d->press_x), fabsf(my - (float)d->press_y));
         nk_fill_rect(cv, r, 0, hem_nk(HEM_COL_SK_INFO, HEM_A_SK_BOX));
-        const float q[10] = {r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h,
-                             r.x, r.y};
+        const float q[10] = {r.x,       r.y, r.x + r.w, r.y, r.x + r.w,
+                             r.y + r.h, r.x, r.y + r.h, r.x, r.y};
         if (mx >= d->press_x) {
-            hem_vec_stroke_polyline(cv, q, 5, S(HEM_UI_SK_STROKE_GRID), hem_nk(HEM_COL_SK_INFO, 255));
+            hem_vec_stroke_polyline(cv, q, 5, S(HEM_UI_SK_STROKE_GRID),
+                                    hem_nk(HEM_COL_SK_INFO, 255));
         } else {
             dashed(app, cv, q, 5, S(HEM_UI_SK_STROKE_GRID), hem_nk(HEM_COL_SK_INFO, 255), area);
         }

@@ -101,8 +101,9 @@ static void caption(App *app, const char *title) {
     if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
         hem_ui_text_bottom(nk_window_get_canvas(ctx), ctx->style.font, b.x,
                            b.y + b.h - S(HEM_UI_S1), title, HEM_COL_TEXT);
-        hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, title, b);
     }
+    /* scrolled out of view too: screen readers and agents find the group by its caption */
+    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, title, b);
 }
 
 static void kv(App *app, const char *k, const char *v) {
@@ -1232,9 +1233,9 @@ void hem_design_sketch_groups(App *app) {
     HemDesignUi *d = &app->design;
     char row[160];
     caption(app, "Draw");
-    static const int draw[9] = {HEM_SKT_SELECT, HEM_SKT_LINE,    HEM_SKT_POLYLINE,
-                                 HEM_SKT_RECTANGLE, HEM_SKT_CIRCLE, HEM_SKT_ARC,
-                                 HEM_SKT_ELLIPSE,   HEM_SKT_SPLINE, HEM_SKT_POINT};
+    static const int draw[9] = {HEM_SKT_SELECT,    HEM_SKT_LINE,   HEM_SKT_POLYLINE,
+                                HEM_SKT_RECTANGLE, HEM_SKT_CIRCLE, HEM_SKT_ARC,
+                                HEM_SKT_ELLIPSE,   HEM_SKT_SPLINE, HEM_SKT_POINT};
     for (int i = 0; i < 9; ++i) {
         const int t = draw[i];
         snprintf(row, sizeof row, "%s  \xc2\xb7  %s", hem_sketch_tool_name(t),
@@ -1263,11 +1264,9 @@ void hem_design_sketch_groups(App *app) {
         }
     }
     if (!fitting) {
-        note(app, "Select a curve or point to see the constraints that fit it.",
-             HEM_COL_TEXT_DIM);
+        note(app, "Select a curve or point to see the constraints that fit it.", HEM_COL_TEXT_DIM);
     }
-    if (pick_row(app, "Dimension  \xc2\xb7  D", d->draw_tool == HEM_SKT_DIMENSION,
-                 HEM_COL_TEXT)) {
+    if (pick_row(app, "Dimension  \xc2\xb7  D", d->draw_tool == HEM_SKT_DIMENSION, HEM_COL_TEXT)) {
         (void)hem_sketch_view_key(app, 'D', 0);
     }
     caption(app, "Edit");
@@ -1279,7 +1278,8 @@ void hem_design_sketch_groups(App *app) {
             }
             const char *key = hem_sketch_edit_key(i);
             snprintf(row, sizeof row, "%s%s%s%s", hem_sketch_edit_title(i),
-                     key[0] ? "  \xc2\xb7  " : "", key, fits ? "" : "  \xc2\xb7  needs a selection");
+                     key[0] ? "  \xc2\xb7  " : "", key,
+                     fits ? "" : "  \xc2\xb7  needs a selection");
             if (pick_row(app, row, 0, fits ? HEM_COL_TEXT : HEM_COL_TEXT_DIM)) {
                 hem_sketch_edit_pick(app, i);
             }

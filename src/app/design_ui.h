@@ -64,18 +64,18 @@ typedef struct HemDesignUi {
     double chip_time;        /* when a dimension's value was last clicked (double click) */
     char chip_con[17];       /* ... which */
     /* direct manipulation (DESIGN.md "Sketcher") */
-    int box;                 /* a selection box is being dragged from (press_x, press_y) */
-    int drag_curve;          /* the drag holds a curve (drag names it), not a point */
-    double grab_u, grab_v;   /* where the curve was grabbed, in the plane (m) */
-    int solve_skip;          /* frames a slow drag solve lets pass before the next one */
-    int solving;             /* the last drag solve went past its budget ("Solving...") */
-    double solve_ms;         /* how long the last drag solve took */
-    int grid_off;            /* the grid is hidden (G) */
-    float menu_x, menu_y;    /* where the right-click menu opened (window px) */
-    double menu_u, menu_v;   /* ... in the plane (m) */
-    int agent_box;           /* an agent's box selection for the next frame */
-    double agent_box_uv[4];  /* ... its corners in the plane (m), first to second */
-    int agent_context;       /* an agent's right click for the next frame */
+    int box;                /* a selection box is being dragged from (press_x, press_y) */
+    int drag_curve;         /* the drag holds a curve (drag names it), not a point */
+    double grab_u, grab_v;  /* where the curve was grabbed, in the plane (m) */
+    int solve_skip;         /* frames a slow drag solve lets pass before the next one */
+    int solving;            /* the last drag solve went past its budget ("Solving...") */
+    double solve_ms;        /* how long the last drag solve took */
+    int grid_off;           /* the grid is hidden (G) */
+    float menu_x, menu_y;   /* where the right-click menu opened (window px) */
+    double menu_u, menu_v;  /* ... in the plane (m) */
+    int agent_box;          /* an agent's box selection for the next frame */
+    double agent_box_uv[4]; /* ... its corners in the plane (m), first to second */
+    int agent_context;      /* an agent's right click for the next frame */
     /* a scripted pointer for the self test (--sketch-test): used instead of the mouse */
     int fake, fake_down;
     double fake_x, fake_y;
