@@ -111,6 +111,11 @@ static const HemOption k_entity[] = {
     OW("kind=spline", "knots", HEM_OPT_ARRAY, "", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
        "Knot vector, points + degree + 1 values not decreasing (default clamped, uniform).",
        ADV, NULL),
+    O("origin", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Where an edited entity came from (persistent naming): {op: trim, extend, split, offset, "
+      "mirror, linear_pattern, circular_pattern, fillet or chamfer, op_id, from: the ids of the "
+      "entities it was made from, key: its place among the pieces}. Written by the editing "
+      "operators; absent for geometry drawn directly.", RO, NULL),
 };
 
 static const HemOption k_constraint[] = {
@@ -345,6 +350,82 @@ static const HemOption k_op_solve[] = {
     O("sketch", HEM_OPT_STRING, "", 0, 63, 0, 0, 0.0, NULL, NULL,
       "The sketch (name or id); empty: every sketch.", 0, NULL),
 };
+
+static const HemOption k_op_pick_curve[] = {
+    SKETCH_P,
+    O("entity", HEM_OPT_STRING, "", 0, 63, 0, 1, 0.0, NULL, NULL, "The curve (name or id).", 0,
+      NULL),
+    O("at", HEM_OPT_ARRAY, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL,
+      "The point picked on it [x, y]: trim removes the piece there, split cuts there.", 0, NULL),
+};
+
+static const HemOption k_op_extend[] = {
+    SKETCH_P,
+    O("entity", HEM_OPT_STRING, "", 0, 63, 0, 1, 0.0, NULL, NULL,
+      "The line or arc (name or id).", 0, NULL),
+    O("end", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, NULL, "start|end", "The end to extend.", 0,
+      NULL),
+    O("at", HEM_OPT_ARRAY, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Without 'end': a point [x, y] near the end to extend.", 0, NULL),
+};
+
+static const HemOption k_op_offset[] = {
+    SKETCH_P,
+    O("entity", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "A chain of connected lines and arcs, or a circle (names or ids).", 0, NULL),
+    O("distance", HEM_OPT_ANY, "m", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "How far, to the left of the chain's direction (negative: right): metres or an "
+      "expression (\"5 mm\").", 0, NULL),
+    O("corner", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "arc", "arc|extend",
+      "Where the offset pieces part: joined by an arc, or extended to meet.", 0, NULL),
+    O("constrain", HEM_OPT_BOOL, "", 0, 0, 0, 0, 1.0, NULL, NULL,
+      "Tie offset lines to the original with parallel and distance constraints.", 0, NULL),
+};
+
+static const HemOption k_op_mirror[] = {
+    SKETCH_P,
+    O("entity", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "The entities to mirror (names or ids).", 0, NULL),
+    O("axis", HEM_OPT_STRING, "", 0, 63, 0, 1, 0.0, NULL, NULL,
+      "The line to mirror about (name or id).", 0, NULL),
+    O("symmetric", HEM_OPT_BOOL, "", 0, 0, 0, 0, 1.0, NULL, NULL,
+      "Symmetric constraints keep the copy following the original.", 0, NULL),
+};
+
+static const HemOption k_op_fillet[] = {
+    SKETCH_P,
+    O("entity", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "The two lines or arcs that meet at a corner (names or ids).", 0, NULL),
+    O("radius", HEM_OPT_ANY, "m", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "The fillet's radius: metres or an expression (\"2 mm\").", 0, NULL),
+};
+
+static const HemOption k_op_chamfer[] = {
+    SKETCH_P,
+    O("entity", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "The two lines that meet at a corner (names or ids).", 0, NULL),
+    O("distance", HEM_OPT_ANY, "m", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "How far back along the first line: metres or an expression.", 0, NULL),
+    O("distance2", HEM_OPT_ANY, "m", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "How far back along the second line (default: the same).", 0, NULL),
+};
+
+static const HemOption k_op_pattern[] = {
+    SKETCH_P,
+    O("entity", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "The entities to repeat (names or ids).", 0, NULL),
+    O("kind", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "linear", "linear|circular",
+      "In a row, or round a centre.", 0, NULL),
+    O("count", HEM_OPT_INTEGER, "", 2, 1000, 0, 1, 2.0, NULL, NULL,
+      "How many in all, the original included.", 0, NULL),
+    OW("kind=linear", "step", HEM_OPT_ARRAY, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+       "From one copy to the next [dx, dy].", 0, NULL),
+    OW("kind=circular", "centre", HEM_OPT_ARRAY, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+       "The centre to turn about [x, y].", 0, NULL),
+    OW("kind=circular", "angle", HEM_OPT_ANY, "rad", 0, 0, 0, 0, 0.0, NULL, NULL,
+       "From one copy to the next, counter-clockwise: radians or an expression (\"45 deg\"); "
+       "default a full turn shared out.", 0, NULL),
+};
 /* clang-format on */
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -407,6 +488,22 @@ static const HemOptionSet k_sets[] = {
      k_op_set_dimension, N(k_op_set_dimension), 1, 0},
     {"op.sketch.solve", "Solve sketch", "operator", "Parameters of sketch.solve.", k_op_solve,
      N(k_op_solve), 1, 0},
+    {"op.sketch.trim", "Trim", "operator", "Parameters of sketch.trim.", k_op_pick_curve,
+     N(k_op_pick_curve), 1, 0},
+    {"op.sketch.extend", "Extend", "operator", "Parameters of sketch.extend.", k_op_extend,
+     N(k_op_extend), 1, 0},
+    {"op.sketch.split", "Split", "operator", "Parameters of sketch.split.", k_op_pick_curve,
+     N(k_op_pick_curve), 1, 0},
+    {"op.sketch.offset", "Offset", "operator", "Parameters of sketch.offset.", k_op_offset,
+     N(k_op_offset), 1, 0},
+    {"op.sketch.mirror", "Mirror", "operator", "Parameters of sketch.mirror.", k_op_mirror,
+     N(k_op_mirror), 1, 0},
+    {"op.sketch.fillet", "Fillet", "operator", "Parameters of sketch.fillet.", k_op_fillet,
+     N(k_op_fillet), 1, 0},
+    {"op.sketch.chamfer", "Chamfer", "operator", "Parameters of sketch.chamfer.", k_op_chamfer,
+     N(k_op_chamfer), 1, 0},
+    {"op.sketch.pattern", "Pattern", "operator", "Parameters of sketch.pattern.", k_op_pattern,
+     N(k_op_pattern), 1, 0},
 };
 
 const HemOptionSet *hem_design_option_sets(int *count) {

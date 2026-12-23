@@ -6,6 +6,7 @@
 #include "cad/design.h"
 
 #include "cad/curve2d.h"
+#include "cad/sketch_edit.h"
 #include "doc/graph.h"
 
 #include <math.h>
@@ -465,6 +466,35 @@ static int names_ok(const cJSON *it, const char *where, char *err, size_t n) {
     return 0;
 }
 
+/* An entity's origin (persistent naming, cad/sketch_edit.h): {op, op_id, from: [ids], key},
+ * written by the editing operators. Absent: drawn directly. */
+static int origin_read(const cJSON *o, HemSkEntity *x, const char *where, char *err, size_t n) {
+    if (!o) {
+        return 0;
+    }
+    const int op = hem_sketch_op_from_name(sget(o, "op"));
+    const cJSON *from = item(o, "from"), *key = item(o, "key"), *opid = item(o, "op_id");
+    if (!cJSON_IsObject(o) || op <= 0 || (from && !cJSON_IsArray(from)) ||
+        cJSON_GetArraySize(from) > 2 || (key && !cJSON_IsNumber(key)) ||
+        (opid && !(cJSON_IsString(opid) && is_id(opid->valuestring)))) {
+        return derr(err, n,
+                    "%s: 'origin' must be {op: an editing operation, op_id, from: up to two "
+                    "entity ids, key: a number}",
+                    where);
+    }
+    x->origin_op = op;
+    x->origin_op_id = opid ? hem_design_id_value(opid->valuestring) : 0;
+    for (int k = 0; k < cJSON_GetArraySize(from); ++k) {
+        const cJSON *f = cJSON_GetArrayItem(from, k);
+        if (!cJSON_IsString(f) || !is_id(f->valuestring)) {
+            return derr(err, n, "%s: origin 'from' lists entity ids (16 hex digits)", where);
+        }
+        *(k ? &x->origin_from2 : &x->origin_from) = hem_design_id_value(f->valuestring);
+    }
+    x->origin_key = key ? key->valueint : 0;
+    return 0;
+}
+
 static int build_entity(const cJSON *ents, const cJSON *e, int idx, HemSketch *s, char *err,
                         size_t n) {
     char where[160];
@@ -489,6 +519,9 @@ static int build_entity(const cJSON *ents, const cJSON *e, int idx, HemSketch *s
         return derr(err, n, "%s: 'construction' must be true or false", where);
     }
     x.construction = cJSON_IsTrue(cons);
+    if (origin_read(item(e, "origin"), &x, where, err, n) != 0) {
+        return -1;
+    }
     const cJSON *pts = item(e, "points");
     static const int want[HEM_SK_KIND_COUNT] = {0, 2, 3, 1, 2, -1};
     if (kind == HEM_SK_POINT) {
@@ -1514,8 +1547,9 @@ int hem_design_check(const cJSON *doc, char *err, size_t n) {
             rc = derr(err, n, "%s: 'solve' is the solver's report (an object)", where);
             break;
         }
-        static const char *const ekeys[] = {"id",     "name",   "kind",   "construction", "at",
-                                            "points", "radius", "degree", "weights",      "knots"};
+        static const char *const ekeys[] = {"id",     "name",   "kind",    "construction",
+                                            "at",     "points", "radius",  "degree",
+                                            "weights", "knots", "origin"};
         static const char *const ckeys[] = {"id",      "name", "kind",  "of",   "value",
                                             "driving", "at",   "sense", "ends", "measured"};
         const cJSON *lists[2] = {item(it, "entities"), item(it, "constraints")};
@@ -1530,7 +1564,7 @@ int hem_design_check(const cJSON *doc, char *err, size_t n) {
                 char w2[200];
                 snprintf(w2, sizeof w2, "%s/%s[%d]", where, l ? "constraints" : "entities", i++);
                 if (names_ok(e, w2, err, n) != 0 || id_add(&ids, sget(e, "id")) != 0 ||
-                    strict_keys(e, l ? ckeys : ekeys, 10, w2, err, n) != 0) {
+                    strict_keys(e, l ? ckeys : ekeys, l ? 10 : 11, w2, err, n) != 0) {
                     rc = -1;
                     break;
                 }

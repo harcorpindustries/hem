@@ -133,6 +133,28 @@ static const struct {
     {"sketch.set_plane", "{\"sketch\":\"Base\",\"plane\":\"ZX\"}"},
     {"variable.set", "{\"name\":\"w\",\"new_name\":\"width\"}"},
     {"datum.remove", "{\"datum\":\"Axis1\"}"},
+    /* the editing operators (sketch_edit.c), on a sketch of their own */
+    {"sketch.create", "{\"name\":\"Edits\"}"},
+    {"sketch.add_rectangle", "{\"sketch\":\"Edits\",\"corner\":[0,0],\"opposite\":[0.04,0.02]}"},
+    {"sketch.add_entity", "{\"sketch\":\"Edits\",\"name\":\"Cut\",\"kind\":\"line\","
+                          "\"points\":[[0.02,-0.01],[0.02,0.03]]}"},
+    {"sketch.split", "{\"sketch\":\"Edits\",\"entity\":\"L1\",\"at\":[0.01,0]}"},
+    {"sketch.trim", "{\"sketch\":\"Edits\",\"entity\":\"Cut\",\"at\":[0.02,0.025]}"},
+    {"sketch.add_entity", "{\"sketch\":\"Edits\",\"name\":\"Ext\",\"kind\":\"line\","
+                          "\"points\":[[-0.03,0.01],[-0.01,0.01]]}"},
+    {"sketch.extend", "{\"sketch\":\"Edits\",\"entity\":\"Ext\",\"end\":\"end\"}"},
+    {"sketch.fillet", "{\"sketch\":\"Edits\",\"entity\":[\"L2\",\"L3\"],\"radius\":\"2 mm\"}"},
+    {"sketch.chamfer", "{\"sketch\":\"Edits\",\"entity\":[\"L3\",\"L4\"],\"distance\":\"3 mm\"}"},
+    {"sketch.add_entity", "{\"sketch\":\"Edits\",\"name\":\"Hole\",\"kind\":\"circle\","
+                          "\"points\":[[0.03,0.01]],\"radius\":0.003}"},
+    {"sketch.offset", "{\"sketch\":\"Edits\",\"entity\":\"Hole\",\"distance\":\"1 mm\"}"},
+    {"sketch.add_entity", "{\"sketch\":\"Edits\",\"name\":\"Q\",\"kind\":\"point\","
+                          "\"at\":[0.01,0.01]}"},
+    {"sketch.mirror", "{\"sketch\":\"Edits\",\"entity\":[\"Q\"],\"axis\":\"Cut\"}"},
+    {"sketch.pattern", "{\"sketch\":\"Edits\",\"entity\":[\"Q\"],\"count\":3,"
+                       "\"step\":[0,0.002]}"},
+    {"sketch.pattern", "{\"sketch\":\"Edits\",\"entity\":[\"Hole\"],\"kind\":\"circular\","
+                       "\"count\":4,\"centre\":[0.02,0.01]}"},
     {"sketch.create", "{\"name\":\"Spare\",\"plane\":\"YZ\"}"},
     {"sketch.remove", "{\"sketch\":\"Spare\"}"},
     {"variable.set", "{\"name\":\"unused\",\"expression\":\"1\"}"},
@@ -214,6 +236,80 @@ static void test_operators_undo(void) {
 }
 
 /* ------------------------------------------------------------------ solving */
+
+/* The editing operators wrap sketch_edit.c as document steps: kept geometry keeps its id, new
+ * geometry is named as drawn geometry is and records its origin, and a constraint the edit
+ * breaks is removed and reported with the reason. */
+static void test_edit_ops(void) {
+    cJSON *doc = cJSON_Parse(k_base);
+    CHECK(run(doc, "sketch.create", "{}", NULL, 1) == 0);
+    CHECK(run(doc, "sketch.add_rectangle",
+              "{\"sketch\":\"Sketch1\",\"corner\":[0,0],\"opposite\":[0.04,0.02]}", NULL, 1) == 0);
+    CHECK(run(doc, "sketch.add_entity",
+              "{\"sketch\":\"Sketch1\",\"name\":\"Cut\",\"kind\":\"line\","
+              "\"points\":[[0.02,-0.01],[0.02,0.03]]}",
+              NULL, 1) == 0);
+    CHECK(run(doc, "sketch.constrain",
+              "{\"sketch\":\"Sketch1\",\"kind\":\"length\",\"of\":\"Cut\",\"value\":\"40 mm\"}",
+              NULL, 1) == 0);
+    const char *cut_id = getstr(doc, "sketches/Sketch1/entities/Cut/id");
+    char keep[32];
+    snprintf(keep, sizeof keep, "%s", cut_id);
+    /* trim the part of Cut above the top edge: Cut keeps its id, its length no longer holds */
+    cJSON *res = NULL;
+    CHECK(run(doc, "sketch.trim",
+              "{\"sketch\":\"Sketch1\",\"entity\":\"Cut\",\"at\":[0.02,0.025]}", &res, 1) == 0);
+    CHECK(strcmp(getstr(doc, "sketches/Sketch1/entities/Cut/id"), keep) == 0);
+    {
+        char path[128];
+        snprintf(path, sizeof path, "sketches/Sketch1/entities/%s/at/1",
+                 getstr(doc, "sketches/Sketch1/entities/Cut/points/1"));
+        CHECK_NEAR(getn(doc, path), 0.02, 1e-9); /* its top end is on the top edge now */
+    }
+    const cJSON *dropped = get(res, "removed_constraints");
+    CHECK(cJSON_GetArraySize(dropped) == 1);
+    CHECK(strcmp(getstr(dropped, "0/kind"), "length") == 0);
+    CHECK(strcmp(getstr(dropped, "0/reason"), "it no longer holds") == 0);
+    cJSON_Delete(res);
+    /* split the bottom edge: the new piece is a line named as the tools name them, with its
+     * origin, and the document loads as stored */
+    res = NULL;
+    CHECK(run(doc, "sketch.split", "{\"sketch\":\"Sketch1\",\"entity\":\"L1\",\"at\":[0.01,0]}",
+              &res, 1) == 0);
+    const char *made = NULL;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, get(res, "created")) {
+        if (strcmp(getstr(c, "kind"), "line") == 0) {
+            made = getstr(c, "name");
+        }
+    }
+    CHECK(made && made[0] == 'L');
+    if (made) {
+        char path[128];
+        snprintf(path, sizeof path, "sketches/Sketch1/entities/%s/origin/op", made);
+        CHECK(strcmp(getstr(doc, path), "split") == 0);
+        snprintf(path, sizeof path, "sketches/Sketch1/entities/%s/origin/from/0", made);
+        CHECK(strcmp(getstr(doc, path), getstr(doc, "sketches/Sketch1/entities/L1/id")) == 0);
+    }
+    cJSON_Delete(res);
+    char err[512] = "";
+    char *text = canonical(doc, err, sizeof err);
+    CHECK(text != NULL);
+    free(text);
+    /* a fillet too big for the corner is refused and changes nothing */
+    cJSON *before = cJSON_Duplicate(doc, 1);
+    CHECK(run(doc, "sketch.fillet",
+              "{\"sketch\":\"Sketch1\",\"entity\":[\"L2\",\"L3\"],\"radius\":\"1 m\"}", NULL,
+              0) != 0);
+    CHECK(cJSON_Compare(before, doc, 1));
+    cJSON_Delete(before);
+    /* a radius from a variable */
+    CHECK(run(doc, "variable.set", "{\"name\":\"r\",\"expression\":\"2 mm\"}", NULL, 1) == 0);
+    CHECK(run(doc, "sketch.fillet",
+              "{\"sketch\":\"Sketch1\",\"entity\":[\"L2\",\"L3\"],\"radius\":\"r\"}", NULL,
+              1) == 0);
+    cJSON_Delete(doc);
+}
 
 static void test_rectangle(void) {
     cJSON *doc = cJSON_Parse(k_base);
@@ -736,6 +832,7 @@ int main(int argc, char **argv) {
     const char *examples = argc > 2 ? argv[2] : "examples";
     RUN_TEST(test_operators_undo);
     RUN_TEST(test_rectangle);
+    RUN_TEST(test_edit_ops);
     RUN_TEST(test_variable_scope);
     RUN_TEST(test_loader);
     {
