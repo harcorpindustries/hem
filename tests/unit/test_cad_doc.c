@@ -257,8 +257,8 @@ static void test_edit_ops(void) {
     snprintf(keep, sizeof keep, "%s", cut_id);
     /* trim the part of Cut above the top edge: Cut keeps its id, its length no longer holds */
     cJSON *res = NULL;
-    CHECK(run(doc, "sketch.trim",
-              "{\"sketch\":\"Sketch1\",\"entity\":\"Cut\",\"at\":[0.02,0.025]}", &res, 1) == 0);
+    CHECK(run(doc, "sketch.trim", "{\"sketch\":\"Sketch1\",\"entity\":\"Cut\",\"at\":[0.02,0.025]}",
+              &res, 1) == 0);
     CHECK(strcmp(getstr(doc, "sketches/Sketch1/entities/Cut/id"), keep) == 0);
     {
         char path[128];

@@ -1547,9 +1547,9 @@ int hem_design_check(const cJSON *doc, char *err, size_t n) {
             rc = derr(err, n, "%s: 'solve' is the solver's report (an object)", where);
             break;
         }
-        static const char *const ekeys[] = {"id",     "name",   "kind",    "construction",
-                                            "at",     "points", "radius",  "degree",
-                                            "weights", "knots", "origin"};
+        static const char *const ekeys[] = {"id",      "name",   "kind",   "construction",
+                                            "at",      "points", "radius", "degree",
+                                            "weights", "knots",  "origin"};
         static const char *const ckeys[] = {"id",      "name", "kind",  "of",   "value",
                                             "driving", "at",   "sense", "ends", "measured"};
         const cJSON *lists[2] = {item(it, "entities"), item(it, "constraints")};

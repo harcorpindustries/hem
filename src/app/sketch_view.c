@@ -558,8 +558,8 @@ static int clashes(const Frame *f, int e) {
  * geometry dashed; picked geometry thicker on a dark halo; the curves of the constraint under
  * the pointer on a soft glow. */
 static void draw_geometry(App *app, const Frame *f, struct nk_command_buffer *cv) {
-    const int hov = con_index(f, app->design.hover_con[0] ? app->design.hover_con
-                                                           : app->design.constraint);
+    const int hov =
+        con_index(f, app->design.hover_con[0] ? app->design.hover_con : app->design.constraint);
     for (int k = 0; k < f->nc; ++k) {
         const int e = f->curve_ent[k];
         const char *id = ent_id(f, e);
@@ -702,14 +702,17 @@ static struct nk_rect badge(App *app, struct nk_command_buffer *cv, float x, flo
     nk_fill_rect(cv, r, rr, hem_nk(chosen ? HEM_COL_PRIMARY : HEM_COL_RAISED, 255));
     const unsigned edge = conflict ? HEM_COL_SK_CONFLICT : redundant ? HEM_COL_WARN : HEM_COL_TEXT;
     if (conflict || redundant) {
-        const float q[10] = {r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h, r.x, r.y};
+        const float q[10] = {r.x,       r.y, r.x + r.w, r.y, r.x + r.w,
+                             r.y + r.h, r.x, r.y + r.h, r.x, r.y};
         dashed(app, cv, q, 5, S(HEM_UI_SK_STROKE), hem_nk(edge, 255),
                nk_rect(r.x - h, r.y - h, 3.0f * h, 3.0f * h));
     } else if (!chosen) {
         nk_stroke_rect(cv, r, rr, S(HEM_UI_SK_STROKE_GRID), hem_nk(edge, HEM_A_SK_EDGE));
     }
     hem_sk_icon(cv, hem_sk_con_icon(kind), x, y, S(HEM_UI_SK_BADGE_ICON),
-                hem_nk(chosen ? HEM_COL_ON_PRIMARY : conflict ? HEM_COL_SK_CONFLICT : HEM_COL_TITLE,
+                hem_nk(chosen     ? HEM_COL_ON_PRIMARY
+                       : conflict ? HEM_COL_SK_CONFLICT
+                                  : HEM_COL_TITLE,
                        255),
                 app->w->scale);
     return r;
@@ -733,8 +736,8 @@ static int draw_constraints(App *app, const Frame *f, struct nk_command_buffer *
         int conflict, redundant;
         con_text(f, k, i, text, sizeof text, &conflict, &redundant);
         const char *kid = sget(k, "id") ? sget(k, "id") : "";
-        const int chosen = strcmp(app->design.constraint, kid) == 0 ||
-                           strcmp(app->design.hover_con, kid) == 0;
+        const int chosen =
+            strcmp(app->design.constraint, kid) == 0 || strcmp(app->design.hover_con, kid) == 0;
         const unsigned col = conflict    ? HEM_COL_SK_CONFLICT
                              : redundant ? HEM_COL_WARN
                              : chosen    ? HEM_COL_TITLE
@@ -1599,29 +1602,61 @@ typedef struct EditTool {
 
 static const EditTool k_edits[] = {
     {"sketch.trim", "Trim", "T", "", "", HEM_SKI_TRIM, HEM_SKT_TRIM, {NULL, NULL}, {NULL, NULL}},
-    {"sketch.extend", "Extend", "", "", "", HEM_SKI_EXTEND, HEM_SKT_EXTEND, {NULL, NULL},
+    {"sketch.extend",
+     "Extend",
+     "",
+     "",
+     "",
+     HEM_SKI_EXTEND,
+     HEM_SKT_EXTEND,
+     {NULL, NULL},
      {NULL, NULL}},
-    {"sketch.split", "Split", "", "", "", HEM_SKI_SPLIT, HEM_SKT_SPLIT, {NULL, NULL},
-     {NULL, NULL}},
-    {"sketch.offset", "Offset", "O",
+    {"sketch.split", "Split", "", "", "", HEM_SKI_SPLIT, HEM_SKT_SPLIT, {NULL, NULL}, {NULL, NULL}},
+    {"sketch.offset",
+     "Offset",
+     "O",
      "Copy the selected chain of lines and arcs, or a circle, at a distance: type it, then "
      "Enter (negative: the other side).",
-     "Select a chain of lines and arcs, or a circle, first.", HEM_SKI_OFFSET, -1,
-     {"Distance", NULL}, {"1 mm", NULL}},
-    {"sketch.mirror", "Mirror", "M", "Mirror the selected geometry about the line selected last.",
-     "Select the geometry, then the line to mirror about, last.", HEM_SKI_MIRROR, -1,
-     {NULL, NULL}, {NULL, NULL}},
-    {"sketch.fillet", "Fillet", "",
+     "Select a chain of lines and arcs, or a circle, first.",
+     HEM_SKI_OFFSET,
+     -1,
+     {"Distance", NULL},
+     {"1 mm", NULL}},
+    {"sketch.mirror",
+     "Mirror",
+     "M",
+     "Mirror the selected geometry about the line selected last.",
+     "Select the geometry, then the line to mirror about, last.",
+     HEM_SKI_MIRROR,
+     -1,
+     {NULL, NULL},
+     {NULL, NULL}},
+    {"sketch.fillet",
+     "Fillet",
+     "",
      "Round the corner where the two selected curves meet: type the radius, then Enter.",
-     "Select two lines or arcs that meet at a corner first.", HEM_SKI_FILLET, -1,
-     {"Radius", NULL}, {"2 mm", NULL}},
-    {"sketch.chamfer", "Chamfer", "",
-     "Cut the corner where the two selected lines meet: type how far back, then Enter.",
-     "Select two lines that meet at a corner first.", HEM_SKI_CHAMFER, -1, {"Distance", NULL},
+     "Select two lines or arcs that meet at a corner first.",
+     HEM_SKI_FILLET,
+     -1,
+     {"Radius", NULL},
      {"2 mm", NULL}},
-    {"sketch.pattern", "Pattern", "",
+    {"sketch.chamfer",
+     "Chamfer",
+     "",
+     "Cut the corner where the two selected lines meet: type how far back, then Enter.",
+     "Select two lines that meet at a corner first.",
+     HEM_SKI_CHAMFER,
+     -1,
+     {"Distance", NULL},
+     {"2 mm", NULL}},
+    {"sketch.pattern",
+     "Pattern",
+     "",
      "Repeat the selection in a row: type how many in all, Tab, the step along x, then Enter.",
-     "Select the geometry to repeat first.", HEM_SKI_PATTERN, -1, {"Count", "Step"},
+     "Select the geometry to repeat first.",
+     HEM_SKI_PATTERN,
+     -1,
+     {"Count", "Step"},
      {"3", "10 mm"}},
 };
 #define N_EDITS ((int)(sizeof k_edits / sizeof k_edits[0]))
@@ -1776,7 +1811,10 @@ static int dimension_picks(App *app, const Frame *f) {
     const HemSkKind b = d->n_picks == 2 ? f->s.ent[idx[1]].kind : HEM_SK_POINT;
     const char *kind = NULL;
     if (d->n_picks == 1) {
-        kind = a == HEM_SK_LINE ? "length" : a == HEM_SK_CIRCLE ? "diameter" : a == HEM_SK_ARC ? "radius" : NULL;
+        kind = a == HEM_SK_LINE     ? "length"
+               : a == HEM_SK_CIRCLE ? "diameter"
+               : a == HEM_SK_ARC    ? "radius"
+                                    : NULL;
     } else if (a == HEM_SK_POINT || b == HEM_SK_POINT) {
         kind = (a == HEM_SK_POINT || a == HEM_SK_LINE) && (b == HEM_SK_POINT || b == HEM_SK_LINE)
                    ? "distance"
@@ -1911,7 +1949,8 @@ static void draw_commit(App *app, Frame *f) {
         double w = fabs(du), h = fabs(dv);
         if ((has0 && eval_typed(f, d->entry_text[0], HEM_QTY_LENGTH, &w) != 0) ||
             (has1 && eval_typed(f, d->entry_text[1], HEM_QTY_LENGTH, &h) != 0)) {
-            snprintf(d->message, sizeof d->message, "Not a length: %s", d->entry_text[has0 ? 0 : 1]);
+            snprintf(d->message, sizeof d->message, "Not a length: %s",
+                     d->entry_text[has0 ? 0 : 1]);
             return;
         }
         len = w;
@@ -1921,8 +1960,7 @@ static void draw_commit(App *app, Frame *f) {
     } else {
         if ((has0 && eval_typed(f, d->entry_text[0], HEM_QTY_LENGTH, &len) != 0) ||
             (has1 && eval_typed(f, d->entry_text[1], HEM_QTY_ANGLE, &a) != 0)) {
-            snprintf(d->message, sizeof d->message, "Not a value: %s",
-                     d->entry_text[has0 ? 0 : 1]);
+            snprintf(d->message, sizeof d->message, "Not a value: %s", d->entry_text[has0 ? 0 : 1]);
             return;
         }
         du = len * cos(a);
@@ -2003,9 +2041,9 @@ static void entity_click(App *app, Frame *f, float mx, float my, double u, doubl
     }
     if (d->draw_tool == HEM_SKT_DIMENSION) {
         const int point = f->s.ent[e].kind == HEM_SK_POINT;
-        const int first_point = d->n_picks == 1 && hem_design_index(f->ents, d->picks[0]) >= 0 &&
-                                f->s.ent[hem_design_index(f->ents, d->picks[0])].kind ==
-                                    HEM_SK_POINT;
+        const int first_point =
+            d->n_picks == 1 && hem_design_index(f->ents, d->picks[0]) >= 0 &&
+            f->s.ent[hem_design_index(f->ents, d->picks[0])].kind == HEM_SK_POINT;
         pick(app, id, first_point && strcmp(d->picks[0], id) != 0);
         if (!point || first_point) {
             (void)dimension_picks(app, f);
@@ -2066,20 +2104,19 @@ static void make_hint(const App *app, Hint *h) {
         hint_key(h, "Esc", "cancel");
         return;
     }
-    static const char *const first[HEM_SKT_COUNT] = {
-        "Click geometry to select it; Shift adds",
-        "Click to place a point",
-        "Click the start point",
-        "Click the first corner",
-        "Click the centre",
-        "Click the centre",
-        "Click the centre",
-        "Click the first control point",
-        "Click a corner",
-        "Click a line, circle or arc, or two points",
-        "Click the piece to cut away",
-        "Click near the end to extend",
-        "Click where to split"};
+    static const char *const first[HEM_SKT_COUNT] = {"Click geometry to select it; Shift adds",
+                                                     "Click to place a point",
+                                                     "Click the start point",
+                                                     "Click the first corner",
+                                                     "Click the centre",
+                                                     "Click the centre",
+                                                     "Click the centre",
+                                                     "Click the first control point",
+                                                     "Click a corner",
+                                                     "Click a line, circle or arc, or two points",
+                                                     "Click the piece to cut away",
+                                                     "Click near the end to extend",
+                                                     "Click where to split"};
     const char *step = first[t];
     if (n > 0) {
         switch (t) {
@@ -2149,15 +2186,15 @@ typedef struct Chrome {
                       as an icon */
     int rail_cols; /* the rail's columns */
     int has_card, has_menu;
-    int tip;       /* the tooltip to draw: 0 none, else 1 + its item */
+    int tip; /* the tooltip to draw: 0 none, else 1 + its item */
     const char *tip_title, *tip_key;
     char tip_help[200];
 } Chrome;
 
-static const int k_bar_cons[8] = {HEM_SKC_COINCIDENT, HEM_SKC_HORIZONTAL, HEM_SKC_VERTICAL,
-                                  HEM_SKC_PARALLEL,   HEM_SKC_PERPENDICULAR, HEM_SKC_EQUAL,
-                                  HEM_SKC_TANGENT,    HEM_SKC_FIX};
-static const int k_rail[9] = {HEM_SKT_SELECT, HEM_SKT_LINE,    HEM_SKT_POLYLINE,
+static const int k_bar_cons[8] = {
+    HEM_SKC_COINCIDENT,    HEM_SKC_HORIZONTAL, HEM_SKC_VERTICAL, HEM_SKC_PARALLEL,
+    HEM_SKC_PERPENDICULAR, HEM_SKC_EQUAL,      HEM_SKC_TANGENT,  HEM_SKC_FIX};
+static const int k_rail[9] = {HEM_SKT_SELECT,    HEM_SKT_LINE,   HEM_SKT_POLYLINE,
                               HEM_SKT_RECTANGLE, HEM_SKT_CIRCLE, HEM_SKT_ARC,
                               HEM_SKT_ELLIPSE,   HEM_SKT_SPLINE, HEM_SKT_POINT};
 
@@ -2176,7 +2213,14 @@ static const char *const k_con_help[HEM_SKC_COUNT] = {
     "Keeps two points mirrored about a line.",
     "Keeps a point at the middle of a line.",
     "Holds a point where it is.",
-    "", "", "", "", "", "", "", ""};
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""};
 
 static const char *const k_con_needs[HEM_SKC_COUNT] = {
     "Select two points first.",
@@ -2193,7 +2237,14 @@ static const char *const k_con_needs[HEM_SKC_COUNT] = {
     "Select two points and a line first.",
     "Select a point and a line first.",
     "Select a point first.",
-    "", "", "", "", "", "", "", ""};
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""};
 
 static float bar_width(App *app, int collapse) {
     const struct nk_user_font *fnt = app->w->nk->style.font;
@@ -2230,8 +2281,8 @@ static void layout_chrome(App *app, const Frame *f, struct nk_rect area, float t
                           (c->rail_cols == 1 ? S(HEM_UI_SK_BAR_PAD * 2.0f) + 1.0f : 0.0f));
     /* the legend above the hint line at the right */
     const struct nk_user_font *fnt = app->w->nk->style.font;
-    const float lw = S(HEM_UI_SK_LEGEND_W), lh = 5.0f * fnt->height * HEM_UI_SK_LEADING +
-                                                     S(HEM_UI_S3 * 2.0f + HEM_UI_S2);
+    const float lw = S(HEM_UI_SK_LEGEND_W),
+                lh = 5.0f * fnt->height * HEM_UI_SK_LEADING + S(HEM_UI_S3 * 2.0f + HEM_UI_S2);
     c->legend = nk_rect(area.x + area.w - in - lw, c->hint.y - S(HEM_UI_S3) - lh, lw, lh);
     /* the conflict card at the right under the bar */
     const cJSON *conf = cJSON_GetObjectItemCaseSensitive(f->solve, "conflicting");
@@ -2250,12 +2301,11 @@ static void layout_chrome(App *app, const Frame *f, struct nk_rect area, float t
         c->help = nk_rect(area.x + 0.5f * (area.w - w), area.y + 0.5f * (area.h - h), w, h);
     }
     if (d->entry == HEM_SKE_VALUE) {
-        const float w = S(HEM_UI_SK_FIELD_W * 2.0f + HEM_UI_S3 * 3.0f) + fnt->width(fnt->userdata,
-                                                                                  fnt->height,
-                                                                                  "Chamfer", 7);
-        c->value = nk_rect(area.x + 0.5f * (area.w - w), c->hint.y - S(HEM_UI_S3) -
-                                                              S(HEM_UI_SK_FIELD_H + HEM_UI_S2 * 2.0f),
-                           w, S(HEM_UI_SK_FIELD_H + HEM_UI_S2 * 2.0f));
+        const float w = S(HEM_UI_SK_FIELD_W * 2.0f + HEM_UI_S3 * 3.0f) +
+                        fnt->width(fnt->userdata, fnt->height, "Chamfer", 7);
+        c->value = nk_rect(area.x + 0.5f * (area.w - w),
+                           c->hint.y - S(HEM_UI_S3) - S(HEM_UI_SK_FIELD_H + HEM_UI_S2 * 2.0f), w,
+                           S(HEM_UI_SK_FIELD_H + HEM_UI_S2 * 2.0f));
     }
     c->has_menu = d->menu != HEM_SKM_NONE;
 }
@@ -2312,9 +2362,9 @@ static int con_button(App *app, Chrome *c, struct nk_rect r, int kind) {
     char desc[200];
     snprintf(desc, sizeof desc, "%s %s", k_con_help[kind], fits ? "" : k_con_needs[kind]);
     int hv = 0;
-    const int used = hem_sk_button(app->w->nk, r, hem_sk_con_icon(kind), NULL,
-                                   hem_design_con_title(kind), desc,
-                                   fits ? 0u : (unsigned)HEM_SKB_DISABLED, app->w->scale, &hv);
+    const int used =
+        hem_sk_button(app->w->nk, r, hem_sk_con_icon(kind), NULL, hem_design_con_title(kind), desc,
+                      fits ? 0u : (unsigned)HEM_SKB_DISABLED, app->w->scale, &hv);
     if (hv) {
         tip(c, r, hem_design_con_title(kind), hem_design_con_key(kind),
             fits ? k_con_help[kind] : k_con_needs[kind]);
@@ -2386,8 +2436,8 @@ static void draw_menu(App *app, Frame *f, Chrome *c, struct nk_rect anchor) {
     hem_a11y_ui_close();
     /* a press elsewhere closes it */
     const struct nk_input *in = &ctx->input;
-    if (nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT) && !inside(c->menu, in->mouse.pos.x,
-                                                                 in->mouse.pos.y) &&
+    if (nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT) &&
+        !inside(c->menu, in->mouse.pos.x, in->mouse.pos.y) &&
         !inside(anchor, in->mouse.pos.x, in->mouse.pos.y)) {
         d->menu = HEM_SKM_NONE;
     }
@@ -2495,8 +2545,7 @@ static void draw_bar(App *app, Frame *f, Chrome *c) {
         const float w = c->collapse >= 3 ? btn : hem_sk_button_w(fnt, label, sc);
         const struct nk_rect r = nk_rect(x, y, w, btn);
         if (hem_sk_button(ctx, r, HEM_SKI_CHECK, label, "Finish sketch",
-                          "Close the sketch and go back to the view before", HEM_SKB_ON, sc,
-                          &hv)) {
+                          "Close the sketch and go back to the view before", HEM_SKB_ON, sc, &hv)) {
             hem_sketch_finish(app);
         }
         if (hv) {
@@ -2609,8 +2658,8 @@ static void draw_hint(App *app, Chrome *c) {
         }
         x += gap;
         x += hem_sk_kbd(cv, sf, x, cy, h.keys[i][0], sc) + S(HEM_UI_S1 + HEM_UI_S1 * 0.5f);
-        nk_draw_text(cv, nk_rect(x, cy - 0.5f * f->height, text_w(f, h.keys[i][1]) + 1.0f,
-                                 f->height),
+        nk_draw_text(cv,
+                     nk_rect(x, cy - 0.5f * f->height, text_w(f, h.keys[i][1]) + 1.0f, f->height),
                      h.keys[i][1], (int)strlen(h.keys[i][1]), f, hem_nk(HEM_COL_NONE, 0),
                      hem_nk(HEM_COL_TEXT, 255));
         x += text_w(f, h.keys[i][1]);
@@ -2750,9 +2799,9 @@ static void draw_card(App *app, const Frame *f, Chrome *c) {
         const int hv = nk_input_is_mouse_hovering_rect(&ctx->input, b);
         const float rr = hem_theme_radius(HEM_UI_R_SM) * sc;
         nk_fill_rect(cv, b, rr, hem_nk(hv ? HEM_COL_HOVER : HEM_COL_RAISED, 255));
-        nk_stroke_rect(cv, b, rr, S(HEM_UI_SK_STROKE_GRID),
-                       hem_nk(i == 1 ? HEM_COL_SK_CONFLICT : HEM_COL_TEXT,
-                              i == 1 ? 255 : HEM_A_SK_EDGE));
+        nk_stroke_rect(
+            cv, b, rr, S(HEM_UI_SK_STROKE_GRID),
+            hem_nk(i == 1 ? HEM_COL_SK_CONFLICT : HEM_COL_TEXT, i == 1 ? 255 : HEM_A_SK_EDGE));
         const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : fnt;
         const float rw = text_w(sf, "Remove");
         char shown[160];
@@ -2761,9 +2810,10 @@ static void draw_card(App *app, const Frame *f, Chrome *c) {
         nk_draw_text(cv, nk_rect(b.x + pad, b.y + 0.5f * (b.h - mf->height), b.w, mf->height),
                      shown, (int)strlen(shown), mf, hem_nk(HEM_COL_NONE, 0),
                      hem_nk(HEM_COL_TITLE, 255));
-        nk_draw_text(cv, nk_rect(b.x + b.w - pad - rw, b.y + 0.5f * (b.h - sf->height), rw + 1.0f,
-                                 sf->height),
-                     "Remove", 6, sf, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT, 255));
+        nk_draw_text(
+            cv,
+            nk_rect(b.x + b.w - pad - rw, b.y + 0.5f * (b.h - sf->height), rw + 1.0f, sf->height),
+            "Remove", 6, sf, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT, 255));
         int chosen = hv && hem_ui_clicked(ctx, b);
         chosen |= hem_ui_focus_widget(ctx, b, rr, sc);
         HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, name, b);
@@ -2781,8 +2831,8 @@ static void draw_card(App *app, const Frame *f, Chrome *c) {
     }
     char foot[96];
     snprintf(foot, sizeof foot, "Or press %s to undo the last change.", undo_key());
-    nk_draw_text(cv, nk_rect(r.x + pad, y, r.w - 2.0f * pad, sf->height), foot,
-                 (int)strlen(foot), sf, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT, 255));
+    nk_draw_text(cv, nk_rect(r.x + pad, y, r.w - 2.0f * pad, sf->height), foot, (int)strlen(foot),
+                 sf, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT, 255));
     hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, foot, nk_rect(r.x, y, r.w, sf->height));
     hem_a11y_ui_close();
 }
@@ -2794,8 +2844,8 @@ static void value_field(App *app, struct nk_rect r, const char *label, const cha
     HemDesignUi *d = &app->design;
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    const struct nk_user_font *sf = hem_theme_font_small() ? hem_theme_font_small()
-                                                           : ctx->style.font;
+    const struct nk_user_font *sf =
+        hem_theme_font_small() ? hem_theme_font_small() : ctx->style.font;
     const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : ctx->style.font;
     const float rr = hem_theme_radius(HEM_UI_R_SM) * app->w->scale, pad = S(HEM_UI_S2);
     nk_fill_rect(cv, r, rr, hem_nk(HEM_COL_RAISED, 255));
@@ -2906,8 +2956,8 @@ static void draw_help(App *app, Chrome *c) {
             y += row;
         }
     }
-    static const char foot[] =
-        "These keys work only in the Sketch view. Elsewhere, HEM\xe2\x80\x99s usual shortcuts apply.";
+    static const char foot[] = "These keys work only in the Sketch view. Elsewhere, "
+                               "HEM\xe2\x80\x99s usual shortcuts apply.";
     nk_draw_text(cv, nk_rect(r.x + pad, r.y + r.h - pad - sf->height, r.w - 2.0f * pad, sf->height),
                  foot, (int)strlen(foot), sf, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TEXT, 255));
     hem_a11y_ui_close();
@@ -2933,8 +2983,8 @@ static void draw_value(App *app, Chrome *c) {
     x += text_w(f, "Chamfer") + S(HEM_UI_S3);
     for (int k = 0; k < 2 && k_edits[i].field[k]; ++k) {
         value_field(app, nk_rect(x, r.y + pad, S(HEM_UI_SK_FIELD_W), S(HEM_UI_SK_FIELD_H)),
-                    k_edits[i].field[k], d->entry_text[k], k_edits[i].def[k],
-                    d->entry_field == k, k);
+                    k_edits[i].field[k], d->entry_text[k], k_edits[i].def[k], d->entry_field == k,
+                    k);
         x += S(HEM_UI_SK_FIELD_W + HEM_UI_S3);
     }
 }
@@ -3001,8 +3051,8 @@ void hem_sketch_view_draw(App *app, struct nk_rect area) {
     const float mx = d->fake ? (float)d->fake_x : in->mouse.pos.x;
     const float my = d->fake ? (float)d->fake_y : in->mouse.pos.y;
     const int over = mx >= area.x && mx < area.x + area.w && my >= area.y && my < area.y + area.h &&
-                     !app->w->menu_open && !app->sheet && (d->fake || !on_chrome(app, &ch, mx, my)) &&
-                     d->menu == HEM_SKM_NONE;
+                     !app->w->menu_open && !app->sheet &&
+                     (d->fake || !on_chrome(app, &ch, mx, my)) && d->menu == HEM_SKM_NONE;
     const int down = d->fake ? d->fake_down : nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
     const int pressed = down && !d->pressed && over;
     const int released = !down && d->pressed;
@@ -3324,13 +3374,13 @@ int hem_sketch_view_entry_key(App *app, int key, int mods) {
         return 0;
     }
     const char *names[2];
-    const int nf = d->entry == HEM_SKE_DRAW || d->entry == HEM_SKE_NONE ? draw_fields(d, names)
-                   : d->entry == HEM_SKE_VALUE ? (edit_index(d->entry_target) >= 0 &&
-                                                          k_edits[edit_index(d->entry_target)]
-                                                              .field[1]
-                                                      ? 2
-                                                      : 1)
-                                               : 1;
+    const int nf =
+        d->entry == HEM_SKE_DRAW || d->entry == HEM_SKE_NONE ? draw_fields(d, names)
+        : d->entry == HEM_SKE_VALUE
+            ? (edit_index(d->entry_target) >= 0 && k_edits[edit_index(d->entry_target)].field[1]
+                   ? 2
+                   : 1)
+            : 1;
     if (d->entry == HEM_SKE_NONE && (nf == 0 || !draws(d->draw_tool))) {
         return 0;
     }
@@ -3548,8 +3598,8 @@ int hem_sketch_agent_key(App *app, const char *name) {
     static const struct {
         const char *name;
         int key, mods;
-    } k[] = {{"Escape", KEY_ESCAPE, 0}, {"Esc", KEY_ESCAPE, 0},       {"Enter", KEY_ENTER, 0},
-             {"Return", KEY_ENTER, 0},  {"Tab", KEY_TAB, 0},          {"Delete", KEY_DELETE, 0},
+    } k[] = {{"Escape", KEY_ESCAPE, 0},       {"Esc", KEY_ESCAPE, 0},     {"Enter", KEY_ENTER, 0},
+             {"Return", KEY_ENTER, 0},        {"Tab", KEY_TAB, 0},        {"Delete", KEY_DELETE, 0},
              {"Backspace", KEY_BACKSPACE, 0}, {"?", KEY_SLASH, MOD_SHIFT}};
     if (!name || !name[0]) {
         return -1;
@@ -3633,11 +3683,11 @@ void hem_sketch_view_state(const App *app, cJSON *out) {
         cJSON *conf = cJSON_AddArrayToObject(o, "conflicting");
         const cJSON *x;
         cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(solve, "conflicting")) {
-            const cJSON *k = cJSON_IsString(x)
-                                 ? hem_design_find(cJSON_GetObjectItemCaseSensitive(sk,
-                                                                                     "constraints"),
-                                                   x->valuestring)
-                                 : NULL;
+            const cJSON *k =
+                cJSON_IsString(x)
+                    ? hem_design_find(cJSON_GetObjectItemCaseSensitive(sk, "constraints"),
+                                      x->valuestring)
+                    : NULL;
             cJSON *r = cJSON_CreateObject();
             cJSON_AddStringToObject(r, "id", cJSON_IsString(x) ? x->valuestring : "");
             cJSON_AddStringToObject(r, "name", sget(k, "name") ? sget(k, "name") : "");

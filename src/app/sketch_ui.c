@@ -369,8 +369,9 @@ int hem_sk_button(struct nk_context *ctx, struct nk_rect r, HemSkIcon icon, cons
                      hem_nk(down ? HEM_COL_GLASS_PRESSED : HEM_COL_GLASS_HOVER,
                             down ? HEM_A_GLASS_PRESSED : HEM_A_GLASS_HOVER));
     }
-    const struct nk_color ink = hem_nk(on ? HEM_COL_ON_PRIMARY : (hv ? HEM_COL_TITLE : HEM_COL_TEXT),
-                                       dis ? HEM_A_SK_DISABLED : 255);
+    const struct nk_color ink =
+        hem_nk(on ? HEM_COL_ON_PRIMARY : (hv ? HEM_COL_TITLE : HEM_COL_TEXT),
+               dis ? HEM_A_SK_DISABLED : 255);
     const float isz = HEM_UI_SK_ICON * scale;
     const float ix = label && label[0] ? r.x + HEM_UI_S3 * scale + 0.5f * isz : r.x + 0.5f * r.w;
     hem_sk_icon(cv, icon, ix, r.y + 0.5f * r.h, isz, ink, scale);

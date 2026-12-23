@@ -1530,8 +1530,8 @@ static int exec_offset(cJSON *doc, const cJSON *p, cJSON *result, char *err, siz
     const HemSkCorner c =
         corner && strcmp(corner, "extend") == 0 ? HEM_SK_CORNER_EXTEND : HEM_SK_CORNER_ARC;
     const int constrain = !cJSON_IsFalse(pget(p, "constrain"));
-    return edit_commit(&e, hem_sketch_offset(&e.s, &e.ctx, idx, k, d, c, constrain, &e.rep),
-                       result, err, n);
+    return edit_commit(&e, hem_sketch_offset(&e.s, &e.ctx, idx, k, d, c, constrain, &e.rep), result,
+                       err, n);
 }
 
 static int exec_mirror(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {

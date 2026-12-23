@@ -36,9 +36,9 @@ typedef enum HemSketchTool {
 /* What typed keys go to in the Sketch view. */
 enum {
     HEM_SKE_NONE = 0,
-    HEM_SKE_DRAW,  /* exact values while drawing: length and angle, width and height, radius */
-    HEM_SKE_DIM,   /* a dimension's value, edited in place */
-    HEM_SKE_VALUE  /* the value an editing tool asks for (offset distance, fillet radius ...) */
+    HEM_SKE_DRAW, /* exact values while drawing: length and angle, width and height, radius */
+    HEM_SKE_DIM,  /* a dimension's value, edited in place */
+    HEM_SKE_VALUE /* the value an editing tool asks for (offset distance, fillet radius ...) */
 };
 
 /* The menus over the Sketch view. */

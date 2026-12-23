@@ -5820,7 +5820,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             }
         }
         if (cJSON_IsArray(sc) && cJSON_GetArraySize(sc) == 2 &&
-            cJSON_IsNumber(cJSON_GetArrayItem(sc, 0)) && cJSON_IsNumber(cJSON_GetArrayItem(sc, 1))) {
+            cJSON_IsNumber(cJSON_GetArrayItem(sc, 0)) &&
+            cJSON_IsNumber(cJSON_GetArrayItem(sc, 1))) {
             hem_sketch_agent_click(app, cJSON_GetArrayItem(sc, 0)->valuedouble,
                                    cJSON_GetArrayItem(sc, 1)->valuedouble);
         }
