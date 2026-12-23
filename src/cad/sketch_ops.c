@@ -2004,7 +2004,9 @@ static int sketch_selected(const HemSelection *sel, const cJSON *doc) {
     return selected_under(sel, "sketches/");
 }
 
-/* The editing tools' relevance: the curves they take. */
+/* The editing tools' relevance: the curves they take. Without the document, a selection is
+ * judged by its paths alone (doc/tools.h): any entities of a sketch, as the other sketch tools
+ * do, so relevance agrees with the selection kinds the tools apply to. */
 static int picked(const HemSelection *sel, const cJSON *doc, HemSkPick *k) {
     memset(k, 0, sizeof *k);
     if (!doc) {
@@ -2016,13 +2018,13 @@ static int picked(const HemSelection *sel, const cJSON *doc, HemSkPick *k) {
 static int one_curve(const HemSelection *sel, const cJSON *doc) {
     HemSkPick k;
     const int r = picked(sel, doc, &k);
-    return r < 0 ? sel->count == 1 : r && k.total == 1 && k.points == 0;
+    return r < 0 ? 1 : r && k.total == 1 && k.points == 0;
 }
 
 static int one_line_or_arc(const HemSelection *sel, const cJSON *doc) {
     HemSkPick k;
     const int r = picked(sel, doc, &k);
-    return r < 0 ? sel->count == 1 : r && k.total == 1 && k.lines + k.arcs == 1;
+    return r < 0 ? 1 : r && k.total == 1 && k.lines + k.arcs == 1;
 }
 
 static int curves_picked(const HemSelection *sel, const cJSON *doc) {
@@ -2034,19 +2036,19 @@ static int curves_picked(const HemSelection *sel, const cJSON *doc) {
 static int mirror_picked(const HemSelection *sel, const cJSON *doc) {
     HemSkPick k;
     const int r = picked(sel, doc, &k);
-    return r < 0 ? sel->count >= 2 : r && k.total >= 2 && k.lines >= 1;
+    return r < 0 ? 1 : r && k.total >= 2 && k.lines >= 1;
 }
 
 static int two_curves_picked(const HemSelection *sel, const cJSON *doc) {
     HemSkPick k;
     const int r = picked(sel, doc, &k);
-    return r < 0 ? sel->count == 2 : r && k.total == 2 && k.lines + k.arcs == 2;
+    return r < 0 ? 1 : r && k.total == 2 && k.lines + k.arcs == 2;
 }
 
 static int two_lines_picked(const HemSelection *sel, const cJSON *doc) {
     HemSkPick k;
     const int r = picked(sel, doc, &k);
-    return r < 0 ? sel->count == 2 : r && k.total == 2 && k.lines == 2;
+    return r < 0 ? 1 : r && k.total == 2 && k.lines == 2;
 }
 
 #define MOD_ "modelling"
