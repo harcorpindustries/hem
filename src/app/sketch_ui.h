@@ -57,6 +57,7 @@ typedef enum HemSkIcon {
     HEM_SKI_WARN,
     HEM_SKI_INFO,
     HEM_SKI_CLOSE,
+    HEM_SKI_GRID,
     HEM_SKI_COUNT
 } HemSkIcon;
 

@@ -397,6 +397,8 @@
 #define HEM_A_SK_DISABLED         0x66     /* a tool that needs a selection first */
 #define HEM_A_SK_SEP              0x1A     /* separators in the bars */
 #define HEM_A_SK_HIGHLIGHT        0x59     /* the glow under a hovered constraint's curves */
+#define HEM_A_SK_BOX              0x1F     /* the fill of a selection box */
+#define HEM_UI_SK_TIP_CARD_W      280.0f   /* the first-use tip */
 #define HEM_COL_SK_UNDER          0x6CB2FF /* under-defined geometry (the owner's mockup) */
 #define HEM_COL_SK_DEFINED        0xF2F2F2 /* fully defined geometry */
 #define HEM_COL_SK_CONFLICT       0xFF9F43 /* geometry and constraints that clash: always dashed */

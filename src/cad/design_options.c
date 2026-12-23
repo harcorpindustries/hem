@@ -300,9 +300,14 @@ static const HemOption k_op_remove_entity[] = {
 
 static const HemOption k_op_move_point[] = {
     SKETCH_P,
-    O("point", HEM_OPT_STRING, "", 0, 63, 0, 1, 0.0, NULL, NULL, "The point (name or id).", 0,
-      NULL),
+    O("point", HEM_OPT_STRING, "", 0, 63, 0, 0, 0.0, NULL, NULL,
+      "The point (name or id); sketch.drag takes a curve as 'entity' instead.", 0, NULL),
     O("to", HEM_OPT_ARRAY, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL, "Where to [x, y].", 0, NULL),
+    O("entity", HEM_OPT_STRING, "", 0, 63, 0, 0, 0.0, NULL, NULL,
+      "sketch.drag only: a curve to drag instead of a point (name or id); its points move by "
+      "'to' less 'from'.", 0, NULL),
+    O("from", HEM_OPT_ARRAY, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "sketch.drag of a curve: where it was grabbed [x, y].", 0, NULL),
 };
 
 static const HemOption k_op_construction[] = {

@@ -63,6 +63,19 @@ typedef struct HemDesignUi {
     double live_u, live_v;   /* the pointer in the plane the last time it was over the view */
     double chip_time;        /* when a dimension's value was last clicked (double click) */
     char chip_con[17];       /* ... which */
+    /* direct manipulation (DESIGN.md "Sketcher") */
+    int box;                /* a selection box is being dragged from (press_x, press_y) */
+    int drag_curve;         /* the drag holds a curve (drag names it), not a point */
+    double grab_u, grab_v;  /* where the curve was grabbed, in the plane (m) */
+    int solve_skip;         /* frames a slow drag solve lets pass before the next one */
+    int solving;            /* the last drag solve went past its budget ("Solving...") */
+    double solve_ms;        /* how long the last drag solve took */
+    int grid_off;           /* the grid is hidden (G) */
+    float menu_x, menu_y;   /* where the right-click menu opened (window px) */
+    double menu_u, menu_v;  /* ... in the plane (m) */
+    int agent_box;          /* an agent's box selection for the next frame */
+    double agent_box_uv[4]; /* ... its corners in the plane (m), first to second */
+    int agent_context;      /* an agent's right click for the next frame */
     /* a scripted pointer for the self test (--sketch-test): used instead of the mouse */
     int fake, fake_down;
     double fake_x, fake_y;
@@ -91,6 +104,10 @@ const char *hem_design_selection_name(const struct App *app, char *buf, size_t s
  * opens its parameters, drawn from its option set, with a Run button. */
 void hem_design_tools(struct App *app);
 
+/* While a sketch is open in the Sketch view, its tools in the toolbar's groups: Draw;
+ * Constrain, what takes the selection first; Edit, what takes it first (the Tools tab and the
+ * design tools under Properties show them). */
+void hem_design_sketch_groups(struct App *app);
 /* Does a constraint of `kind` (HemSkCon) take the picked geometry? Add it (0, or -1 with the
  * reason in the design message). Its title ("Horizontal") and its key in the Sketch view. */
 int hem_design_con_fits(struct App *app, int kind);

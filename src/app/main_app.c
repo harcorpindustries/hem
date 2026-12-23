@@ -3877,6 +3877,7 @@ void hem_app_update_display(App *app) {
                                 app->force_increase_contrast);
     const int rm = display_pref(app->prefs.reduce_motion, app->os_prefs.reduce_motion,
                                 app->force_reduce_motion);
+    app->contrast_on = ic;
     hem_ui_set_display(rt || ic, rm);
     hem_ui_set_glass_solidness(1.0f - app->prefs.glass_transparency);
     hem_ui_set_bend(app->prefs.refraction_bend);
@@ -5818,6 +5819,36 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                          "Delete, Backspace or ?");
                 return -1;
             }
+        }
+        /* a box selection (left to right: inside; right to left: crossing), the right-click
+         * menu at a point, the grid, the first-use tip (true shows it again) */
+        const cJSON *sb = cJSON_GetObjectItemCaseSensitive(req, "sketch_box");
+        const cJSON *sx = cJSON_GetObjectItemCaseSensitive(req, "sketch_context");
+        const cJSON *sg = cJSON_GetObjectItemCaseSensitive(req, "sketch_grid");
+        const cJSON *stip = cJSON_GetObjectItemCaseSensitive(req, "sketch_tip");
+        if ((sb || sx) && !hem_sketch_editing(app)) {
+            snprintf(err, err_size, "no sketch is open in the Sketch view");
+            return -1;
+        }
+        if (cJSON_IsArray(sb) && cJSON_GetArraySize(sb) == 4) {
+            double uv[4];
+            for (int i = 0; i < 4; ++i) {
+                const cJSON *x = cJSON_GetArrayItem(sb, i);
+                uv[i] = cJSON_IsNumber(x) ? x->valuedouble : 0.0;
+            }
+            hem_sketch_agent_box(app, uv,
+                                 cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "sketch_add")));
+        }
+        if (cJSON_IsArray(sx) && cJSON_GetArraySize(sx) == 2) {
+            hem_sketch_agent_context(app, cJSON_GetArrayItem(sx, 0)->valuedouble,
+                                     cJSON_GetArrayItem(sx, 1)->valuedouble);
+        }
+        if (cJSON_IsBool(sg)) {
+            app->design.grid_off = !cJSON_IsTrue(sg);
+        }
+        if (cJSON_IsBool(stip)) {
+            app->prefs.sketch_tip_done = !cJSON_IsTrue(stip);
+            hem_prefs_save(&app->prefs);
         }
         if (cJSON_IsArray(sc) && cJSON_GetArraySize(sc) == 2 &&
             cJSON_IsNumber(cJSON_GetArrayItem(sc, 0)) &&
@@ -9687,7 +9718,10 @@ int main(int argc, char **argv) {
             /* a drag in progress (any control: a slider, a splitter, the view): the solver
              * keeps to the drag's frame budget (sim.h) */
             const int down = app.w->nk->input.mouse.buttons[NK_BUTTON_LEFT].down != 0;
-            app.sim.throttle = !args.no_drag_budget && (down || drag_script_active(&app, &args));
+            /* ... and so does the Sketch view while a sketch is open in it: sketching gets
+             * the frame first (DESIGN.md "Sketcher", smoothness) */
+            app.sim.throttle = !args.no_drag_budget && (down || drag_script_active(&app, &args) ||
+                                                        hem_sketch_slows_run(&app));
         }
         drag_script(&app, &args);
         hem_live_frame_begin(&app.live); /* no resize callback draws inside this frame */

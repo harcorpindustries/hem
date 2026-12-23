@@ -221,6 +221,8 @@ void hem_prefs_load(HemPrefs *p) {
             p->refraction_bend = iv != 0;
         } else if (pref_int(line, "welcome_motion", &iv)) {
             p->welcome_motion = iv != 0;
+        } else if (pref_int(line, "sketch_tip_done", &iv)) {
+            p->sketch_tip_done = iv != 0;
         } else if (pref_int(line, "ui_comfortable", &iv)) {
             p->ui_comfortable = iv != 0;
         } else if (pref_int(line, "ui_size", &iv)) {
@@ -292,6 +294,7 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "save_history=%d\nhistory_bytes=%lld\n", p->save_history ? 1 : 0, p->history_bytes);
     fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);
     fprintf(f, "welcome_motion=%d\n", p->welcome_motion ? 1 : 0);
+    fprintf(f, "sketch_tip_done=%d\n", p->sketch_tip_done ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);
     fprintf(f, "side_tab=%d\n", p->side_tab);
     for (int i = 0; i < p->n_layouts && i < HEM_USER_LAYOUTS; ++i) {

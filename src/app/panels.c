@@ -2117,6 +2117,10 @@ void hem_tools_tab(App *app) {
         snprintf(title, sizeof title, "Nothing selected: create");
     }
     tools_heading(app, title);
+    if (hem_sketch_editing(app) && app->main_w.view_mode == HEM_VIEW_SKETCH) {
+        /* the Sketch view's groups first, as its toolbar has them */
+        hem_design_sketch_groups(app);
+    }
     static const HemOperator *list[256];
     const int n = hem_tools_for_selection(&sel, NULL, &tctx, list, 256);
     const char *kind = hem_selection_kind_id(&sel, NULL);
@@ -2797,6 +2801,13 @@ static void checks_block(App *app) {
         }
         nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, buf, w, app->w->scale), 1);
         hem_ui_note(ctx, buf, HEM_COL_TEXT_DIM, app->w->scale);
+    }
+    if (hem_sketch_slows_run(app)) {
+        /* the owner's Main mockup: why the run is slower while a sketch is open */
+        static const char note[] = "The run slows down while you draw, so sketching stays "
+                                   "smooth. It goes back to full speed when you stop.";
+        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, note, w, app->w->scale), 1);
+        hem_ui_note(ctx, note, HEM_COL_TEXT, app->w->scale);
     }
     for (int i = 0; i < r->n && i < 4; ++i) {
         const HemCheck *c = &r->items[i];

@@ -858,6 +858,26 @@ static int exec_move_point(cJSON *doc, const cJSON *p, cJSON *result, char *err,
     return 0;
 }
 
+/* Drag one point towards xy, holding it there as far as the constraints allow. */
+static int drag_point(cJSON *doc, cJSON *sk, const char *point, const double xy[2], cJSON *result,
+                      char *err, size_t n) {
+    HemDesignVars vars;
+    if (hem_design_vars(doc, &vars, err, n) != 0) {
+        return -1;
+    }
+    HemDesignDrag d = {sget(sk, "id"), point, {xy[0], xy[1]}};
+    cJSON *rep = NULL;
+    const int rc = hem_design_sketch_solve(sk, &vars, &d, &rep, err, n);
+    hem_design_vars_free(&vars);
+    if (rc == 0 && result) {
+        cJSON_DeleteItemFromObjectCaseSensitive(result, "report");
+        cJSON_AddItemToObject(result, "report", rep);
+    } else {
+        cJSON_Delete(rep);
+    }
+    return rc;
+}
+
 static int exec_drag(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
     cJSON *sk = sketch_of(doc, p, err, n);
     if (!sk) {
@@ -867,18 +887,41 @@ static int exec_drag(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_
     if (coords(pget(p, "to"), xy) != 0) {
         return oerr(err, n, "'to' must be [x, y] in metres");
     }
-    HemDesignVars vars;
-    if (hem_design_vars(doc, &vars, err, n) != 0) {
-        return -1;
+    const char *ent = sget(p, "entity");
+    if (!ent) {
+        return drag_point(doc, sk, sget(p, "point"), xy, result, err, n);
     }
-    HemDesignDrag d = {sget(sk, "id"), sget(p, "point"), {xy[0], xy[1]}};
-    cJSON *rep = NULL;
-    const int rc = hem_design_sketch_solve(sk, &vars, &d, &rep, err, n);
-    hem_design_vars_free(&vars);
-    if (rc == 0) {
-        cJSON_AddItemToObject(result, "report", rep);
+    /* a curve, grabbed at 'from': each of its points is dragged by the pointer's move in
+     * turn, so the curve moves as far as its remaining freedom allows */
+    const cJSON *e = hem_design_find(entities(sk), ent);
+    double from[2];
+    if (!e || !sget(e, "kind") || strcmp(sget(e, "kind"), "point") == 0) {
+        return oerr(err, n, "no curve '%s' in the sketch (a point is dragged with 'point')", ent);
     }
-    return rc;
+    if (coords(pget(p, "from"), from) != 0) {
+        return oerr(err, n, "dragging a curve needs 'from': [x, y], where it was grabbed");
+    }
+    const double dx = xy[0] - from[0], dy = xy[1] - from[1];
+    char ids[1000][HEM_DOC_ID_LEN + 1];
+    int np = 0;
+    const cJSON *q;
+    cJSON_ArrayForEach(q, pget(e, "points")) {
+        if (cJSON_IsString(q) && np < 1000) {
+            snprintf(ids[np++], sizeof ids[0], "%s", q->valuestring);
+        }
+    }
+    for (int i = 0; i < np; ++i) {
+        const cJSON *pt = hem_design_find(entities(sk), ids[i]);
+        double at[2];
+        if (coords(pget(pt, "at"), at) != 0) {
+            return oerr(err, n, "the curve's point '%s' has no position", ids[i]);
+        }
+        const double to[2] = {at[0] + dx, at[1] + dy};
+        if (drag_point(doc, sk, ids[i], to, result, err, n) != 0) {
+            return -1;
+        }
+    }
+    return 0;
 }
 
 static int exec_construction(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
@@ -1690,8 +1733,8 @@ static const HemOperator k_ops[] = {
      "Put a point at a position and solve again (a point the constraints hold goes back).",
      "op.sketch.move_point", NULL, exec_move_point},
     {"sketch.drag", "Drag point",
-     "Drag a point towards a target: it follows as far as the constraints allow, and the free "
-     "geometry moves as little as possible.",
+     "Drag a point (or a curve, by where it was grabbed) towards a target: it follows as far "
+     "as the constraints allow, and the free geometry moves as little as possible.",
      "op.sketch.move_point", NULL, exec_drag},
     {"sketch.set_construction", "Construction geometry",
      "Make entities construction geometry (used by constraints, not by features), or normal "
