@@ -1075,7 +1075,7 @@ Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; t
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
 
 - CLI: `hem-cli run world.json`, per-module flags, sweeps, checkpoints, `--gpus`.
-- **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. No rate limiting of tool calls; safety limits only where they protect the machine, configurable and reported to clients; a CI check that nothing in the app or C API is missing from MCP. The design suite's MCP surface is described at the end of Part C.
+- **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. No rate limiting of tool calls on the local link (remote clients: the gateway below); safety limits only where they protect the machine, configurable and reported to clients; a CI check that nothing in the app or C API is missing from MCP. The design suite's MCP surface is described at the end of Part C.
 - **Agents can do everything a person can.** Beyond the scene and results: load and unload
   physics modules and plugins (Phase 12d); open, move, dock and close windows, panels and
   workspaces; change layouts, density, size and appearance; drive playback (go to, speed, loop,
@@ -1085,6 +1085,63 @@ Phase C0 items C0.1 to C0.3; then 12g.5 to 12g.7 with Phase 12b items 1 and 2; t
   are the ones the person sets; by default, spending money, deleting data and sending data off
   the machine (Phase 12c item 7).
 - In-app agent link: same tools.
+- **Agent gateway for a large tool surface** (pure C11 in `src/mcp/`, no outside service, no
+  network call, no new runtime). Parity means hundreds of tools today and thousands once every
+  module is in; sending every description up front costs agents most of their context. The
+  gateway keeps the full tool list for clients that want it and adds a small, always-on set:
+  1. **Discovery instead of a full list.** A handful of core tools stay listed (status, run,
+     read results, the UI tree); every other operator is found through `tool_search`
+     (ranked matches with one-line summaries, filters by module, domain, read-only or
+     destructive, and paging), `tool_describe` (one tool's full input schema, examples and
+     units) and `tool_call` (run any tool by name). When one match is clearly best, the
+     search returns its schema too, so a task can take one round trip instead of three. The
+     server remembers which schemas a session has fetched and does not resend them. The full
+     `tools/list` stays available, and a client setting picks full list, gateway or both.
+  2. **Search built in C over the operator registry.** An index built at start-up from the
+     operator registry and option schema: names, summaries, parameter names, units, module and
+     domain tags, menu paths and keywords. Ranking is BM25 with field weights, plus trigram
+     matching for typos and partial words, plus a curated synonym table kept next to the
+     operators (for example "permittivity" and "dielectric constant", "fillet" and "round").
+     It rebuilds when a module or plugin loads. An optional meaning-based ranker is a small
+     embedding model run in C on the CPU (int8, weights shipped as a data file pinned by
+     SHA-256) and on the GPU when one is free; the word ranker stays the default and the
+     fallback.
+  3. **Plans: several steps in one call.** `plan_run` takes an ordered list of tool calls,
+     where a step can use an earlier step's output (`$step[2].id`), with per-step checks, stop
+     or continue on error, and a dry run that checks every step's input against its schema
+     without changing anything. A plan is one undo step: one undo reverts the whole plan, and a
+     failed step rolls the plan back unless the caller asked to keep partial work. The result
+     lists every step's outcome and time.
+  4. **Large results are never cut silently.** Any answer over the size cap is shortened,
+     marked as shortened with its full size, and kept in full as a result object
+     (`hem://result/{id}`) that `result_read` pages through by byte range, row range or array
+     slice. Fields, meshes, logs and tables are stored in their binary form with their
+     schema, not as JSON text. Result objects expire by age and total size (both
+     configurable) and survive a reconnect of the same session. Long work returns a job id at
+     once; `job_status` and progress notifications follow it, and the finished job's output
+     is a result object.
+  5. **Approval tied to the exact input.** For the confirmations the person has set (by
+     default spending money, deleting data and sending data off the machine, as above) a call
+     first returns a preview of what will change and a one-time approval token bound to the
+     SHA-256 of the canonical input, the session and a short expiry. The call runs only with
+     that token and that exact input; any change to the input needs a new preview. Previews
+     and approvals show in the app, so the person sees what the agent is about to do. The
+     docs state the limit honestly: the server cannot prove that a person read the preview.
+  6. **Audit trail.** Every call is recorded: time, session, client name, tool, outcome,
+     duration, and the SHA-256 of the input and the output instead of the data itself, so the
+     trail can be shared without leaking a design. Recording raw inputs is an opt-in for
+     debugging. The trail is append-only with each record chained to the hash of the one
+     before, readable in the app and through MCP, and exportable.
+  7. **Limits for remote and shared clients.** The local link keeps no rate limit. Once HEM
+     is reachable from other machines (Phase C14c), each remote client gets a configurable
+     call rate, a cap on concurrent calls and jobs, and a GPU-time budget, reported in
+     `initialize` and in every refusal so clients can back off.
+  8. **Discovery quality is measured.** A test set of real requests with known right tools,
+     run in CI: how often the right tool is first and how often it is in the top five, tracked
+     per release with a floor that fails the build. A second test feeds wording hidden inside
+     scene names, notes and file contents to the search and checks that it cannot change which
+     tools appear or bypass an approval. A benchmark records tokens, round trips and time per
+     task for full list against gateway.
 - **The whole interface for agents** (v1.8.0): the app's accessibility tree, the one screen readers get, served on the agent link as `app_ui_tree` and the subscribable resource `hem://ui/tree` (stable ids, filters, bounded answers, changes since a revision; REQ-MCP-004), with `app_ui_act` acting on any control through the screen reader's own action path (REQ-MCP-005); only on the app's link, with secrets never returned (REQ-SEC-003).
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny—recommended).
 - **Optimisation & inverse design**: parameter sweeps, gradient-free optimisers (Nelder–Mead, CMA-ES), then **adjoint methods** (adjoint FDTD for EM inverse design, adjoint heat/flow) for gradient-based shape/topology optimisation.
