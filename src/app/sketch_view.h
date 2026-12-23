@@ -26,8 +26,37 @@ typedef enum HemSketchTool {
     HEM_SKT_ELLIPSE,  /* centre, end of the major semi-axis, a point on it */
     HEM_SKT_SPLINE,   /* control points until Enter */
     HEM_SKT_RECTANGLE,
+    HEM_SKT_DIMENSION, /* click a line, circle or arc, or two points: its dimension */
+    HEM_SKT_TRIM,      /* click the piece of a curve to cut away */
+    HEM_SKT_EXTEND,    /* click near the end of a line or arc */
+    HEM_SKT_SPLIT,     /* click where a curve is cut in two */
     HEM_SKT_COUNT
 } HemSketchTool;
+
+/* What typed keys go to in the Sketch view. */
+enum {
+    HEM_SKE_NONE = 0,
+    HEM_SKE_DRAW, /* exact values while drawing: length and angle, width and height, radius */
+    HEM_SKE_DIM,  /* a dimension's value, edited in place */
+    HEM_SKE_VALUE /* the value an editing tool asks for (offset distance, fillet radius ...) */
+};
+
+/* The menus over the Sketch view. */
+enum { HEM_SKM_NONE = 0, HEM_SKM_EDIT, HEM_SKM_CONSTRAIN, HEM_SKM_MORE };
+
+/* Keys typed into the Sketch view's value fields (a dimension's value, exact values while
+ * drawing): called before the app's focus keys. 1 when the key was used. */
+int hem_sketch_view_entry_key(struct App *app, int key, int mods);
+/* The Sketch view for agents (app_control): choose a tool by name ("line"; 0, or -1), click
+ * a point of the plane (m) on the next frame, press a key by name ("L", "Enter", "Tab",
+ * "Escape", "?") or type text into the value fields. */
+int hem_sketch_tool_by_name(struct App *app, const char *name);
+void hem_sketch_agent_click(struct App *app, double u, double v);
+int hem_sketch_agent_key(struct App *app, const char *name);
+void hem_sketch_agent_type(struct App *app, const char *text);
+/* The view's state for agents: tool, hint, picks, typed values, menu, sketch state. */
+struct cJSON;
+void hem_sketch_view_state(const struct App *app, struct cJSON *out);
 
 /* Open a sketch (id or name) in the Sketch view of the window being built; 0, or -1 when
  * there is no such sketch. Finish returns to the view shown before. */

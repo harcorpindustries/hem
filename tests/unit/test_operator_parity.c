@@ -296,6 +296,11 @@ static const struct {
     {"sketch.constrain", "{\"sketch\":\"S1\",\"kind\":\"distance\",\"of\":[\"P1\",\"P2\"]}"},
     {"sketch.remove_constraint", "{\"sketch\":\"S1\",\"constraint\":\"D1\"}"},
     {"sketch.set_dimension", "{\"sketch\":\"S1\",\"constraint\":\"D1\",\"value\":\"w/2\"}"},
+    {"sketch.split", "{\"sketch\":\"S1\",\"entity\":\"L1\",\"at\":[0.01,0.0005]}"},
+    {"sketch.trim", "{\"sketch\":\"S1\",\"entity\":\"L1\",\"at\":[0.01,0.0005]}"},
+    {"sketch.offset", "{\"sketch\":\"S1\",\"entity\":\"L1\",\"distance\":\"1 mm\"}"},
+    {"sketch.pattern", "{\"sketch\":\"S1\",\"entity\":[\"L1\"],\"count\":2,"
+                       "\"step\":[0,0.01]}"},
     {"sketch.solve", "{}"},
 };
 

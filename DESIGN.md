@@ -2858,25 +2858,62 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
   the tab. It looks straight at
   the sketch plane: the 3D view's grid in 1-2-5 steps with the plane's x axis in red and y in
   green, each with its letter; the right or middle button pans, the wheel zooms about the
-  pointer, F fits; no orbit. Nothing is drawn over it but the sketch, its constraint glyphs,
-  its dimensions and the snapping cues: no tool rows, no hints.
-- **Geometry** in the view: fully defined curves and points in the text colour, free ones in
-  the accent colour with free points as rings (filled when defined), construction geometry
+  pointer, F fits the sketch into the room the bars leave; no orbit.
+- **The toolbar** (the owner's Main mockup, which revises the earlier "no tool rows over the
+  view" for the Sketch view only; `src/app/sketch_ui.c`), always there while a sketch is
+  open, on glass with Harc tokens: a **rail** down the left with the drawing tools (Select,
+  Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline, Point) and, under a separator, the
+  **Construction geometry** switch; a **bar** along the top with the constraints (Coincident,
+  Horizontal, Vertical, Parallel, Perpendicular, Equal, Tangent, Fix), **Dimension**, **Edit ▾**
+  (Trim, Extend, Split, Offset, Mirror, Fillet, Chamfer, Pattern), Undo, Redo and the primary
+  **Finish sketch**. Buttons are 44 × 44 px with a 20 px icon drawn as vectors; the active tool
+  is filled with the primary colour (and told to screen readers as selected); a tool that needs
+  a selection is dimmed and disabled, and its tooltip says what to select. Hovering a button
+  shows a glass card with its name, its key and one line on how to use it. When the bar does
+  not fit, the constraints fold into a **Constrain ▾** menu, then Undo and Redo into **More**,
+  then Finish sketch keeps only its icon; a short view puts the rail in two columns. No label
+  is ever cut.
+- **Guidance.** A **hint line** at the bottom names the tool and its step ("Line · Click the
+  end point") with the keys that help now (0-9 length, Tab angle, Esc end, ? keys), dropping
+  key hints before it would cut anything; screen readers hear it as a polite status. While a
+  tool draws, **value fields** beside the pointer show the live length and angle (width and
+  height for a rectangle, radius for a circle or arc): typing a number starts them, Tab moves
+  to the next, Enter places the point there, and a typed length is kept as a length dimension
+  (a level angle as horizontal or vertical). A bare number is in millimetres or degrees; any
+  expression with units works. The snap cue names its kind.
+- **State.** Geometry is drawn in the state colours (roles `HEM_COL_SK_UNDER`, `_DEFINED`,
+  `_CONFLICT`): under-defined in blue, fully defined in near-white, clashing in orange and
+  dashed, so colour is never the only cue; a **Sketch state** legend above the hint line at
+  the right shows the three and the count left to define ("2 left to define", "Fully defined",
+  "3 constraints clash"). A clash opens the **conflict card** at the right: "These three can't
+  all hold", each clashing constraint in words (`Length 32 mm · D4`) with **Remove**, and the
+  undo key.
+- **Geometry** in the view: free points as rings (filled when defined), construction geometry
   dashed, picked geometry thicker on a dark halo; Show free points rings each free point.
-- **Glyphs and dimensions** sit on small dark chips by what they hold: H, V, //, _|_, =, T,
-  M, F ... for geometric constraints; dimension lines with extension lines and their value
-  (`width = 30 mm`, `R 4 mm`, `30°`; a driven one in brackets). A conflicting constraint's chip
-  is in the error tone and starts with `!`, a redundant one in the warning tone in square
-  brackets: never colour alone (WCAG 2.2 1.4.1). Clicking a chip picks its constraint.
-- **Drawing tools** (Tools, "Sketch tools", while a sketch is open; their keys in the view):
-  Select (Esc), Point (P), Line (L), Polyline (Shift+L; Enter or Esc ends it, a click on its
-  first corner closes it), Arc (A: centre, start, end), Circle (C), Ellipse (E), Spline (S:
-  Enter ends it), Rectangle (R), and Construction geometry (X: new geometry, or the picks).
-  The constraint tools have keys too (H, V, Shift+P parallel, Shift+N perpendicular, T, =,
-  Shift+F fix, D distance, Shift+D length, Shift+R radius, Shift+A angle, ...) and act on the
-  picks. Delete removes the picks or the picked constraint. Esc steps back: the clicks of the
-  tool, then the tool, then the picks, then Finish sketch, which returns to the view shown
-  before.
+- **Constraint badges and dimensions.** Each geometric constraint is a 24 px badge with its
+  icon by what it holds; hovering one names it on a card ("Horizontal · L1", what it keeps,
+  "Click to select it; Delete removes it") and lights its curves; the selected or hovered badge
+  is filled; a clashing one has a dashed orange ring, a redundant one a dashed ring in the
+  warning tone. Dimensions keep their lines and values (`width = 30 mm`, `R 4 mm`, `30°`; a
+  driven one in brackets; a clashing one orange with `!`). A double click on a dimension's
+  value edits it in place (an expression with units or variables; Enter sets it, Esc leaves
+  it); Dimension on picked geometry adds the dimension that fits and opens its value.
+- **Keys in the Sketch view only** (they never reach the app's own shortcuts while it has a
+  sketch open, so the global keymap is unchanged): Select (Esc), Line (L), Polyline (P),
+  Rectangle (R), Circle (C), Arc (A), Ellipse (E), Spline (S), Point (.), Dimension (D), Trim
+  (T), Offset (O), Mirror (M), Construction geometry (X), Fit (F), and **?** for the
+  **shortcut sheet** (the owner's Shortcuts mockup). The constraints act on the picks:
+  H, V, Shift+C coincident, Shift+O point on curve, Shift+P parallel, Shift+N perpendicular,
+  Shift+T tangent, Shift+M concentric, =, Shift+S symmetric, Shift+F fix, Shift+D length,
+  Shift+R radius, Shift+A angle. Delete removes the picks or the picked constraint. Esc steps
+  back: a value being typed, the clicks of the tool, then the tool (back to Select), then the
+  picks, then Finish sketch, which returns to the view shown before.
+- **Editing tools** (`sketch.trim`, `extend`, `split`, `offset`, `mirror`, `fillet`,
+  `chamfer`, `pattern`, wrapping `src/cad/sketch_edit.c`): Trim, Extend and Split are tools
+  that act on the curve clicked; Offset, Fillet, Chamfer and Pattern act on the selection and
+  ask for their value in a card over the hint line; Mirror mirrors the selection about the
+  line picked last. Kept geometry keeps its id, new geometry records its origin, and the
+  constraints an edit breaks are removed and listed in the result.
 - **Snapping** (`src/cad/snap.c`) while a tool draws: the cue is a marker shaped by its kind
   (a square at an end point, a triangle at a midpoint, a circle at a centre, a cross at an
   intersection or on a curve, a dashed guide for alignment) with its name on a chip. A snap

@@ -367,6 +367,42 @@
 #define HEM_A_SK_GRID_AXIS     0xD9
 #define HEM_A_SK_CHIP          0xD9 /* a chip's fill */
 #define HEM_A_SK_PREVIEW       0xB3 /* what the tool will add, before the last click */
+/* the Sketch view's toolbar, guidance and state (the owner's Main, Conflict and Shortcuts
+ * mockups): a rail of draw tools at the left, a bar of constrain and edit tools along the top,
+ * the hint line, the live value fields, the constraint badges, the state legend, the conflict
+ * card, the menus and the shortcut sheet */
+#define HEM_UI_SK_BTN             44.0f  /* a tool button (square) */
+#define HEM_UI_SK_ICON            20.0f  /* its icon */
+#define HEM_UI_SK_ICON_UNITS      24.0f  /* icons are drawn on a grid this many units across */
+#define HEM_UI_SK_BAR_PAD         4.0f   /* inside the bars */
+#define HEM_UI_SK_SEP_INSET       8.0f   /* a separator's ends from the bar's edge */
+#define HEM_UI_SK_TIP_W           232.0f /* a tool's tooltip card */
+#define HEM_UI_SK_HINT_H          46.0f  /* the hint line */
+#define HEM_UI_SK_LEGEND_W        178.0f /* the sketch-state legend */
+#define HEM_UI_SK_SWATCH_W        16.0f  /* a legend swatch */
+#define HEM_UI_SK_SWATCH_H        3.0f
+#define HEM_UI_SK_CARD_W          240.0f /* the conflict card, a constraint's hover card */
+#define HEM_UI_SK_CARD_ROW        40.0f  /* a constraint to remove on the conflict card */
+#define HEM_UI_SK_BADGE           24.0f  /* a constraint's badge */
+#define HEM_UI_SK_BADGE_ICON      16.0f  /* its icon */
+#define HEM_UI_SK_FIELD_H         30.0f  /* a typed-value field beside the pointer */
+#define HEM_UI_SK_FIELD_W         116.0f
+#define HEM_UI_SK_MENU_W          236.0f /* a menu over the view */
+#define HEM_UI_SK_MENU_ROW        34.0f
+#define HEM_UI_SK_HELP_W          704.0f /* the shortcut sheet */
+#define HEM_UI_SK_HELP_ROW        32.0f
+#define HEM_UI_SK_KBD_PAD         6.0f     /* a key's label inside its chip */
+#define HEM_UI_SK_HIGHLIGHT       5.0f     /* the glow under curves a hovered constraint holds */
+#define HEM_UI_SK_STROKE_CONFLICT 2.5f     /* curves of clashing constraints (dashed too) */
+#define HEM_A_SK_DISABLED         0x66     /* a tool that needs a selection first */
+#define HEM_A_SK_SEP              0x1A     /* separators in the bars */
+#define HEM_A_SK_HIGHLIGHT        0x59     /* the glow under a hovered constraint's curves */
+#define HEM_COL_SK_UNDER          0x6CB2FF /* under-defined geometry (the owner's mockup) */
+#define HEM_COL_SK_DEFINED        0xF2F2F2 /* fully defined geometry */
+#define HEM_COL_SK_CONFLICT       0xFF9F43 /* geometry and constraints that clash: always dashed */
+#define HEM_COL_SK_SNAP           0x57C26B /* the snap cue's name ("End") */
+#define HEM_COL_SK_INFO           0x9CCAFF /* the info mark of notes, the hover glow */
+#define HEM_COL_SK_KBD            0x2A2A2E /* a key's chip */
 
 /* ---- data colours (hem-kept (c): Harc has no data palette; DESIGN.md "Plot traces") -------- */
 #define HEM_COL_NONE        0x000000 /* nothing: the background of text drawn alone (alpha 0) */

@@ -7,6 +7,7 @@
 #include "cad/sketch_ops.h"
 
 #include "cad/design.h"
+#include "cad/sketch_edit.h"
 #include "doc/tools.h"
 
 #include <math.h>
@@ -1118,6 +1119,529 @@ static int exec_solve(cJSON *doc, const cJSON *p, cJSON *result, char *err, size
     return 0;
 }
 
+/* ------------------------------------------------------------------ editing (sketch_edit.c)
+ *
+ * The editing operators wrap the geometric core of cad/sketch_edit.c: the sketch item is built
+ * into the solver's sketch, the operation runs there with the document's own id minting, and the
+ * result is written back into the item. Kept entities and constraints keep their JSON (names,
+ * expressions) with their references brought up to date; new ones are written whole, each new
+ * entity with its origin (persistent naming). The result lists what was made and what was
+ * removed, with the constraints the operation removed and why. */
+
+typedef struct MintCtx {
+    cJSON *doc;
+    int failed;
+} MintCtx;
+
+static uint64_t mint_cb(void *user) {
+    MintCtx *m = (MintCtx *)user;
+    char id[HEM_DOC_ID_LEN + 1];
+    if (mint(m->doc, id, NULL, 0) != 0) {
+        m->failed = 1;
+        return 0;
+    }
+    return hem_design_id_value(id);
+}
+
+typedef struct Edit {
+    cJSON *sk;
+    HemDesignVars vars;
+    HemSketch s;
+    HemSkEditCtx ctx;
+    MintCtx m;
+    HemSkEditReport rep;
+    int built, have_vars;
+} Edit;
+
+static void edit_end(Edit *e) {
+    if (e->built) {
+        hem_sketch_free(&e->s);
+    }
+    if (e->have_vars) {
+        hem_design_vars_free(&e->vars);
+    }
+    hem_sk_edit_report_free(&e->rep);
+}
+
+static int edit_begin(cJSON *doc, const cJSON *p, Edit *e, char *err, size_t n) {
+    memset(e, 0, sizeof *e);
+    if (!(e->sk = sketch_of(doc, p, err, n))) {
+        return -1;
+    }
+    if (hem_design_vars(doc, &e->vars, err, n) != 0) {
+        return -1;
+    }
+    e->have_vars = 1;
+    if (hem_design_sketch_build(e->sk, &e->vars, &e->s, err, n) != 0) {
+        edit_end(e);
+        return -1;
+    }
+    e->built = 1;
+    hem_sk_edit_ctx_init(&e->ctx);
+    e->m.doc = doc;
+    e->ctx.mint = mint_cb;
+    e->ctx.user = &e->m;
+    e->ctx.op_id = mint_cb(&e->m);
+    return 0;
+}
+
+/* The index in the built sketch of an entity named by a parameter value (name or id). */
+static int edit_ent(const Edit *e, const cJSON *v, char *err, size_t n) {
+    const char *id = cJSON_IsString(v) ? entity_id(e->sk, v->valuestring) : NULL;
+    const int i = id ? hem_sketch_find(&e->s, hem_design_id_value(id)) : -1;
+    if (i < 0) {
+        oerr(err, n, "no entity '%s' in the sketch", cJSON_IsString(v) ? v->valuestring : "?");
+    }
+    return i;
+}
+
+/* The entities of a parameter that is one reference or a list (at most `max`); their count, or
+ * -1. */
+static int edit_ents(const Edit *e, const cJSON *v, int *out, int max, char *err, size_t n) {
+    if (cJSON_IsString(v)) {
+        return (out[0] = edit_ent(e, v, err, n)) < 0 ? -1 : 1;
+    }
+    const int k = cJSON_GetArraySize(v);
+    if (!cJSON_IsArray(v) || k < 1 || k > max) {
+        return oerr(err, n, "give the entity, or a list of 1 to %d of them, by name or id", max);
+    }
+    for (int i = 0; i < k; ++i) {
+        if ((out[i] = edit_ent(e, cJSON_GetArrayItem(v, i), err, n)) < 0) {
+            return -1;
+        }
+    }
+    return k;
+}
+
+/* A length or angle parameter: a number (metres, radians) or an expression ("5 mm", "r / 2"). */
+static int edit_qty(const Edit *e, const cJSON *v, HemDesignQty q, const char *what, double *out,
+                    char *err, size_t n) {
+    if (cJSON_IsNumber(v) && isfinite(v->valuedouble)) {
+        *out = v->valuedouble;
+        return 0;
+    }
+    char msg[300];
+    if (!cJSON_IsString(v) ||
+        hem_design_eval(&e->vars, v->valuestring, q, out, msg, sizeof msg) != 0) {
+        return oerr(err, n, "'%s' must be a %s: a number or an expression (\"%s\")%s%s", what,
+                    q == HEM_QTY_ANGLE ? "angle" : "length", q == HEM_QTY_ANGLE ? "30 deg" : "5 mm",
+                    cJSON_IsString(v) ? ": " : "", cJSON_IsString(v) ? msg : "");
+    }
+    return 0;
+}
+
+static int uses_sense(HemSkCon k) {
+    return k == HEM_SKC_TANGENT || k == HEM_SKC_CURVATURE || k == HEM_SKC_DISTANCE;
+}
+
+static cJSON *id_list(const HemSketch *s, const int *idx, int k) {
+    cJSON *a = cJSON_CreateArray();
+    for (int i = 0; i < k; ++i) {
+        char t[HEM_DOC_ID_LEN + 1];
+        hem_doc_id_text(s->ent[idx[i]].id, t);
+        cJSON_AddItemToArray(a, cJSON_CreateString(t));
+    }
+    return a;
+}
+
+static cJSON *pair_of(double a, double b) {
+    const double v[2] = {a == 0.0 ? 0.0 : a, b == 0.0 ? 0.0 : b};
+    return cJSON_CreateDoubleArray(v, 2);
+}
+
+/* The entity item for entity i of the edited sketch: its old JSON brought up to date, or a new
+ * one. */
+static cJSON *entity_json(const HemSketch *s, int i, const cJSON *old_list) {
+    const HemSkEntity *x = &s->ent[i];
+    char id[HEM_DOC_ID_LEN + 1];
+    hem_doc_id_text(x->id, id);
+    const cJSON *old = hem_design_find(old_list, id);
+    cJSON *it = old ? cJSON_Duplicate(old, 1) : cJSON_CreateObject();
+    if (!old) {
+        cJSON_AddStringToObject(it, "id", id);
+        cJSON_AddStringToObject(it, "name", x->name);
+        cJSON_AddStringToObject(it, "kind", hem_sketch_kind_name(x->kind));
+    }
+    if (x->construction) {
+        put(it, "construction", cJSON_CreateTrue());
+    } else {
+        cJSON_DeleteItemFromObjectCaseSensitive(it, "construction");
+    }
+    if (x->kind == HEM_SK_POINT) {
+        put(it, "at", pair_of(x->at[0], x->at[1]));
+    } else if (x->kind == HEM_SK_SPLINE) {
+        put(it, "points", id_list(s, x->ctrl, x->n));
+        put(it, "degree", cJSON_CreateNumber(x->degree));
+        if (x->w) {
+            put(it, "weights", cJSON_CreateDoubleArray(x->w, x->n));
+        }
+        if (x->knots) {
+            put(it, "knots", cJSON_CreateDoubleArray(x->knots, x->n + x->degree + 1));
+        }
+    } else {
+        static const int np[HEM_SK_KIND_COUNT] = {0, 2, 3, 1, 2, 0};
+        put(it, "points", id_list(s, x->p, np[x->kind]));
+        if (x->kind == HEM_SK_CIRCLE || x->kind == HEM_SK_ELLIPSE) {
+            put(it, "radius", cJSON_CreateNumber(x->radius));
+        }
+    }
+    if (x->origin_op > 0) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "op", hem_sketch_op_name((HemSkOp)x->origin_op));
+        char t[HEM_DOC_ID_LEN + 1];
+        if (x->origin_op_id) {
+            hem_doc_id_text(x->origin_op_id, t);
+            cJSON_AddStringToObject(o, "op_id", t);
+        }
+        cJSON *from = cJSON_AddArrayToObject(o, "from");
+        const uint64_t f[2] = {x->origin_from, x->origin_from2};
+        for (int k = 0; k < 2; ++k) {
+            if (f[k]) {
+                hem_doc_id_text(f[k], t);
+                cJSON_AddItemToArray(from, cJSON_CreateString(t));
+            }
+        }
+        cJSON_AddNumberToObject(o, "key", x->origin_key);
+        put(it, "origin", o);
+    }
+    return it;
+}
+
+static cJSON *constraint_json(const HemSketch *s, int i, const cJSON *old_list) {
+    const HemSkConstraint *c = &s->con[i];
+    char id[HEM_DOC_ID_LEN + 1];
+    hem_doc_id_text(c->id, id);
+    const cJSON *old = hem_design_find(old_list, id);
+    cJSON *it = old ? cJSON_Duplicate(old, 1) : cJSON_CreateObject();
+    const int refs[3] = {c->a, c->b, c->c};
+    int k = 0;
+    while (k < 3 && refs[k] >= 0) {
+        ++k;
+    }
+    if (!old) {
+        cJSON_AddStringToObject(it, "id", id);
+        cJSON_AddStringToObject(it, "name", c->name);
+        cJSON_AddStringToObject(it, "kind", hem_sketch_con_name(c->kind));
+    }
+    put(it, "of", id_list(s, refs, k));
+    if (!old && hem_design_con_is_dimension(c->kind)) {
+        char v[64];
+        hem_design_format(c->value, hem_design_con_qty(c->kind), v, sizeof v);
+        cJSON_AddStringToObject(it, "value", v);
+        if (!c->driving) {
+            cJSON_AddBoolToObject(it, "driving", 0);
+        }
+    }
+    if (!old && c->kind == HEM_SKC_FIX) {
+        cJSON_AddItemToObject(it, "at", pair_of(c->value, c->value2));
+    }
+    if (uses_sense(c->kind)) {
+        put(it, "sense", cJSON_CreateNumber(c->sense));
+        put(it, "ends", pair_of(c->end_a, c->end_b));
+    }
+    return it;
+}
+
+static const char *ent_name_in(const cJSON *list, uint64_t id) {
+    char t[HEM_DOC_ID_LEN + 1];
+    hem_doc_id_text(id, t);
+    return sget(hem_design_find(list, t), "name");
+}
+
+static void report_ids(cJSON *result, const char *key, const cJSON *list, const uint64_t *ids,
+                       int k) {
+    cJSON *a = cJSON_AddArrayToObject(result, key);
+    for (int i = 0; i < k; ++i) {
+        char t[HEM_DOC_ID_LEN + 1];
+        hem_doc_id_text(ids[i], t);
+        const cJSON *it = hem_design_find(list, t);
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "id", t);
+        cJSON_AddStringToObject(r, "name", sget(it, "name") ? sget(it, "name") : "");
+        cJSON_AddStringToObject(r, "kind", sget(it, "kind") ? sget(it, "kind") : "");
+        cJSON_AddItemToArray(a, r);
+    }
+}
+
+/* Write the edited sketch back into its item and report the change. */
+static int edit_commit(Edit *e, int rc, cJSON *result, char *err, size_t n) {
+    if (rc != 0) {
+        rc = oerr(err, n, "%s", e->rep.message[0] ? e->rep.message : "the edit was refused");
+        edit_end(e);
+        return rc;
+    }
+    if (e->m.failed) {
+        edit_end(e);
+        return oerr(err, n, "the document's 'ids' are damaged: no new id can be made");
+    }
+    cJSON *ents = entities(e->sk), *cons = constraints(e->sk);
+    /* the removed entities' names, read before the old lists go */
+    cJSON *removed = cJSON_CreateArray();
+    for (int i = 0; i < e->rep.n_removed; ++i) {
+        char t[HEM_DOC_ID_LEN + 1];
+        hem_doc_id_text(e->rep.removed[i], t);
+        const char *nm = ent_name_in(ents, e->rep.removed[i]);
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "id", t);
+        cJSON_AddStringToObject(r, "name", nm ? nm : "");
+        cJSON_AddItemToArray(removed, r);
+    }
+    cJSON *ne = cJSON_CreateArray(), *nc = cJSON_CreateArray();
+    for (int i = 0; i < e->s.n_ent; ++i) {
+        cJSON_AddItemToArray(ne, entity_json(&e->s, i, ents));
+    }
+    /* new curves take the stems the drawing tools use (L1, A2 ...), unique in the sketch */
+    static const char *const stems[HEM_SK_KIND_COUNT] = {"P", "L", "A", "C", "E", "S"};
+    for (int i = 0; i < e->rep.n_created; ++i) {
+        char t[HEM_DOC_ID_LEN + 1];
+        hem_doc_id_text(e->rep.created[i], t);
+        cJSON *it = hem_design_find(ne, t);
+        const int k = hem_sketch_kind_from_name(sget(it, "kind"));
+        if (it && k > HEM_SK_POINT && !hem_design_find(ents, t)) {
+            char nm[HEM_SK_NAME_MAX];
+            hem_design_unique_name(ne, stems[k], nm, sizeof nm);
+            put(it, "name", cJSON_CreateString(nm));
+        }
+    }
+    for (int i = 0; i < e->s.n_con; ++i) {
+        cJSON_AddItemToArray(nc, constraint_json(&e->s, i, cons));
+    }
+    cJSON_ReplaceItemInObjectCaseSensitive(e->sk, "entities", ne);
+    cJSON_ReplaceItemInObjectCaseSensitive(e->sk, "constraints", nc);
+    report_ids(result, "created", ne, e->rep.created, e->rep.n_created);
+    report_ids(result, "created_constraints", nc, e->rep.created_con, e->rep.n_created_con);
+    cJSON_AddItemToObject(result, "removed", removed);
+    static const char *const why[] = {"its geometry was removed", "it no longer holds",
+                                      "its geometry changed kind"};
+    cJSON *dropped = cJSON_AddArrayToObject(result, "removed_constraints");
+    for (int i = 0; i < e->rep.n_dropped; ++i) {
+        const HemSkDropped *d = &e->rep.dropped[i];
+        char t[HEM_DOC_ID_LEN + 1];
+        hem_doc_id_text(d->id, t);
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "id", t);
+        cJSON_AddStringToObject(r, "name", d->name);
+        cJSON_AddStringToObject(r, "kind", hem_sketch_con_name(d->kind));
+        cJSON_AddStringToObject(r, "reason",
+                                (int)d->reason >= 0 && (int)d->reason < 3 ? why[d->reason] : "");
+        cJSON_AddItemToArray(dropped, r);
+    }
+    edit_end(e);
+    return 0;
+}
+
+static int at_param(const cJSON *p, double q[2], char *err, size_t n) {
+    if (coords(pget(p, "at"), q) != 0) {
+        return oerr(err, n, "'at' must be [x, y] in metres: the point picked on the curve");
+    }
+    return 0;
+}
+
+static int exec_trim(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    double q[2], t = 0.0;
+    const int i = edit_ent(&e, pget(p, "entity"), err, n);
+    if (i < 0 || at_param(p, q, err, n) != 0) {
+        edit_end(&e);
+        return -1;
+    }
+    if (hem_sketch_pick(&e.s, i, q, &t) != 0) {
+        edit_end(&e);
+        return oerr(err, n, "a point cannot be trimmed: pick a curve");
+    }
+    return edit_commit(&e, hem_sketch_trim(&e.s, &e.ctx, i, t, &e.rep), result, err, n);
+}
+
+static int exec_extend(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    const int i = edit_ent(&e, pget(p, "entity"), err, n);
+    if (i < 0) {
+        edit_end(&e);
+        return -1;
+    }
+    const HemSkEntity *x = &e.s.ent[i];
+    if (x->kind != HEM_SK_LINE && x->kind != HEM_SK_ARC) {
+        edit_end(&e);
+        return oerr(err, n, "only a line or an arc can be extended");
+    }
+    const char *end = sget(p, "end");
+    int which = -1;
+    if (end) {
+        which = strcmp(end, "start") == 0 ? 0 : strcmp(end, "end") == 0 ? 1 : -1;
+    } else if (pget(p, "at")) {
+        double q[2];
+        if (at_param(p, q, err, n) != 0) {
+            edit_end(&e);
+            return -1;
+        }
+        const int a = x->kind == HEM_SK_LINE ? x->p[0] : x->p[1];
+        const int b = x->kind == HEM_SK_LINE ? x->p[1] : x->p[2];
+        which = hypot(q[0] - e.s.ent[a].at[0], q[1] - e.s.ent[a].at[1]) <=
+                        hypot(q[0] - e.s.ent[b].at[0], q[1] - e.s.ent[b].at[1])
+                    ? 0
+                    : 1;
+    }
+    if (which < 0) {
+        edit_end(&e);
+        return oerr(err, n, "give 'end' (start or end), or 'at' [x, y] near the end to extend");
+    }
+    return edit_commit(&e, hem_sketch_extend(&e.s, &e.ctx, i, which, &e.rep), result, err, n);
+}
+
+static int exec_split(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    double q[2], t = 0.0;
+    const int i = edit_ent(&e, pget(p, "entity"), err, n);
+    if (i < 0 || at_param(p, q, err, n) != 0) {
+        edit_end(&e);
+        return -1;
+    }
+    if (hem_sketch_pick(&e.s, i, q, &t) != 0) {
+        edit_end(&e);
+        return oerr(err, n, "a point cannot be split: pick a curve");
+    }
+    return edit_commit(&e, hem_sketch_split(&e.s, &e.ctx, i, t, &e.rep), result, err, n);
+}
+
+#define EDIT_MAX 1000
+
+static int exec_offset(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    static int idx[EDIT_MAX];
+    double d = 0.0;
+    const int k = edit_ents(&e, pget(p, "entity"), idx, EDIT_MAX, err, n);
+    if (k < 0 || edit_qty(&e, pget(p, "distance"), HEM_QTY_LENGTH, "distance", &d, err, n) != 0) {
+        edit_end(&e);
+        return -1;
+    }
+    const char *corner = sget(p, "corner");
+    const HemSkCorner c =
+        corner && strcmp(corner, "extend") == 0 ? HEM_SK_CORNER_EXTEND : HEM_SK_CORNER_ARC;
+    const int constrain = !cJSON_IsFalse(pget(p, "constrain"));
+    return edit_commit(&e, hem_sketch_offset(&e.s, &e.ctx, idx, k, d, c, constrain, &e.rep), result,
+                       err, n);
+}
+
+static int exec_mirror(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    static int idx[EDIT_MAX];
+    const int k = edit_ents(&e, pget(p, "entity"), idx, EDIT_MAX, err, n);
+    const int axis = k < 0 ? -1 : edit_ent(&e, pget(p, "axis"), err, n);
+    if (k < 0 || axis < 0) {
+        edit_end(&e);
+        return -1;
+    }
+    const int sym = !cJSON_IsFalse(pget(p, "symmetric"));
+    return edit_commit(&e, hem_sketch_mirror(&e.s, &e.ctx, idx, k, axis, sym, &e.rep), result, err,
+                       n);
+}
+
+static int two_curves(const Edit *e, const cJSON *p, int ab[2], char *err, size_t n) {
+    const cJSON *v = pget(p, "entity");
+    if (!cJSON_IsArray(v) || cJSON_GetArraySize(v) != 2) {
+        return oerr(err, n, "'entity' must list the two curves that meet, by name or id");
+    }
+    return edit_ents(e, v, ab, 2, err, n) == 2 ? 0 : -1;
+}
+
+static int exec_fillet(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    int ab[2];
+    double r = 0.0;
+    if (two_curves(&e, p, ab, err, n) != 0 ||
+        edit_qty(&e, pget(p, "radius"), HEM_QTY_LENGTH, "radius", &r, err, n) != 0) {
+        edit_end(&e);
+        return -1;
+    }
+    return edit_commit(&e, hem_sketch_fillet(&e.s, &e.ctx, ab[0], ab[1], r, &e.rep), result, err,
+                       n);
+}
+
+static int exec_chamfer(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    int ab[2];
+    double d1 = 0.0, d2 = 0.0;
+    if (two_curves(&e, p, ab, err, n) != 0 ||
+        edit_qty(&e, pget(p, "distance"), HEM_QTY_LENGTH, "distance", &d1, err, n) != 0 ||
+        (pget(p, "distance2") &&
+         edit_qty(&e, pget(p, "distance2"), HEM_QTY_LENGTH, "distance2", &d2, err, n) != 0)) {
+        edit_end(&e);
+        return -1;
+    }
+    if (!pget(p, "distance2")) {
+        d2 = d1;
+    }
+    return edit_commit(&e, hem_sketch_chamfer(&e.s, &e.ctx, ab[0], ab[1], d1, d2, &e.rep), result,
+                       err, n);
+}
+
+static int exec_pattern(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
+    Edit e;
+    if (edit_begin(doc, p, &e, err, n) != 0) {
+        return -1;
+    }
+    static int idx[EDIT_MAX];
+    const int k = edit_ents(&e, pget(p, "entity"), idx, EDIT_MAX, err, n);
+    const cJSON *cnt = pget(p, "count");
+    if (k < 0) {
+        edit_end(&e);
+        return -1;
+    }
+    if (!cJSON_IsNumber(cnt) || cnt->valuedouble != floor(cnt->valuedouble) ||
+        cnt->valuedouble < 2 || cnt->valuedouble > 1000) {
+        edit_end(&e);
+        return oerr(err, n, "'count' must be a whole number from 2 to 1000 (the original counts)");
+    }
+    const int count = cnt->valueint;
+    const char *kind = sget(p, "kind") ? sget(p, "kind") : "linear";
+    int rc;
+    if (strcmp(kind, "circular") == 0) {
+        double c[2], step = 2.0 * 3.14159265358979323846 / count;
+        if (coords(pget(p, "centre"), c) != 0) {
+            edit_end(&e);
+            return oerr(err, n, "a circular pattern needs 'centre': [x, y] in metres");
+        }
+        if (pget(p, "angle") &&
+            edit_qty(&e, pget(p, "angle"), HEM_QTY_ANGLE, "angle", &step, err, n) != 0) {
+            edit_end(&e);
+            return -1;
+        }
+        rc = hem_sketch_circular_pattern(&e.s, &e.ctx, idx, k, c[0], c[1], step, count, &e.rep);
+    } else if (strcmp(kind, "linear") == 0) {
+        double s[2];
+        if (coords(pget(p, "step"), s) != 0) {
+            edit_end(&e);
+            return oerr(err, n, "a linear pattern needs 'step': [dx, dy] in metres between copies");
+        }
+        rc = hem_sketch_linear_pattern(&e.s, &e.ctx, idx, k, s[0], s[1], count, &e.rep);
+    } else {
+        edit_end(&e);
+        return oerr(err, n, "'kind' must be linear or circular");
+    }
+    return edit_commit(&e, rc, result, err, n);
+}
+
 /* ------------------------------------------------------------------ the table */
 
 static const HemOperator k_ops[] = {
@@ -1185,6 +1709,38 @@ static const HemOperator k_ops[] = {
     {"sketch.solve", "Solve sketch",
      "Solve a sketch again from where it is (or every sketch), and report its state.",
      "op.sketch.solve", NULL, exec_solve},
+    {"sketch.trim", "Trim",
+     "Remove the piece of a curve between its nearest crossings with other curves either side "
+     "of the point picked ('at'); a curve nothing crosses goes whole. Kept pieces keep their "
+     "ids; constraints that no longer hold are removed and listed.",
+     "op.sketch.trim", NULL, exec_trim},
+    {"sketch.extend", "Extend",
+     "Extend a line or arc from one end ('end', or the end nearest 'at') to the nearest curve "
+     "it meets.",
+     "op.sketch.extend", NULL, exec_extend},
+    {"sketch.split", "Split",
+     "Split a line, arc or spline in two at the point picked ('at'); the pieces share a new "
+     "point.",
+     "op.sketch.split", NULL, exec_split},
+    {"sketch.offset", "Offset",
+     "Copy a chain of connected lines and arcs (or a circle) at a distance to its left "
+     "(negative: right), the corners rounded or extended; the copy can be tied to the original "
+     "by parallel and distance constraints.",
+     "op.sketch.offset", NULL, exec_offset},
+    {"sketch.mirror", "Mirror",
+     "Mirror copies of entities about a line; symmetric constraints keep the copy following "
+     "the original.",
+     "op.sketch.mirror", NULL, exec_mirror},
+    {"sketch.fillet", "Fillet",
+     "Round the corner where two curves meet with an arc of a radius, tangent to both.",
+     "op.sketch.fillet", NULL, exec_fillet},
+    {"sketch.chamfer", "Chamfer",
+     "Cut the corner where two lines meet with a line, set back by a distance along each.",
+     "op.sketch.chamfer", NULL, exec_chamfer},
+    {"sketch.pattern", "Pattern",
+     "Repeat entities: count copies in all (the original counts) in a row by a step, or round "
+     "a centre by an angle.",
+     "op.sketch.pattern", NULL, exec_pattern},
 };
 
 const HemOperator *hem_sketch_operators(int *count) {
@@ -1405,6 +1961,53 @@ static int sketch_selected(const HemSelection *sel, const cJSON *doc) {
     return selected_under(sel, "sketches/");
 }
 
+/* The editing tools' relevance: the curves they take. Without the document, a selection is
+ * judged by its paths alone (doc/tools.h): any entities of a sketch, as the other sketch tools
+ * do, so relevance agrees with the selection kinds the tools apply to. */
+static int picked(const HemSelection *sel, const cJSON *doc, HemSkPick *k) {
+    memset(k, 0, sizeof *k);
+    if (!doc) {
+        return all_entities(sel) ? -1 : 0; /* by the paths alone: entities, kinds unknown */
+    }
+    return hem_sketch_selection_pick(sel, doc, k, NULL, 0) > 0;
+}
+
+static int one_curve(const HemSelection *sel, const cJSON *doc) {
+    HemSkPick k;
+    const int r = picked(sel, doc, &k);
+    return r < 0 ? 1 : r && k.total == 1 && k.points == 0;
+}
+
+static int one_line_or_arc(const HemSelection *sel, const cJSON *doc) {
+    HemSkPick k;
+    const int r = picked(sel, doc, &k);
+    return r < 0 ? 1 : r && k.total == 1 && k.lines + k.arcs == 1;
+}
+
+static int curves_picked(const HemSelection *sel, const cJSON *doc) {
+    HemSkPick k;
+    const int r = picked(sel, doc, &k);
+    return r < 0 || (r && k.points == 0 && k.lines + k.arcs + k.circles == k.total);
+}
+
+static int mirror_picked(const HemSelection *sel, const cJSON *doc) {
+    HemSkPick k;
+    const int r = picked(sel, doc, &k);
+    return r < 0 ? 1 : r && k.total >= 2 && k.lines >= 1;
+}
+
+static int two_curves_picked(const HemSelection *sel, const cJSON *doc) {
+    HemSkPick k;
+    const int r = picked(sel, doc, &k);
+    return r < 0 ? 1 : r && k.total == 2 && k.lines + k.arcs == 2;
+}
+
+static int two_lines_picked(const HemSelection *sel, const cJSON *doc) {
+    HemSkPick k;
+    const int r = picked(sel, doc, &k);
+    return r < 0 ? 1 : r && k.total == 2 && k.lines == 2;
+}
+
 #define MOD_ "modelling"
 static const HemOperatorInfo k_info[] = {
     {"variable.set", MOD_, "variable", "", "Set variable", 0, variable_or_none, "none variable"},
@@ -1436,6 +2039,14 @@ static const HemOperatorInfo k_info[] = {
     {"sketch.set_dimension", MOD_, "sketch", "", "Set dimension", 0, constraint_selected,
      "sketch.constraint"},
     {"sketch.solve", MOD_, "sketch", "", "Solve sketch", 0, in_sketch_or_none, "none sketch"},
+    {"sketch.trim", MOD_, "sketch", "", "Trim", 0, one_curve, "sketch.entity"},
+    {"sketch.extend", MOD_, "sketch", "", "Extend", 0, one_line_or_arc, "sketch.entity"},
+    {"sketch.split", MOD_, "sketch", "", "Split", 0, one_curve, "sketch.entity"},
+    {"sketch.offset", MOD_, "sketch", "", "Offset", 0, curves_picked, "sketch.entity"},
+    {"sketch.mirror", MOD_, "sketch", "", "Mirror", 0, mirror_picked, "sketch.entity"},
+    {"sketch.fillet", MOD_, "sketch", "", "Fillet", 0, two_curves_picked, "sketch.entity"},
+    {"sketch.chamfer", MOD_, "sketch", "", "Chamfer", 0, two_lines_picked, "sketch.entity"},
+    {"sketch.pattern", MOD_, "sketch", "", "Pattern", 0, entities_picked, "sketch.entity"},
 };
 
 const HemOperatorInfo *hem_sketch_operator_info(int *count) {

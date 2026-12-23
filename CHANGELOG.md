@@ -86,6 +86,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   constraint glyphs and dimension lines; picking, dragging points with the solver, keys for
   every tool and constraint; Finish sketch returns to the previous view. The 3D view draws
   sketches as curves on their planes. Tests `gui.sketcher` and `gui.agent_sketcher_*`.
+- Sketcher usability (DESIGN.md, "Sketcher"; the owner's Main, Conflict and Shortcuts
+  mockups): the Sketch view has a toolbar on glass, with the drawing tools in a rail at the left
+  and the constraints, Dimension, Edit (trim, extend, split, offset, mirror, fillet, chamfer,
+  pattern), Undo, Redo and Finish sketch in a bar along the top. Each button has a vector icon,
+  a tooltip with its key and how to use it, a disabled state that says what to select, and a
+  name for screen readers; at narrow sizes the constraints fold into a menu. A hint line gives
+  the tool's step and keys. Value fields beside the pointer take exact lengths, angles, widths
+  and radii (typed lengths become dimensions). Constraints are icon badges that name
+  themselves and light their curves on hover. Geometry is drawn in the state colours, with a
+  legend that gives the count left to define. A conflict card lists the clashing constraints
+  with Remove. Dimension adds the dimension that fits the picks; a double click edits a
+  dimension's value in place. The view has its own keys (L, P, R, C, A, D, T, O, M, ? for the
+  shortcut sheet). [MCP 2026-07-28](docs/standards.md#mcp) `app_control` `view` takes
+  `sketch_tool`, `sketch_click`, `sketch_keys` and `sketch_type`, and the state gives
+  `view.sketch_view` (tool, hint, selection, typed values, menu, status, degrees of freedom,
+  clashing constraints). Tests `gui.agent_sketch_toolbar` and `gui.agent_sketch_toolbar_narrow`.
+- Sketch editing operators: `sketch.trim`, `sketch.extend`, `sketch.split`, `sketch.offset`,
+  `sketch.mirror`, `sketch.fillet`, `sketch.chamfer` and `sketch.pattern` wrap the sketch
+  editing library as undoable document steps for the app and agents alike. Kept geometry keeps
+  its id, new geometry records its `origin`, and each result lists what was made and removed
+  and every constraint the edit removed, with the reason. Tests `unit.cad_doc` and
+  `unit.operator_parity`.
 - Starting a sketch is easy to find (DESIGN.md, "Sketcher"): while Modelling is on the Sketch
   tab is always there, and with no sketch open its view shows the Start a sketch card (the XY,
   YZ and XZ planes, and the sketches with their state and Edit); Insert > New sketch (also in

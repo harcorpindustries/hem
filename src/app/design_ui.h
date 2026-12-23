@@ -45,6 +45,24 @@ typedef struct HemDesignUi {
     char drag[17];        /* the point being dragged ("" none) */
     int pressed, panning; /* the left button went down in the view; the view is being panned */
     double press_x, press_y, last_x, last_y;
+    /* the toolbar and guidance (DESIGN.md "Sketcher"; sketch_view.c) */
+    int entry;               /* what typed keys go to: HEM_SKE_* (sketch_view.h), 0 nothing */
+    int entry_field;         /* the field with the keys (0 or 1) */
+    int entry_commit;        /* Enter was pressed: the next frame applies the typed values */
+    char entry_text[2][64];  /* what is typed in each field ("": the live value) */
+    char entry_target[48];   /* the dimension edited in place, or the editing operator waiting */
+    float entry_x, entry_y;  /* where the in-place field sits (window px) */
+    char hover_con[17];      /* the constraint whose badge or value the pointer is on */
+    char made[2][17];        /* the curves the tool's last addition made (a rectangle: two
+                                sides) */
+    int menu;                /* the menu open over the view: HEM_SKM_* */
+    int help;                /* the shortcut sheet is open */
+    char hint[200];          /* the hint line as shown (agents read it) */
+    int click_pending;       /* an agent's click in the plane, done on the next frame */
+    double click_u, click_v; /* ... where (m) */
+    double live_u, live_v;   /* the pointer in the plane the last time it was over the view */
+    double chip_time;        /* when a dimension's value was last clicked (double click) */
+    char chip_con[17];       /* ... which */
     /* a scripted pointer for the self test (--sketch-test): used instead of the mouse */
     int fake, fake_down;
     double fake_x, fake_y;
@@ -73,6 +91,12 @@ const char *hem_design_selection_name(const struct App *app, char *buf, size_t s
  * opens its parameters, drawn from its option set, with a Run button. */
 void hem_design_tools(struct App *app);
 
+/* Does a constraint of `kind` (HemSkCon) take the picked geometry? Add it (0, or -1 with the
+ * reason in the design message). Its title ("Horizontal") and its key in the Sketch view. */
+int hem_design_con_fits(struct App *app, int kind);
+int hem_design_constrain(struct App *app, int kind);
+const char *hem_design_con_title(int kind);
+const char *hem_design_con_key(int kind);
 /* A constraint tool's key on the picked geometry (the Sketch view): 1 when the key is one. */
 int hem_design_constraint_key(struct App *app, int key, int shift);
 /* Run a design operator with `params` (taken: deleted). 0, or -1 with the reason in the
