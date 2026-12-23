@@ -1741,7 +1741,18 @@ if(HEM_BUILD_APP)
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_extremes.py
                      $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json
                      1280x720 1)
+    # the Sketch view's toolbar, typed values, Edit menu, dimensions and conflict card, at
+    # the usual size and in a small window at twice the interface size (the bar folds the
+    # constraints into a menu, the rail takes two columns)
+    add_test(NAME gui.agent_sketch_toolbar
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_toolbar.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json)
+    add_test(NAME gui.agent_sketch_toolbar_narrow
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_toolbar.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json
+                     1024x640 2)
     set_tests_properties(gui.agent_sketch_start gui.agent_sketch_start_narrow
+                         gui.agent_sketch_toolbar gui.agent_sketch_toolbar_narrow
                          gui.agent_sketch_extremes PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the UI tree over MCP with screen-reader support off (the flag, then the environment

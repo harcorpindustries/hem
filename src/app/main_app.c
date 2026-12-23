@@ -2449,6 +2449,12 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         }
         return;
     }
+    /* the Sketch view's value fields (exact values while drawing, a dimension edited in
+     * place) keep the keys they type, Tab and Enter while they have them */
+    if (action != GLFW_RELEASE && !hem_ui_text_editing(ctx) &&
+        hem_sketch_view_entry_key(app, key, mods)) {
+        return;
+    }
     /* keyboard focus: Tab / Shift+Tab move the ring over the controls, Space or Enter
      * activates the one with the ring, Esc drops it. Wherever the pointer is: only a text
      * field with the cursor keeps these keys (WCAG 2.2 SC 2.1.1). */
@@ -4555,6 +4561,7 @@ static char *agent_state(App *app) {
     /* the sketch open in the Sketch view (its id), "" with none */
     cJSON_AddStringToObject(v, "sketch", app->design.editing);
     cJSON_AddNumberToObject(v, "sketch_zoom", app->design.ppm);
+    hem_sketch_view_state(app, v); /* the toolbar, hint, selection, values, state */
     {
         const double sc[2] = {app->design.cx, app->design.cy};
         cJSON_AddItemToObject(v, "sketch_centre", cJSON_CreateDoubleArray(sc, 2));
@@ -5781,6 +5788,41 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         }
         if (cJSON_IsNumber(zm)) {
             app->design.ppm = zm->valuedouble > 0.0 ? hem_sketch_zoom_clamp(zm->valuedouble) : 0.0;
+        }
+        /* the Sketch view's tools as the toolbar and keys use them: a tool by name, a click
+         * in the plane (m, snapped as the pointer would be), keys by name, typed values */
+        const cJSON *st = cJSON_GetObjectItemCaseSensitive(req, "sketch_tool");
+        const cJSON *sc = cJSON_GetObjectItemCaseSensitive(req, "sketch_click");
+        const cJSON *sk = cJSON_GetObjectItemCaseSensitive(req, "sketch_keys");
+        const cJSON *sy = cJSON_GetObjectItemCaseSensitive(req, "sketch_type");
+        if ((st || sc || sk || sy) && !hem_sketch_editing(app)) {
+            snprintf(err, err_size,
+                     "no sketch is open in the Sketch view: open one with app_control view "
+                     "{sketch: name}");
+            return -1;
+        }
+        if (cJSON_IsString(st) && hem_sketch_tool_by_name(app, st->valuestring) != 0) {
+            snprintf(err, err_size,
+                     "sketch_tool must be select, point, line, polyline, arc, circle, ellipse, "
+                     "spline, rectangle, dimension, trim, extend or split");
+            return -1;
+        }
+        if (cJSON_IsString(sy)) {
+            hem_sketch_agent_type(app, sy->valuestring);
+        }
+        const cJSON *key;
+        cJSON_ArrayForEach(key, sk) {
+            if (!cJSON_IsString(key) || hem_sketch_agent_key(app, key->valuestring) != 0) {
+                snprintf(err, err_size,
+                         "sketch_keys are key names: a letter, \"Shift+H\", Escape, Enter, Tab, "
+                         "Delete, Backspace or ?");
+                return -1;
+            }
+        }
+        if (cJSON_IsArray(sc) && cJSON_GetArraySize(sc) == 2 &&
+            cJSON_IsNumber(cJSON_GetArrayItem(sc, 0)) && cJSON_IsNumber(cJSON_GetArrayItem(sc, 1))) {
+            hem_sketch_agent_click(app, cJSON_GetArrayItem(sc, 0)->valuedouble,
+                                   cJSON_GetArrayItem(sc, 1)->valuedouble);
         }
         if (mode &&
             (strcmp(mode, "sound") == 0 || strcmp(mode, "flow") == 0 ||

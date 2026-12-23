@@ -201,7 +201,17 @@ Modelling is on) takes `sketch`: a sketch's name or id opens it there, as Edit s
 and `""` finishes it, as Finish sketch does; `sketch_zoom` (pixels per metre, 1e-3 to 1e12,
 as the wheel zooms; 0 fits, as F) and `sketch_centre` (`[u, v]` m in the sketch plane at the
 view's centre, as panning). The state reports `view.sketch` (the open sketch's id, `""` with
-none), `view.sketch_zoom` and `view.sketch_centre`. Mode `sketch` with no sketch open shows the
+none), `view.sketch_zoom` and `view.sketch_centre`. The Sketch view's toolbar is there for
+agents too: `sketch_tool` chooses a tool by name (`select`, `point`, `line`, `polyline`, `arc`,
+`circle`, `ellipse`, `spline`, `rectangle`, `dimension`, `trim`, `extend`, `split`),
+`sketch_click` (`[u, v]` m) clicks there on the next frame, snapped as the pointer would be,
+`sketch_keys` presses the view's keys by name (`"L"`, `"Shift+H"`, `"Escape"`, `"Enter"`,
+`"Tab"`, `"Delete"`, `"Backspace"`, `"?"`), and `sketch_type` types into the value fields
+(`"30"`, then `Enter` places the point 30 mm away). The state's `view.sketch_view` gives the
+tool, its clicks so far, the hint line, the selection (entity ids), the picked and hovered
+constraint, the typed values (`entry`: `kind` none, draw, dimension or value; `field`,
+`text`, `target`), the open menu, whether the shortcut sheet is open, the last refusal, and
+the sketch's `status`, `dof` and `conflicting` constraints (id, name, kind). Mode `sketch` with no sketch open shows the
 view's empty state, the Start a sketch card (the XY, YZ and XZ planes, its buttons named "New
 sketch on the XY plane" ..., and the sketches with Edit). The state also
 gives `frame_ms`, the last drawn frame's time from its start to presenting, and
@@ -854,7 +864,16 @@ tools. A batch is one undo step, so a whole sketch built in one `batch` goes awa
   `sketch.remove_entity` (with what depends on it), `sketch.move_point`, `sketch.drag` (the
   solver's drag: the point follows as far as the constraints allow), `sketch.set_construction`,
   `sketch.constrain` (a dimension without `value` keeps the size it has), `sketch.remove_constraint`,
-  `sketch.set_dimension` (an expression with units, or `driving: false`) and `sketch.solve`.
+  `sketch.set_dimension` (an expression with units, or `driving: false`), `sketch.solve`, and
+  the editing operators: `sketch.trim` and `sketch.split` (`entity`, `at`: the point picked on
+  it), `sketch.extend` (`entity`, `end` start or end, or `at` near the end), `sketch.offset`
+  (`entity`: a chain or a circle, `distance`, `corner` arc or extend, `constrain`),
+  `sketch.mirror` (`entity`, `axis`: a line, `symmetric`), `sketch.fillet` (two curves,
+  `radius`), `sketch.chamfer` (two lines, `distance`, `distance2`) and `sketch.pattern`
+  (`entity`, `kind` linear with `step` [dx, dy] or circular with `centre` and `angle`,
+  `count`). Lengths and angles are numbers or expressions. Kept entities keep their ids; new
+  ones carry `origin` (`op`, `op_id`, `from`, `key`); the result lists `created`,
+  `created_constraints`, `removed` and `removed_constraints` (each with its `reason`).
   `op_list` gives each one's parameters, its capability (`modelling`), category (`sketch`,
   `datum`, `variable`), default key and whether it is relevant to a `selection` of paths
   (`sketches/Sketch1/entities/L1`): with two lines picked, `sketch.constrain` is relevant.

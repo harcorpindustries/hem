@@ -977,8 +977,11 @@ grouped by per-project capabilities). The Sketcher belongs to the **Modelling** 
   the context menu, or the Tools tab) opens it.
 - **Sketch view**: a working-area view that appears while a sketch is open (and in view
   windows), looking straight at the sketch plane in 2D, with the 3D view's grid and the
-  navigation of the slice view (pan, zoom, no orbit). Nothing is drawn over it but the sketch
-  itself, its constraint glyphs and dimensions, and the snapping cues.
+  navigation of the slice view (pan, zoom, no orbit). The owner's Sketcher mockups (December
+  2026) add, for this view only, a toolbar on glass (the drawing tools in a rail at the left;
+  the constraints, Dimension, Edit, Undo, Redo and Finish sketch in a bar along the top), a
+  hint line, value fields beside the pointer, a state legend and a conflict card (DESIGN.md,
+  "Sketcher").
 - **Tools tab**: the sketch tools are operators of the `sketch` category, listed in the left
   panel's Tools tab by relevance to the selection: with nothing selected, the drawing tools
   (line, arc, circle, ellipse, spline, rectangle, slot, polygon, point, construction toggle);
@@ -993,9 +996,10 @@ grouped by per-project capabilities). The Sketcher belongs to the **Modelling** 
   list, its solve status and DOF ("Fully defined", "2 degrees of freedom", "Over-defined: D3
   conflicts with K7"), **Show free points**, and the redundant and conflicting constraints.
   Problems also go to the one health list.
-- **Colour**: fully defined geometry in the text colour, free geometry in accent, conflicting
-  constraints in the error tone, construction geometry dashed; never colour alone: status text
-  and glyph shapes say the same (WCAG 2.2 ([WCAG 2.2](../standards.md#wcag)) 1.4.1).
+- **Colour**: under-defined geometry in blue, fully defined in near-white, clashing geometry
+  and constraints in orange and dashed, construction geometry dashed; never colour alone: the
+  legend, the conflict card, dashes and glyph shapes say the same
+  ([WCAG 2.2](../standards.md#wcag) 1.4.1).
 - **Finish sketch** closes the Sketch view and returns to the previous view; the 3D view draws
   sketches as curves on their planes.
 
@@ -1008,6 +1012,16 @@ removed; and the Tools tab of the left panel is not built yet, so the tools sit 
 in a module of their own until it is. `gui.sketcher` draws a rectangle with a scripted pointer,
 constrains it to fully defined, adds a conflicting length and undoes it; `gui.agent_sketcher_*`
 does the same through the UI tree, as a screen reader would, at 1x, 2x and in the narrow window.
+The editing operators of C1.6 are document operators (`sketch.trim`, `sketch.extend`,
+`sketch.split`, `sketch.offset`, `sketch.mirror`, `sketch.fillet`, `sketch.chamfer`,
+`sketch.pattern`): each builds the sketch, runs the edit with the document's id minting,
+writes it back (kept entities keep their ids and JSON; new ones carry `origin`: `{op, op_id,
+from, key}`, [Kripac 1997](../standards.md#persistent-naming)) and reports `created`,
+`removed` and `removed_constraints` with the reason for each. The Sketch view's keys (L, P,
+R, C, A, D, T, O, M ...) act only while it has a sketch open and come before the app's
+shortcuts there, so the menus' keys above keep their meaning everywhere else.
+`gui.agent_sketch_toolbar` drives the toolbar, typed values, the Edit menu, in-place
+dimensions and the conflict card through the UI tree, at the usual size and a narrow one.
 
 ## Order of the work, and why
 

@@ -964,8 +964,8 @@ static const char *const k_con_titles[HEM_SKC_COUNT] = {"Coincident",
 
 /* Default keys of the constraint tools (in the Sketch view and the Tools list). */
 static const char *const k_con_keys[HEM_SKC_COUNT] = {
-    "Shift+C", "Shift+O", "H",       "V",       "Shift+P", "Shift+N", "",  "T",
-    "",        "Shift+M", "=",       "Shift+S", "M",       "Shift+F", "D", "",
+    "Shift+C", "Shift+O", "H",       "V",       "Shift+P", "Shift+N", "", "Shift+T",
+    "",        "Shift+M", "=",       "Shift+S", "",        "Shift+F", "", "",
     "",        "Shift+D", "Shift+R", "",        "Shift+A", ""};
 
 static void open_tool(App *app, const HemOperator *op, const cJSON *doc) {
@@ -1153,6 +1153,45 @@ static int constrain_picks(App *app, int kind) {
         d->n_picks = 0;
     }
     return rc;
+}
+
+/* Does a constraint of `kind` take the picked geometry? */
+int hem_design_con_fits(App *app, int kind) {
+    HemDesignUi *d = &app->design;
+    if (d->n_picks == 0 || kind < 0 || kind >= HEM_SKC_COUNT) {
+        return 0;
+    }
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    char paths[HEM_DESIGN_MAX_PICKS][96];
+    const char *ptrs[HEM_DESIGN_MAX_PICKS];
+    int np = 0;
+    for (; np < d->n_picks; ++np) {
+        snprintf(paths[np], sizeof paths[np], "sketches/%s/entities/%s", d->sketch, d->picks[np]);
+        ptrs[np] = paths[np];
+    }
+    const HemSelection sel = {ptrs, np};
+    HemSkPick pick;
+    const int ok = hem_sketch_selection_pick(&sel, doc, &pick, NULL, 0) > 0 &&
+                   hem_sketch_con_accepts((HemSkCon)kind, &pick);
+    cJSON_Delete(doc);
+    return ok;
+}
+
+int hem_design_constrain(App *app, int kind) {
+    if (!hem_design_con_fits(app, kind)) {
+        snprintf(app->design.message, sizeof app->design.message,
+                 "%s does not take the geometry picked", hem_design_con_title(kind));
+        return -1;
+    }
+    return constrain_picks(app, kind);
+}
+
+const char *hem_design_con_title(int kind) {
+    return kind >= 0 && kind < HEM_SKC_COUNT ? k_con_titles[kind] : "";
+}
+
+const char *hem_design_con_key(int kind) {
+    return kind >= 0 && kind < HEM_SKC_COUNT ? k_con_keys[kind] : "";
 }
 
 int hem_design_constraint_key(App *app, int key, int shift) {
