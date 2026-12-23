@@ -2403,12 +2403,13 @@ Shipped (each in [CHANGELOG.md](CHANGELOG.md)):
 | 1.10 | Phase 4 fluids, second part (compressible flow, the projection solver on the GPU); Phase 11b `.hem` projects, first part (save, resume bit for bit, replay, autosave) |
 | 1.11 | Phase 5 structures: elastic waves, statics and thermal stress, modal analysis, rigid-body dynamics |
 | 1.12 | Phase 12f Apple Silicon speed (items 1–13, results in Phase 12f); `.hem` files open from Finder, Explorer and Linux file managers; fixes (non-ASCII paths on Windows, UTF-8 names in scenes, view tab names) |
+| 1.13 | Phase 6 particle methods, first part (the shared particle foundation 6.1, Monte Carlo collisions of charged particles with a gas 6.2, droplets and aerosols 6.4, permanent particle ids); Phase 12.1 3D navigation (gizmo, orthographic view, frame selected, ground grid, view keys); Phase 12f items 14 (material-ID packing) and 15 (photon workload); Phase 12g project capabilities, the Capabilities page, New project and the tools registry; Part C track B foundations (operator metadata and parity C0.1, stable ids C0.3, the dependency graph C0.4, snapping C0.5, kernel predicates and curves C1.1–C1.2, expressions with units C1.3, implicit geometry C1.8); the field catalogue; measurement uncertainty after the [JCGM 100:2008 (GUM)](docs/standards.md#gum); the focus-mode and mesh-path security fixes |
 
 Planned:
 
 | Release | Content |
 | --- | --- |
-| 1.13 | Phase 6 particle methods; Phase 12f items 14 (material-ID packing) and 15 (photon workload and faster photon sampling); Phase 12.1 3D navigation; the focus-mode fix; the mesh-path security fix (Phase 14, PR #269) |
+| 1.14 | Phase 6 particle methods, second part (granular material by DEM 6.5, SPH for splashing liquids 6.6, secondary electron emission and gas breakdown); Phase 7 world layer, first part (energy budget across every coupling, validity limits, couplings found from the fields); Part C track B (sketches, datums and variables, the constraint solver, sketch editing operators, custom features, signed distance fields on the GPU, the Sketch view with its usability, direct manipulation and smoothness work); Phase 12g left-panel tabs, the Tools tab and layout in the top bar; MCP 2026-07-28. Phase 14d hardening follows |
 | next | Phase 7 world layer and world-scale propagation |
 | after | Phase 7.0 environments and celestial bodies, Phase 8c gravity, Phase 8d optics, Phase 8e quantum/atomic/subatomic |
 | then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
