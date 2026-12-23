@@ -1088,6 +1088,13 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d
                    --smoke-test 40 --smoke-steps 6 --size 1600x900 --scale 2
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_2x.png)
+  # the Sketch view by a scripted pointer: a rectangle drawn, constrained to fully defined, a
+  # conflict shown and undone (hem --sketch-test)
+  add_test(NAME gui.sketcher
+           COMMAND hem --smoke-test 90 --smoke-steps 2 --size 1600x900 --sketch-test
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_sketcher.png)
+  set_tests_properties(gui.sketcher PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   foreach(case 1600x900:100:1 900x640:100:1 1600x900:200:1 1600x900:100:2)
     string(REPLACE ":" ";" _c ${case})
     list(GET _c 0 _size)
@@ -1702,6 +1709,40 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json
                      ${CMAKE_BINARY_DIR}/smoke_agent_struct.png)
     set_tests_properties(gui.agent_struct PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the Sketcher over the agent link and the UI tree (DESIGN.md "Sketcher"): Edit sketch,
+    # constraints from Properties to fully defined, a conflict shown and undone, Finish sketch;
+    # a screenshot at 1x, 2x and in the narrow window
+    foreach(case 1600x900:1:1x 1600x900:2:2x 1024x640:1:narrow)
+      string(REPLACE ":" ";" _c ${case})
+      list(GET _c 0 _size)
+      list(GET _c 1 _scale)
+      list(GET _c 2 _tag)
+      add_test(NAME gui.agent_sketcher_${_tag}
+               COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketcher.py
+                       $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json
+                       ${CMAKE_BINARY_DIR}/smoke_sketcher_${_tag}.png ${_size} ${_scale})
+      set_tests_properties(gui.agent_sketcher_${_tag} PROPERTIES LABELS "gui" TIMEOUT 600
+                           ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    endforeach()
+    # starting a sketch is easy to find (DESIGN.md "Sketcher"): Modelling on opens the Design
+    # group, the Sketch tab with no sketch open and its empty state, New sketch on XY, Insert >
+    # New sketch, the Tools tab's New sketch, op_call sketch.create plus app_control view sketch
+    # (and in a short window, where the Design group starts scrolled out of view)
+    add_test(NAME gui.agent_sketch_start
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_start.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json)
+    add_test(NAME gui.agent_sketch_start_narrow
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_start.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json
+                     1024x640 1)
+    # the Sketch view at extreme zoom with huge and tiny geometry: no frame over 250 ms
+    add_test(NAME gui.agent_sketch_extremes
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_sketch_extremes.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json
+                     1280x720 1)
+    set_tests_properties(gui.agent_sketch_start gui.agent_sketch_start_narrow
+                         gui.agent_sketch_extremes PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the UI tree over MCP with screen-reader support off (the flag, then the environment
     # variable): read it, act on a switch and a value field, open and close Settings

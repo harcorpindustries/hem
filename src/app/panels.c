@@ -6,6 +6,7 @@
 #include "app/agent.h"
 #include "app/app.h"
 #include "app/couplings_ui.h"
+#include "app/sketch_view.h"
 #include "project/recorder.h"
 #include "app/inspect.h"
 #include "app/plot_cols.h"
@@ -413,7 +414,22 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     const int open = !(app->tree_closed & (1u << bit));
     const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale); /* keeps its place in Tab order */
+        /* scrolled out of view: it keeps its place in the Tab order, and screen readers and
+         * agents still find it (marked off screen) and can open or fold it, as tree rows */
+        int toggle = hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+        char name[96];
+        snprintf(name, sizeof name, "%s  %d", label, count);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, name, b);
+        if (ak) {
+            ak->expanded = (signed char)open;
+            ak->actions |=
+                HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+            toggle |= hem_a11y_ui_take(
+                ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL);
+        }
+        if (toggle) {
+            app->tree_closed ^= 1u << bit;
+        }
         return open;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -446,17 +462,33 @@ static int tree_group(App *app, int bit, const char *label, int count) {
 }
 
 /* Selectable tree row (kind > 0), or a plain coloured row (kind 0). Long text is cut with
- * an ellipsis and shown whole in a tooltip. */
-static void tree_row(App *app, int kind, int index, const char *text, unsigned color) {
+ * an ellipsis and shown whole in a tooltip. 1 when the pointer chose it this frame, 2 the
+ * keyboard or a screen reader, else 0. */
+static int tree_row(App *app, int kind, int index, const char *text, unsigned color) {
     struct nk_context *ctx = app->w->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        if (kind > 0) { /* scrolled out of view: keeps its place in the Tab order */
-            hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                                app->w->scale);
+        if (kind <= 0) {
+            return 0;
         }
-        return;
+        /* scrolled out of view: it keeps its place in the Tab order, and screen readers and
+         * agents still find it (marked off screen) and can choose it, as in Properties' lists */
+        int keyed = hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
+                                        app->w->scale);
+        const int sel = app->sel_kind == kind && app->sel_index == index;
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, text, b);
+        if (ak) {
+            ak->selected = (unsigned char)sel;
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            keyed |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        if (keyed) {
+            app->sel_kind = kind;
+            app->sel_index = index;
+            return 2;
+        }
+        return 0;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
@@ -490,9 +522,11 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
         ak->actions |= HEM_A11Y_ACT_CLICK;
         keyed |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL); /* selects, like the keys */
     }
+    int chosen = 0;
     if (kind > 0 && (hem_ui_clicked(ctx, b) || keyed)) {
         app->sel_kind = sel && !keyed ? 0 : kind; /* the keys select; a click on it again clears */
         app->sel_index = index;
+        chosen = keyed ? 2 : 1;
     }
     const struct nk_mouse_button *rb = &ctx->input.mouse.buttons[NK_BUTTON_RIGHT];
     if (kind > 0 && rb->clicked && !rb->down && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
@@ -500,14 +534,15 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
         app->sel_index = index;
         app->ctx_tree_hit = 1;
     }
+    return chosen;
 }
 
 int hem_panels_tree_group(App *app, int bit, const char *label, int count) {
     return tree_group(app, bit, label, count);
 }
 
-void hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color) {
-    tree_row(app, kind, index, text, color);
+int hem_panels_tree_row(App *app, int kind, int index, const char *text, unsigned color) {
+    return tree_row(app, kind, index, text, color);
 }
 
 /* ------------------------------------------------------------ property editors */
@@ -1893,16 +1928,25 @@ static int tool_row(App *app, const HemOperator *op) {
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW) + sf->height + S(HEM_UI_S1), 1);
     struct nk_rect b;
     const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
+    const char *key = hem_operator_shortcut(op);
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale); /* keeps its place in Tab order */
-        return 0;
+        /* scrolled out of view: it keeps its place in the Tab order, and screen readers and
+         * agents still find it (marked off screen) and can pick it, as scene tree rows */
+        int pick = hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, op->title, b);
+        if (ak) {
+            snprintf(ak->description, sizeof ak->description, "%s%s%s", op->description,
+                     key[0] ? " Shortcut: " : "", key);
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pick |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        return pick;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, b);
     if (hover) {
         nk_fill_rect(cv, b, ring_r, hem_nk(HEM_COL_HOVER, 255));
     }
-    const char *key = hem_operator_shortcut(op);
     float right = b.x + b.w - S(HEM_UI_S2);
     if (key[0]) { /* the shortcut, right-aligned in dim mono text */
         const float kw = m->width(m->userdata, m->height, key, (int)strlen(key));
@@ -2323,7 +2367,9 @@ static void scene_panel(App *app) {
                 if (kinds[i] == -2) {
                     hem_ui_label(ctx, labels[i], HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
                 } else if (nk_combo_item_label(ctx, labels[i], NK_TEXT_LEFT)) {
-                    if (kinds[i] < 0) {
+                    if (kinds[i] == -3) {
+                        (void)hem_sketch_new(app, "XY"); /* New sketch */
+                    } else if (kinds[i] < 0) {
                         app->request_add_mesh = 1;
                     } else {
                         app->request_add = kinds[i] + 1;
@@ -4125,6 +4171,7 @@ static void gizmo(App *app, struct nk_rect g) {
     static const char *const neg[3] = {"\xe2\x88\x92X", "\xe2\x88\x92Y", "\xe2\x88\x92Z"};
     const struct nk_user_font *f = ctx->style.font;
     hem_view3d_marks_clear(v3);
+    hem_sketch_marks_3d(app); /* sketches on their planes, under the gizmo */
     if (app->w->gizmo_drag && app->w->gizmo_travel >= S(HEM_UI_DRAG_SLOP)) {
         /* while it is dragged, a faint disc shows the area that orbits */
         hem_view3d_mark_disc(v3, cx, cy, 0.5f * g.w, 0.0f, HEM_COL_TITLE,

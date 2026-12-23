@@ -5,6 +5,7 @@
  */
 #include "app/a11y_ui.h"
 #include "app/app.h"
+#include "app/sketch_view.h"
 #include "app/flow_view.h"
 #include "app/sound_view.h"
 #include "app/struct_view.h"
@@ -61,16 +62,19 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 /* ------------------------------------------------------------------ view tabs */
 
 /* The tabs in order (view_mode of each: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
- * Sound 5, Flow 6, Structures 7). Full names always (DESIGN.md, "Results views"). Only the
- * views of capabilities that are on are tabs (DESIGN.md "One tool, not a bundle", rule A.1). */
-static const char *const k_tab_items[8] = {"Slice",   "3D",    "Far field", "S-parameters",
-                                           "Photons", "Sound", "Flow",      "Structures"};
-static const int k_mode_of_tab[8] = {0, 3, 1, 2, 4, 5, 6, 7};
+ * Sound 5, Flow 6, Structures 7, Sketch 8: Modelling's, open or not). Full names always
+ * (DESIGN.md, "Results views"). Only the views of capabilities that are on are tabs (DESIGN.md
+ * "One tool, not a bundle", rule A.1). */
+static const char *const k_tab_items[9] = {"Slice", "3D",   "Far field",  "S-parameters", "Photons",
+                                           "Sound", "Flow", "Structures", "Sketch"};
+static const int k_mode_of_tab[9] = {0, 3, 1, 2, 4, 5, 6, 7, HEM_VIEW_SKETCH};
 
 /* The tabs shown: their names and view modes; returns how many. */
-static int shown_tabs(const App *app, const char *names[8], int modes[8]) {
+static int shown_tabs(const App *app, const char *names[9], int modes[9]) {
     int n = 0;
-    for (int t = 0; t < 8; ++t) {
+    for (int t = 0; t < 9; ++t) {
+        /* the Sketch tab is there while Modelling is on, a sketch open or not (with none, the
+         * view's empty state starts one) */
         if (hem_app_cap_on(app, hem_view_mode_capability(k_mode_of_tab[t]))) {
             names[n] = k_tab_items[t];
             modes[n++] = k_mode_of_tab[t];
@@ -93,8 +97,8 @@ static int tab_rows(const App *app, float *w_out) {
         *w_out = avail;
         return 1;
     }
-    const char *names[8];
-    int modes[8];
+    const char *names[9];
+    int modes[9];
     const int n = shown_tabs(app, names, modes);
     const float one = hem_ui_segmented_fit_w(f, names, n, scale);
     if (one <= avail || n < 2) {
@@ -122,9 +126,9 @@ int hem_results_tabs_rows(const App *app) {
     return tab_rows(app, &w);
 }
 
-int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[8]) {
-    static const char *shown[8];
-    int modes[8];
+int hem_results_tabs_layout(const App *app, const char *const **names, struct nk_rect seg[9]) {
+    static const char *shown[9];
+    int modes[9];
     const HemRect t = hem_results_tabs_rect(app);
     const int rows = hem_results_tabs_rows(app);
     const struct nk_user_font *f = app->w->nk ? app->w->nk->style.font : NULL;
@@ -139,8 +143,8 @@ int hem_results_tabs_layout(const App *app, const char *const **names, struct nk
 
 void hem_results_tabs(App *app) {
     struct nk_context *ctx = app->w->nk;
-    const char *names[8];
-    int modes[8];
+    const char *names[9];
+    int modes[9];
     const int n = shown_tabs(app, names, modes);
     int cur = 0;
     for (int k = 0; k < n; ++k) {
@@ -806,12 +810,13 @@ void hem_results_view(App *app) {
         struct nk_rect tb;
         if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {
             text_at(nk_window_get_canvas(ctx), tf, tb.x, tb.y + tb.h * 0.5f,
-                    app->w->view_mode == 1   ? "Far-field RCS"
-                    : app->w->view_mode == 4 ? "Photons"
-                    : app->w->view_mode == 5 ? "Sound"
-                    : app->w->view_mode == 6 ? "Flow"
-                    : app->w->view_mode == 7 ? "Structures"
-                                             : "S-parameters",
+                    app->w->view_mode == HEM_VIEW_SKETCH ? hem_sketch_view_title(app)
+                    : app->w->view_mode == 1             ? "Far-field RCS"
+                    : app->w->view_mode == 4             ? "Photons"
+                    : app->w->view_mode == 5             ? "Sound"
+                    : app->w->view_mode == 6             ? "Flow"
+                    : app->w->view_mode == 7             ? "Structures"
+                                                         : "S-parameters",
                     HEM_COL_TITLE, 0);
         }
         if (room >= S(HEM_UI_RESULTS_TABS_MIN)) {
@@ -828,6 +833,8 @@ void hem_results_view(App *app) {
             hem_flow_draw(app, area);
         } else if (app->w->view_mode == 7) {
             hem_struct_draw(app, area);
+        } else if (app->w->view_mode == HEM_VIEW_SKETCH) {
+            hem_sketch_view_draw(app, area);
         } else {
             sparams_view(app, area);
         }

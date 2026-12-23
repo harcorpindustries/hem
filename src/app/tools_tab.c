@@ -7,6 +7,7 @@
  */
 #include "app/app.h"
 #include "app/inspect.h"
+#include "app/sketch_view.h"
 #include "app/theme.h"
 #include "doc/tools.h"
 
@@ -16,9 +17,9 @@
 
 /* ------------------------------------------------------------------ hooks */
 
-/* Every domain's interactive tools (the Sketcher adds hem_sketch_app_tools here). */
+/* Every domain's tool hooks: the Sketcher's (New sketch opens what it made). */
 typedef const HemAppTool *(*AppToolTable)(int *count);
-static const AppToolTable k_app_tool_tables[] = {NULL};
+static const AppToolTable k_app_tool_tables[] = {hem_sketch_app_tools};
 
 const HemAppTool *hem_app_tool_find(const char *op) {
     for (size_t t = 0; op && t < sizeof k_app_tool_tables / sizeof k_app_tool_tables[0]; ++t) {
@@ -71,6 +72,16 @@ int hem_app_selection_paths(const App *app, const char **paths, int max, char *b
         name = s->particles && i >= 0 && i < s->particles->n_sources ? s->particles->sources[i].name
                                                                      : NULL;
         break;
+    case HEM_SEL_DESIGN: {
+        /* a design list or item ("sketches/<id>"): New sketch and the sketch's own tools */
+        char dp[1][96];
+        if (hem_design_selection_paths(app, dp, 1) != 1) {
+            return 0;
+        }
+        snprintf(buf, size, "%s", dp[0]);
+        paths[0] = buf;
+        return 1;
+    }
     case HEM_SEL_WORLD: {
         const HemWorldPageInfo *pg = hem_world_page(hem_world_sel_page(i));
         const int e = hem_world_sel_entry(i);
@@ -105,7 +116,15 @@ static cJSON *params_from_selection(const App *app, const HemOperator *op) {
         return p;
     }
     const char *slash = strchr(paths[0], '/');
-    if (hem_option_find(set, "entity") && strncmp(paths[0], "objects/", 8) == 0) {
+    if (hem_option_find(set, "sketch") && strncmp(paths[0], "sketches/", 9) == 0 && paths[0][9]) {
+        char id[64]; /* the sketch itself, also when its geometry is picked */
+        snprintf(id, sizeof id, "%s", paths[0] + 9);
+        char *cut = strchr(id, '/');
+        if (cut) {
+            *cut = 0;
+        }
+        cJSON_AddStringToObject(p, "sketch", id);
+    } else if (hem_option_find(set, "entity") && strncmp(paths[0], "objects/", 8) == 0) {
         cJSON_AddStringToObject(p, "entity", paths[0] + 8);
     } else if (hem_option_find(set, "region") && strncmp(paths[0], "regions/", 8) == 0) {
         cJSON *doc = hem_inspect_doc(&app->sim.scene);
@@ -180,7 +199,8 @@ static void remember(App *app, const char *name) {
     snprintf(app->tool_recent[0], sizeof app->tool_recent[0], "%s", name);
 }
 
-int hem_app_tool_run(App *app, const char *name, const cJSON *params, char *err, size_t n) {
+int hem_app_tool_run(App *app, const char *name, const cJSON *params, cJSON **result, char *err,
+                     size_t n) {
     if (!app->sim.has_scene) {
         snprintf(err, n, "open a scene or project first");
         return -1;
@@ -195,7 +215,7 @@ int hem_app_tool_run(App *app, const char *name, const cJSON *params, char *err,
         return -1;
     }
     hem_history_track(&app->hist, &app->sim.scene); /* edits so far: a step of their own */
-    if (hem_inspect_op(&app->sim.scene, name, params, NULL, err, n) != 0) {
+    if (hem_inspect_op(&app->sim.scene, name, params, result, err, n) != 0) {
         return -1;
     }
     hem_history_track(&app->hist, &app->sim.scene);
@@ -211,11 +231,18 @@ int hem_app_tool_ok(App *app) {
         return -1;
     }
     char err[256] = "";
-    if (hem_app_tool_run(app, app->tool_op->name, app->tool_params, err, sizeof err) != 0) {
+    cJSON *res = NULL;
+    if (hem_app_tool_run(app, app->tool_op->name, app->tool_params, &res, err, sizeof err) != 0) {
         snprintf(app->tool_error, sizeof app->tool_error, "%s", err);
+        cJSON_Delete(res);
         return -1;
     }
     hem_app_notice(app, HEM_COL_ACCENT, "%s", hem_operator_label(app->tool_op));
+    const HemAppTool *hook = hem_app_tool_find(app->tool_op->name);
+    if (hook && hook->done) {
+        hook->done(app, res);
+    }
+    cJSON_Delete(res);
     cJSON_Delete(app->tool_params);
     app->tool_params = NULL;
     app->tool_op = NULL;

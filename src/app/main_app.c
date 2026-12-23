@@ -12,6 +12,7 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/sketch_view.h"
 #include "app/project_state.h"
 #include "app/recovery.h"
 #include "app/theme.h"
@@ -115,6 +116,7 @@ typedef struct AppArgs {
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
     int focus_toggle_test;     /* --focus-toggle-test: focus mode in and out, every way */
     int gizmo_test;            /* --gizmo-test: the 3D view's gizmo and column, by the pointer */
+    int sketch_test;           /* --sketch-test: the Sketch view, by a scripted pointer */
     int tl_button_check;       /* --timeline-button-check: the focus button always on the bar */
     int fullscreen_test;       /* --fullscreen-test: full screen in and out, frames go on */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
@@ -157,6 +159,10 @@ static void usage(void) {
         "  --gizmo-test          with --smoke-test (at least 80 frames) and --view 3d: click the\n"
         "                        gizmo's ends (and the one already looked from), drag it,\n"
         "                        and the Orthographic button; non-zero if one did not act (CI)\n"
+        "  --sketch-test         with --smoke-test (at least 70 frames): a sketch is made, a\n"
+        "                        scripted pointer draws a rectangle in the Sketch view, it is\n"
+        "                        constrained to fully defined, a conflict is shown and undone;\n"
+        "                        non-zero if a step did not happen (CI)\n"
         "  --focus-toggle-test   with --smoke-test (at least 130 frames): focus on the working\n"
         "                        area and back by its button, the View menu and the shortcut;\n"
         "                        non-zero if the panels did not hide or come back (CI)\n"
@@ -460,6 +466,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->focus_toggle_test = 1;
         } else if (strcmp(s, "--gizmo-test") == 0) {
             a->gizmo_test = 1;
+        } else if (strcmp(s, "--sketch-test") == 0) {
+            a->sketch_test = 1;
         } else if (strcmp(s, "--timeline-button-check") == 0) {
             a->tl_button_check = 1;
         } else if (strcmp(s, "--fullscreen-test") == 0) {
@@ -2564,7 +2572,7 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         app->request_tool_ok = 1; /* ... and Enter is OK */
         return;
     }
-    if (view3d_key(app, key, mods)) {
+    if (view3d_key(app, key, mods) || hem_sketch_view_key(app, key, mods)) {
         return;
     }
     if (ctrl && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
@@ -4391,9 +4399,9 @@ static int record_finish(Recorder *r) {
 
 static const char *const k_state_names[] = {"empty", "ready",    "running", "paused",
                                             "done",  "unstable", "error"};
-static const char *const k_view_names[] = {"field",   "far_field", "sparams", "3d",
-                                           "photons", "sound",     "flow",    "structures"};
-#define N_VIEW_NAMES 8
+static const char *const k_view_names[] = {"field", "far_field", "sparams",    "3d",    "photons",
+                                           "sound", "flow",      "structures", "sketch"};
+#define N_VIEW_NAMES 9
 static const char *const k_quantity[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "H"};
 
 /* app_control view: the Flow view's settings (flow_quantity, flow_axis, flow_position,
@@ -4538,8 +4546,19 @@ static char *agent_state(App *app) {
     if (sim->error[0]) {
         cJSON_AddStringToObject(o, "error", sim->error);
     }
+    /* how long drawn frames take: the last, and the longest since the state was last read */
+    cJSON_AddNumberToObject(o, "frame_ms", app->frame_ms);
+    cJSON_AddNumberToObject(o, "frame_ms_max", app->frame_ms_max);
+    app->frame_ms_max = app->frame_ms;
     cJSON *v = cJSON_AddObjectToObject(o, "view");
     cJSON_AddStringToObject(v, "mode", k_view_names[app->w->view_mode % N_VIEW_NAMES]);
+    /* the sketch open in the Sketch view (its id), "" with none */
+    cJSON_AddStringToObject(v, "sketch", app->design.editing);
+    cJSON_AddNumberToObject(v, "sketch_zoom", app->design.ppm);
+    {
+        const double sc[2] = {app->design.cx, app->design.cy};
+        cJSON_AddItemToObject(v, "sketch_centre", cJSON_CreateDoubleArray(sc, 2));
+    }
     {
         const HemFlowView *fv = &app->fv;
         cJSON *fo = cJSON_AddObjectToObject(v, "flow");
@@ -5733,6 +5752,36 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             }
             app->w->view_mode = i;
         }
+        /* sketch: open that sketch (name or id) in the Sketch view, as Edit sketch does; ""
+         * finishes the open one, as Finish sketch does */
+        const cJSON *skv = cJSON_GetObjectItemCaseSensitive(req, "sketch");
+        if (cJSON_IsString(skv)) {
+            if (!skv->valuestring[0]) {
+                hem_sketch_finish(app);
+            } else if (!hem_app_cap_on(app, "modelling")) {
+                snprintf(err, err_size,
+                         "sketches belong to Modelling, which is turned off in this project: turn "
+                         "it on with op_call project.capability.set {capability: \"modelling\", "
+                         "on: true}");
+                return -1;
+            } else if (hem_sketch_edit(app, skv->valuestring) != 0) {
+                snprintf(err, err_size, "no sketch '%s' (design_get lists them)", skv->valuestring);
+                return -1;
+            }
+        }
+        /* the Sketch view's zoom (pixels per metre, as the wheel sets it; 0 fits, as F) and
+         * the point of the plane at its centre (m), as panning sets them */
+        const cJSON *zm = cJSON_GetObjectItemCaseSensitive(req, "sketch_zoom");
+        const cJSON *ce = cJSON_GetObjectItemCaseSensitive(req, "sketch_centre");
+        if (cJSON_IsArray(ce) && cJSON_GetArraySize(ce) == 2 &&
+            cJSON_IsNumber(cJSON_GetArrayItem(ce, 0)) &&
+            cJSON_IsNumber(cJSON_GetArrayItem(ce, 1))) {
+            app->design.cx = cJSON_GetArrayItem(ce, 0)->valuedouble;
+            app->design.cy = cJSON_GetArrayItem(ce, 1)->valuedouble;
+        }
+        if (cJSON_IsNumber(zm)) {
+            app->design.ppm = zm->valuedouble > 0.0 ? hem_sketch_zoom_clamp(zm->valuedouble) : 0.0;
+        }
         if (mode &&
             (strcmp(mode, "sound") == 0 || strcmp(mode, "flow") == 0 ||
              strcmp(mode, "structures") == 0) &&
@@ -6402,9 +6451,9 @@ static void notice_from_log(App *app) {
 /* ------------------------------------------------------------------ view windows */
 
 static const char *view_mode_title(int mode) {
-    static const char *const names[8] = {"Slice",   "Far field", "S-parameters", "3D",
-                                         "Photons", "Sound",     "Flow",         "Structures"};
-    return mode >= 0 && mode < 8 ? names[mode] : "View";
+    static const char *const names[9] = {"Slice", "Far field", "S-parameters", "3D",    "Photons",
+                                         "Sound", "Flow",      "Structures",   "Sketch"};
+    return mode >= 0 && mode < 9 ? names[mode] : "View";
 }
 
 /* A window is in the middle of an edit: a field has the cursor or the left button is held. */
@@ -8375,7 +8424,7 @@ static int write_layout(const App *app, const char *path) {
      * the layout checks see that every name is shown whole (tests/gui/view_tabs.py) */
     {
         const char *const *names = NULL;
-        struct nk_rect seg[8];
+        struct nk_rect seg[9];
         const int nt = hem_results_tabs_layout(app, &names, seg);
         const struct nk_user_font *uf = w->nk->style.font;
         const HemRect tr = hem_results_tabs_rect(app);
@@ -9730,6 +9779,9 @@ int main(int argc, char **argv) {
         if (args.gizmo_test && gizmo_test(&app) > 0) {
             rc = 1;
         }
+        if (args.sketch_test && hem_sketch_self_test(&app, app.frame) > 0) {
+            rc = 1;
+        }
         if (args.keymap_check && app.frame == 2 && keymap_check(&app) > 0) {
             rc = 1;
         }
@@ -9775,6 +9827,8 @@ int main(int argc, char **argv) {
         ++app.frame;
         app.view_frames++;
         app.t_drawn = t_frame_begin;
+        app.frame_ms = (glfwGetTime() - t_frame_begin) * 1000.0;
+        app.frame_ms_max = fmax(app.frame_ms_max, app.frame_ms);
         app.input_drawn = app.input_serial;
         app.mouse_drawn[0] = app.w->mouse_x;
         app.mouse_drawn[1] = app.w->mouse_y;

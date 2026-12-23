@@ -298,14 +298,23 @@ static D side(V2 a, V2 b, V2 q) {
     return ddiv(vcross(d, vsub(q, a)), vlen(d));
 }
 
-static double wrap(double a) {
-    while (a > PI) {
+/* An angle into (-pi, pi]. Not finite: returned as it is. In closed form, so a huge angle
+ * (where a - 2 pi == a) cannot make it loop for ever. */
+double hem_solver_wrap(double a) {
+    if (!isfinite(a)) {
+        return a;
+    }
+    a = remainder(a, 2.0 * PI); /* [-pi, pi] */
+    if (a <= -PI) {
+        a += 2.0 * PI;
+    } else if (a > PI) {
         a -= 2.0 * PI;
     }
-    while (a <= -PI) {
-        a += 2.0 * PI;
-    }
     return a;
+}
+
+static double wrap(double a) {
+    return hem_solver_wrap(a);
 }
 
 /* A point entity two curves both end at, or -1. */

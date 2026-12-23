@@ -8,6 +8,7 @@
 #include "app/a11y_ui.h"
 #include "app/app.h"
 #include "app/inspect.h"
+#include "app/sketch_view.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "cad/design.h"
@@ -218,7 +219,7 @@ void hem_design_tree(App *app) {
     for (int l = 0; l < 3; ++l) {
         total += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(doc, k_lists[l]));
     }
-    if (hem_panels_tree_group(app, 6, "Design", total)) {
+    if (hem_panels_tree_group(app, HEM_TREE_GROUP_DESIGN, "Design", total)) {
         for (int l = 0; l < 3; ++l) {
             const cJSON *list = cJSON_GetObjectItemCaseSensitive(doc, k_lists[l]);
             char buf[200];
@@ -239,7 +240,25 @@ void hem_design_tree(App *app) {
                     status_text(it, st, sizeof st, &col);
                     snprintf(buf, sizeof buf, "    %s  \xc2\xb7  %s", sname(it), st);
                 }
-                hem_panels_tree_row(app, HEM_SEL_DESIGN, hem_design_sel(l, i++), buf, 0);
+                const int was =
+                    app->sel_kind == HEM_SEL_DESIGN && app->sel_index == hem_design_sel(l, i);
+                const int how =
+                    hem_panels_tree_row(app, HEM_SEL_DESIGN, hem_design_sel(l, i), buf, 0);
+                if (l == 2 && how) {
+                    /* Edit sketch: a double click, or Enter on the selected row */
+                    static double last_t;
+                    static int last_i = -1;
+                    const double now = glfwGetTime();
+                    if ((how == 2 && was) || (how == 1 && last_i == i && now - last_t < 0.4)) {
+                        hem_sketch_edit(app, sget(it, "id"));
+                    }
+                    last_t = now;
+                    last_i = i;
+                }
+                ++i;
+            }
+            if (l == 2 && hem_app_cap_on(app, "modelling")) {
+                (void)hem_sketch_new_row(app); /* New sketch, right under the sketches */
             }
         }
     }
@@ -725,6 +744,18 @@ static void sketch_page(App *app, const cJSON *doc, const cJSON *sk) {
         d->constraint[0] = 0;
     }
     char out[512], key[160], buf[256];
+    {
+        const int open = strcmp(d->editing, id) == 0;
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        if (button(app, open ? "Finish sketch" : "Edit sketch",
+                   open ? HEM_BTN_SECONDARY : HEM_BTN_PRIMARY)) {
+            if (open) {
+                hem_sketch_finish(app);
+            } else {
+                hem_sketch_edit(app, id);
+            }
+        }
+    }
     snprintf(key, sizeof key, "sk.%s.name", id);
     if (text_field(app, "Name", NULL, key, sname(sk), out, sizeof out)) {
         hem_design_op(app, "sketch.rename", params2("sketch", id, "name", out), NULL);
@@ -933,8 +964,9 @@ static const char *const k_con_titles[HEM_SKC_COUNT] = {"Coincident",
 
 /* Default keys of the constraint tools (in the Sketch view and the Tools list). */
 static const char *const k_con_keys[HEM_SKC_COUNT] = {
-    "Shift+C", "Shift+O", "H", "V", "Shift+P", "Shift+N", "",        "T",       "", "Shift+M", "=",
-    "Shift+S", "M",       "F", "D", "",        "",        "Shift+D", "Shift+R", "", "Shift+A", ""};
+    "Shift+C", "Shift+O", "H",       "V",       "Shift+P", "Shift+N", "",  "T",
+    "",        "Shift+M", "=",       "Shift+S", "M",       "Shift+F", "D", "",
+    "",        "Shift+D", "Shift+R", "",        "Shift+A", ""};
 
 static void open_tool(App *app, const HemOperator *op, const cJSON *doc) {
     HemDesignUi *d = &app->design;
@@ -1102,6 +1134,81 @@ static int collect_tools(App *app, const cJSON *doc, Tool *out, int max) {
     return n;
 }
 
+static int key_matches(const char *k, int key, int shift) {
+    const int ks = strncmp(k, "Shift+", 6) == 0;
+    const char *c = ks ? k + 6 : k;
+    return c[0] && !c[1] && key == (unsigned char)c[0] && ks == shift;
+}
+
+/* Run a constraint of `kind` on the picked geometry. 0, or -1 (the reason in the message). */
+static int constrain_picks(App *app, int kind) {
+    HemDesignUi *d = &app->design;
+    cJSON *p = params2("sketch", d->sketch, "kind", hem_sketch_con_name((HemSkCon)kind));
+    cJSON *of = cJSON_AddArrayToObject(p, "of");
+    for (int k = 0; k < d->n_picks; ++k) {
+        cJSON_AddItemToArray(of, cJSON_CreateString(d->picks[k]));
+    }
+    const int rc = hem_design_op(app, "sketch.constrain", p, NULL);
+    if (rc == 0) {
+        d->n_picks = 0;
+    }
+    return rc;
+}
+
+int hem_design_constraint_key(App *app, int key, int shift) {
+    HemDesignUi *d = &app->design;
+    for (int k = 0; k < HEM_SKC_COUNT; ++k) {
+        if (!key_matches(k_con_keys[k], key, shift)) {
+            continue;
+        }
+        cJSON *doc = hem_inspect_doc(&app->sim.scene);
+        char paths[HEM_DESIGN_MAX_PICKS][96];
+        const char *ptrs[HEM_DESIGN_MAX_PICKS];
+        int np = 0;
+        for (; np < d->n_picks; ++np) {
+            snprintf(paths[np], sizeof paths[np], "sketches/%s/entities/%s", d->sketch,
+                     d->picks[np]);
+            ptrs[np] = paths[np];
+        }
+        const HemSelection sel = {ptrs, np};
+        HemSkPick pick;
+        const int ok = hem_sketch_selection_pick(&sel, doc, &pick, NULL, 0) > 0 &&
+                       hem_sketch_con_accepts((HemSkCon)k, &pick);
+        cJSON_Delete(doc);
+        if (ok) {
+            (void)constrain_picks(app, k);
+        } else {
+            snprintf(d->message, sizeof d->message, "%s does not take the geometry picked",
+                     k_con_titles[k]);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* The Sketch view's drawing tools, while a sketch is open in it. */
+static void sketch_tool_rows(App *app) {
+    HemDesignUi *d = &app->design;
+    caption(app, "Sketch tools");
+    for (int t = 0; t < HEM_SKT_COUNT; ++t) {
+        char row[160];
+        snprintf(row, sizeof row, "%s  \xc2\xb7  %s", hem_sketch_tool_name(t),
+                 hem_sketch_tool_key(t));
+        if (pick_row(app, row, d->draw_tool == t, HEM_COL_TEXT)) {
+            hem_sketch_set_tool(app, t);
+        }
+        if (d->draw_tool == t && t != HEM_SKT_SELECT) {
+            note(app, hem_sketch_tool_help(t), HEM_COL_TEXT_DIM);
+        }
+    }
+    nk_layout_row_dynamic(app->w->nk, S(HEM_UI_ROW), 1);
+    hem_ui_toggle(app->w->nk, "Construction geometry (X)", &d->construction, app->w->scale);
+    nk_layout_row_dynamic(app->w->nk, S(HEM_UI_ROW), 1);
+    if (button(app, "Finish sketch  \xc2\xb7  Esc", HEM_BTN_SECONDARY)) {
+        hem_sketch_finish(app);
+    }
+}
+
 void hem_design_tools(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemDesignUi *d = &app->design;
@@ -1111,6 +1218,9 @@ void hem_design_tools(App *app) {
     }
     Tool tools[96];
     const int n = collect_tools(app, doc, tools, 96);
+    if (hem_sketch_editing(app)) {
+        sketch_tool_rows(app);
+    }
     caption(app, "Design tools");
     for (int pass = 0; pass < 2; ++pass) {
         if (pass == 1) {
@@ -1128,20 +1238,7 @@ void hem_design_tools(App *app) {
             const int open = t->con < 0 && strcmp(d->tool, t->op->name) == 0;
             if (pick_row(app, row, open, pass == 0 ? HEM_COL_TEXT : HEM_COL_TEXT_DIM)) {
                 if (t->con >= 0) {
-                    /* a constraint on the picked geometry: one click */
-                    const int l = hem_design_sel_list(app->sel_index);
-                    const cJSON *sk =
-                        cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(doc, k_lists[l]),
-                                           hem_design_sel_item(app->sel_index));
-                    cJSON *p = params2("sketch", sget(sk, "id") ? sget(sk, "id") : "", "kind",
-                                       hem_sketch_con_name((HemSkCon)t->con));
-                    cJSON *of = cJSON_AddArrayToObject(p, "of");
-                    for (int k = 0; k < d->n_picks; ++k) {
-                        cJSON_AddItemToArray(of, cJSON_CreateString(d->picks[k]));
-                    }
-                    if (hem_design_op(app, "sketch.constrain", p, NULL) == 0) {
-                        d->n_picks = 0;
-                    }
+                    (void)constrain_picks(app, t->con); /* on the picked geometry: one click */
                 } else if (open) {
                     d->tool[0] = 0;
                 } else {

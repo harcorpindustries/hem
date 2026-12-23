@@ -80,6 +80,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   constraints and dimensions with conflicting and redundant ones named, the geometry), and the
   design tools ranked by relevance to the selection, with their parameters in the panel
   (DESIGN.md, "Sketcher").
+- The Sketch view (DESIGN.md, "Sketcher"): Edit sketch opens the sketch looking straight at
+  its plane, with a grid, pan and zoom; drawing tools (point, line, polyline, arc, circle,
+  ellipse, spline, rectangle, construction) with snapping whose snaps become constraints;
+  constraint glyphs and dimension lines; picking, dragging points with the solver, keys for
+  every tool and constraint; Finish sketch returns to the previous view. The 3D view draws
+  sketches as curves on their planes. Tests `gui.sketcher` and `gui.agent_sketcher_*`.
+- Starting a sketch is easy to find (DESIGN.md, "Sketcher"): while Modelling is on the Sketch
+  tab is always there, and with no sketch open its view shows the Start a sketch card (the XY,
+  YZ and XZ planes, and the sketches with their state and Edit); Insert > New sketch (also in
+  the Scene panel's Insert list and the command search); a dashed New sketch row under the
+  sketches in the Design group; the Tools tab's New sketch opens what it made; turning
+  Modelling on opens the Design group. All of them run `sketch.create`. [MCP 2026-07-28](docs/standards.md#mcp)
+  `app_control` `view` takes `sketch` (open one by name or id, `""` finishes it),
+  `sketch_zoom` and `sketch_centre`, and `mode` `sketch`; the state gives `view.sketch`,
+  `view.sketch_zoom`, `view.sketch_centre`, `frame_ms` and `frame_ms_max`. Test
+  `gui.agent_sketch_start`.
 - Tests: `unit.cad_doc` (every operator undoes exactly, a batch is one step, a variable change
   solves only the sketches that use it, the loader's refusals, versions, examples, `.hem` round
   trip, [MCP 2026-07-28](docs/standards.md#mcp)), and the design sets and operators in `unit.option_parity` and
@@ -210,6 +226,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   contacts added); versions 1 to 5 still load into modules without grains. Particle ids stay
   below 2139095024 (the ids grains reserve for walls lie above). The particle CSV ([RFC 4180](docs/standards.md#csv)) of
   `hem-cli world --lg-csv` gains radius and angular velocity columns.
+
+### Fixed
+
+- The Sketch view no longer hangs zoomed far in or with huge or tiny geometry: dashed lines
+  are clipped to the view and their dashes counted and capped, the grid checks its range
+  before converting it, curves are drawn no finer than a millionth of their size, the
+  solver's angle wrap is in closed form (a loop never ended for infinite or huge angles),
+  and tessellation and curve lengths stop at a bounded number of pieces
+  (`HEM_CURVE2_TESS_MAX`). Tests `unit.cad_solver`, `unit.cad_curves` and
+  `gui.agent_sketch_extremes` (no frame over 250 ms at zoom 1e-3 to 1e12 px/m, geometry
+  1e6 m away and 1e-9 m small).
+- A scene tree group header or a Tools tab row scrolled out of view stays in the accessibility
+  tree (marked off screen), so screen readers and agents can still find, open and fold or pick
+  it, as scene tree rows could already. Test `gui.agent_sketch_start_narrow`.
 
 ## [1.13.0] - 2026-12-20
 

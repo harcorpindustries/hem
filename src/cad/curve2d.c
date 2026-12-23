@@ -316,7 +316,10 @@ double hem_curve2_length_range(const HemCurve2 *c, double t0, double t1, double 
             const double ub = c->nurbs.knots[span + 1];
             b = fmin(t1, ub > a ? ub : t1);
         } else {
-            b = fmin(t1, a + PI / 2.0);
+            b = fmin(t1, a + fmax(PI / 2.0, (t1 - t0) / 4096.0)); /* at most 4096 pieces */
+        }
+        if (!(b > a)) {
+            b = t1; /* a parameter so large that a + pi / 2 == a: one piece, no endless loop */
         }
         total += adapt_len(c, a, b, gl7(c, a, b), rel, 0);
         a = b;
@@ -1291,7 +1294,7 @@ static double seg_dist(const double *q, const double *a, const double *b) {
 
 static void tess_rec(const HemCurve2 *c, double t0, double t1, const double p0[2],
                      const double p1[2], double ct, double at, int depth, Poly *pl) {
-    int ok = depth >= 40;
+    int ok = depth >= 40 || pl->n >= HEM_CURVE2_TESS_MAX;
     if (!ok) {
         ok = 1;
         for (int k = 1; k <= 3 && ok; ++k) {
@@ -1338,7 +1341,11 @@ int hem_curve2_tessellate(const HemCurve2 *c, double chord_tol, double angle_tol
     } else if (c->kind == HEM_CURVE_ARC) {
         const double step_chord = chord_tol >= c->r ? PI / 2.0 : 2.0 * acos(1.0 - chord_tol / c->r);
         const double step = fmin(step_chord, angle_tol);
-        const int n = (int)ceil((t1 - t0) / step - 1e-12);
+        /* a tolerance far below the radius gives a step of 0: at most HEM_CURVE2_TESS_MAX */
+        const double nd = ceil((t1 - t0) / step - 1e-12);
+        const int n = nd >= 1.0 && nd <= (double)HEM_CURVE2_TESS_MAX ? (int)nd
+                      : nd >= 1.0                                    ? HEM_CURVE2_TESS_MAX
+                                                                     : 1;
         for (int i = 1; i <= (n > 0 ? n : 1); ++i) {
             const double t = i == n ? t1 : t0 + (t1 - t0) * (double)i / (double)n;
             hem_curve2_point(c, t, p);
@@ -1354,7 +1361,10 @@ int hem_curve2_tessellate(const HemCurve2 *c, double chord_tol, double angle_tol
                 const int span = hem_nurbs_span(&c->nurbs, a);
                 b = fmin(t1, c->nurbs.knots[span + 1] > a ? c->nurbs.knots[span + 1] : t1);
             } else {
-                b = fmin(t1, a + PI / 4.0);
+                b = fmin(t1, a + fmax(PI / 4.0, (t1 - t0) / 4096.0)); /* at most 4096 */
+            }
+            if (!(b > a)) {
+                b = t1; /* a + pi / 4 == a: one piece, no endless loop */
             }
             double pb[2];
             hem_curve2_point(c, b, pb);

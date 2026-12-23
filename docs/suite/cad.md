@@ -999,6 +999,16 @@ grouped by per-project capabilities). The Sketcher belongs to the **Modelling** 
 - **Finish sketch** closes the Sketch view and returns to the previous view; the 3D view draws
   sketches as curves on their planes.
 
+Built (C1.5 and C1.7 in the app): the Design group, the Properties pages and the design tools
+(`src/app/design_ui.c`), and the Sketch view (`src/app/sketch_view.c`) as DESIGN.md
+"Sketcher" describes them. Two details beyond the placement above: a snap is turned into a
+constraint rather than a shared point (coincident at an end point, midpoint, point on curve,
+horizontal or vertical when aligned), so what the pointer found can be seen in the list and
+removed; and the Tools tab of the left panel is not built yet, so the tools sit under Properties
+in a module of their own until it is. `gui.sketcher` draws a rectangle with a scripted pointer,
+constrains it to fully defined, adds a conflicting length and undoes it; `gui.agent_sketcher_*`
+does the same through the UI tree, as a screen reader would, at 1x, 2x and in the narrow window.
+
 ## Order of the work, and why
 
 1. **Plan (this note).**

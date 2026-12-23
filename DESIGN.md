@@ -1854,7 +1854,7 @@ working area shows and the panels around it), **Layout** (workspaces as layout p
 | --- | --- |
 | File | New scene, New project… ("What are you making?"), Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Capabilities ▸ (*Design:* Modelling, Electronics, Drawings *Simulation:* Electromagnetics, Particles, Heat, Acoustics, Fluids, Structures *Further:* Project management, World, Generate, Content; a check mark for each that is on), Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
-| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
+| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) *Design:* New sketch (Modelling: on XY, opened in the Sketch view) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Layout | *Presets:* Simulate, Model, Results (only those the capabilities offer: Results needs a physics with a results view) *Yours:* the layouts saved by name · Save current layout, Remove ▸ |
@@ -2109,6 +2109,7 @@ title in the alert colour after "Error:", so the colour is never the only sign.
 | Far field | No far-field box · Computing the far field (progress) · Not computed yet |
 | S-parameters | No ports · Sweep running · No S-parameters yet |
 | Photons | No photon detector · Not ready · No light at the detector yet |
+| Sketch | Start a sketch (the XY, YZ and XZ planes; the sketches, each with Edit) |
 | Probe plot | No scene · Not built yet · No probes · Recording · No signal yet |
 | Scene panel | No scene open (with the ways to open one); a load error as an alert note |
 | Properties | Select an item above to edit it |
@@ -2828,6 +2829,66 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
   click; then the rest under **Other design tools**. Each row shows the tool's name and default
   key; choosing a tool opens its description and its parameters, drawn from its option set
   (text, choices, yes / no / default), with **Run** and **Close**. Nothing opens over the view.
+- **Starting a sketch** is never more than one step away while Modelling is on, and every
+  way runs `sketch.create` (one undo step, as MCP runs it), then opens the new sketch in the
+  Sketch view: the Sketch view's **Start a sketch** card (the XY, YZ and XZ planes; XZ is the
+  document's ZX plane), **Insert > New sketch** (on XY; also in the Scene panel's Insert list
+  and Find a command…), the Tools tab's **New sketch** (listed with nothing or a sketch
+  selected), the dashed **New sketch** row right under the sketches in the Design group (on
+  XY), and the Sketches row's New sketch. Turning Modelling on (File > Capabilities, the
+  Capabilities page, an undo or an agent's `project.capability.set`) opens the Design group of
+  the scene tree, so its Sketches and New sketch are in view.
+- **Edit sketch** (the sketch page's first button, a double click or Enter on its row in the
+  Design group, or Edit by its name in the Sketch view's empty state) opens the **Sketch view**
+  (`src/app/sketch_view.c`): a working-area view whose **Sketch** tab is there whenever
+  Modelling is on, also in view windows. With no sketch open it shows its empty state, the
+  owner's **Start a sketch** card: floating glass in the middle of the view with the title,
+  "Pick the plane to draw on. You can change it later in Properties.", three plane tiles side
+  by side (each the plane drawn in its normal's axis colour, its name, "top, normal to z" /
+  "side, normal to x" / "front, normal to y"; screen readers get "New sketch on the XY plane"
+  ...), **Or keep working on one** with a row per sketch (a dot, its name, its plane and state
+  in words: "fully defined", "3 left to define"; the dot in the colours the view draws defined
+  and free geometry in, so never colour alone; and an **Edit** button, named "Edit Sketch1",
+  primary as the mockup has it: each starts the sketch's own view), and under a hairline where
+  else New sketch is. Rows that do not fit are counted in the caption ("2 more in the Design
+  group"). Every control is in the Tab order, at least 24 × 24 px, its colours from the tokens
+  (`HEM_COL_RAISED` tiles and rows, `HEM_COL_HOVER` and `HEM_COL_PRESSED` states, hairlines of
+  `HEM_COL_TEXT` at `HEM_A_SK_EDGE`, the planes in `HEM_COL_AXIS_*`). Deleting the open sketch,
+  or undoing its creation, leaves the empty state; turning Modelling off closes the sketch and
+  the tab. It looks straight at
+  the sketch plane: the 3D view's grid in 1-2-5 steps with the plane's x axis in red and y in
+  green, each with its letter; the right or middle button pans, the wheel zooms about the
+  pointer, F fits; no orbit. Nothing is drawn over it but the sketch, its constraint glyphs,
+  its dimensions and the snapping cues: no tool rows, no hints.
+- **Geometry** in the view: fully defined curves and points in the text colour, free ones in
+  the accent colour with free points as rings (filled when defined), construction geometry
+  dashed, picked geometry thicker on a dark halo; Show free points rings each free point.
+- **Glyphs and dimensions** sit on small dark chips by what they hold: H, V, //, _|_, =, T,
+  M, F ... for geometric constraints; dimension lines with extension lines and their value
+  (`width = 30 mm`, `R 4 mm`, `30°`; a driven one in brackets). A conflicting constraint's chip
+  is in the error tone and starts with `!`, a redundant one in the warning tone in square
+  brackets: never colour alone (WCAG 2.2 1.4.1). Clicking a chip picks its constraint.
+- **Drawing tools** (Tools, "Sketch tools", while a sketch is open; their keys in the view):
+  Select (Esc), Point (P), Line (L), Polyline (Shift+L; Enter or Esc ends it, a click on its
+  first corner closes it), Arc (A: centre, start, end), Circle (C), Ellipse (E), Spline (S:
+  Enter ends it), Rectangle (R), and Construction geometry (X: new geometry, or the picks).
+  The constraint tools have keys too (H, V, Shift+P parallel, Shift+N perpendicular, T, =,
+  Shift+F fix, D distance, Shift+D length, Shift+R radius, Shift+A angle, ...) and act on the
+  picks. Delete removes the picks or the picked constraint. Esc steps back: the clicks of the
+  tool, then the tool, then the picks, then Finish sketch, which returns to the view shown
+  before.
+- **Snapping** (`src/cad/snap.c`) while a tool draws: the cue is a marker shaped by its kind
+  (a square at an end point, a triangle at a midpoint, a circle at a centre, a cross at an
+  intersection or on a curve, a dashed guide for alignment) with its name on a chip. A snap
+  becomes a constraint: coincident at an end point, midpoint, point on the curve, horizontal or
+  vertical when aligned. A tool's whole addition, with those constraints, is one undo step.
+- **Dragging a point** (Select) runs `sketch.drag` as the pointer moves: the point follows as
+  far as the constraints allow; the drag is one undo step.
+- **The 3D view** draws every sketch as curves on its plane (the open one thicker,
+  construction geometry dashed), under the navigation gizmo.
+- The Sketch view is described for screen readers and agents as an image ("Plate on XY: 8
+  entities, 7 constraints; fully defined"); everything it does is also reachable from
+  Properties and the tools, by keyboard and through `app_ui_act` (`gui.agent_sketcher_*`).
 - Every row, field and button is in the Tab order, named for screen readers and at least
   24 × 24 px (`gui.a11y`).
 

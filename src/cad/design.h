@@ -16,6 +16,7 @@
 #ifndef HEM_CAD_DESIGN_H
 #define HEM_CAD_DESIGN_H
 
+#include "cad/curve2d.h"
 #include "cad/expr.h"
 #include "cad/sketch.h"
 
@@ -126,6 +127,10 @@ int hem_design_plane(const cJSON *doc, const char *plane, double origin[3], doub
  *  the curves; points as [{entity, name, at, world}] in "points". NULL when the sketch does not
  *  build (caller deletes). */
 cJSON *hem_design_sketch_curves(const cJSON *doc, const cJSON *sketch, double chord_tol);
+
+/** Entity i of a built sketch as a curve (lines, arcs, circles, ellipses, splines; not a
+ *  point): 0, or -1 for a point or a degenerate curve. Free it with hem_curve2_free. */
+int hem_design_entity_curve(const HemSketch *s, int i, HemCurve2 *c);
 
 /** Parse a 16-digit id (0 when it is not one). */
 uint64_t hem_design_id_value(const char *id);

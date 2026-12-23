@@ -150,6 +150,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-CAD-004 | The loader shall refuse design sections with a bad id, name, kind, reference, expression, dimension or cycle, with a message naming the item. | Phase C1.5 | T | `unit.cad_doc` |
 | REQ-CAD-005 | A document without design sections shall be written exactly as before (schema_version 1 or 2); one with them as schema_version 3, in scene files and `.hem` projects alike. | Phase C1.5 | T | `unit.cad_doc`, `unit.doc_ids` |
 | REQ-CAD-006 | Every design option and operator shall be editable in the app and through [MCP 2026-07-28](standards.md#mcp) alike. | Phase C1.5, C1.7 | T | `unit.option_parity`, `unit.operator_parity` |
+| REQ-CAD-007 | The Sketch view shall let a sketch be drawn, constrained to fully defined, a conflict shown in words and undone, with the pointer and through the UI tree alike. | Phase C1.7 | T | `gui.sketcher`, `gui.agent_sketcher_*` |
 
 ## Project files
 

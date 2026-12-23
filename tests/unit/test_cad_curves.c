@@ -436,6 +436,26 @@ static void test_tessellation(void) {
     hem_curve2_free(&sp);
 }
 
+/* A tolerance far below the curve's size, or a huge parameter range, stays bounded: at most
+ * about HEM_CURVE2_TESS_MAX points (the Sketch view hung zoomed far in on a big circle). */
+static void test_tessellation_bounded(void) {
+    const double o[2] = {1e6, -1e6};
+    HemCurve2 big = hem_curve2_circle(o, 1e6);
+    HemCurve2 el = hem_curve2_ellipse(o, 1e6, 1e-9, 0.3, 0.0, 2.0 * PI);
+    HemCurve2 wide = hem_curve2_ellipse(o, 2.0, 1.0, 0.0, 0.0, 1e300);
+    const HemCurve2 *cs[3] = {&big, &el, &wide};
+    for (int k = 0; k < 3; ++k) {
+        double *p = NULL, *t = NULL;
+        const int n = hem_curve2_tessellate(cs[k], 1e-15, 0.2, &p, &t);
+        CHECK(n >= 2 && n <= 2 * HEM_CURVE2_TESS_MAX + 4096);
+        free(p);
+        free(t);
+        if (k < 2) {
+            CHECK(isfinite(hem_curve2_length_range(cs[k], 0.0, 1.0, 1e-13)));
+        }
+    }
+}
+
 static void test_trim_split_check(void) {
     const double o[2] = {0, 0};
     HemCurve2 circ = hem_curve2_circle(o, 1.0), out, l, r;
@@ -474,6 +494,7 @@ int main(void) {
     RUN_TEST(test_intersections);
     RUN_TEST(test_offsets);
     RUN_TEST(test_tessellation);
+    RUN_TEST(test_tessellation_bounded);
     RUN_TEST(test_trim_split_check);
     return TEST_EXIT();
 }
