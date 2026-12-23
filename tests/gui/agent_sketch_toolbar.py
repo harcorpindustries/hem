@@ -189,9 +189,13 @@ try:
     check(op("sketch.add_entity", {"sketch": "Bar", "name": "Hole", "kind": "circle",
                                    "points": [[0.02, 0.01]], "radius": 0.004}) is not None,
           "a circle")
-    check(view(mode="sketch", sketch="Bar", sketch_zoom=0, sketch_tool="select"),
-          "the sketch is open in the Sketch view, Select chosen")
-    time.sleep(1.0)
+    # a fixed zoom, 40 px a millimetre: the clicks below land on what they name whatever the
+    # window's size (fitted into a small view, the circle's centre point is within reach of a
+    # click on its curve or on the bottom side, and points are picked first)
+    check(view(mode="sketch", sketch="Bar", sketch_zoom=40000.0, sketch_centre=[0.02, 0.01],
+               sketch_tool="select"), "the sketch is open in the Sketch view, Select chosen")
+    check(until(lambda: call("app_control", {"action": "status"})[1].get("view", {})
+                .get("sketch_zoom"), lambda z: z == 40000.0) == 40000.0, "at 40 px a millimetre")
 
     # the rail and the bar
     for name in ("Select (Esc)", "Line (L)", "Polyline (P)", "Rectangle (R)", "Circle (C)",
@@ -291,11 +295,14 @@ try:
     view(sketch_tool="select")
     view(sketch_click=[0.02, 0.0])  # the bottom side
     s = until(sv, lambda v: len(v.get("selection", [])) == 1)
-    check(len(s.get("selection", [])) == 1, "the bottom side selected")
+    ids = {e.get("name"): e.get("id") for e in items("entities")}
+    check(s.get("selection") == [ids.get("L1")], "the bottom side selected (%s)" %
+          s.get("selection"))
     view(sketch_keys=["D"])
     s = until(sv, lambda v: v.get("entry", {}).get("kind") == "dimension")
     check(s.get("entry", {}).get("kind") == "dimension",
-          "D on a line opens its new dimension's value (%s)" % s.get("entry"))
+          "D on a line opens its new dimension's value (%s; tool %s, selection %s, message %s)" %
+          (s.get("entry"), s.get("tool"), s.get("selection"), s.get("message")))
     view(sketch_keys=["Backspace"] * 12)
     view(sketch_type="45")
     view(sketch_keys=["Enter"])
@@ -306,6 +313,8 @@ try:
     # the Edit menu: Offset on the selected circle asks for a distance
     view(sketch_click=[0.024, 0.01])
     s = until(sv, lambda v: len(v.get("selection", [])) == 1)
+    check(s.get("selection") == [ids.get("Hole")], "the circle selected (%s)" %
+          s.get("selection"))
     eb = button("Edit")
     check(act(eb), "Edit opens its menu")
     check(until(sv, lambda v: v.get("menu") == "edit").get("menu") == "edit", "the menu is open")
