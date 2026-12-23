@@ -81,10 +81,20 @@ static void rect(const Pen *p, float x, float y, float w, float h) {
     pg(p, 4, q);
 }
 
-/* A dashed line: dashes `d` units long, gaps as long. */
+/* A dashed line: dashes `d` units long, gaps as long; at most 512 dashes, counted with an
+ * integer (nothing for a dash that is not positive or a length that is not finite). */
 static void dash(const Pen *p, float x0, float y0, float x1, float y1, float d) {
     const float len = hypotf(x1 - x0, y1 - y0);
-    for (float s = 0.0f; s < len; s += 2.0f * d) {
+    if (!(d > 0.0f) || !isfinite(len) || !(len > 0.0f)) {
+        return;
+    }
+    const float periods = len / (2.0f * d);
+    if (!isfinite(periods)) {
+        return;
+    }
+    const int n = periods > 512.0f ? 512 : (int)ceilf(periods);
+    for (int i = 0; i < n; ++i) {
+        const float s = (float)i * 2.0f * d;
         const float e = fminf(s + d, len);
         ln(p, x0 + (x1 - x0) * s / len, y0 + (y1 - y0) * s / len, x0 + (x1 - x0) * e / len,
            y0 + (y1 - y0) * e / len);
