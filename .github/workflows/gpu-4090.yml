@@ -55,9 +55,13 @@ jobs:
         shell: cmd
         run: echo C:\Program Files\Git\bin>>"%GITHUB_PATH%"
 
+      # No HEM_WERROR here: the PC's MSVC (19.44) warns where the hosted image's doesn't (C4127 on
+      # constant CHECK()s, C4200 on flexible array members), and this job tests the GPU, not
+      # warnings. The hosted windows-msvc build keeps warnings as errors and gates every merge.
       - name: Configure and build
+        id: build
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DHEM_WERROR=ON
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
           cmake --build build --config Release --parallel
 
       - name: The adapter is the RTX 4090, not a software one
@@ -74,19 +78,19 @@ jobs:
         run: ctest --test-dir build -C Release -L gpu --output-on-failure --timeout 1800
 
       - name: GPU tests, Vulkan
-        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests') && !cancelled()
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests') && !cancelled() && steps.build.outcome == 'success'
         env:
           HEM_GPU_BACKEND: vulkan
         run: ctest --test-dir build -C Release -L gpu --output-on-failure --timeout 1800
 
       - name: Validation suite (IEEE 1597.1 and the other cases), DX12
-        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled()
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled() && steps.build.outcome == 'success'
         env:
           HEM_GPU_BACKEND: dx12
         run: ctest --test-dir build -C Release -L validation --output-on-failure --timeout 3600 -j 8
 
       - name: Benchmarks
-        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'bench') && !cancelled()
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'bench') && !cancelled() && steps.build.outcome == 'success'
         run: |
           {
             echo "### RTX 4090, Windows"
@@ -111,8 +115,9 @@ jobs:
           persist-credentials: false
 
       - name: Configure and build
+        id: build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
 
       - name: Which adapters WSL gives, Vulkan and GL (reported, not required)
@@ -123,9 +128,9 @@ jobs:
         run: ctest --test-dir build -L unit --output-on-failure -j 8
 
       - name: GPU tests, Vulkan
-        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests') && !cancelled()
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests') && !cancelled() && steps.build.outcome == 'success'
         run: ctest --test-dir build -L gpu --output-on-failure --timeout 1800
 
       - name: Validation suite
-        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled()
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled() && steps.build.outcome == 'success'
         run: ctest --test-dir build -L validation --output-on-failure --timeout 3600 -j 8
