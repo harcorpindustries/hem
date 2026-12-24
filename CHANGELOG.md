@@ -12,13 +12,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Tests: `unit.radius_cap` reads the sources as UTF-8. It used the platform's default
   encoding, so on Windows with Python 3.12 (cp1252) it failed on the non-ASCII characters in
   `src/app`; found on the RTX 4090 runner.
+- CI: the build matrix's build step runs at most 4 jobs at a time, like the sanitizer jobs.
+  Without a number, `--parallel` gives make an unlimited `-j`; after a ccache miss the
+  linux-clang runner linked dozens of tests at once, ran out of memory and was shut down.
 - The real-GPU runner (docs/gpu-runner.md): the Windows job's bash steps ran System32's
   `bash.exe`, the WSL launcher, and failed before building; a cmd step now puts Git's bash
   first on PATH (PowerShell scripts are blocked by the runner account's policy, and a custom
   shell can't name a path that has a space in it). Both 4090 jobs build without
   warnings-as-errors: the PC's MSVC 19.44 flags C4127 and C4200 where the hosted image's
   doesn't, and the hosted builds still gate warnings. Test, validation and benchmark steps
-  no longer run after a failed build, where they had reported a pass on a missing build. Both runners register with the organization (only organization runners can join the
+  no longer run after a failed build, where they had reported a pass on a missing build.
+  They also no longer depend on each other: one failing unit test had skipped the DX12 GPU
+  tests. Both runners register with the organization (only organization runners can join the
   `gpu-4090` group). `setup-windows.ps1` creates the runner account without the LocalAccounts
   module and turns on Windows time sync (a clock minutes off makes GitHub refuse the runner's
   sign-in). `setup-wsl.sh` installs pkg-config (GLFW's Wayland build needs it; the hosted images have it), unpacks the runner as root, names it through `RUNNER_NAME`, and
@@ -288,6 +293,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI: the RTX 4090 workflow's manual start can run chosen tests (a ctest `-R` pattern) on
+  chosen backends, to compare one failure across DX12, Vulkan and OpenGL on the same GPU.
+  It can also build a branch of this repository instead of main (the `ref` input), to try a
+  fix on the real GPU before it merges; forks and pull requests still never run there.
 - Fuzz build image (docs/testing.md, "Fuzzing"): the pinned base builder moves to its
   current digest (3559aac); the fuzz targets and their sanitizers are unchanged.
 - Particle checkpoints are version 6 (the grains, and frames of 11 channels: angular speed and
