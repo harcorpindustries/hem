@@ -2,7 +2,7 @@
 # Set up the Linux (WSL2) GPU runner for harcorpindustries/hem (docs/gpu-runner.md).
 #
 # Run inside a dedicated Ubuntu 24.04 WSL distro on the GPU machine, as a user with sudo:
-#   bash setup-wsl.sh <registration token>
+#   bash setup-wsl.sh <organization registration token>
 #
 # It turns on systemd for the distro, installs the build tools and Vulkan, creates a separate
 # user `hem-runner` with no sudo, installs the GitHub Actions runner in /opt/hem-runner
@@ -10,7 +10,8 @@
 # running as that user, with the label `gpu-4090-wsl` and the runner group `gpu-4090`.
 set -euo pipefail
 TOKEN="${1:?usage: setup-wsl.sh <registration token>}"
-NAME="${NAME:-hem-4090-wsl}"
+# RUNNER_NAME, not NAME: WSL sets NAME to the Windows computer name
+RUNNER_NAME="${RUNNER_NAME:-hem-4090-wsl}"
 GROUP="${GROUP:-gpu-4090}"
 ROOT=/opt/hem-runner
 
@@ -22,8 +23,14 @@ if ! grep -qs '^systemd=true' /etc/wsl.conf; then
 fi
 
 echo "2/5 Build tools and Vulkan"
+# Vulkan reaches the GPU through Mesa's Direct3D 12 driver (dzn); Ubuntu's own Mesa is built
+# without it, the kisak-mesa builds include it
+if ! ls /usr/share/vulkan/icd.d/ 2>/dev/null | grep -q dzn; then
+    sudo add-apt-repository -y ppa:kisak/kisak-mesa
+fi
 sudo apt-get update -qq
-sudo apt-get install -y -qq build-essential cmake ninja-build git python3 curl jq \
+sudo apt-get upgrade -y -qq
+sudo apt-get install -y -qq build-essential cmake ninja-build pkg-config git python3 curl jq \
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
     libwayland-dev libxkbcommon-dev wayland-protocols \
     mesa-vulkan-drivers libvulkan1 vulkan-tools
@@ -42,7 +49,9 @@ sudo chown hem-runner:hem-runner "$ROOT"
 TMP=$(mktemp -d)
 curl -fsSL -o "$TMP/$TGZ" "https://github.com/actions/runner/releases/download/v$VER/$TGZ"
 echo "$SHA  $TMP/$TGZ" | sha256sum -c -
-sudo -u hem-runner tar -xzf "$TMP/$TGZ" -C "$ROOT"
+# unpacked as root: the mktemp folder is private to the user running this script
+sudo tar -xzf "$TMP/$TGZ" -C "$ROOT"
+sudo chown -R hem-runner:hem-runner "$ROOT"
 rm -rf "$TMP"
 sudo "$ROOT/bin/installdependencies.sh" >/dev/null
 
@@ -53,12 +62,12 @@ if [ -f .runner ]; then
     sudo ./svc.sh uninstall || true
     sudo -u hem-runner ./config.sh remove --token "$TOKEN"
 fi
-sudo -u hem-runner ./config.sh --unattended --url https://github.com/harcorpindustries/hem \
-    --token "$TOKEN" --name "$NAME" --labels gpu-4090-wsl --runnergroup "$GROUP" \
+sudo -u hem-runner ./config.sh --unattended --url https://github.com/harcorpindustries \
+    --token "$TOKEN" --name "$RUNNER_NAME" --labels gpu-4090-wsl --runnergroup "$GROUP" \
     --work _work --replace
 sudo ./svc.sh install hem-runner
 sudo ./svc.sh start
 
 echo
-echo "Done. In GitHub > Settings > Actions > Runners, $NAME should show as Idle."
+echo "Done. In GitHub > Settings > Actions > Runners, $RUNNER_NAME should show as Idle."
 echo "Vulkan here: $(vulkaninfo --summary 2>/dev/null | grep -m1 deviceName || echo 'vulkaninfo found no device')"
