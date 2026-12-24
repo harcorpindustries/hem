@@ -44,6 +44,9 @@ user's computer, and agents that do more than the user meant.
 ---------------------------------------+-------------------------------------------------
  the build: pinned downloads, actions, | CI on GitHub-hosted runners, release signing
  Python packages                       |
+---------------------------------------+-------------------------------------------------
+ the real-GPU runner (own machine)     | main-only workflow, runner group limited to it,
+                                       | unprivileged user, no secrets (gpu-runner.md)
 ```
 
 The process that starts `hem-mcp` over stdio is trusted as the user: it could run any program

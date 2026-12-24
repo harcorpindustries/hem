@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Tests on a real GPU (docs/gpu-runner.md): `gpu-4090.yml` runs the unit, GPU and validation
+  tests and the benchmarks on an RTX 4090, under Windows (DX12 and Vulkan) and Linux in WSL2,
+  on pushes to main, nightly and by hand. `tools/gpu_adapter_check.py` fails a run that gets a
+  software adapter. The runner never takes pull requests, sits in a runner group only this
+  workflow on main may use, and runs as an unprivileged user without secrets. Setup scripts:
+  `tools/runner/setup-windows.ps1` and `tools/runner/setup-wsl.sh`.
 - Granular material (PLAN.md 6.5, docs/physics/particles.md "Granular material (6.5)"): particle
   species of method `dem` are grains, spheres with Hertz–Mindlin contacts
   ([Cundall and Strack 1979](docs/standards.md#dem)): a Hertz normal force with a dashpot whose

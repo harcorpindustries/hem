@@ -53,6 +53,7 @@ is for, and the rules the docs follow, are in the [documentation plan](doc-plan.
 | Physics modules: [heat](physics/heat.md), [acoustics](physics/acoustics.md), [fluids](physics/fluids.md), [structures](physics/structures.md), [rigid bodies](physics/rigid.md), [particles](physics/particles.md), [thermodynamics](physics/thermo.md) | Each module's equations, numerics and validation |
 | [Validation](validation.md) | How each physics case is checked, and against which standard |
 | [Testing](testing.md) | The test plan and test design |
+| [Real-GPU runner](gpu-runner.md) | The RTX 4090 runner: what it runs, its safety measures and its setup |
 | [Secure development](secure-development.md) | How HEM is built and released securely |
 | [Threat model](threat-model.md) | What HEM protects, where untrusted data enters, and the mitigations |
 | [AI agents: risk management](ai-risk.md) | What agents can do through MCP, the controls they meet, and the gaps |
