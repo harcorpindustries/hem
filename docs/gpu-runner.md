@@ -23,6 +23,10 @@ check reports both, Vulkan and OpenGL, so each run shows which one WSL gave.
 
 - On every push to main that changes code, nightly at 02:30 UTC, and when started by hand
   (Actions › GPU (RTX 4090) › Run workflow, with a choice of tests, validation or benchmarks).
+  The `selected` choice runs only the tests that match a ctest `-R` pattern, on the backends
+  you list (`dx12 vulkan` by default; WSL skips dx12), one backend after the other: for
+  chasing a failure on one backend, for example
+  `gh workflow run gpu-4090.yml -f suite=selected -f tests=gpu.fluid_proj_full -f backends="dx12 vulkan"`.
 - Never for pull requests.
 - It is not a merge gate. The hosted runners in `ci.yml` stay the required checks, so a
   machine that is off or asleep holds up nothing. Its jobs wait until the machine is back,

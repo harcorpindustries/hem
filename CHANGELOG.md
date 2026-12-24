@@ -287,6 +287,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI: the RTX 4090 workflow's manual start can run chosen tests (a ctest `-R` pattern) on
+  chosen backends, to compare one failure across DX12, Vulkan and OpenGL on the same GPU.
 - Fuzz build image (docs/testing.md, "Fuzzing"): the pinned base builder moves to its
   current digest (3559aac); the fuzz targets and their sanitizers are unchanged.
 - Particle checkpoints are version 6 (the grains, and frames of 11 channels: angular speed and
