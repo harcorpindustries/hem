@@ -1,0 +1,124 @@
+# Real-GPU tests on the project's own machine (an RTX 4090 under Windows, and Ubuntu in WSL2
+# on the same machine). Setup and safety: docs/gpu-runner.md.
+#
+# Safety, because the repository is public:
+# - this workflow never runs for pull requests: only for pushes to main, the nightly schedule
+#   and a manual start, so code from a fork can never reach the machine;
+# - the runners sit in a runner group that only this file, on main, may use;
+# - no secrets are used, and the token is read-only.
+#
+# It is not a merge gate: the standard GitHub-hosted runners in ci.yml stay the required checks,
+# so a machine that is off or asleep never holds up a merge. Jobs wait in the queue until it is
+# back (GitHub drops a queued job after 24 hours).
+name: GPU (RTX 4090)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'assets/**']
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'What to run'
+        type: choice
+        options: [all, tests, validation, bench]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-4090-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows (DX12 and Vulkan, RTX 4090)
+    if: github.repository == 'harcorpindustries/hem' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, Windows, X64, gpu-4090]
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          persist-credentials: false
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DHEM_WERROR=ON
+          cmake --build build --config Release --parallel
+
+      - name: The adapter is the RTX 4090, not a software one
+        run: python3 tools/gpu_adapter_check.py build --expect "RTX 4090" --backends dx12 vulkan
+
+      - name: Unit tests
+        if: inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests'
+        run: ctest --test-dir build -C Release -L unit --output-on-failure -j 8
+
+      - name: GPU tests, DX12
+        if: inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests'
+        env:
+          HEM_GPU_BACKEND: dx12
+        run: ctest --test-dir build -C Release -L gpu --output-on-failure --timeout 1800
+
+      - name: GPU tests, Vulkan
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests') && !cancelled()
+        env:
+          HEM_GPU_BACKEND: vulkan
+        run: ctest --test-dir build -C Release -L gpu --output-on-failure --timeout 1800
+
+      - name: Validation suite (IEEE 1597.1 and the other cases), DX12
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled()
+        env:
+          HEM_GPU_BACKEND: dx12
+        run: ctest --test-dir build -C Release -L validation --output-on-failure --timeout 3600
+
+      - name: Benchmarks
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'bench') && !cancelled()
+        run: |
+          {
+            echo "### RTX 4090, Windows"
+            for b in dx12 vulkan; do
+              echo "#### $b"
+              echo '```'
+              HEM_GPU_BACKEND=$b build/tests/Release/bench_gpu.exe || true
+              HEM_GPU_BACKEND=$b build/tests/Release/bench_workloads.exe || true
+              echo '```'
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  wsl:
+    name: Linux in WSL2 (Vulkan, RTX 4090)
+    if: github.repository == 'harcorpindustries/hem' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, Linux, X64, gpu-4090-wsl]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          persist-credentials: false
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON
+          cmake --build build --parallel
+
+      - name: Which adapter WSL gives Vulkan (reported, not required)
+        run: python3 tools/gpu_adapter_check.py build --backends vulkan --report-only
+
+      - name: Unit tests
+        if: inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests'
+        run: ctest --test-dir build -L unit --output-on-failure -j 8
+
+      - name: GPU tests, Vulkan
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests') && !cancelled()
+        run: ctest --test-dir build -L gpu --output-on-failure --timeout 1800
+
+      - name: Validation suite
+        if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled()
+        run: ctest --test-dir build -L validation --output-on-failure --timeout 3600

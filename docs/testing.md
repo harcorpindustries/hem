@@ -16,6 +16,9 @@ claims no certification. Requirements and the tests that verify them are traced 
   change pass; a wrong tolerance is fixed in its own pull request with the reason.
 - Every GPU solver has a CPU reference, and the two are compared. CI uses a software GPU
   adapter where the runner has no GPU.
+- Real GPU: `gpu-4090.yml` runs the unit, GPU and validation tests and the benchmarks on an
+  RTX 4090 (Windows with DX12 and Vulkan, and Linux in WSL2), on pushes to main, nightly and by
+  hand. It reports but doesn't gate merges ([gpu-runner.md](gpu-runner.md)).
 - A bug fix comes with a test that fails without it.
 
 ## Test levels and types
