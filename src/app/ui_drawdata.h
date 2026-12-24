@@ -111,6 +111,16 @@ void hem_vec_stroke_polyline(struct nk_command_buffer *cv, const float *pts, int
 void hem_vec_stroke_polygon(struct nk_command_buffer *cv, const float *pts, int n, float thick,
                             struct nk_color c);
 void hem_vec_fill_polygon(struct nk_command_buffer *cv, const float *pts, int n, struct nk_color c);
+/** Paths of any length are drawn whole: one longer than a record holds goes in several, each
+ *  starting on the point the one before ended on. How many records an `n`-point path (closed:
+ *  its first point again at the end) takes. */
+int hem_vec_path_records(int n, int closed);
+/** Shapes left out since start because a frame pushed more than the shapes' ring holds before
+ *  it was converted (none in any frame the app draws; a test can check). */
+long hem_vec_dropped(void);
+/** Points of stroked paths taken for drawing since start (a closed path's first point counted
+ *  again at its end; a point two records share, once): a path drawn whole adds its count. */
+long hem_vec_stroked_points(void);
 
 /** The largest corner radius any shape or glass layer is drawn with, in device px: HEM's
  *  8 px (HEM_UI_RADIUS_MAX, a user exception to Harc's larger radii) times the window's scale.
