@@ -10,8 +10,10 @@ Ubuntu in WSL2 on the same hardware.
 | `hem-4090-win` | `self-hosted`, `Windows`, `X64`, `gpu-4090` | DX12 and Vulkan, native drivers | adapter check, unit tests, GPU tests on each backend, validation, benchmarks |
 | `hem-4090-wsl` | `self-hosted`, `Linux`, `X64`, `gpu-4090-wsl` | Vulkan as WSL provides it | unit tests, GPU tests, validation |
 
-Inside WSL2, Vulkan usually reaches the GPU through Mesa's Vulkan-on-DirectX 12 layer, not
-NVIDIA's own Vulkan driver. That's enough to check that results are correct on Linux, but its
+Inside WSL2, Vulkan reaches the GPU through Mesa's Vulkan-on-DirectX 12 driver (dzn), not
+NVIDIA's own Vulkan driver. Ubuntu's Mesa is built without it, so the setup script installs
+the kisak-mesa builds, which include it; `vulkaninfo --summary` then lists "Microsoft
+Direct3D12 (NVIDIA GeForce RTX 4090)". That's enough to check that results are correct on Linux, but its
 speed is not representative, so the benchmarks run only on Windows. The adapter check reports
 which adapter WSL gave.
 
@@ -59,18 +61,24 @@ Setup takes about 15 minutes.
    Runner groups › New runner group: name `gpu-4090`, repository access: only
    `harcorpindustries/hem`, allow public repositories, and under workflow access, only
    `harcorpindustries/hem/.github/workflows/gpu-4090.yml@refs/heads/main`.
-2. **A registration token.** Repository settings › Actions › Runners › New self-hosted runner
-   shows one, or run
-   `gh api -X POST repos/harcorpindustries/hem/actions/runners/registration-token --jq .token`.
-   A token expires after an hour. Each runner needs its own.
+2. **A registration token for the organization.** The runners register with the organization,
+   not the repository, because only organization runners can join a runner group.
+   Organization settings › Actions › Runners › New runner shows one, or run
+   `gh api -X POST orgs/harcorpindustries/actions/runners/registration-token --jq .token`.
+   A token expires after an hour.
 3. **Windows.** Install the current NVIDIA Studio or Game Ready driver. Then, in an
-   Administrator PowerShell:
+   Administrator PowerShell (Windows PowerShell 5.1 or PowerShell 7), in the folder that holds
+   the script:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File tools\runner\setup-windows.ps1 -Token <token>
+   Set-ExecutionPolicy -Scope Process Bypass -Force
+   .\setup-windows.ps1 -Token <token>
    ```
 
-   Turn off sleep while the machine should take jobs (Settings › System › Power).
+   Restart the machine if the Visual Studio Build Tools installer asks for it. The script also
+   turns on Windows time sync: the runner signs in with time-stamped tokens, and GitHub
+   refuses them from a clock that is a few minutes off. Turn off sleep while the machine should
+   take jobs (Settings › System › Power).
 4. **WSL.** In Windows, create a distro for the runner, then run the script inside it:
 
    ```powershell

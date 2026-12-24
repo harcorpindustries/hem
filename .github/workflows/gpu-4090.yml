@@ -48,13 +48,19 @@ jobs:
           clean: true
           persist-credentials: false
 
+      # `bash` must be Git's bash. On a self-hosted machine, System32 often comes first on PATH,
+      # and its bash.exe is the WSL launcher, which fails in the runner's account.
+      - name: Git's bash ahead of the WSL launcher
+        shell: powershell
+        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
+
       - name: Configure and build
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DHEM_WERROR=ON
           cmake --build build --config Release --parallel
 
       - name: The adapter is the RTX 4090, not a software one
-        run: python3 tools/gpu_adapter_check.py build --expect "RTX 4090" --backends dx12 vulkan
+        run: python tools/gpu_adapter_check.py build --expect "RTX 4090" --backends dx12 vulkan
 
       - name: Unit tests
         if: inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests'
