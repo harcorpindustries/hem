@@ -14,8 +14,10 @@ Inside WSL2, Vulkan reaches the GPU through Mesa's Vulkan-on-DirectX 12 driver (
 NVIDIA's own Vulkan driver. Ubuntu's Mesa is built without it, so the setup script installs
 the kisak-mesa builds, which include it; `vulkaninfo --summary` then lists "Microsoft
 Direct3D12 (NVIDIA GeForce RTX 4090)". That's enough to check that results are correct on Linux, but its
-speed is not representative, so the benchmarks run only on Windows. The adapter check reports
-which adapter WSL gave.
+speed is not representative, so the benchmarks run only on Windows. In the first run, wgpu
+passed over dzn (it is not a conformant Vulkan driver) and found only the CPU renderer on
+Vulkan; the GPU tests then reached the RTX 4090 through OpenGL on Direct3D 12. The adapter
+check reports both, Vulkan and OpenGL, so each run shows which one WSL gave.
 
 ## When it runs
 
