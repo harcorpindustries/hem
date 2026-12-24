@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Fluids: natural convection with the projection solver on the GPU went to NaN on NVIDIA GPUs
+  under DX12 and Vulkan (RTX 4090; Ra 1e5 against de Vahl Davis). The van Leer limiter guarded
+  its ratio with `dd == 0.0`, and a temperature tail spreading into still fluid makes `dd`
+  subnormal, which those drivers flush to zero in the division but not in the comparison. The
+  limiter and the conjugate gradients' step lengths now treat anything below the smallest
+  normal float as zero (docs/numerics.md, "Subnormal numbers on the GPU").
 - CI: the build matrix's build step runs at most 4 jobs at a time, like the sanitizer jobs.
   Without a number, `--parallel` gives make an unlimited `-j`; after a ccache miss the
   linux-clang runner linked dozens of tests at once, ran out of memory and was shut down.

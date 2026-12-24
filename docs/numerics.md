@@ -214,6 +214,15 @@ of V-cycles rather than a tolerance below the floor. Modules that need more (lon
 for example) store deviations from a reference value so the increments stay well inside float
 precision.
 
+### Subnormal numbers on the GPU
+
+Some GPUs flush subnormal single-precision numbers (below about 1.2e-38) to zero in arithmetic
+but still see them as nonzero in a comparison: NVIDIA under DX12 and Vulkan, measured on an
+RTX 4090; Metal, OpenGL and the software adapters keep them. A division guarded with
+`b == 0.0` can then divide by zero. Shaders guard a ratio with `abs(b) >= MIN_NORMAL`
+(1.17549435e-38) instead, as the conjugate gradients' step lengths (`ratio()` in
+`shaders/numerics/linalg.wgsl`) and the van Leer limiter (`shaders/fluid_proj.wgsl`) do.
+
 ## Variable-coefficient solves
 
 `numerics/stencil.h` describes `A x = b` on a grid of cells by four numbers per cell: the
