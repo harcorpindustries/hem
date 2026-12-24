@@ -39,20 +39,16 @@ jobs:
     if: github.repository == 'harcorpindustries/hem' && github.event_name != 'pull_request'
     runs-on: [self-hosted, Windows, X64, gpu-4090]
     timeout-minutes: 240
+    # Git's bash named by its full path. A plain `bash` can resolve to System32's bash.exe, the WSL
+    # launcher, which fails in the runner's account; PowerShell scripts are blocked by its policy.
     defaults:
       run:
-        shell: bash
+        shell: '"C:\Program Files\Git\bin\bash.exe" --noprofile --norc -eo pipefail {0}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           clean: true
           persist-credentials: false
-
-      # `bash` must be Git's bash. On a self-hosted machine, System32 often comes first on PATH,
-      # and its bash.exe is the WSL launcher, which fails in the runner's account.
-      - name: Git's bash ahead of the WSL launcher
-        shell: powershell
-        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
 
       - name: Configure and build
         run: |
@@ -82,7 +78,7 @@ jobs:
         if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled()
         env:
           HEM_GPU_BACKEND: dx12
-        run: ctest --test-dir build -C Release -L validation --output-on-failure --timeout 3600
+        run: ctest --test-dir build -C Release -L validation --output-on-failure --timeout 3600 -j 8
 
       - name: Benchmarks
         if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'bench') && !cancelled()
@@ -114,8 +110,8 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON
           cmake --build build --parallel
 
-      - name: Which adapter WSL gives Vulkan (reported, not required)
-        run: python3 tools/gpu_adapter_check.py build --backends vulkan --report-only
+      - name: Which adapters WSL gives, Vulkan and GL (reported, not required)
+        run: python3 tools/gpu_adapter_check.py build --backends vulkan gl --report-only
 
       - name: Unit tests
         if: inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'tests'
@@ -127,4 +123,4 @@ jobs:
 
       - name: Validation suite
         if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled()
-        run: ctest --test-dir build -L validation --output-on-failure --timeout 3600
+        run: ctest --test-dir build -L validation --output-on-failure --timeout 3600 -j 8

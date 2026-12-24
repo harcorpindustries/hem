@@ -10,12 +10,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 ### Fixed
 
 - The real-GPU runner (docs/gpu-runner.md): the Windows job's bash steps ran System32's
-  `bash.exe`, the WSL launcher, and failed before building; Git's bash now comes first on
-  PATH. Both runners register with the organization (only organization runners can join the
+  `bash.exe`, the WSL launcher, and failed before building; the job now names Git's bash by
+  its full path (a PATH step in PowerShell was blocked by the runner account's script policy). Both runners register with the organization (only organization runners can join the
   `gpu-4090` group). `setup-windows.ps1` creates the runner account without the LocalAccounts
   module and turns on Windows time sync (a clock minutes off makes GitHub refuse the runner's
   sign-in). `setup-wsl.sh` installs pkg-config (GLFW's Wayland build needs it; the hosted images have it), unpacks the runner as root, names it through `RUNNER_NAME`, and
   installs Mesa's Direct3D 12 Vulkan driver, so WSL's Vulkan uses the GPU, not a CPU renderer.
+- The compressible-flow shader failed to build on the OpenGL backend: two names, `gl` and
+  `gr`, were renamed to `gcl` and `gcr`, since the GLSL translation turned `gl` into `gl_1`, and
+  GLSL reserves the `gl_` prefix. Found on the RTX 4090 in WSL2, where wgpu reaches the GPU
+  through OpenGL on Direct3D 12.
+- The real-GPU validation suite runs 8 tests at a time. Run one at a time, the CPU-only cases
+  (argon swarm, Paschen, DEM pile) took over two hours of the job; the WSL job also reports the
+  OpenGL adapter beside Vulkan.
 
 ## [1.14.0] - 2026-12-24
 

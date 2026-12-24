@@ -604,15 +604,15 @@ fn cp_grad(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
 
 fn gread(q: u32, i: u32) -> f32 { return af(h(H_AG) + 12u * q + i); }
 
-// the viscous flux added to f (viscous_flux() in fluid_comp.c); gl, gr the cells of the gradients
-fn viscous_flux(a: u32, wl: SV, wr: SV, gl: u32, gr: u32, hh: f32, f_in: SV) -> SV {
+// the viscous flux added to f (viscous_flux() in fluid_comp.c); gcl, gcr the cells of the gradients
+fn viscous_flux(a: u32, wl: SV, wr: SV, gcl: u32, gcr: u32, hh: f32, f_in: SV) -> SV {
     var f = f_in;
     let vl = array<f32, 4>(wl[1], wl[2], wl[3], temp_of(wl));
     let vr = array<f32, 4>(wr[1], wr[2], wr[3], temp_of(wr));
     var grad: array<f32, 9>;
     for (var c = 0u; c < 3u; c = c + 1u) {
         for (var b = 0u; b < 3u; b = b + 1u) {
-            grad[3u * c + b] = select(0.5 * (gread(gl, 3u * c + b) + gread(gr, 3u * c + b)),
+            grad[3u * c + b] = select(0.5 * (gread(gcl, 3u * c + b) + gread(gcr, 3u * c + b)),
                                       (vr[c] - vl[c]) / hh, b == a);
         }
     }
@@ -720,10 +720,10 @@ fn cp_flux(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
         f[1u + a] = pn;
     }
     if (h(H_VISCOUS) != 0u) {
-        let gl = select(hi, lo, lf);
-        let gr = select(lo, hi, hf);
+        let gcl = select(hi, lo, lf);
+        let gcr = select(lo, hi, hf);
         if (lf && hf) {
-            f = viscous_flux(a, st[2], st[3], gl, gr, 1.0, f);
+            f = viscous_flux(a, st[2], st[3], gcl, gcr, 1.0, f);
         } else if (wall) {
             let side = select(-1, 1, lf);
             var fx = x;
@@ -756,9 +756,9 @@ fn cp_flux(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
             }
             var fv: SV;
             if (lf) {
-                fv = viscous_flux(a, wf, wgh, gl, gl, 0.5, fv);
+                fv = viscous_flux(a, wf, wgh, gcl, gcl, 0.5, fv);
             } else {
-                fv = viscous_flux(a, wgh, wf, gl, gl, 0.5, fv);
+                fv = viscous_flux(a, wgh, wf, gcl, gcl, 0.5, fv);
             }
             for (var b = 0u; b < 3u; b = b + 1u) {
                 f[1u + b] = f[1u + b] + fv[1u + b];
