@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-24
+
 ### Added
 
 - Granular material (PLAN.md 6.5, docs/physics/particles.md "Granular material (6.5)"): particle
@@ -3033,7 +3035,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/harcorpindustries/hem/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/harcorpindustries/hem/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/harcorpindustries/hem/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/harcorpindustries/hem/compare/v1.10.0...v1.11.0
