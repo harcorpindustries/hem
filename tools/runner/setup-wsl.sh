@@ -30,7 +30,7 @@ if ! ls /usr/share/vulkan/icd.d/ 2>/dev/null | grep -q dzn; then
 fi
 sudo apt-get update -qq
 sudo apt-get upgrade -y -qq
-sudo apt-get install -y -qq build-essential cmake ninja-build git python3 curl jq \
+sudo apt-get install -y -qq build-essential cmake ninja-build pkg-config git python3 curl jq \
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
     libwayland-dev libxkbcommon-dev wayland-protocols \
     mesa-vulkan-drivers libvulkan1 vulkan-tools

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   PATH. Both runners register with the organization (only organization runners can join the
   `gpu-4090` group). `setup-windows.ps1` creates the runner account without the LocalAccounts
   module and turns on Windows time sync (a clock minutes off makes GitHub refuse the runner's
-  sign-in). `setup-wsl.sh` unpacks the runner as root, names it through `RUNNER_NAME`, and
+  sign-in). `setup-wsl.sh` installs pkg-config (GLFW's Wayland build needs it; the hosted images have it), unpacks the runner as root, names it through `RUNNER_NAME`, and
   installs Mesa's Direct3D 12 Vulkan driver, so WSL's Vulkan uses the GPU, not a CPU renderer.
 
 ## [1.14.0] - 2026-12-24
