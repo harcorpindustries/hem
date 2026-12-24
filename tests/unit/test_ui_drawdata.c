@@ -242,7 +242,7 @@ static int segments(const HemUiMesh *m, size_t nv, float (*ends)[4], int max) {
 }
 
 /* the segments run on from each other: each starts where the one before ended */
-static int chained(const float (*e)[4], int n) {
+static int chained(float (*e)[4], int n) {
     for (int k = 1; k < n; ++k) {
         if (e[k][0] != e[k - 1][2] || e[k][1] != e[k - 1][3]) {
             return 0;
@@ -286,7 +286,7 @@ static void test_long_paths(void) {
     int n = segments(&m, d.vertices, ends, LONG_N + 8);
     printf("a %d-point polyline: %d segments\n", LONG_N, n);
     CHECK(n == LONG_N - 1);
-    CHECK(chained((const float (*)[4])ends, n));
+    CHECK(chained(ends, n));
     CHECK(ends[0][0] == p[0] && ends[0][1] == p[1]);
     CHECK(ends[n - 1][2] == p[2 * LONG_N - 2] && ends[n - 1][3] == p[2 * LONG_N - 1]);
     nk_clear(&g_ctx);
@@ -307,7 +307,7 @@ static void test_long_paths(void) {
     d = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 30);
     n = segments(&m, d.vertices, ends, LONG_N + 8);
     CHECK(n == LONG_N);
-    CHECK(chained((const float (*)[4])ends, n));
+    CHECK(chained(ends, n));
     CHECK(ends[n - 1][2] == p[0] && ends[n - 1][3] == p[1]); /* back to its first point */
     nk_clear(&g_ctx);
 
@@ -352,7 +352,7 @@ static void test_long_paths(void) {
     d = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 30);
     n = segments(&m, d.vertices, ends, LONG_N + 8);
     CHECK(n == LONG_N - 1);
-    CHECK(chained((const float (*)[4])ends, n));
+    CHECK(chained(ends, n));
     CHECK(ends[n - 1][2] == (float)(short)p[2 * LONG_N - 2]);
     nk_clear(&g_ctx);
     CHECK(hem_vec_dropped() == dropped); /* none of it was left out */

@@ -282,7 +282,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   on, so the round-capped segments join as before; a closed path still comes back to its
   first point; a long filled polygon is cut into fans that share their spokes, with only its
   own first and last spokes drawn as outline. Nuklear's own polylines and polygons are read
-  from their points with no 2048-point copy, and S-parameter traces draw every frequency
+  from their points with no 2048-point copy, and S-parameter
+  ([Kurokawa 1965](docs/standards.md#s-parameters)) traces draw every frequency
   instead of the first 2048 (the accessible table still lists the first 2048). A frame that
   pushes more shapes than their 2 MiB ring holds before it is converted now leaves the extra
   shapes out and counts them, where it used to write over shapes not drawn yet. Tests

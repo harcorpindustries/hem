@@ -1815,6 +1815,18 @@ their arcs cut at the device's size within 0.2 px. None is a picture. The rounde
 same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
 whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
 
+Paths of any length are drawn whole. A `hem_vec_*` path is kept as records of up to 1024
+points, and a longer one goes in several records, each starting on the point the one before
+ended on. Its segments have round caps, so records join just as the segments inside one
+record do, and a dashed curve keeps its phase because its dashes are cut before they get
+here. A closed path still comes back to its first point. A long filled polygon becomes fans
+from its first point that share their spokes, and only the polygon's own first and last
+spokes are drawn as outline. Nuklear's own polylines and polygons are read from their points
+with no copy and no cap. The records go in a 2 MiB ring that the next conversion reads. A
+frame never pushes more than the ring holds before it is converted: a shape that would
+overwrite one not drawn yet is left out and counted (`hem_vec_dropped()`), and a record that
+would pass the ring's end starts it again at the beginning.
+
 A software rasterizer runs every branch of the fragment shader for every pixel, so each
 kind's code is kept short: text and images return before the distance is taken, and the
 triangle's three edges are worked out without an array or a loop.
@@ -2890,6 +2902,10 @@ undo the same steps (`unit.operator_parity`, `unit.option_parity`).
   undo key.
 - **Geometry** in the view: free points as rings (filled when defined), construction geometry
   dashed, picked geometry thicker on a dark halo; Show free points rings each free point.
+  Every curve is drawn whole at every zoom, however many points its tessellation has. The
+  agent's view state gives `curve_points`: on the last frame, the solid curves' points
+  `tessellated` and `drawn`, which are equal (`gui.agent_sketch_extremes` checks this for a
+  circle of radius 1e6 m zoomed far in).
 - **Direct manipulation.** In Select, dragging a point or a curve moves it as far as its
   remaining freedom allows (`sketch.drag`, which takes a curve as `entity` with `from`, where
   it was grabbed). Dragging on empty space draws a selection box: from left to right it is
@@ -3088,7 +3104,9 @@ drawing; both are read back asynchronously, so the app and the solver never wait
   - **Run sweep** (primary) drives each port in turn and turns into **Cancel sweep**
     (danger) with a pulsing warn tag while it runs.
   - |S| (dB) and phase are plotted against frequency, with a Smith chart of the S_ii
-    terms.
+    terms. Every frequency of the sweep is drawn, however many there are, in pieces of 4096
+    points that share their end points (a Nuklear polyline counts its points in 16 bits).
+    The accessible table of the traces lists the first 2048 frequencies.
   - Clicking a legend entry toggles its trace. The legend wraps onto more rows when the
     ports don't fit on one.
   - Hovering a plot shows a cursor readout box (`HEADER` fill, 6 px radius, mono text in
