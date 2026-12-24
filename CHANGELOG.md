@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 ### Fixed
 
 - The real-GPU runner (docs/gpu-runner.md): the Windows job's bash steps ran System32's
-  `bash.exe`, the WSL launcher, and failed before building; the job now names Git's bash by
-  its full path (a PATH step in PowerShell was blocked by the runner account's script policy). Both runners register with the organization (only organization runners can join the
+  `bash.exe`, the WSL launcher, and failed before building; a cmd step now puts Git's bash
+  first on PATH (PowerShell scripts are blocked by the runner account's policy, and a custom
+  shell can't name a path that has a space in it). Both runners register with the organization (only organization runners can join the
   `gpu-4090` group). `setup-windows.ps1` creates the runner account without the LocalAccounts
   module and turns on Windows time sync (a clock minutes off makes GitHub refuse the runner's
   sign-in). `setup-wsl.sh` installs pkg-config (GLFW's Wayland build needs it; the hosted images have it), unpacks the runner as root, names it through `RUNNER_NAME`, and

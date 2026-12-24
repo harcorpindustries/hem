@@ -39,16 +39,21 @@ jobs:
     if: github.repository == 'harcorpindustries/hem' && github.event_name != 'pull_request'
     runs-on: [self-hosted, Windows, X64, gpu-4090]
     timeout-minutes: 240
-    # Git's bash named by its full path. A plain `bash` can resolve to System32's bash.exe, the WSL
-    # launcher, which fails in the runner's account; PowerShell scripts are blocked by its policy.
     defaults:
       run:
-        shell: '"C:\Program Files\Git\bin\bash.exe" --noprofile --norc -eo pipefail {0}'
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           clean: true
           persist-credentials: false
+
+      # `bash` must be Git's bash. A plain `bash` can resolve to System32's bash.exe, the WSL
+      # launcher, which fails in the runner's account. This step uses cmd: the account's policy
+      # blocks PowerShell scripts, and a custom shell can't name a path with a space in it.
+      - name: Git's bash ahead of the WSL launcher
+        shell: cmd
+        run: echo C:\Program Files\Git\bin>>"%GITHUB_PATH%"
 
       - name: Configure and build
         run: |
