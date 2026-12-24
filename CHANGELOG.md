@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Tests: `unit.radius_cap` reads the sources as UTF-8. It used the platform's default
+  encoding, so on Windows with Python 3.12 (cp1252) it failed on the non-ASCII characters in
+  `src/app`; found on the RTX 4090 runner.
 - The real-GPU runner (docs/gpu-runner.md): the Windows job's bash steps ran System32's
   `bash.exe`, the WSL launcher, and failed before building; a cmd step now puts Git's bash
   first on PATH (PowerShell scripts are blocked by the runner account's policy, and a custom
