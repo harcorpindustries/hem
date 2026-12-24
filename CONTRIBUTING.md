@@ -66,7 +66,10 @@ cppcheck)` and `lint (clang-format)`. `build (macos-x64)`, `analyze (msvc)`, `be
   the build embeds or installs count as code: `docs/scene-format.md` and `docs/mcp.md` (served
   by the [MCP 2026-07-28](docs/standards.md#mcp) server), the four brand images in the app, `LICENSE` and
   `THIRD_PARTY_NOTICES.md`. If you add a file to `hem_embed_files` or an SDK install rule, add
-  it to that list in `ci.yml`. Pushes to `main` always run everything.
+  it to that list in `ci.yml`. The RTX 4090 runner's files (`.github/workflows/gpu-4090.yml`,
+  `tools/runner/`, `tools/gpu_adapter_check.py`) skip the same way: they run only from `main`
+  on the self-hosted PC (docs/gpu-runner.md), so the hosted matrix can't test them. Pushes to
+  `main` always run everything.
 - **Compiler cache.** The build, sanitize and tsan jobs compile through ccache (on Windows a
   copy of it stands in for `cl.exe`, with `/Z7` debug info). Each job's log shows the hit rate
   (`ccache -s`). Caches are saved on pushes to `main` and shared with every branch and
