@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- CI: a pull request that changes only the RTX 4090 runner's files (`gpu-4090.yml`,
+  `tools/runner/`, `tools/gpu_adapter_check.py`) skips the hosted build and test matrix, as a
+  docs-only change does. That matrix never runs those files, so it only added about three hours.
+
 ### Fixed
 
 - CI: the build matrix's build step runs at most 4 jobs at a time, like the sanitizer jobs.
