@@ -152,7 +152,7 @@ jobs:
 
       - name: Build
         if: env.RUN == 'true'
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 4 # bounded: an unbounded make -j links many tests at once and ran the linux-clang runner out of memory
 
       - name: ccache statistics and save
         if: ${{ !cancelled() && env.RUN == 'true' }}
