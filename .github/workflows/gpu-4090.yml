@@ -3,7 +3,8 @@
 #
 # Safety, because the repository is public:
 # - this workflow never runs for pull requests: only for pushes to main, the nightly schedule
-#   and a manual start, so code from a fork can never reach the machine;
+#   and a manual start, so code from a fork can never reach the machine; a manual start (write
+#   access needed) may build a branch of this repository instead of main, for debugging;
 # - the runners sit in a runner group that only this file, on main, may use;
 # - no secrets are used, and the token is read-only.
 #
@@ -33,6 +34,10 @@ on:
         description: 'With "selected": the backends to run it on, space-separated'
         type: string
         default: 'dx12 vulkan'
+      ref:
+        description: 'A branch of this repository to build instead of main (empty: main)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -53,6 +58,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # a manual start may name a branch of this repository (never a fork: no repository
+          # input); the workflow itself always comes from main
+          ref: ${{ inputs.ref || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -133,6 +141,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # a manual start may name a branch of this repository (never a fork: no repository
+          # input); the workflow itself always comes from main
+          ref: ${{ inputs.ref || github.sha }}
           clean: true
           persist-credentials: false
 

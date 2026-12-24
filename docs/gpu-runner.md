@@ -27,6 +27,7 @@ check reports both, Vulkan and OpenGL, so each run shows which one WSL gave.
   you list (`dx12 vulkan` by default; WSL skips dx12), one backend after the other: for
   chasing a failure on one backend, for example
   `gh workflow run gpu-4090.yml -f suite=selected -f tests=gpu.fluid_proj_full -f backends="dx12 vulkan"`.
+  Add `-f ref=<branch>` to build a branch of this repository instead of main.
 - Never for pull requests.
 - It is not a merge gate. The hosted runners in `ci.yml` stay the required checks, so a
   machine that is off or asleep holds up nothing. Its jobs wait until the machine is back,
@@ -41,7 +42,11 @@ The repository is public, and a self-hosted runner runs the code it's given on t
 These measures keep code from outside the project off it:
 
 1. **No pull request triggers.** Only pushes to main, the schedule and manual starts by people
-   with write access run the workflow.
+   with write access run the workflow. A manual start may name a branch of this repository
+   (the `ref` input) to build instead of main, to try a fix on the real GPU before it merges.
+   Only this repository's branches can be named, and only people with write access can push
+   them, so code from a fork still can't reach the machine. The workflow file itself always
+   comes from main.
 2. **A runner group limited to one workflow.** The runners sit in the organization's runner
    group `gpu-4090`, which only this repository may use, and only
    `.github/workflows/gpu-4090.yml` on `refs/heads/main`. A pull request that adds a job for
