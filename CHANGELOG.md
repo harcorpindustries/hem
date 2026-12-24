@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- CI: the build matrix's build step runs at most 4 jobs at a time, like the sanitizer jobs.
+  Without a number, `--parallel` gives make an unlimited `-j`; after a ccache miss the
+  linux-clang runner linked dozens of tests at once, ran out of memory and was shut down.
 - The real-GPU runner (docs/gpu-runner.md): the Windows job's bash steps ran System32's
   `bash.exe`, the WSL launcher, and failed before building; a cmd step now puts Git's bash
   first on PATH (PowerShell scripts are blocked by the runner account's policy, and a custom
