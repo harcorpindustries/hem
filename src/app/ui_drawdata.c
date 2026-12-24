@@ -200,10 +200,13 @@ static void stroke_path(Build *b, const float *p, int n, int closed, float thick
     }
 }
 
-/* a convex (or, from its first point, star-shaped) polygon, cut into a fan */
-static void fill_path(Build *b, const float *p, int n, struct nk_color col) {
+/* a convex (or, from its first point, star-shaped) polygon, cut into a fan; `ends` says
+ * whether the fan's first (bit 0) and last (bit 1) spokes are the polygon's outline (they are
+ * not where a long polygon is cut into several fans that share them) */
+static void fill_fan(Build *b, const float *p, int n, int ends, struct nk_color col) {
     for (int k = 1; k + 1 < n; ++k) {
-        const int outer = (k == 1 ? 1 : 0) | 2 | (k + 1 == n - 1 ? 4 : 0);
+        const int outer =
+            (k == 1 && (ends & 1) ? 1 : 0) | 2 | (k + 1 == n - 1 && (ends & 2) ? 4 : 0);
         triangle(b, p[0], p[1], p[2 * k], p[2 * k + 1], p[2 * k + 2], p[2 * k + 3], outer, col);
     }
 }
@@ -287,7 +290,10 @@ static void image(Build *b, const struct nk_command_image *c) {
 /* ------------------------------------------------------------------ exact shapes */
 
 /* Their floats live in a ring the custom commands point into: a frame uses a small part of it,
- * and a frame's commands are converted before the ring comes round again. */
+ * and a frame's commands are converted before the ring comes round again. A path longer than
+ * VEC_MAX_POINTS goes in several records (vec_stroke, hem_vec_fill_polygon). What is pushed
+ * between two conversions never passes the ring's size: a shape that would overwrite one not
+ * yet converted is left out instead (counted in g_vec_dropped). */
 enum { VEC_CIRCLE = 1, VEC_SEG, VEC_TRI, VEC_STROKE, VEC_FILL };
 #define VEC_RING       (1u << 21)
 #define VEC_MAGIC      0x56454331u
@@ -295,7 +301,8 @@ enum { VEC_CIRCLE = 1, VEC_SEG, VEC_TRI, VEC_STROKE, VEC_FILL };
 
 typedef struct VecRec {
     uint32_t magic;
-    uint16_t op, n; /* n: floats that follow */
+    uint8_t op, ends; /* ends: a fan's outline spokes (fill_fan) */
+    uint16_t n;       /* floats that follow */
     struct nk_color col;
     float thick;
     float f[];
@@ -303,6 +310,12 @@ typedef struct VecRec {
 
 static _Alignas(16) unsigned char g_ring[VEC_RING];
 static size_t g_ring_at;
+static size_t g_ring_live; /* bytes pushed since the last conversion */
+static long g_vec_dropped;
+
+long hem_vec_dropped(void) {
+    return g_vec_dropped;
+}
 
 static void vec_callback(void *canvas, short x, short y, unsigned short w, unsigned short h,
                          nk_handle data) {
@@ -310,18 +323,28 @@ static void vec_callback(void *canvas, short x, short y, unsigned short w, unsig
     (void)canvas, (void)x, (void)y, (void)w, (void)h, (void)data;
 }
 
-static void vec_push(struct nk_command_buffer *cv, int op, const float *f, int n, float thick,
-                     struct nk_color c, float x0, float y0, float x1, float y1) {
+/* 1 when the record went into the ring */
+static int vec_push(struct nk_command_buffer *cv, int op, int ends, const float *f, int n,
+                    float thick, struct nk_color c, float x0, float y0, float x1, float y1) {
     if (!cv || c.a == 0 || n <= 0 || n > 2 * VEC_MAX_POINTS + 8) {
-        return;
+        return 0;
     }
     const size_t size = (sizeof(VecRec) + (size_t)n * sizeof(float) + 15u) & ~(size_t)15u;
-    if (g_ring_at + size > VEC_RING) {
+    /* at the end of the ring the record starts again at 0; the tail skipped counts as used */
+    const int wrap = g_ring_at + size > VEC_RING;
+    const size_t tail = wrap ? VEC_RING - g_ring_at : 0; /* may be 0: the ring was full */
+    if (g_ring_live + tail + size > VEC_RING) {
+        ++g_vec_dropped; /* the ring holds no more until this frame is converted */
+        return 0;
+    }
+    if (wrap) {
+        g_ring_live += tail;
         g_ring_at = 0;
     }
     VecRec *r = (VecRec *)(void *)(g_ring + g_ring_at);
     r->magic = VEC_MAGIC;
-    r->op = (uint16_t)op;
+    r->op = (uint8_t)op;
+    r->ends = (uint8_t)ends;
     r->n = (uint16_t)n;
     r->col = c;
     r->thick = thick;
@@ -332,6 +355,8 @@ static void vec_push(struct nk_command_buffer *cv, int op, const float *f, int n
                            ceilf(y1 - y0 + 2 * pad) + 1),
                    vec_callback, nk_handle_id((int)g_ring_at));
     g_ring_at += size;
+    g_ring_live += size;
+    return 1;
 }
 
 static void bounds_of(const float *p, int n, float b[4]) {
@@ -347,19 +372,19 @@ static void bounds_of(const float *p, int n, float b[4]) {
 
 void hem_vec_fill_circle(struct nk_command_buffer *cv, struct nk_rect r, struct nk_color c) {
     const float f[4] = {r.x + r.w * 0.5f, r.y + r.h * 0.5f, r.w * 0.5f, 0.0f};
-    vec_push(cv, VEC_CIRCLE, f, 4, 0.0f, c, r.x, r.y, r.x + r.w, r.y + r.h);
+    vec_push(cv, VEC_CIRCLE, 0, f, 4, 0.0f, c, r.x, r.y, r.x + r.w, r.y + r.h);
 }
 
 void hem_vec_stroke_circle(struct nk_command_buffer *cv, struct nk_rect r, float thick,
                            struct nk_color c) {
     const float f[4] = {r.x + r.w * 0.5f, r.y + r.h * 0.5f, r.w * 0.5f, 0.0f};
-    vec_push(cv, VEC_CIRCLE, f, 4, thick, c, r.x, r.y, r.x + r.w, r.y + r.h);
+    vec_push(cv, VEC_CIRCLE, 0, f, 4, thick, c, r.x, r.y, r.x + r.w, r.y + r.h);
 }
 
 void hem_vec_stroke_line(struct nk_command_buffer *cv, float x0, float y0, float x1, float y1,
                          float thick, struct nk_color c) {
     const float f[4] = {x0, y0, x1, y1};
-    vec_push(cv, VEC_SEG, f, 4, thick, c, fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1),
+    vec_push(cv, VEC_SEG, 0, f, 4, thick, c, fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1),
              fmaxf(y0, y1));
 }
 
@@ -368,45 +393,115 @@ void hem_vec_fill_triangle(struct nk_command_buffer *cv, float x0, float y0, flo
     const float f[6] = {x0, y0, x1, y1, x2, y2};
     float b[4];
     bounds_of(f, 3, b);
-    vec_push(cv, VEC_TRI, f, 6, 0.0f, c, b[0], b[1], b[2], b[3]);
+    vec_push(cv, VEC_TRI, 0, f, 6, 0.0f, c, b[0], b[1], b[2], b[3]);
 }
 
-static void vec_path(struct nk_command_buffer *cv, int op, const float *pts, int n, float thick,
-                     struct nk_color c) {
-    if (n <= 0) {
-        return;
-    }
-    n = n > VEC_MAX_POINTS ? VEC_MAX_POINTS : n;
+/* One record of up to VEC_MAX_POINTS points, bounded by them (so Nuklear culls a record off
+ * the canvas). */
+static int vec_record(struct nk_command_buffer *cv, int op, int ends, const float *pts, int n,
+                      float thick, struct nk_color c) {
     float b[4];
     bounds_of(pts, n, b);
-    vec_push(cv, op, pts, 2 * n, thick, c, b[0], b[1], b[2], b[3]);
+    return vec_push(cv, op, ends, pts, 2 * n, thick, c, b[0], b[1], b[2], b[3]);
+}
+
+static long g_vec_stroked;
+
+long hem_vec_stroked_points(void) {
+    return g_vec_stroked;
+}
+
+int hem_vec_path_records(int n, int closed) {
+    if (n <= 0) {
+        return 0;
+    }
+    const long total = closed && n > 2 ? (long)n + 1 : n; /* closed: the first point again */
+    return total <= 1 ? 1 : (int)((total - 2) / (VEC_MAX_POINTS - 1) + 1);
+}
+
+/* A stroked path of any length, open or closed: records of up to VEC_MAX_POINTS points, each
+ * starting on the point the one before ended on. A path is drawn segment by segment with round
+ * caps (stroke_path), so the records join as the segments inside one do; a dashed curve keeps
+ * its phase, as its dashes are cut before they get here (sketch_view.c). */
+static void vec_stroke(struct nk_command_buffer *cv, const float *pts, int n, int closed,
+                       float thick, struct nk_color c) {
+    if (!pts || n <= 0) {
+        return;
+    }
+    const long total = closed && n > 2 ? (long)n + 1 : n;
+    const int records = hem_vec_path_records(n, closed);
+    float q[2 * VEC_MAX_POINTS];
+    for (int r = 0; r < records; ++r) {
+        const long s = (long)r * (VEC_MAX_POINTS - 1);
+        const int m = (int)(total - s < VEC_MAX_POINTS ? total - s : VEC_MAX_POINTS);
+        for (int k = 0; k < m; ++k) {
+            const long at = (s + k) % n;
+            q[2 * k] = pts[2 * at];
+            q[2 * k + 1] = pts[2 * at + 1];
+        }
+        if (vec_record(cv, VEC_STROKE, 0, q, m, thick, c)) {
+            g_vec_stroked += r == 0 ? m : m - 1; /* the point shared with the record before */
+        }
+    }
 }
 
 void hem_vec_stroke_polyline(struct nk_command_buffer *cv, const float *pts, int n, float thick,
                              struct nk_color c) {
-    vec_path(cv, VEC_STROKE, pts, n, thick, c);
+    vec_stroke(cv, pts, n, 0, thick, c);
 }
 
 void hem_vec_stroke_polygon(struct nk_command_buffer *cv, const float *pts, int n, float thick,
                             struct nk_color c) {
-    /* closed: the first point again at the end */
-    if (n <= 0 || n >= VEC_MAX_POINTS) {
-        vec_path(cv, VEC_STROKE, pts, n, thick, c);
+    vec_stroke(cv, pts, n, 1, thick, c);
+}
+
+/* A filled polygon of any length: fans from its first point over up to VEC_MAX_POINTS - 1
+ * outline points each, each fan starting on the outline point the one before ended on; only
+ * the polygon's own first and last spokes are outline (fill_fan). */
+void hem_vec_fill_polygon(struct nk_command_buffer *cv, const float *pts, int n,
+                          struct nk_color c) {
+    if (!pts || n < 3) {
+        return;
+    }
+    if (n <= VEC_MAX_POINTS) {
+        vec_record(cv, VEC_FILL, 3, pts, n, 0.0f, c);
         return;
     }
     float q[2 * VEC_MAX_POINTS];
-    memcpy(q, pts, (size_t)(2 * n) * sizeof(float));
-    q[2 * n] = pts[0];
-    q[2 * n + 1] = pts[1];
-    vec_path(cv, VEC_STROKE, q, n + 1, thick, c);
+    q[0] = pts[0];
+    q[1] = pts[1];
+    for (int s = 1; s < n - 1; s += VEC_MAX_POINTS - 2) {
+        const int e = s + VEC_MAX_POINTS - 2 < n - 1 ? s + VEC_MAX_POINTS - 2 : n - 1;
+        memcpy(q + 2, pts + 2 * s, (size_t)(e - s + 1) * 2 * sizeof(float));
+        vec_record(cv, VEC_FILL, (s == 1 ? 1 : 0) | (e == n - 1 ? 2 : 0), q, e - s + 2, 0.0f, c);
+    }
 }
 
-void hem_vec_fill_polygon(struct nk_command_buffer *cv, const float *pts, int n,
-                          struct nk_color c) {
-    vec_path(cv, VEC_FILL, pts, n, 0.0f, c);
-}
-
+/* the curves and arcs Nuklear's commands are cut into: hem_ui_bezier_pieces and
+ * hem_ui_arc_pieces stay under it */
 #define PATH_MAX_POINTS 2048
+
+/* Nuklear's polylines, polygons and filled polygons, read from the command's own points (as
+ * many as it has: no copy, no cap) */
+static void stroke_points(Build *b, const struct nk_vec2i *p, int n, int closed, float thick,
+                          struct nk_color col) {
+    if (n == 1) {
+        segment(b, p[0].x, p[0].y, p[0].x, p[0].y, thick, 1, col);
+    }
+    for (int k = 0; k + 1 < n; ++k) {
+        segment(b, p[k].x, p[k].y, p[k + 1].x, p[k + 1].y, thick, 1, col);
+    }
+    if (closed && n > 2) {
+        segment(b, p[n - 1].x, p[n - 1].y, p[0].x, p[0].y, thick, 1, col);
+    }
+}
+
+static void fill_points(Build *b, const struct nk_vec2i *p, int n, struct nk_color col) {
+    for (int k = 1; k + 1 < n; ++k) {
+        const int outer = (k == 1 ? 1 : 0) | 2 | (k + 1 == n - 1 ? 4 : 0);
+        triangle(b, p[0].x, p[0].y, p[k].x, p[k].y, p[k + 1].x, p[k + 1].y, outer, col);
+    }
+}
 
 /* an exact shape's record, back from the ring */
 static void vec_shape(Build *b, int at) {
@@ -432,7 +527,7 @@ static void vec_shape(Build *b, int at) {
         stroke_path(b, f, r->n / 2, 0, r->thick, r->col);
         break;
     case VEC_FILL:
-        fill_path(b, f, r->n / 2, r->col);
+        fill_fan(b, f, r->n / 2, r->ends, r->col);
         break;
     default:
         break;
@@ -445,6 +540,7 @@ HemUiDrawData hem_ui_convert(struct nk_context *ctx, HemUiMesh *m, struct nk_vec
     memset(&d, 0, sizeof d);
     m->nv = m->ni = m->nc = 0;
     m->oom = 0;
+    g_ring_live = 0; /* the shapes pushed so far are read now; the ring is free again after */
     Build b = {m, nk_rect(-8192.0f, -8192.0f, 16384.0f, 16384.0f), white_uv, 0};
     static float pts[2 * (PATH_MAX_POINTS + 2)];
     /* what a glass request reads: the indices made before it (app/glass.c) */
@@ -514,7 +610,7 @@ HemUiDrawData hem_ui_convert(struct nk_context *ctx, HemUiMesh *m, struct nk_vec
             pts[1] = c->cy;
             const int n =
                 arc_points(c->cx, c->cy, c->r, c->a[0], c->a[1], pts + 2, PATH_MAX_POINTS);
-            fill_path(&b, pts, n + 1, c->color);
+            fill_fan(&b, pts, n + 1, 3, c->color);
         } break;
         case NK_COMMAND_TRIANGLE: {
             const struct nk_command_triangle *t = (const struct nk_command_triangle *)cmd;
@@ -530,22 +626,13 @@ HemUiDrawData hem_ui_convert(struct nk_context *ctx, HemUiMesh *m, struct nk_vec
         case NK_COMMAND_POLYLINE: {
             /* the two share their layout */
             const struct nk_command_polygon *p = (const struct nk_command_polygon *)cmd;
-            const int n = p->point_count < PATH_MAX_POINTS ? p->point_count : PATH_MAX_POINTS;
-            for (int k = 0; k < n; ++k) {
-                pts[2 * k] = p->points[k].x;
-                pts[2 * k + 1] = p->points[k].y;
-            }
-            stroke_path(&b, pts, n, cmd->type == NK_COMMAND_POLYGON, p->line_thickness, p->color);
+            stroke_points(&b, p->points, p->point_count, cmd->type == NK_COMMAND_POLYGON,
+                          p->line_thickness, p->color);
         } break;
         case NK_COMMAND_POLYGON_FILLED: {
             const struct nk_command_polygon_filled *p =
                 (const struct nk_command_polygon_filled *)cmd;
-            const int n = p->point_count < PATH_MAX_POINTS ? p->point_count : PATH_MAX_POINTS;
-            for (int k = 0; k < n; ++k) {
-                pts[2 * k] = p->points[k].x;
-                pts[2 * k + 1] = p->points[k].y;
-            }
-            fill_path(&b, pts, n, p->color);
+            fill_points(&b, p->points, p->point_count, p->color);
         } break;
         case NK_COMMAND_TEXT:
             text(&b, (const struct nk_command_text *)cmd);

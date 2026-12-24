@@ -11,6 +11,8 @@
  *   coverage made from the signed distance puts the edge within 1/4 px of the true curve at
  *   every size, where 22 segments per circle are more than 1/4 px off past a 24 px radius;
  *   and the pieces curves and arcs are cut into stay within HEM_UI_TESS_TOL.
+ * - Paths of any length are drawn whole and joined (a long one goes in several records), and
+ *   a frame that pushes more than the shapes' ring holds leaves shapes out, never garbage.
  */
 #include "hem_test.h"
 
@@ -228,6 +230,219 @@ static void test_tessellation(void) {
     CHECK(worst <= HEM_UI_TESS_TOL + 1e-3);
 }
 
+/* The segment quads of a converted frame in order: their ends (x0 y0 x1 y1), as many as fit. */
+static int segments(const HemUiMesh *m, size_t nv, float (*ends)[4], int max) {
+    int n = 0;
+    for (size_t v = 0; v + 3 < nv; v += 4) {
+        if ((int)m->v[v].kind == HEM_UI_K_SEG && n < max) {
+            memcpy(ends[n++], m->v[v].a, sizeof ends[0]);
+        }
+    }
+    return n;
+}
+
+/* the segments run on from each other: each starts where the one before ended */
+static int chained(const float (*e)[4], int n) {
+    for (int k = 1; k < n; ++k) {
+        if (e[k][0] != e[k - 1][2] || e[k][1] != e[k - 1][3]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+#define LONG_N 2500
+
+/* A path longer than a record holds (1024 points, where it used to be cut off) is drawn
+ * whole: one segment per pair of points, joined end to start across the records, ending on its
+ * last point; a closed one comes back to its first; a filled one makes every triangle of its
+ * fan with only its own first and last spokes as outline. Nuklear's own polylines past the
+ * 2048 points the conversion used to copy are drawn whole too. */
+static void test_long_paths(void) {
+    static float p[2 * LONG_N];
+    static float ends[LONG_N + 8][4];
+    for (int k = 0; k < LONG_N; ++k) { /* a wave across the canvas */
+        p[2 * k] = 20.0f + 0.6f * (float)k;
+        p[2 * k + 1] = 400.0f + 200.0f * sinf(0.01f * (float)k);
+    }
+    CHECK(hem_vec_path_records(LONG_N, 0) == 3);
+    CHECK(hem_vec_path_records(1024, 0) == 1);
+    CHECK(hem_vec_path_records(1025, 0) == 2);
+    CHECK(hem_vec_path_records(1023, 1) == 1); /* 1024 with the first point again */
+    CHECK(hem_vec_path_records(1024, 1) == 2);
+    HemUiMesh m;
+    memset(&m, 0, sizeof m);
+    const long dropped = hem_vec_dropped();
+
+    /* open */
+    long before = hem_vec_stroked_points();
+    if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+        hem_vec_stroke_polyline(nk_window_get_canvas(&g_ctx), p, LONG_N, 2.0f,
+                                nk_rgba(255, 255, 255, 255));
+    }
+    nk_end(&g_ctx);
+    CHECK(hem_vec_stroked_points() - before == LONG_N);
+    HemUiDrawData d = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 30);
+    int n = segments(&m, d.vertices, ends, LONG_N + 8);
+    printf("a %d-point polyline: %d segments\n", LONG_N, n);
+    CHECK(n == LONG_N - 1);
+    CHECK(chained((const float (*)[4])ends, n));
+    CHECK(ends[0][0] == p[0] && ends[0][1] == p[1]);
+    CHECK(ends[n - 1][2] == p[2 * LONG_N - 2] && ends[n - 1][3] == p[2 * LONG_N - 1]);
+    nk_clear(&g_ctx);
+
+    /* closed: a circle of LONG_N points */
+    for (int k = 0; k < LONG_N; ++k) {
+        const float a = 6.2831853f * (float)k / (float)LONG_N;
+        p[2 * k] = 800.0f + 300.0f * cosf(a);
+        p[2 * k + 1] = 450.0f + 300.0f * sinf(a);
+    }
+    before = hem_vec_stroked_points();
+    if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+        hem_vec_stroke_polygon(nk_window_get_canvas(&g_ctx), p, LONG_N, 2.0f,
+                               nk_rgba(255, 255, 255, 255));
+    }
+    nk_end(&g_ctx);
+    CHECK(hem_vec_stroked_points() - before == LONG_N + 1);
+    d = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 30);
+    n = segments(&m, d.vertices, ends, LONG_N + 8);
+    CHECK(n == LONG_N);
+    CHECK(chained((const float (*)[4])ends, n));
+    CHECK(ends[n - 1][2] == p[0] && ends[n - 1][3] == p[1]); /* back to its first point */
+    nk_clear(&g_ctx);
+
+    /* filled: the same circle as a fan from its first point */
+    if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+        hem_vec_fill_polygon(nk_window_get_canvas(&g_ctx), p, LONG_N, nk_rgba(255, 255, 255, 255));
+    }
+    nk_end(&g_ctx);
+    d = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 30);
+    int tris = 0, first = 0, last = 0;
+    double area = 0.0;
+    for (size_t v = 0; v + 3 < d.vertices; v += 4) {
+        if ((int)m.v[v].kind != HEM_UI_K_TRI) {
+            continue;
+        }
+        const float *a = m.v[v].a, *b = m.v[v].b;
+        const int outer = (int)b[2];
+        ++tris;
+        first += outer & 1;
+        last += (outer & 4) != 0;
+        area += 0.5 *
+                fabs((double)(a[2] - a[0]) * (b[1] - a[1]) - (double)(a[3] - a[1]) * (b[0] - a[0]));
+    }
+    const double want = 0.5 * LONG_N * 300.0 * 300.0 * sin(6.283185307179586 / LONG_N);
+    printf("a %d-point filled polygon: %d triangles, area %.1f of %.1f\n", LONG_N, tris, area,
+           want);
+    CHECK(tris == LONG_N - 2);
+    CHECK(first == 1 && last == 1); /* the spokes where the fans meet are inside */
+    CHECK(fabs(area - want) < 1e-3 * want);
+    nk_clear(&g_ctx);
+
+    /* Nuklear's own polyline command, past the 2048 points the conversion used to copy */
+    for (int k = 0; k < LONG_N; ++k) {
+        p[2 * k] = 20.0f + 0.6f * (float)k;
+        p[2 * k + 1] = 300.0f + (float)(k % 7);
+    }
+    if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+        nk_stroke_polyline(nk_window_get_canvas(&g_ctx), p, LONG_N, 2.0f,
+                           nk_rgba(255, 255, 255, 255));
+    }
+    nk_end(&g_ctx);
+    d = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 30);
+    n = segments(&m, d.vertices, ends, LONG_N + 8);
+    CHECK(n == LONG_N - 1);
+    CHECK(chained((const float (*)[4])ends, n));
+    CHECK(ends[n - 1][2] == (float)(short)p[2 * LONG_N - 2]);
+    nk_clear(&g_ctx);
+    CHECK(hem_vec_dropped() == dropped); /* none of it was left out */
+    hem_ui_mesh_free(&m);
+}
+
+/* More than the shapes' ring holds before a conversion: what does not fit is left out and
+ * counted, and what was kept converts to whole, joined paths (no record overwritten). */
+static void test_ring_full(void) {
+    enum { N = 65536, PATHS = 5 };
+    static float p[2 * N];
+    for (int k = 0; k < N; ++k) {
+        p[2 * k] = 10.0f + 1500.0f * (float)k / (float)N;
+        p[2 * k + 1] = 100.0f + (float)(k % 5);
+    }
+    const long dropped = hem_vec_dropped();
+    if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+        for (int i = 0; i < PATHS; ++i) {
+            hem_vec_stroke_polyline(nk_window_get_canvas(&g_ctx), p, N, 1.0f,
+                                    nk_rgba(255, 255, 255, 255));
+        }
+    }
+    nk_end(&g_ctx);
+    const long left_out = hem_vec_dropped() - dropped;
+    HemUiMesh m;
+    memset(&m, 0, sizeof m);
+    const HemUiDrawData d = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 32);
+    static float ends[PATHS * N][4];
+    const int n = segments(&m, d.vertices, ends, PATHS * N);
+    printf("%d paths of %d points: %d segments, %ld records left out\n", PATHS, N, n, left_out);
+    CHECK(left_out > 0);
+    CHECK(n > 0 && n < PATHS * (N - 1));
+    int bad = 0;
+    for (int k = 0; k < n; ++k) { /* every segment is one of the path's own */
+        bad += !(ends[k][0] >= 10.0f && ends[k][2] <= 1510.0f && ends[k][1] >= 100.0f &&
+                 ends[k][1] <= 104.0f);
+    }
+    CHECK(bad == 0);
+    nk_clear(&g_ctx);
+    /* after the conversion the ring is free again */
+    const long before = hem_vec_dropped();
+    if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+        hem_vec_stroke_polyline(nk_window_get_canvas(&g_ctx), p, N, 1.0f,
+                                nk_rgba(255, 255, 255, 255));
+    }
+    nk_end(&g_ctx);
+    CHECK(hem_vec_dropped() == before);
+    nk_clear(&g_ctx);
+    (void)hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 32);
+
+    /* the ring filled to its last byte (lines until one is left out) twice, the second time
+     * one record (a triangle of 48 bytes, a line takes 32) further on, so one of the two runs
+     * reaches the ring's end exactly: every line kept is drawn, and the one after the end
+     * starts the ring again (never written past it) */
+    static float e1[70000][4];
+    for (int run = 0; run < 2; ++run) {
+        const long d0 = hem_vec_dropped();
+        int kept = 0;
+        if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+            struct nk_command_buffer *cv = nk_window_get_canvas(&g_ctx);
+            if (run == 1) {
+                hem_vec_fill_triangle(cv, 1.0f, 1.0f, 5.0f, 1.0f, 1.0f, 5.0f,
+                                      nk_rgba(255, 255, 255, 255));
+            }
+            for (int k = 0; k < 200000 && hem_vec_dropped() == d0; ++k) {
+                hem_vec_stroke_line(cv, 10.0f, 10.0f, 20.0f, 20.0f, 1.0f,
+                                    nk_rgba(255, 255, 255, 255));
+                kept += hem_vec_dropped() == d0;
+            }
+        }
+        nk_end(&g_ctx);
+        const HemUiDrawData full = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 32);
+        const int nf = segments(&m, full.vertices, e1, 70000);
+        printf("the ring filled: %d lines kept, %d drawn\n", kept, nf);
+        CHECK(hem_vec_dropped() == d0 + 1);
+        CHECK(nf == kept);
+        nk_clear(&g_ctx);
+        if (nk_begin(&g_ctx, "view", nk_rect(0, 0, 1600, 900), NK_WINDOW_NO_SCROLLBAR)) {
+            hem_vec_stroke_line(nk_window_get_canvas(&g_ctx), 30.0f, 40.0f, 50.0f, 60.0f, 1.0f,
+                                nk_rgba(255, 255, 255, 255));
+        }
+        nk_end(&g_ctx);
+        const HemUiDrawData one = hem_ui_convert(&g_ctx, &m, g_null.uv, (uint64_t)1 << 32);
+        const int n1 = segments(&m, one.vertices, e1, 2);
+        CHECK(n1 == 1 && e1[0][0] == 30.0f && e1[0][3] == 60.0f);
+        nk_clear(&g_ctx);
+    }
+    hem_ui_mesh_free(&m);
+}
+
 int main(void) {
     if (setup() != 0) {
         fprintf(stderr, "could not set up Nuklear\n");
@@ -237,6 +452,8 @@ int main(void) {
     RUN_TEST(test_many_markers);
     RUN_TEST(test_curved_edges);
     RUN_TEST(test_tessellation);
+    RUN_TEST(test_long_paths);
+    RUN_TEST(test_ring_full);
     nk_free(&g_ctx);
     nk_font_atlas_clear(&g_atlas);
     return TEST_EXIT();

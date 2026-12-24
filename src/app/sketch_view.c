@@ -568,6 +568,7 @@ static int clashes(const Frame *f, int e) {
 static void draw_geometry(App *app, const Frame *f, struct nk_command_buffer *cv) {
     const int hov =
         con_index(f, app->design.hover_con[0] ? app->design.hover_con : app->design.constraint);
+    app->design.curve_points[0] = app->design.curve_points[1] = 0;
     for (int k = 0; k < f->nc; ++k) {
         const int e = f->curve_ent[k];
         const char *id = ent_id(f, e);
@@ -596,7 +597,10 @@ static void draw_geometry(App *app, const Frame *f, struct nk_command_buffer *cv
         if (f->s.ent[e].construction || clash) {
             dashed(app, cv, p, n, th, hem_nk(col, 255), f->area);
         } else {
+            const long before = hem_vec_stroked_points();
             hem_vec_stroke_polyline(cv, p, n, th, hem_nk(col, 255));
+            app->design.curve_points[0] += n;
+            app->design.curve_points[1] += hem_vec_stroked_points() - before;
         }
         free(p);
     }
@@ -4196,6 +4200,12 @@ void hem_sketch_view_state(const App *app, cJSON *out) {
     cJSON_AddBoolToObject(o, "tip_shown", d->editing[0] && !app->prefs.sketch_tip_done);
     cJSON_AddBoolToObject(o, "solving", d->solving);
     cJSON_AddNumberToObject(o, "solve_ms", d->solve_ms);
+    {
+        /* the solid curves on the last frame: points tessellated, points drawn */
+        cJSON *cp = cJSON_AddObjectToObject(o, "curve_points");
+        cJSON_AddNumberToObject(cp, "tessellated", (double)d->curve_points[0]);
+        cJSON_AddNumberToObject(cp, "drawn", (double)d->curve_points[1]);
+    }
     cJSON_AddStringToObject(o, "message", d->message);
     /* the sketch's state, as the legend and the conflict card show it */
     if (d->editing[0]) {

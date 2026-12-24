@@ -7,6 +7,8 @@ opens each (sketch), then zooms (sketch_zoom, pixels per metre: 0 fits, 1e12 and
 view's limits) and pans (sketch_centre) onto the curves. After each, the state's frame_ms_max
 (the longest drawn frame since the state was last read) must stay under 250 ms, and the app
 must keep answering. The view also draws with a drawing tool chosen (its preview and snapping).
+Zoomed in on the huge circle, its tessellation is longer than one drawn path record (1024
+points): the state's curve_points must show every tessellated point drawn.
 
 usage: agent_sketch_extremes.py HEM_EXE SCENE [SIZE] [SCALE]
 Standard library only. Needs a display (CI: xvfb).
@@ -200,6 +202,12 @@ try:
     settle_and_measure("Huge, fitted", {"mode": "sketch", "sketch": "Huge", "sketch_zoom": 0})
     settle_and_measure("Huge, zoomed in on the circle",
                        {"sketch_zoom": 1e12, "sketch_centre": [1e6, 0.0]})
+    # zoomed in, the circle is cut into more points than one drawn path record holds (1024):
+    # every point of its tessellation is drawn, none cut off
+    cp = status().get("view", {}).get("sketch_view", {}).get("curve_points", {})
+    check(cp.get("tessellated", 0) > 1024 and cp.get("drawn") == cp.get("tessellated"),
+          "the circle is drawn whole (%s of %s points)" % (cp.get("drawn"),
+                                                         cp.get("tessellated")))
     settle_and_measure("Huge, zoomed in on the dashed line",
                        {"sketch_zoom": 1e12, "sketch_centre": [3.0, 5.0]})
     settle_and_measure("Huge, zoomed in on the far rectangle",

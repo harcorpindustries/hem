@@ -275,6 +275,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - A scene tree group header or a Tools tab row scrolled out of view stays in the accessibility
   tree (marked off screen), so screen readers and agents can still find, open and fold or pick
   it, as scene tree rows could already. Test `gui.agent_sketch_start_narrow`.
+- Long polylines and polygons are drawn whole. The exact shapes' path records held 1024
+  points and silently cut longer paths, so a circle of radius 1e6 m zoomed in on (about 1300
+  points) was drawn only in part, and a closed path past the cap was left open. A long path
+  now goes in records of up to 1024 points that each start on the point the one before ended
+  on, so the round-capped segments join as before; a closed path still comes back to its
+  first point; a long filled polygon is cut into fans that share their spokes, with only its
+  own first and last spokes drawn as outline. Nuklear's own polylines and polygons are read
+  from their points with no 2048-point copy, and S-parameter traces draw every frequency
+  instead of the first 2048 (the accessible table still lists the first 2048). A frame that
+  pushes more shapes than their 2 MiB ring holds before it is converted now leaves the extra
+  shapes out and counts them, where it used to write over shapes not drawn yet. Tests
+  `unit.ui_drawdata` (2500-point open, closed and filled paths drawn whole and joined, a full
+  ring) and `gui.agent_sketch_extremes` (the state's `curve_points`: every tessellated point
+  of the huge circle drawn).
 
 ## [1.13.0] - 2026-12-20
 

@@ -217,8 +217,9 @@ from the first corner to the second does (left to right: what lies inside; right
 it crosses); `sketch_context` (`[u, v]`) opens the right-click menu there, its rows menu items
 for `app_ui_act`; `sketch_grid` shows or hides the grid; `sketch_tip` `true` shows the
 first-use tip again and `false` dismisses it. The state adds `run_slowed` (the run keeps to
-the drag's frame budget while a sketch is open), `grid`, `tip_shown`, `solving` and `solve_ms`
-(the last drag solve's time). Mode `sketch` with no sketch open shows the
+the drag's frame budget while a sketch is open), `grid`, `tip_shown`, `solving`, `solve_ms`
+(the last drag solve's time) and `curve_points` (on the last frame, the solid curves' points
+`tessellated` and `drawn`: equal, as no path is cut short). Mode `sketch` with no sketch open shows the
 view's empty state, the Start a sketch card (the XY, YZ and XZ planes, its buttons named "New
 sketch on the XY plane" ..., and the sketches with Edit). The state also
 gives `frame_ms`, the last drawn frame's time from its start to presenting, and

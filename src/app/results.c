@@ -16,6 +16,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define S(x)   ((x) * app->w->scale)
@@ -44,6 +45,33 @@ static float text_w(const struct nk_user_font *f, const char *s) {
 static struct nk_context *g_say;
 
 /* align: 0 left, 1 centre, 2 right of x; vertically centred on y */
+/* A trace's screen points (x y pairs), grown to the longest trace drawn; NULL when it cannot
+ * grow. */
+static float *trace_points(int n) {
+    static float *buf;
+    static int cap;
+    if (n > cap) {
+        float *grown = (float *)realloc(buf, (size_t)n * 2 * sizeof(float));
+        if (!grown) {
+            return NULL;
+        }
+        buf = grown;
+        cap = n;
+    }
+    return buf;
+}
+
+/* A trace of any length: a polyline command keeps its count in 16 bits, so a long one goes in
+ * pieces of HEM_TRACE_PIECE points, each starting on the point the one before ended on. */
+#define HEM_TRACE_PIECE 4096
+static void stroke_trace(struct nk_command_buffer *cv, const float *pts, int n, float thick,
+                         struct nk_color c) {
+    for (int s = 0; s == 0 || s < n - 1; s += HEM_TRACE_PIECE - 1) {
+        const int m = n - s < HEM_TRACE_PIECE ? n - s : HEM_TRACE_PIECE;
+        nk_stroke_polyline(cv, pts + 2 * s, m, thick, c);
+    }
+}
+
 static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
                     const char *s, unsigned col, int align) {
     const float w = text_w(f, s);
@@ -458,9 +486,10 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
     }
     const struct nk_rect old_clip = cv->clip;
     nk_push_scissor(cv, nk_rect(l, t, r - l, bt - t));
-    static float pts[2 * 2048];
-    const int nf = sp->nfreq < 2048 ? sp->nfreq : 2048;
-    for (int i = 0; i < sp->nports; ++i) {
+    /* every frequency is drawn; the accessible table below keeps to its first 2048 */
+    const int nf = sp->nfreq;
+    float *pts = trace_points(nf);
+    for (int i = 0; pts && i < sp->nports; ++i) {
         for (int j = 0; j < sp->nports; ++j) {
             const int idx = i * sp->nports + j;
             if (!trace_visible(app, idx)) {
@@ -474,14 +503,15 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
                 pts[m++] = l + (float)((sp->freq[f] - f0) / fspan) * (r - l);
                 pts[m++] = bt - (float)y * (bt - t);
             }
-            nk_stroke_polyline(cv, pts, m / 2, S(HEM_UI_STROKE_TRACE),
-                               hem_nk(k_colors[idx % 6], HEM_A_MARK));
+            stroke_trace(cv, pts, m / 2, S(HEM_UI_STROKE_TRACE),
+                         hem_nk(k_colors[idx % 6], HEM_A_MARK));
         }
     }
     nk_push_scissor(cv, old_clip);
     {
         /* the visible traces in words and as a table (WCAG 2.2 SC 1.1.1) */
         static double vals[HEM_A11Y_PLOT_SERIES][2048];
+        const int na = nf < 2048 ? nf : 2048;
         static char names[HEM_A11Y_PLOT_SERIES][24];
         HemA11yPlot pl = {.title = phase ? "S-parameter phase" : "S-parameter magnitude",
                           .x_name = "frequency",
@@ -492,14 +522,14 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
                 if (!trace_visible(app, i * sp->nports + j)) {
                     continue;
                 }
-                for (int f = 0; f < nf; ++f) {
+                for (int f = 0; f < na; ++f) {
                     vals[pl.ns][f] = phase ? sp_phase(sp, f, i, j) : sp_db(sp, f, i, j);
                 }
                 snprintf(names[pl.ns], sizeof names[0], "S%d%d", i + 1, j + 1);
                 pl.s[pl.ns] = (HemA11ySeries){.name = names[pl.ns],
                                               .unit = phase ? "\xc2\xb0" : "dB",
                                               .yd = vals[pl.ns],
-                                              .n = nf};
+                                              .n = na};
                 pl.ns++;
             }
         }
@@ -566,9 +596,9 @@ static void smith_chart(App *app, struct nk_rect b, int hover_f) {
     text_at(cv, sf, cx - R, cy - S(HEM_UI_S2), "0", HEM_COL_TEXT_DIM, 0);
     text_at(cv, sf, cx + R, cy - S(HEM_UI_S2), "\xe2\x88\x9e", HEM_COL_TEXT_DIM, 2);
     /* reflection traces S_ii */
-    static float pts[2 * 2048];
-    const int nf = sp->nfreq < 2048 ? sp->nfreq : 2048;
-    for (int i = 0; i < sp->nports; ++i) {
+    const int nf = sp->nfreq;
+    float *pts = trace_points(nf);
+    for (int i = 0; pts && i < sp->nports; ++i) {
         const int idx = i * sp->nports + i;
         if (!trace_visible(app, idx)) {
             continue;
@@ -584,8 +614,8 @@ static void smith_chart(App *app, struct nk_rect b, int hover_f) {
             pts[m++] = cx + (float)u * R;
             pts[m++] = cy - (float)v * R;
         }
-        nk_stroke_polyline(cv, pts, m / 2, S(HEM_UI_STROKE_EMPH),
-                           hem_nk(k_colors[idx % 6], HEM_A_TRACE_EMPH));
+        stroke_trace(cv, pts, m / 2, S(HEM_UI_STROKE_EMPH),
+                     hem_nk(k_colors[idx % 6], HEM_A_TRACE_EMPH));
         if (hover_f >= 0 && hover_f < nf) {
             const float d = S(HEM_UI_POLAR_PEAK);
             nk_fill_circle(

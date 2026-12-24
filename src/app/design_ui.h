@@ -70,6 +70,8 @@ typedef struct HemDesignUi {
     int solve_skip;         /* frames a slow drag solve lets pass before the next one */
     int solving;            /* the last drag solve went past its budget ("Solving...") */
     double solve_ms;        /* how long the last drag solve took */
+    long curve_points[2];   /* last frame: the solid curves' tessellated points, and how many
+                             * of them were drawn (the same, as no path is cut) */
     int grid_off;           /* the grid is hidden (G) */
     float menu_x, menu_y;   /* where the right-click menu opened (window px) */
     double menu_u, menu_v;  /* ... in the plane (m) */
