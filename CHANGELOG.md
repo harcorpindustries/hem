@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   shell can't name a path that has a space in it). Both 4090 jobs build without
   warnings-as-errors: the PC's MSVC 19.44 flags C4127 and C4200 where the hosted image's
   doesn't, and the hosted builds still gate warnings. Test, validation and benchmark steps
-  no longer run after a failed build, where they had reported a pass on a missing build. Both runners register with the organization (only organization runners can join the
+  no longer run after a failed build, where they had reported a pass on a missing build.
+  They also no longer depend on each other: one failing unit test had skipped the DX12 GPU
+  tests. Both runners register with the organization (only organization runners can join the
   `gpu-4090` group). `setup-windows.ps1` creates the runner account without the LocalAccounts
   module and turns on Windows time sync (a clock minutes off makes GitHub refuse the runner's
   sign-in). `setup-wsl.sh` installs pkg-config (GLFW's Wayland build needs it; the hosted images have it), unpacks the runner as root, names it through `RUNNER_NAME`, and
