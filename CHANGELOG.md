@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   GLSL reserves the `gl_` prefix. Found on the RTX 4090 in WSL2, where wgpu reaches the GPU
   through OpenGL on Direct3D 12.
 - The real-GPU validation suite runs 8 tests at a time. Run one at a time, the CPU-only cases
-  (argon swarm, Paschen, DEM pile) took over two hours of the job; the WSL job also reports the
+  (argon swarm, Paschen [Paschen 1889, Lieberman and Lichtenberg 2005](docs/standards.md#paschen),
+  DEM pile [Cundall and Strack 1979](docs/standards.md#dem)) took over two hours of the job; the WSL job also reports the
   OpenGL adapter beside Vulkan.
 
 ## [1.14.0] - 2026-12-24
