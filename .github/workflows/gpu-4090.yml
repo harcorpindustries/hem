@@ -23,8 +23,16 @@ on:
       suite:
         description: 'What to run'
         type: choice
-        options: [all, tests, validation, bench]
+        options: [all, tests, validation, bench, selected]
         default: all
+      tests:
+        description: 'With "selected": a ctest -R pattern (for example gpu.fluid_proj_full)'
+        type: string
+        default: ''
+      backends:
+        description: 'With "selected": the backends to run it on, space-separated'
+        type: string
+        default: 'dx12 vulkan'
 
 permissions:
   contents: read
@@ -89,6 +97,20 @@ jobs:
           HEM_GPU_BACKEND: dx12
         run: ctest --test-dir build -C Release -L validation --output-on-failure --timeout 3600 -j 8
 
+      # A manual start can run chosen tests on chosen backends, one backend after the other
+      - name: Selected tests
+        if: inputs.suite == 'selected' && steps.build.outcome == 'success'
+        env:
+          TESTS: ${{ inputs.tests }}
+          BACKENDS: ${{ inputs.backends }}
+        run: |
+          rc=0
+          for b in $BACKENDS; do
+            echo "#### $b"
+            HEM_GPU_BACKEND=$b ctest --test-dir build -C Release -R "$TESTS" --output-on-failure --timeout 3600 || rc=1
+          done
+          exit $rc
+
       - name: Benchmarks
         if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'bench') && !cancelled() && steps.build.outcome == 'success'
         run: |
@@ -134,3 +156,17 @@ jobs:
       - name: Validation suite
         if: (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'validation') && !cancelled() && steps.build.outcome == 'success'
         run: ctest --test-dir build -L validation --output-on-failure --timeout 3600 -j 8
+
+      - name: Selected tests
+        if: inputs.suite == 'selected' && steps.build.outcome == 'success'
+        env:
+          TESTS: ${{ inputs.tests }}
+          BACKENDS: ${{ inputs.backends }}
+        run: |
+          rc=0
+          for b in $BACKENDS; do
+            case "$b" in dx12) continue ;; esac
+            echo "#### $b"
+            HEM_GPU_BACKEND=$b ctest --test-dir build -R "$TESTS" --output-on-failure --timeout 3600 || rc=1
+          done
+          exit $rc
