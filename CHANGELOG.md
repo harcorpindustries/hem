@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Build: the pinned single-file dependencies (`hem_download` in `cmake/HemDeps.cmake`) are tried
+  up to four times, 5, 15 and 45 s apart, and their SHA-256 is checked after the transfer. A
+  single HTTP error from the file host failed the configure, which broke CI jobs four times on
+  2026-12-25.
 - Fluids: natural convection with the projection solver on the GPU went to NaN on NVIDIA GPUs
   under DX12 and Vulkan (RTX 4090; Ra 1e5 against de Vahl Davis). The van Leer limiter guarded
   its ratio with `dd == 0.0`, and a temperature tail spreading into still fluid makes `dd`
