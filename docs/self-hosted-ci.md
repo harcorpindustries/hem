@@ -51,6 +51,21 @@ These keep their hosted runner whatever `CI_RUNNERS` says:
   containers.
 - `scorecard.yml`: it uploads its results to GitHub code scanning.
 
+## Trying the self-hosted machines by hand
+
+While the repository is public, `CI_RUNNERS` stays unset, so pull requests keep running on hosted
+runners. To run a workflow on the project machines anyway, start it by hand from main with the
+`runners` input:
+
+```sh
+gh workflow run ci.yml --ref main -f runners=self
+```
+
+Every workflow that checks `CI_RUNNERS` has this input, and `self` there acts like
+`CI_RUNNERS=self` for that one run. Only people with write access can start a workflow, and the
+runner groups admit these workflows only from main, so a start on any other branch waits for a
+runner that never comes. Pull request and push runs have no inputs and are unaffected.
+
 ## Keep it unset while the repository is public
 
 A self-hosted runner runs whatever code a job gives it, on the machine. Pull requests,

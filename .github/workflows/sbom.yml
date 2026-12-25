@@ -17,6 +17,12 @@ on:
       - "cmake/**"
       - "tools/make_sbom.py"
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main only)'
+        type: choice
+        options: [hosted, self]
+        default: hosted
 
 permissions:
   contents: read
@@ -24,13 +30,13 @@ permissions:
 jobs:
   sbom:
     name: SBOM (CycloneDX 1.7)
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Generate
         run: python3 tools/make_sbom.py --out hem-sbom.cdx.json
       - name: Python venv (self-hosted runners)
-        if: vars.CI_RUNNERS == 'self'
+        if: (vars.CI_RUNNERS == 'self' || inputs.runners == 'self')
         uses: ./.github/actions/self-venv
       - name: Validate against the CycloneDX 1.7 JSON schema
         run: |

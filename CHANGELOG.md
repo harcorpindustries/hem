@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI: a manual start of any workflow that checks `CI_RUNNERS` takes a `runners` input (`hosted`
+  or `self`), so the self-hosted machines can run the full CI from main while the variable stays
+  unset for pull requests (docs/self-hosted-ci.md, "Trying the self-hosted machines by hand").
 - CI: with `CI_RUNNERS=self`, the workflows no longer install packages (`apt-get`, and
   `choco` for the installer compiler): the self-hosted machines have them preinstalled, since
   their runner accounts have no admin rights. The pinned Python tools install into a per-job
