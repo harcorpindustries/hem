@@ -67,13 +67,50 @@ requests.
 
 ## What the self-hosted machines need
 
-The hosted images come with tools the jobs assume. Before switching, each machine needs them
-too:
+The hosted images come with tools the jobs assume. The runner accounts have no admin rights
+and no sudo, so the self-hosted machines have those tools preinstalled, and on the self path
+the workflows don't install them:
 
-- **WSL:** the jobs install packages with `sudo apt-get`, but the runner account has no sudo.
-  Preinstall the packages the workflows list, or give the account password-less sudo for
-  `apt-get` only.
-- **Windows:** `release.yml` installs its installer compiler with `choco` when it's missing.
-  Preinstall it, since the runner account isn't an administrator.
-- **All:** `actions/setup-python` and `astral-sh/setup-uv` need a writable tool cache
-  (`RUNNER_TOOL_CACHE`); the GUI tests on Linux need `xvfb-run`.
+- **Packages.** Every `sudo apt-get` step, or the `apt-get` lines inside a bigger step, is
+  skipped when `CI_RUNNERS` is `self`, and so is `release.yml`'s `choco install` of the
+  installer compiler.
+- **Python packages.** The pinned Python tools (`.github/requirements/`) can't go into the
+  system Python there: Ubuntu marks it as externally managed, Homebrew's likewise, and the
+  runner account can't write its site-packages. Before each `pip install`, the step
+  `.github/actions/self-venv` creates a virtual environment in `RUNNER_TEMP` and puts it first
+  on `PATH`, so pip installs there. In `release.yml` it takes the place of
+  `actions/setup-python`, which needs a writable tool cache. Hosted runs skip both changes.
+
+What each machine has, and the script that sets it up:
+
+| Machine | Script | Preinstalled |
+| --- | --- | --- |
+| WSL on the RTX 4090 PC | `tools/runner/setup-wsl.sh` | build-essential, cmake, ninja-build, pkg-config, git, python3, python3-pip, python3-venv, curl, jq, file; the X11 and Wayland `-dev` libraries and wayland-protocols; mesa-vulkan-drivers, libvulkan1, vulkan-tools; clang, clang-tidy-18, cppcheck, ccache; xvfb, weston, x11-xserver-utils; at-spi2-core, dbus-x11, python3-pyatspi; ffmpeg; shared-mime-info, desktop-file-utils, libxml2-utils |
+| Windows on the RTX 4090 PC | `tools/runner/setup-windows.ps1` | Git, CMake, Ninja, Python 3.12, Inno Setup, Visual Studio 2022 Build Tools with C++ |
+| The Mac (`hem-mac`) | `tools/runner/setup-mac.sh` | Xcode, Rosetta, and from Homebrew: cmake, ccache, Python 3.12 |
+
+A workflow that starts installing a new package needs it added to the machine's script, and
+the machine set up again, before it can run with `CI_RUNNERS=self`.
+
+## The Mac runner
+
+`tools/runner/setup-mac.sh` sets up the Mac. Run it as an administrator (not with sudo; it
+asks when it needs to), with `gh` signed in as an organization admin and Homebrew installed.
+Install Xcode and Rosetta (`softwareupdate --install-rosetta`) first.
+
+1. It installs cmake, ccache and Python 3.12 with Homebrew.
+2. It creates a hidden user `hem-runner`: no admin rights, no password (it can't sign in), a
+   home folder only it can open (mode 700).
+3. It downloads the latest GitHub Actions runner for macOS on Apple Silicon and checks it
+   against the SHA-256 the runner's release publishes.
+4. It registers the runner with the organization, in the runner group `hem-mac`, with the
+   label `hem-mac`. Since the home folder is private, `config.sh` runs in a shell started as
+   `hem-runner` that changes into the runner folder itself.
+5. It writes the runner's `.env`: Homebrew first on `PATH`, and `LANG=en_US.UTF-8`.
+6. It installs the launchd daemon `com.harcorp.hem-runner`, which runs the runner as
+   `hem-runner` at boot and restarts it if it stops.
+
+The runner group `hem-mac` is set up by an organization admin, like `gpu-4090`
+([gpu-runner.md](gpu-runner.md#setup)). To remove the runner, unload the daemon
+(`sudo launchctl bootout system /Library/LaunchDaemons/com.harcorp.hem-runner.plist`), run
+`config.sh remove` in its folder with a new token, then delete the `hem-runner` user.

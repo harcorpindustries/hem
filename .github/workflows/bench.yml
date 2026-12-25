@@ -61,7 +61,7 @@ jobs:
           path: base
 
       - name: Install Linux packages
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && vars.CI_RUNNERS != 'self'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1

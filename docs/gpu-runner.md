@@ -71,6 +71,8 @@ These measures keep code from outside the project off it:
 
 You need administrator rights on the machine and admin rights in the GitHub organization.
 Setup takes about 15 minutes.
+The scripts also install every package the other workflows use, so they can run here with
+`CI_RUNNERS=self` ([self-hosted-ci.md](self-hosted-ci.md#what-the-self-hosted-machines-need)).
 
 1. **The runner group (once, by an organization admin).** Organization settings › Actions ›
    Runner groups › New runner group: name `gpu-4090`, repository access: only
