@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   GPU tests now take 499 s on Direct3D 12 instead of 1481 s (Vulkan: 284 s), and
   `gpu.lagrangian` 83 s instead of 771 s. The subgroup
   reductions stay off on Direct3D 12, since DXC rejects wgpu 29's HLSL for the `subgroup_id`
-  and `num_subgroups` built-ins. The log
+  and `num_subgroups` built-ins. D3D12 GPUs now get the 16-bit preview precision; Direct3D 12's
+  software adapter (WARP) offers 16-bit floats with DXC too, but HEM does not use them there:
+  its 16-bit arithmetic put `gpu.f16_preview`'s probes 3.1e-2 from the full precision, against
+  2.7e-3 on an RTX 4090 (D3D12 and Vulkan) and on Metal. The log
   names the compiler (`gpu: shaders compiled with DXC`); `HEM_GPU_DX12_COMPILER=fxc` forces
   FXC to compare (docs/architecture.md, "Direct3D 12's shader compiler").
 - CI: a pull request that changes only the RTX 4090 runner's files (`gpu-4090.yml`,

@@ -178,7 +178,8 @@ block is accepted even when no face uses CPML.
 | `precision` | string | `"full"` | `"full"`: the fields are 32-bit floats, binary32 of [IEEE 754-2019](standards.md#ieee-754). `"preview"`: **preview speed**, the GPU keeps E and H in 16-bit floats (binary16) and computes in 32-bit; faster, less accurate (see below). For a quick look only: never for results or validation. | `"full"` or `"preview"`. |
 
 The preview precision needs a GPU with 16-bit floats in shaders (the WebGPU `shader-f16`
-feature: Apple GPUs, most Vulkan GPUs; not D3D12 with FXC). Elsewhere, and on the CPU
+feature: Apple GPUs, most Vulkan GPUs, D3D12 GPUs with DXC; not D3D12 with FXC, nor
+Direct3D 12's software adapter, whose 16-bit arithmetic is less accurate). Elsewhere, and on the CPU
 reference solver, it runs at full precision and says so in the log;
 `HemSolverInfo.field_precision` and the MCP ([MCP 2026-07-28](standards.md#mcp)) job's `solver.precision` report what ran. It is
 only used for fields driven by plane waves: a scene with current sources, lumped ports or

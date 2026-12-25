@@ -475,9 +475,20 @@ static int open_device(HemGpu *gpu) {
     } else if (want_sg && wgpuAdapterHasFeature(gpu->adapter, sg_native)) {
         feats[nfeat++] = sg_native;
     }
-    /* 16-bit floats in shaders and storage: the FDTD solver's preview precision */
+    /* 16-bit floats in shaders and storage: the FDTD solver's preview precision. Not on
+     * Direct3D 12's software adapter (WARP): with DXC it offers them, but its 16-bit
+     * arithmetic is less accurate than GPUs' (gpu.f16_preview's sphere: probes 3.1e-2 and DFT
+     * 2.1e-2 from the full precision, against 2.7e-3 and 1.6e-4 alike on an RTX 4090 under
+     * D3D12 with DXC and Vulkan and on Apple M3 Pro), and 16-bit fields gain nothing on a CPU. */
+    const int warp = gpu->backend_type == WGPUBackendType_D3D12 &&
+                     gpu->adapter_type == WGPUAdapterType_CPU;
     if (wgpuAdapterHasFeature(gpu->adapter, WGPUFeatureName_ShaderF16)) {
-        feats[nfeat++] = WGPUFeatureName_ShaderF16;
+        if (warp) {
+            HEM_INFO("gpu: 16-bit floats not used on the Direct3D 12 software adapter (they "
+                     "lose accuracy there)");
+        } else {
+            feats[nfeat++] = WGPUFeatureName_ShaderF16;
+        }
     }
 
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
