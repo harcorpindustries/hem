@@ -19,6 +19,10 @@ passed over dzn (it is not a conformant Vulkan driver) and found only the CPU re
 Vulkan; the GPU tests then reached the RTX 4090 through OpenGL on Direct3D 12. The adapter
 check reports both, Vulkan and OpenGL, so each run shows which one WSL gave.
 
+The repository variable `CI_RUNNERS` can also move the other workflows' jobs onto this PC
+and the project's Mac; it stays unset while the repository is public
+([self-hosted-ci.md](self-hosted-ci.md)).
+
 ## When it runs
 
 - On every push to main that changes code, nightly at 02:30 UTC, and when started by hand
