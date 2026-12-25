@@ -8,6 +8,12 @@ on:
       - "packaging/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main only)'
+        type: choice
+        options: [hosted, self]
+        default: hosted
 
 permissions:
   contents: read
@@ -15,7 +21,7 @@ permissions:
 jobs:
   package:
     name: package (${{ matrix.name }})
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON(matrix.self) || matrix.os }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON(matrix.self) || matrix.os }}
     permissions:
       contents: read
     strategy:
@@ -28,7 +34,7 @@ jobs:
           - { name: macos-x86_64,   os: macos-15-intel, arch: x86_64, self: '["self-hosted","macOS","ARM64","hem-mac"]' }
     env:
       # 'self': the self-hosted runners, with the packages preinstalled (docs/self-hosted-ci.md)
-      CI_RUNNERS: ${{ vars.CI_RUNNERS }}
+      CI_RUNNERS: ${{ inputs.runners == 'self' && 'self' || vars.CI_RUNNERS }}
       # optional signing material; every step degrades gracefully when it is absent
       MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
       MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -42,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Linux packages
-        if: runner.os == 'Linux' && vars.CI_RUNNERS != 'self'
+        if: runner.os == 'Linux' && (vars.CI_RUNNERS != 'self' && inputs.runners != 'self')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
@@ -59,12 +65,12 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: vars.CI_RUNNERS != 'self'
+        if: (vars.CI_RUNNERS != 'self' && inputs.runners != 'self')
         with:
           python-version: "3.12"
 
       - name: Python venv (self-hosted runners)
-        if: vars.CI_RUNNERS == 'self'
+        if: (vars.CI_RUNNERS == 'self' || inputs.runners == 'self')
         uses: ./.github/actions/self-venv
 
       - name: Icons
@@ -77,7 +83,7 @@ jobs:
       # Apple Silicon runner, so CMake targets x86_64 (the smoke test runs under Rosetta);
       # hosted runs skip this step
       - name: Target x86_64 on the Apple Silicon runner
-        if: vars.CI_RUNNERS == 'self' && matrix.name == 'macos-x86_64'
+        if: (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && matrix.name == 'macos-x86_64'
         shell: bash
         run: echo "CMAKE_OSX_ARCHITECTURES=x86_64" >> "$GITHUB_ENV"
 
@@ -272,7 +278,7 @@ jobs:
     name: publish release
     if: github.ref_type == 'tag'
     needs: package
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     permissions:
       contents: write      # create the release
       id-token: write      # sign the attestations (Sigstore, keyless)

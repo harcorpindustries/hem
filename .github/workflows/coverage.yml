@@ -18,6 +18,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main only)'
+        type: choice
+        options: [hosted, self]
+        default: hosted
 
 concurrency:
   group: coverage-${{ github.ref }}
@@ -29,7 +35,7 @@ permissions:
 jobs:
   coverage:
     name: coverage (gcc, gcov)
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     # the instrumented GUI suite takes 50 to 70 minutes with the glass panels drawn over the
     # live view, more on a slow runner; with the build and the unit tests (about 40 minutes
     # since the material point method) and the GPU tests (about 50) the job needs more than 150
@@ -37,11 +43,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Python venv (self-hosted runners)
-        if: vars.CI_RUNNERS == 'self'
+        if: (vars.CI_RUNNERS == 'self' || inputs.runners == 'self')
         uses: ./.github/actions/self-venv
       - name: Install packages
         env:
-          CI_RUNNERS: ${{ vars.CI_RUNNERS }}
+          CI_RUNNERS: ${{ inputs.runners == 'self' && 'self' || vars.CI_RUNNERS }}
         run: |
           # packages are preinstalled on the self-hosted runners (docs/self-hosted-ci.md)
           if [ "$CI_RUNNERS" != "self" ]; then
