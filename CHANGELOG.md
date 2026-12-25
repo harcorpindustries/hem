@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Tests: `unit.radius_cap` reads the sources as UTF-8. It used the platform's default
+  encoding, so on Windows with Python 3.12 (cp1252) it failed on the non-ASCII characters in
+  `src/app`; found on the RTX 4090 runner.
 - CI: the build matrix's build step runs at most 4 jobs at a time, like the sanitizer jobs.
   Without a number, `--parallel` gives make an unlimited `-j`; after a ccache miss the
   linux-clang runner linked dozens of tests at once, ran out of memory and was shut down.
