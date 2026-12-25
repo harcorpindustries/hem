@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- GPU on Windows: Direct3D 12 compiles shaders with DXC instead of FXC. HEM now ships DXC's
+  `dxcompiler.dll` (DirectX Shader Compiler 1.10.2611, checked against its SHA-256) beside
+  `hem.exe`, the CLI, the MCP server, the tests and the SDK's `hem.dll`, and points wgpu at it.
+  Without it wgpu fell back to FXC, whose compile time per pipeline made every GPU test about
+  five times slower on Direct3D 12 than on Vulkan on the same GPU. @@CL_MEASURE@@ With DXC,
+  Direct3D 12 also gets the 16-bit preview precision; the subgroup reductions stay off there,
+  since DXC rejects wgpu 29's HLSL for the `subgroup_id` and `num_subgroups` built-ins. The log
+  names the compiler (`gpu: shaders compiled with DXC`); `HEM_GPU_DX12_COMPILER=fxc` forces
+  FXC to compare (docs/architecture.md, "Direct3D 12's shader compiler").
 - CI: a pull request that changes only the RTX 4090 runner's files (`gpu-4090.yml`,
   `tools/runner/`, `tools/gpu_adapter_check.py`) skips the hosted build and test matrix, as a
   docs-only change does. That matrix never runs those files, so it only added about three hours.

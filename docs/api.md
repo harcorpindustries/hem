@@ -111,7 +111,10 @@ decides how to keep its machine awake ([architecture](architecture.md)).
   including several at once; the first call starts the clock.
 - **GPU selection.** `HEM_BACKEND_AUTO` uses the GPU when one is available and falls back to
   the CPU reference solver. The environment variables `HEM_FORCE_FALLBACK_ADAPTER=1`,
-  `HEM_GPU_BACKEND=vulkan|metal|dx12|gl` and `HEM_GPU_VALIDATION=1` are honoured.
+  `HEM_GPU_BACKEND=vulkan|metal|dx12|gl` and `HEM_GPU_VALIDATION=1` are honoured. On Windows
+  the SDK's `bin/` holds `dxcompiler.dll` beside `hem.dll`: ship them together, since
+  Direct3D 12 compiles its shaders with that DXC (without it wgpu falls back to the much slower
+  FXC; docs/architecture.md, "Direct3D 12's shader compiler").
 - **CPU threads.** The CPU reference solver splits the field update (by blocks of grid
   planes) and the particle push and current deposit (by blocks of particles) over a thread
   pool owned by the solver. It uses one thread per processor, up to 16, on grids of

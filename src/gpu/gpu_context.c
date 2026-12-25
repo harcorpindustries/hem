@@ -459,11 +459,13 @@ static int open_device(HemGpu *gpu) {
     gpu->direct_read = gpu->want_direct && uma && wgpuAdapterHasFeature(gpu->adapter, direct);
 
     /* Subgroup operations for the reductions, where the adapter has them (Metal SIMD groups,
-     * Vulkan subgroups, D3D12 wave operations with DXC). The kernels read the subgroup's id and
-     * the number of subgroups, so they work with any subgroup size. */
+     * Vulkan subgroups). The kernels read the subgroup's id and the number of subgroups, so
+     * they work with any subgroup size. Not on Direct3D 12: HLSL has no semantic for those two
+     * built-ins, and wgpu 29 passes them as entry-point parameters without one, which DXC
+     * rejects (FXC has no wave operations at all), so D3D12 keeps the workgroup-memory trees. */
     WGPUFeatureName feats[3]; /* subgroups, 16-bit floats, mappable storage buffers */
     size_t nfeat = 0;
-    const int want_sg = gpu->subgroups >= 0;
+    const int want_sg = gpu->subgroups >= 0 && gpu->backend_type != WGPUBackendType_D3D12;
     gpu->subgroups = 0;
     /* wgpu-native offers subgroups as its own feature (the standard one may follow) */
     const WGPUFeatureName sg_std = WGPUFeatureName_Subgroups;

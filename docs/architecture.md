@@ -431,6 +431,21 @@ D3D's FXC, so they never write a vector component at a run-time index. Every GPU
 a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter where the
 runner has no GPU.
 
+**Direct3D 12's shader compiler.** On Direct3D 12, wgpu translates WGSL to HLSL and compiles
+it to bytecode with FXC (`d3dcompiler_47.dll`, part of Windows, shader model 5.1) or DXC (the
+DirectX Shader Compiler, shader model 6). FXC takes far longer per pipeline and has no
+16-bit floats, so the preview precision is off with it. (The subgroup reductions stay off on
+D3D12 with either compiler: HLSL has no semantic for the `subgroup_id` and `num_subgroups`
+built-ins they read, and DXC rejects wgpu 29's translation of them.) HEM for Windows ships DXC's `dxcompiler.dll` (cmake/Dxc.cmake: a pinned release checked
+against its SHA-256) beside `hem.exe`, `hem-cli.exe`, `hem-mcp.exe`, the tests and the SDK's
+`hem.dll`, and `hem_gpu_create_instance` points wgpu at the copy beside the module that holds
+the GPU code. Without that file wgpu picks a compiler itself: DXC from the search path if there
+is one, else FXC; everything works, only slower. The log names the compiler in use
+(`gpu: shaders compiled with DXC`), and `HEM_GPU_DX12_COMPILER=fxc` forces FXC to compare.
+Shaders still compile through both.
+
+@@MEASURE@@
+
 **Readbacks on unified memory.** Where CPU and GPU share one memory (Apple Silicon, other
 integrated GPUs, software adapters) and wgpu-native offers mappable storage buffers
 (`WGPUNativeFeature_MappablePrimaryBuffers`), the device asks for that feature
