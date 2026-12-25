@@ -280,7 +280,10 @@ shared), solved by finite volumes on the cells:
   1e-12). The face value `phi_f` is van Leer's limited upwind-biased value
   (`advection: van_leer`, the default: second order where the field is smooth, no new highs or
   lows, so smoke stays between its inflow and zero) or the mean of the two cells
-  (`advection: central`: second order everywhere, with ripples at sharp fronts).
+  (`advection: central`: second order everywhere, with ripples at sharp fronts). Where the
+  two cells differ by less than the smallest normal single-precision number, the GPU takes the
+  upwind value: some GPUs (NVIDIA under DX12 and Vulkan) flush such a subnormal difference to
+  zero when dividing by it, and the limiter's ratio would come out infinite and then NaN.
 - **Walls**: a held temperature or scalar value sits half a cell away (`2 D (value - phi)`), a
   heat flux enters as given, insulated walls pass nothing; coupled walls take the solid cell's
   temperature, and the heat each face carries is added to that cell's `name.wall_heat`, exactly

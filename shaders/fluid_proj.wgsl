@@ -98,6 +98,9 @@ const TBC_COUPLED: u32 = 3u;
 const CS2: f32 = 0.33333333333333333;
 const PI: f32 = 3.14159265358979;
 
+// the smallest normal f32 (subnormals are flushed to zero on some GPUs)
+const MIN_NORMAL: f32 = 1.17549435e-38;
+
 fn h(i: u32) -> u32 { return C[i]; }
 fn cf(i: u32) -> f32 { return bitcast<f32>(C[i]); }
 fn af(i: u32) -> f32 { return bitcast<f32>(A[i]); }
@@ -506,7 +509,10 @@ fn face_value(k: u32, cu: u32, cd: u32, uu: u32) -> f32 {
         return 0.5 * (fu + fd);
     }
     let dd = fd - fu;
-    if (uu == NONE || dd == 0.0) {
+    // not dd == 0.0: a temperature tail diffusing into still fluid makes dd subnormal, and a GPU
+    // that flushes subnormals in arithmetic (NVIDIA under DX12 and Vulkan) but not in the
+    // comparison divides by zero below, and van_leer(inf) is NaN
+    if (uu == NONE || !(abs(dd) >= MIN_NORMAL)) {
         return fu;
     }
     if (solid(uu)) {
