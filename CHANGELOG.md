@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI: with `CI_RUNNERS=self`, the workflows no longer install packages (`apt-get`, and
+  `choco` for the installer compiler): the self-hosted machines have them preinstalled, since
+  their runner accounts have no admin rights. The pinned Python tools install into a per-job
+  virtual environment there (`.github/actions/self-venv`). `setup-wsl.sh` installs every
+  package the workflows use, `setup-windows.ps1` adds Inno Setup, and the new
+  `tools/runner/setup-mac.sh` sets up the Mac runner `hem-mac` (docs/self-hosted-ci.md).
+  Hosted runs are unchanged.
 - CI: one repository variable, `CI_RUNNERS`, moves every workflow between GitHub-hosted and
   self-hosted runners (docs/self-hosted-ci.md). Unset, every job runs where it did; `self`
   sends Linux jobs to WSL on the RTX 4090 PC, Windows jobs to the same PC and macOS jobs to

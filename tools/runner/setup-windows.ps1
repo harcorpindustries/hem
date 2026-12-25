@@ -22,8 +22,9 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     throw "Run this in an elevated (Administrator) PowerShell."
 }
 
-Write-Host "1/6 Build tools (Git, CMake, Ninja, Python, Visual Studio 2022 Build Tools with C++)"
-$pkgs = @("Git.Git", "Kitware.CMake", "Ninja-build.Ninja", "Python.Python.3.12")
+Write-Host "1/6 Build tools (Git, CMake, Ninja, Python, Inno Setup, Visual Studio 2022 Build Tools with C++)"
+# Inno Setup: release.yml builds the installer with it (CI_RUNNERS=self, docs/self-hosted-ci.md)
+$pkgs = @("Git.Git", "Kitware.CMake", "Ninja-build.Ninja", "Python.Python.3.12", "JRSoftware.InnoSetup")
 foreach ($p in $pkgs) {
     winget install --id $p -e --silent --accept-package-agreements --accept-source-agreements --scope machine
 }

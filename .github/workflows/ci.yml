@@ -18,6 +18,9 @@ permissions:
   contents: read
 
 env:
+  # 'self' moves the jobs onto the self-hosted runners (docs/self-hosted-ci.md); the steps
+  # that install packages skip that there, since the machines have them preinstalled
+  CI_RUNNERS: ${{ vars.CI_RUNNERS }}
   LINUX_PACKAGES: >-
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
     libwayland-dev libxkbcommon-dev wayland-protocols
@@ -127,7 +130,7 @@ jobs:
         if: env.RUN == 'true'
 
       - name: Install Linux packages
-        if: env.RUN == 'true' && runner.os == 'Linux'
+        if: env.RUN == 'true' && runner.os == 'Linux' && vars.CI_RUNNERS != 'self'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES
@@ -190,8 +193,10 @@ jobs:
           exe=build/hem; [ -f build/Release/hem.exe ] && exe=build/Release/hem.exe
           if [ "${{ runner.os }}" = "Linux" ]; then
             # a session bus with the desktop's accessibility on, as Orca would have it
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq at-spi2-core dbus-x11 > /dev/null
+            if [ "$CI_RUNNERS" != "self" ]; then # packages are preinstalled on the self-hosted runners (docs/self-hosted-ci.md)
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq at-spi2-core dbus-x11 > /dev/null
+            fi
             dbus-run-session -- bash -c '
               /usr/libexec/at-spi-bus-launcher --launch-immediately &
               sleep 1
@@ -213,8 +218,10 @@ jobs:
         if: env.RUN == 'true' && runner.os == 'Linux'
         shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq at-spi2-core dbus-x11 python3-pyatspi > /dev/null
+          if [ "$CI_RUNNERS" != "self" ]; then # packages are preinstalled on the self-hosted runners (docs/self-hosted-ci.md)
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq at-spi2-core dbus-x11 python3-pyatspi > /dev/null
+          fi
           dbus-run-session -- bash -c '
             /usr/libexec/at-spi-bus-launcher --launch-immediately &
             sleep 1
@@ -269,7 +276,7 @@ jobs:
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
       - name: Install ffmpeg (tour recording test)
-        if: env.RUN == 'true' && matrix.gui
+        if: env.RUN == 'true' && matrix.gui && vars.CI_RUNNERS != 'self'
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
 
       - name: GUI smoke test (xvfb)
@@ -290,7 +297,9 @@ jobs:
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: |
-          sudo apt-get install -y -qq weston x11-xserver-utils > /dev/null
+          if [ "$CI_RUNNERS" != "self" ]; then # packages are preinstalled on the self-hosted runners (docs/self-hosted-ci.md)
+            sudo apt-get install -y -qq weston x11-xserver-utils > /dev/null
+          fi
           tests/gui/hidpi_linux.sh build/hem build/hidpi
 
       # The runner's display goes up to 1920 x 1080, where Windows offers 100 to 175 %; 200 %
@@ -362,6 +371,9 @@ jobs:
             eval $run "$hem" --smoke-test 20 --smoke-steps 1 --size 1600x900 --menu file $mode 2>&1 | grep -E "perf:|gpu:" || true
           done
 
+      - name: Python venv (self-hosted runners)
+        if: env.RUN == 'true' && matrix.gui && vars.CI_RUNNERS == 'self'
+        uses: ./.github/actions/self-venv
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
         run: |
@@ -388,6 +400,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
+        if: vars.CI_RUNNERS != 'self'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
@@ -481,6 +494,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
+        if: vars.CI_RUNNERS != 'self'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES
@@ -563,6 +577,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
+        if: vars.CI_RUNNERS != 'self'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES clang-tidy-18 cppcheck
@@ -683,6 +698,9 @@ jobs:
         with:
           name: format-patch
           path: format.patch
+      - name: Python venv (self-hosted runners)
+        if: success() && vars.CI_RUNNERS == 'self'
+        uses: ./.github/actions/self-venv
       - name: App icon preview
         if: success()
         run: |

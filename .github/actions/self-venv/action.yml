@@ -1,0 +1,24 @@
+name: Python venv on a self-hosted runner
+description: >-
+  Create a per-job virtual environment in RUNNER_TEMP and put it first on PATH, so the pip
+  steps after it install there. Used only when vars.CI_RUNNERS == 'self' (docs/self-hosted-ci.md):
+  the self-hosted machines' system Python refuses pip installs (PEP 668 on Ubuntu, Homebrew on
+  macOS) and the runner account can't write its site-packages. Hosted runs never call it.
+
+runs:
+  using: composite
+  steps:
+    - name: Create the venv and put it first on PATH
+      shell: bash
+      run: |
+        venv="$RUNNER_TEMP/hem-venv"
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          python -m venv "$venv"
+          echo "$RUNNER_TEMP\\hem-venv\\Scripts" >> "$GITHUB_PATH"
+        else
+          # the Python the requirements are compiled for (3.12) when the machine has it
+          py=python3
+          command -v python3.12 > /dev/null && py=python3.12
+          "$py" -m venv "$venv"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+        fi

@@ -32,6 +32,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install packages
+        if: vars.CI_RUNNERS != 'self'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
