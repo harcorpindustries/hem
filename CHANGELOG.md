@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   2.7e-3 on an RTX 4090 (D3D12 and Vulkan) and on Metal. The log
   names the compiler (`gpu: shaders compiled with DXC`); `HEM_GPU_DX12_COMPILER=fxc` forces
   FXC to compare (docs/architecture.md, "Direct3D 12's shader compiler").
+- CI: a manual start of any workflow that checks `CI_RUNNERS` takes a `runners` input (`hosted`
+  or `self`), so the self-hosted machines can run the full CI from main while the variable stays
+  unset for pull requests (docs/self-hosted-ci.md, "Trying the self-hosted machines by hand").
+- CI: with `CI_RUNNERS=self`, the workflows no longer install packages (`apt-get`, and
+  `choco` for the installer compiler): the self-hosted machines have them preinstalled, since
+  their runner accounts have no admin rights. The pinned Python tools install into a per-job
+  virtual environment there (`.github/actions/self-venv`). `setup-wsl.sh` installs every
+  package the workflows use, `setup-windows.ps1` adds Inno Setup, and the new
+  `tools/runner/setup-mac.sh` sets up the Mac runner `hem-mac` (docs/self-hosted-ci.md).
+  Hosted runs are unchanged.
 - CI: one repository variable, `CI_RUNNERS`, moves every workflow between GitHub-hosted and
   self-hosted runners (docs/self-hosted-ci.md). Unset, every job runs where it did; `self`
   sends Linux jobs to WSL on the RTX 4090 PC, Windows jobs to the same PC and macOS jobs to
@@ -35,6 +45,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Build: the pinned single-file dependencies (`hem_download` in `cmake/HemDeps.cmake`) are tried
+  up to four times, 5, 15 and 45 s apart, and their SHA-256 is checked after the transfer. A
+  single HTTP error from the file host failed the configure, which broke CI jobs four times on
+  2026-12-25.
 - Fluids: natural convection with the projection solver on the GPU went to NaN on NVIDIA GPUs
   under DX12 and Vulkan (RTX 4090; Ra 1e5 against de Vahl Davis). The van Leer limiter guarded
   its ratio with `dd == 0.0`, and a temperature tail spreading into still fluid makes `dd`

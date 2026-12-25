@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "17 6 1 * *" # 06:17 UTC on the first of every month
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main only)'
+        type: choice
+        options: [hosted, self]
+        default: hosted
 
 permissions:
   contents: read
@@ -16,7 +22,7 @@ concurrency:
 jobs:
   review:
     name: open or update the Standards review issue
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -23,6 +23,8 @@ if ! grep -qs '^systemd=true' /etc/wsl.conf; then
 fi
 
 echo "2/5 Build tools and Vulkan"
+# also every package the hosted workflows install, for CI_RUNNERS=self (docs/self-hosted-ci.md):
+# the runner user has no sudo, so those workflows skip apt-get here
 # Vulkan reaches the GPU through Mesa's Direct3D 12 driver (dzn); Ubuntu's own Mesa is built
 # without it, the kisak-mesa builds include it
 if ! ls /usr/share/vulkan/icd.d/ 2>/dev/null | grep -q dzn; then
@@ -33,7 +35,11 @@ sudo apt-get upgrade -y -qq
 sudo apt-get install -y -qq build-essential cmake ninja-build pkg-config git python3 curl jq \
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
     libwayland-dev libxkbcommon-dev wayland-protocols \
-    mesa-vulkan-drivers libvulkan1 vulkan-tools
+    mesa-vulkan-drivers libvulkan1 vulkan-tools \
+    clang clang-tidy-18 cppcheck ccache xvfb file \
+    at-spi2-core dbus-x11 python3-pyatspi python3-pip python3-venv \
+    ffmpeg weston x11-xserver-utils \
+    shared-mime-info desktop-file-utils libxml2-utils
 
 echo "3/5 The runner user (no sudo)"
 id hem-runner >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash hem-runner

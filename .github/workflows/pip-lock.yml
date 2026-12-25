@@ -13,6 +13,12 @@ on:
       - ".github/workflows/pip-lock.yml"
       - "tools/requirements_equal.py"
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main only)'
+        type: choice
+        options: [hosted, self]
+        default: hosted
 
 permissions:
   contents: read
@@ -20,7 +26,7 @@ permissions:
 jobs:
   compile:
     name: requirements compiled with hashes
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

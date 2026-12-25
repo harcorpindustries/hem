@@ -7,6 +7,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runners:
+        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main only)'
+        type: choice
+        options: [hosted, self]
+        default: hosted
 
 # github.ref is unique per merge-group entry (refs/heads/gh-readonly-queue/main/pr-N-<sha>), so a
 # queue run is never cancelled by another; a new push to a pull request cancels its older run.
@@ -18,6 +24,9 @@ permissions:
   contents: read
 
 env:
+  # 'self' moves the jobs onto the self-hosted runners (docs/self-hosted-ci.md); the steps
+  # that install packages skip that there, since the machines have them preinstalled
+  CI_RUNNERS: ${{ inputs.runners == 'self' && 'self' || vars.CI_RUNNERS }}
   LINUX_PACKAGES: >-
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
     libwayland-dev libxkbcommon-dev wayland-protocols
@@ -31,7 +40,7 @@ jobs:
   # Pushes to main and manual runs always run everything. If this job fails, everything runs.
   changes:
     name: changes (docs only?)
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
@@ -86,7 +95,7 @@ jobs:
   # docs-only changes too, since a credential can land in any file.
   secrets:
     name: secrets (committed-secret scan)
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,7 +117,7 @@ jobs:
     if: ${{ !cancelled() }}
     env:
       RUN: ${{ needs.changes.outputs.code != 'false' && (matrix.name != 'macos-x64' || github.event_name != 'merge_group') }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON(matrix.self) || matrix.os }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON(matrix.self) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +136,7 @@ jobs:
         if: env.RUN == 'true'
 
       - name: Install Linux packages
-        if: env.RUN == 'true' && runner.os == 'Linux'
+        if: env.RUN == 'true' && runner.os == 'Linux' && (vars.CI_RUNNERS != 'self' && inputs.runners != 'self')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES
@@ -150,7 +159,7 @@ jobs:
       # Silicon runner, so every CMake configure in this job targets x86_64 (tests run under
       # Rosetta); hosted runs skip this step
       - name: Target x86_64 on the Apple Silicon runner
-        if: env.RUN == 'true' && vars.CI_RUNNERS == 'self' && matrix.name == 'macos-x64'
+        if: env.RUN == 'true' && (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && matrix.name == 'macos-x64'
         shell: bash
         run: echo "CMAKE_OSX_ARCHITECTURES=x86_64" >> "$GITHUB_ENV"
 
@@ -190,8 +199,10 @@ jobs:
           exe=build/hem; [ -f build/Release/hem.exe ] && exe=build/Release/hem.exe
           if [ "${{ runner.os }}" = "Linux" ]; then
             # a session bus with the desktop's accessibility on, as Orca would have it
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq at-spi2-core dbus-x11 > /dev/null
+            if [ "$CI_RUNNERS" != "self" ]; then # packages are preinstalled on the self-hosted runners (docs/self-hosted-ci.md)
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq at-spi2-core dbus-x11 > /dev/null
+            fi
             dbus-run-session -- bash -c '
               /usr/libexec/at-spi-bus-launcher --launch-immediately &
               sleep 1
@@ -213,8 +224,10 @@ jobs:
         if: env.RUN == 'true' && runner.os == 'Linux'
         shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq at-spi2-core dbus-x11 python3-pyatspi > /dev/null
+          if [ "$CI_RUNNERS" != "self" ]; then # packages are preinstalled on the self-hosted runners (docs/self-hosted-ci.md)
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq at-spi2-core dbus-x11 python3-pyatspi > /dev/null
+          fi
           dbus-run-session -- bash -c '
             /usr/libexec/at-spi-bus-launcher --launch-immediately &
             sleep 1
@@ -269,7 +282,7 @@ jobs:
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
       - name: Install ffmpeg (tour recording test)
-        if: env.RUN == 'true' && matrix.gui
+        if: env.RUN == 'true' && matrix.gui && (vars.CI_RUNNERS != 'self' && inputs.runners != 'self')
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
 
       - name: GUI smoke test (xvfb)
@@ -290,7 +303,9 @@ jobs:
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: |
-          sudo apt-get install -y -qq weston x11-xserver-utils > /dev/null
+          if [ "$CI_RUNNERS" != "self" ]; then # packages are preinstalled on the self-hosted runners (docs/self-hosted-ci.md)
+            sudo apt-get install -y -qq weston x11-xserver-utils > /dev/null
+          fi
           tests/gui/hidpi_linux.sh build/hem build/hidpi
 
       # The runner's display goes up to 1920 x 1080, where Windows offers 100 to 175 %; 200 %
@@ -362,6 +377,9 @@ jobs:
             eval $run "$hem" --smoke-test 20 --smoke-steps 1 --size 1600x900 --menu file $mode 2>&1 | grep -E "perf:|gpu:" || true
           done
 
+      - name: Python venv (self-hosted runners)
+        if: env.RUN == 'true' && matrix.gui && (vars.CI_RUNNERS == 'self' || inputs.runners == 'self')
+        uses: ./.github/actions/self-venv
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
         run: |
@@ -384,10 +402,11 @@ jobs:
     name: sanitize (asan+ubsan)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
+        if: (vars.CI_RUNNERS != 'self' && inputs.runners != 'self')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
@@ -427,7 +446,7 @@ jobs:
     needs: changes
     # informational: not run in the merge queue
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -477,10 +496,11 @@ jobs:
     name: sanitize (app, asan+ubsan)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
+        if: (vars.CI_RUNNERS != 'self' && inputs.runners != 'self')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES
@@ -525,7 +545,7 @@ jobs:
     name: tsan (threads)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache prebuilt dependencies
@@ -559,10 +579,11 @@ jobs:
     name: analyze (clang-tidy, cppcheck)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
+        if: (vars.CI_RUNNERS != 'self' && inputs.runners != 'self')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES clang-tidy-18 cppcheck
@@ -633,7 +654,7 @@ jobs:
     needs: changes
     # informational: not run in the merge queue
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Windows","X64","gpu-4090"]') || 'windows-latest' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Windows","X64","gpu-4090"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache prebuilt dependencies
@@ -654,7 +675,7 @@ jobs:
   lint:
     name: lint (clang-format)
     # runs on every change, docs-only included: it is quick and also renders the brand images
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: clang-format
@@ -683,6 +704,9 @@ jobs:
         with:
           name: format-patch
           path: format.patch
+      - name: Python venv (self-hosted runners)
+        if: success() && (vars.CI_RUNNERS == 'self' || inputs.runners == 'self')
+        uses: ./.github/actions/self-venv
       - name: App icon preview
         if: success()
         run: |
@@ -737,7 +761,7 @@ jobs:
     name: ccache (prune old main entries)
     needs: [build, sanitize, sanitize-app, tsan]
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.CI_RUNNERS == 'self' || inputs.runners == 'self') && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       actions: write
