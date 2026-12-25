@@ -58,12 +58,12 @@ def main(root):
     root = pathlib.Path(root)
     problems = []
 
-    tokens = json.loads((root / "docs/design/harc-tokens.json").read_text())
+    tokens = json.loads((root / "docs/design/harc-tokens.json").read_text(encoding="utf-8"))
     for t in tokens.get("sizes", []):
         if t.get("section", "").startswith("radius") and t.get("decision") != "retired":
             if float(t["value"]) > CAP:
                 problems.append("harc-tokens.json: %s is %s px" % (t["hem"], t["value"]))
-    header = (root / "src/app/theme_tokens.h").read_text()
+    header = (root / "src/app/theme_tokens.h").read_text(encoding="utf-8")
     for name, value in re.findall(r"#define\s+(HEM_UI_R(?:ADIUS_MAX|\w*))\s+([\d.]+)f?", header):
         if float(value) > CAP:
             problems.append("theme_tokens.h: %s is %s px" % (name, value))
@@ -72,7 +72,7 @@ def main(root):
     styles = re.compile(r"\b(\w*rounding\w*)\s*=\s*([^;]+);")
     n_checked = 0
     for path in sorted((root / "src/app").glob("*.c")):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         for m in calls.finditer(text):
             a = args_of(text, m.end())
             if len(a) < 3:
@@ -89,14 +89,14 @@ def main(root):
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append("%s:%d: %s = %g px" % (path.name, line, m.group(1), v))
 
-    conv = (root / "src/app/ui_drawdata.c").read_text()
+    conv = (root / "src/app/ui_drawdata.c").read_text(encoding="utf-8")
     rbox = conv[conv.find("static void rbox("):conv.find("static void circle(")]
     circ = conv[conv.find("static void circle("):conv.find("static void segment(")]
     if "g_radius_cap" not in rbox:
         problems.append("ui_drawdata.c: rbox() does not hold the radius to the cap")
     if "g_radius_cap" not in circ:
         problems.append("ui_drawdata.c: circle() does not square a circle past the cap")
-    if "hem_ui_radius_cap()" not in (root / "src/app/glass.c").read_text():
+    if "hem_ui_radius_cap()" not in (root / "src/app/glass.c").read_text(encoding="utf-8"):
         problems.append("glass.c: glass layers are not held to the radius cap")
 
     for p in problems:

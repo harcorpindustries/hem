@@ -47,6 +47,8 @@ jobs:
           # Docs: Markdown, docs/, brand images, issue templates, licences, prose-lint config and
           # the docs workflows and their tools (docs.yml runs them on every change anyway).
           # Not docs: files the build embeds or installs (hem_embed_files and HemSdk.cmake).
+          # Treated like docs: the RTX 4090 runner's workflow and tools. They run only from main on
+          # the self-hosted PC, so the hosted build and test matrix can't exercise them.
           is_docs() {
             case "$1" in
               docs/scene-format.md | docs/mcp.md | LICENSE | THIRD_PARTY_NOTICES.md) return 1 ;;
@@ -57,6 +59,7 @@ jobs:
               tools/check_citations.py | tools/check_docs_updated.py | tools/docs_map.json) return 0 ;;
               tools/check_constants.py) return 0 ;;
               tools/standards_review.py) return 0 ;;
+              .github/workflows/gpu-4090.yml | tools/runner/* | tools/gpu_adapter_check.py) return 0 ;;
               *) return 1 ;;
             esac
           }

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- CI: a pull request that changes only the RTX 4090 runner's files (`gpu-4090.yml`,
+  `tools/runner/`, `tools/gpu_adapter_check.py`) skips the hosted build and test matrix, as a
+  docs-only change does. That matrix never runs those files, so it only added about three hours.
+
 ### Fixed
 
 - Fluids: natural convection with the projection solver on the GPU went to NaN on NVIDIA GPUs
@@ -15,6 +21,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   subnormal, which those drivers flush to zero in the division but not in the comparison. The
   limiter and the conjugate gradients' step lengths now treat anything below the smallest
   normal float as zero (docs/numerics.md, "Subnormal numbers on the GPU").
+- Tests: `unit.radius_cap` reads the sources as UTF-8. It used the platform's default
+  encoding, so on Windows with Python 3.12 (cp1252) it failed on the non-ASCII characters in
+  `src/app`; found on the RTX 4090 runner.
 - CI: the build matrix's build step runs at most 4 jobs at a time, like the sanitizer jobs.
   Without a number, `--parallel` gives make an unlimited `-j`; after a ccache miss the
   linux-clang runner linked dozens of tests at once, ran out of memory and was shut down.
