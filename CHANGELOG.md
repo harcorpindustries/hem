@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Fluids: natural convection with the projection solver on the GPU went to NaN on NVIDIA GPUs
+  under DX12 and Vulkan (RTX 4090; Ra 1e5 against de Vahl Davis). The van Leer limiter guarded
+  its ratio with `dd == 0.0`, and a temperature tail spreading into still fluid makes `dd`
+  subnormal, which those drivers flush to zero in the division but not in the comparison. The
+  limiter and the conjugate gradients' step lengths now treat anything below the smallest
+  normal float as zero (docs/numerics.md, "Subnormal numbers on the GPU").
 - Tests: `unit.radius_cap` reads the sources as UTF-8. It used the platform's default
   encoding, so on Windows with Python 3.12 (cp1252) it failed on the non-ASCII characters in
   `src/app`; found on the RTX 4090 runner.

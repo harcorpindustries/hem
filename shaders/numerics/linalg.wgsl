@@ -295,8 +295,13 @@ fn finalize(r: RedIn) {
     }
 }
 
+// a / b, or 0 when b is zero, subnormal or not a number. A GPU that flushes subnormals to zero
+// in arithmetic (NVIDIA under DX12 and Vulkan) can still see one as nonzero in a comparison, so
+// b == 0.0 alone lets x / 0 through.
+const MIN_NORMAL: f32 = 1.17549435e-38;
+
 fn ratio(a: f32, b: f32) -> f32 {
-    return select(a / b, 0.0, b == 0.0);
+    return select(0.0, a / b, abs(b) >= MIN_NORMAL);
 }
 
 // A += omega * (S[u0] / S[u1]) * B   (conjugate gradients: x += alpha p, r -= alpha q)
