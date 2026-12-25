@@ -1,8 +1,8 @@
 # DXC, the DirectX Shader Compiler (https://github.com/microsoft/DirectXShaderCompiler), for
 # wgpu's Direct3D 12 backend on Windows. Without it wgpu compiles every compute pipeline with
 # FXC (d3dcompiler_47.dll), which is many times slower and has no wave (subgroup) operations:
-# on an RTX 4090 the GPU tests took five times as long on Direct3D 12 as on Vulkan, nearly all
-# of it in compiling pipelines (docs/architecture.md, "Direct3D 12's shader compiler").
+# on an RTX 4090 the GPU tests took 1481 s on Direct3D 12 with FXC, 499 s with DXC and 284 s
+# on Vulkan (docs/architecture.md, "Direct3D 12's shader compiler").
 #
 # The pinned release archive is fetched like wgpu-native and checked against its SHA-256;
 # only dxcompiler.dll is used (since DXC 1.8.2502 it signs its output itself, so wgpu needs no

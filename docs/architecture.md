@@ -444,7 +444,15 @@ is one, else FXC; everything works, only slower. The log names the compiler in u
 (`gpu: shaders compiled with DXC`), and `HEM_GPU_DX12_COMPILER=fxc` forces FXC to compare.
 Shaders still compile through both.
 
-@@MEASURE@@
+Measured on an RTX 4090 under Windows (the GPU runner, docs/gpu-runner.md; Release build,
+`ctest -L gpu`, 42 tests, one run each; FXC before, DXC after): the suite took 1481 s on D3D12
+with FXC and 499 s with DXC, against 267 s and 284 s on Vulkan in the same runs.
+`gpu.lagrangian`, which builds the particle and numerics pipelines for each of its many scenes,
+went from 771 s to 83 s (Vulkan: 32 s and 28 s); `gpu.pic` from 105 s to 41 s, `gpu.reduce` from
+8.7 s to 2.5 s, and the small validation cases from 4 to 8 s to 1 to 5 s each. The field
+kernels' speed does not depend on the compiler (`bench_workloads` ran as fast on D3D12 as on
+Vulkan before). D3D12 still takes about 1.8 times as long as Vulkan over the suite, mostly
+in each test's fixed start-up (device and pipeline creation).
 
 **Readbacks on unified memory.** Where CPU and GPU share one memory (Apple Silicon, other
 integrated GPUs, software adapters) and wgpu-native offers mappable storage buffers
