@@ -29,7 +29,7 @@ permissions:
 jobs:
   coverage:
     name: coverage (gcc, gcov)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     # the instrumented GUI suite takes 50 to 70 minutes with the glass panels drawn over the
     # live view, more on a slow runner; with the build and the unit tests (about 40 minutes
     # since the material point method) and the GPU tests (about 50) the job needs more than 150

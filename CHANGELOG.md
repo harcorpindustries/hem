@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   2.7e-3 on an RTX 4090 (D3D12 and Vulkan) and on Metal. The log
   names the compiler (`gpu: shaders compiled with DXC`); `HEM_GPU_DX12_COMPILER=fxc` forces
   FXC to compare (docs/architecture.md, "Direct3D 12's shader compiler").
+- CI: one repository variable, `CI_RUNNERS`, moves every workflow between GitHub-hosted and
+  self-hosted runners (docs/self-hosted-ci.md). Unset, every job runs where it did; `self`
+  sends Linux jobs to WSL on the RTX 4090 PC, Windows jobs to the same PC and macOS jobs to
+  the project's Apple Silicon Mac, where the x86_64 macOS jobs still build x86_64 and run
+  under Rosetta. Check names don't change. The fuzzing and supply-chain score workflows stay
+  hosted.
 - CI: a pull request that changes only the RTX 4090 runner's files (`gpu-4090.yml`,
   `tools/runner/`, `tools/gpu_adapter_check.py`) skips the hosted build and test matrix, as a
   docs-only change does. That matrix never runs those files, so it only added about three hours.

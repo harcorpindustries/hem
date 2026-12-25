@@ -15,17 +15,17 @@ permissions:
 jobs:
   package:
     name: package (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON(matrix.self) || matrix.os }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x86_64,   os: ubuntu-24.04,   arch: x86_64 }
-          - { name: windows-x86_64, os: windows-latest, arch: x86_64 }
-          - { name: macos-arm64,    os: macos-15,       arch: arm64 }
-          - { name: macos-x86_64,   os: macos-15-intel, arch: x86_64 }
+          - { name: linux-x86_64,   os: ubuntu-24.04,   arch: x86_64, self: '["self-hosted","Linux","X64","gpu-4090-wsl"]' }
+          - { name: windows-x86_64, os: windows-latest, arch: x86_64, self: '["self-hosted","Windows","X64","gpu-4090"]' }
+          - { name: macos-arm64,    os: macos-15,       arch: arm64,  self: '["self-hosted","macOS","ARM64","hem-mac"]' }
+          - { name: macos-x86_64,   os: macos-15-intel, arch: x86_64, self: '["self-hosted","macOS","ARM64","hem-mac"]' }
     env:
       # optional signing material; every step degrades gracefully when it is absent
       MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
@@ -65,6 +65,14 @@ jobs:
         run: |
           python -m pip install --quiet --require-hashes -r .github/requirements/images.txt
           python packaging/make_icons.py build-icons
+
+      # self-hosted runners only (vars.CI_RUNNERS == 'self'): macos-x86_64 then runs on the
+      # Apple Silicon runner, so CMake targets x86_64 (the smoke test runs under Rosetta);
+      # hosted runs skip this step
+      - name: Target x86_64 on the Apple Silicon runner
+        if: vars.CI_RUNNERS == 'self' && matrix.name == 'macos-x86_64'
+        shell: bash
+        run: echo "CMAKE_OSX_ARCHITECTURES=x86_64" >> "$GITHUB_ENV"
 
       - name: Configure and build
         shell: bash
@@ -261,7 +269,7 @@ jobs:
     name: publish release
     if: github.ref_type == 'tag'
     needs: package
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     permissions:
       contents: write      # create the release
       id-token: write      # sign the attestations (Sigstore, keyless)

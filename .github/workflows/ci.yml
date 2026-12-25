@@ -31,7 +31,7 @@ jobs:
   # Pushes to main and manual runs always run everything. If this job fails, everything runs.
   changes:
     name: changes (docs only?)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
@@ -86,7 +86,7 @@ jobs:
   # docs-only changes too, since a credential can land in any file.
   secrets:
     name: secrets (committed-secret scan)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,16 +108,16 @@ jobs:
     if: ${{ !cancelled() }}
     env:
       RUN: ${{ needs.changes.outputs.code != 'false' && (matrix.name != 'macos-x64' || github.event_name != 'merge_group') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON(matrix.self) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-gcc,    os: ubuntu-24.04,     cc: gcc,   gpu: true,  gui: true }
-          - { name: linux-clang,  os: ubuntu-24.04,     cc: clang, gpu: true,  gui: false }
-          - { name: windows-msvc, os: windows-latest,   cc: cl,    gpu: true,  gui: false }
-          - { name: macos-arm64,  os: macos-15,         cc: clang, gpu: true,  gui: false }
-          - { name: macos-x64,    os: macos-15-intel,   cc: clang, gpu: false, gui: false }
+          - { name: linux-gcc,    os: ubuntu-24.04,     cc: gcc,   gpu: true,  gui: true,  self: '["self-hosted","Linux","X64","gpu-4090-wsl"]' }
+          - { name: linux-clang,  os: ubuntu-24.04,     cc: clang, gpu: true,  gui: false, self: '["self-hosted","Linux","X64","gpu-4090-wsl"]' }
+          - { name: windows-msvc, os: windows-latest,   cc: cl,    gpu: true,  gui: false, self: '["self-hosted","Windows","X64","gpu-4090"]' }
+          - { name: macos-arm64,  os: macos-15,         cc: clang, gpu: true,  gui: false, self: '["self-hosted","macOS","ARM64","hem-mac"]' }
+          - { name: macos-x64,    os: macos-15-intel,   cc: clang, gpu: false, gui: false, self: '["self-hosted","macOS","ARM64","hem-mac"]' }
     steps:
       - name: Docs-only change, nothing to build
         if: env.RUN != 'true'
@@ -145,6 +145,14 @@ jobs:
         uses: ./.github/actions/ccache-setup
         with:
           key: build-${{ matrix.name }}
+
+      # self-hosted runners only (vars.CI_RUNNERS == 'self'): macos-x64 then runs on the Apple
+      # Silicon runner, so every CMake configure in this job targets x86_64 (tests run under
+      # Rosetta); hosted runs skip this step
+      - name: Target x86_64 on the Apple Silicon runner
+        if: env.RUN == 'true' && vars.CI_RUNNERS == 'self' && matrix.name == 'macos-x64'
+        shell: bash
+        run: echo "CMAKE_OSX_ARCHITECTURES=x86_64" >> "$GITHUB_ENV"
 
       - name: Configure
         if: env.RUN == 'true'
@@ -376,7 +384,7 @@ jobs:
     name: sanitize (asan+ubsan)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
@@ -419,7 +427,7 @@ jobs:
     needs: changes
     # informational: not run in the merge queue
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -469,7 +477,7 @@ jobs:
     name: sanitize (app, asan+ubsan)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
@@ -517,7 +525,7 @@ jobs:
     name: tsan (threads)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache prebuilt dependencies
@@ -551,7 +559,7 @@ jobs:
     name: analyze (clang-tidy, cppcheck)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
@@ -625,7 +633,7 @@ jobs:
     needs: changes
     # informational: not run in the merge queue
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' }}
-    runs-on: windows-latest
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Windows","X64","gpu-4090"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache prebuilt dependencies
@@ -646,7 +654,7 @@ jobs:
   lint:
     name: lint (clang-format)
     # runs on every change, docs-only included: it is quick and also renders the brand images
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: clang-format
@@ -729,7 +737,7 @@ jobs:
     name: ccache (prune old main entries)
     needs: [build, sanitize, sanitize-app, tsan]
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       actions: write

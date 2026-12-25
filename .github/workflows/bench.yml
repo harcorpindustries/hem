@@ -43,14 +43,14 @@ concurrency:
 jobs:
   bench:
     name: bench (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON(matrix.self) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-lavapipe, os: ubuntu-24.04,   fallback: "1", scale: "1", repeat: "1" }
-          - { name: windows-warp,   os: windows-latest, fallback: "1", scale: "1", repeat: "1" }
-          - { name: macos-metal,    os: macos-15,       fallback: "",  scale: "5", repeat: "3" }
+          - { name: linux-lavapipe, os: ubuntu-24.04,   fallback: "1", scale: "1", repeat: "1", self: '["self-hosted","Linux","X64","gpu-4090-wsl"]' }
+          - { name: windows-warp,   os: windows-latest, fallback: "1", scale: "1", repeat: "1", self: '["self-hosted","Windows","X64","gpu-4090"]' }
+          - { name: macos-metal,    os: macos-15,       fallback: "",  scale: "5", repeat: "3", self: '["self-hosted","macOS","ARM64","hem-mac"]' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

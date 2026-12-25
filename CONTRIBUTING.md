@@ -70,6 +70,10 @@ cppcheck)` and `lint (clang-format)`. `build (macos-x64)`, `analyze (msvc)`, `be
   `tools/runner/`, `tools/gpu_adapter_check.py`) skip the same way: they run only from `main`
   on the self-hosted PC (docs/gpu-runner.md), so the hosted matrix can't test them. Pushes to
   `main` always run everything.
+- **Hosted or self-hosted runners.** Every job runs on a GitHub-hosted runner unless the
+  repository variable `CI_RUNNERS` is `self`, which moves the jobs onto the project's own
+  machines under the same check names ([docs/self-hosted-ci.md](docs/self-hosted-ci.md)). It
+  stays unset while the repository is public.
 - **Compiler cache.** The build, sanitize and tsan jobs compile through ccache (on Windows a
   copy of it stands in for `cl.exe`, with `/Z7` debug info). Each job's log shows the hit rate
   (`ccache -s`). Caches are saved on pushes to `main` and shared with every branch and
