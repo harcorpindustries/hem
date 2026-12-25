@@ -24,7 +24,7 @@ concurrency:
 jobs:
   report:
     name: full report (Linux, CPU reference and lavapipe)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON('["self-hosted","Linux","X64","gpu-4090-wsl"]') || 'ubuntu-24.04' }}
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,12 +77,16 @@ jobs:
 
   quick:
     name: quick level (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ vars.CI_RUNNERS == 'self' && fromJSON(matrix.self) || matrix.os }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
+        # self-hosted labels, used only when vars.CI_RUNNERS == 'self'
+        include:
+          - { os: windows-latest, self: '["self-hosted","Windows","X64","gpu-4090"]' }
+          - { os: macos-latest,   self: '["self-hosted","macOS","ARM64","hem-mac"]' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache prebuilt dependencies
