@@ -6,6 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 /* Upper bound on event-pump iterations while waiting for a callback. */
 #define HEM_GPU_MAX_PUMP 1000000
 
@@ -42,6 +47,10 @@ void hem_gpu_options_from_env(HemGpuOptions *opt) {
     {
         const char *sg = getenv("HEM_GPU_SUBGROUPS");
         opt->no_subgroups = sg && strcmp(sg, "0") == 0;
+    }
+    {
+        const char *c = getenv("HEM_GPU_DX12_COMPILER");
+        opt->dx12_fxc = c && (strcmp(c, "fxc") == 0 || strcmp(c, "FXC") == 0);
     }
     const char *b = getenv("HEM_GPU_BACKEND");
     if (b) {
@@ -106,6 +115,46 @@ static void on_wgpu_log(WGPULogLevel level, WGPUStringView message, void *userda
     hem_log(l, "wgpu: %s", buf);
 }
 
+/* Direct3D 12 compiles WGSL through HLSL with FXC or DXC. FXC (shader model 5.1) is several
+ * times slower per pipeline and has no wave operations; DXC ships as dxcompiler.dll beside
+ * the program or the SDK library (cmake/Dxc.cmake). Writes its UTF-8 path to `path` when it is
+ * there; 0 when it is not (or off Windows). */
+static int dxc_beside_module(char *path, size_t size) {
+#ifdef _WIN32
+    static const char anchor = 0; /* an address in the module that holds this code */
+    HMODULE mod = NULL;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)(const void *)&anchor, &mod)) {
+        mod = NULL; /* the program itself */
+    }
+    wchar_t w[1024];
+    const DWORD n = GetModuleFileNameW(mod, w, (DWORD)(sizeof w / sizeof w[0]));
+    if (n == 0 || n >= sizeof w / sizeof w[0]) {
+        return 0;
+    }
+    DWORD cut = n;
+    while (cut > 0 && w[cut - 1] != L'\\' && w[cut - 1] != L'/') {
+        --cut;
+    }
+    static const wchar_t name[] = L"dxcompiler.dll";
+    const size_t nn = sizeof name / sizeof name[0]; /* with the terminator */
+    if (cut + nn > sizeof w / sizeof w[0]) {
+        return 0;
+    }
+    memcpy(w + cut, name, nn * sizeof(wchar_t));
+    const DWORD attr = GetFileAttributesW(w);
+    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        return 0;
+    }
+    return WideCharToMultiByte(CP_UTF8, 0, w, -1, path, (int)size, NULL, NULL) > 0;
+#else
+    (void)path;
+    (void)size;
+    return 0;
+#endif
+}
+
 int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt) {
     memset(gpu, 0, sizeof *gpu);
 
@@ -134,6 +183,16 @@ int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt) {
     }
     extras.flags = opt->validation ? WGPUInstanceFlag_Validation : WGPUInstanceFlag_Default;
     extras.dxcPath = hem_sv(NULL);
+    char dxc[4096]; /* read by wgpuCreateInstance only */
+    gpu->dx12_compiler = "wgpu's choice";
+    if (opt->dx12_fxc) {
+        extras.dx12ShaderCompiler = WGPUDx12Compiler_Fxc;
+        gpu->dx12_compiler = "FXC";
+    } else if (dxc_beside_module(dxc, sizeof dxc)) {
+        extras.dx12ShaderCompiler = WGPUDx12Compiler_Dxc;
+        extras.dxcPath = hem_sv(dxc);
+        gpu->dx12_compiler = "DXC";
+    }
 
     WGPUInstanceDescriptor desc = WGPU_INSTANCE_DESCRIPTOR_INIT;
     desc.nextInChain = &extras.chain;
@@ -465,6 +524,9 @@ static int open_device(HemGpu *gpu) {
     HEM_INFO("gpu: %s [%s, %s] vendor='%s'", gpu->adapter_name,
              hem_gpu_backend_name(gpu->backend_type), hem_gpu_adapter_type_name(gpu->adapter_type),
              gpu->adapter_vendor);
+    if (gpu->backend_type == WGPUBackendType_D3D12 && gpu->dx12_compiler) {
+        HEM_INFO("gpu: shaders compiled with %s", gpu->dx12_compiler);
+    }
     if (gpu->subgroups) {
         HEM_INFO("gpu: subgroup operations (reductions use them)");
     }
