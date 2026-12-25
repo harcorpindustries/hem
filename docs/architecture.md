@@ -431,6 +431,35 @@ D3D's FXC, so they never write a vector component at a run-time index. Every GPU
 a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter where the
 runner has no GPU.
 
+**Direct3D 12's shader compiler.** On Direct3D 12, wgpu translates WGSL to HLSL and compiles
+it to bytecode with FXC (`d3dcompiler_47.dll`, part of Windows, shader model 5.1) or DXC (the
+DirectX Shader Compiler, shader model 6). FXC takes far longer per pipeline and has no
+16-bit floats, so the preview precision is off with it. (The subgroup reductions stay off on
+D3D12 with either compiler: HLSL has no semantic for the `subgroup_id` and `num_subgroups`
+built-ins they read, and DXC rejects wgpu 29's translation of them.) With DXC, D3D12 GPUs get
+the 16-bit preview precision; Direct3D 12's software adapter (WARP) offers 16-bit floats too,
+but HEM does not ask for them there (`open_device`, logged): WARP's 16-bit arithmetic is less
+accurate than GPUs'. In `gpu.f16_preview`'s sphere the preview's probes were 3.1e-2 and its
+DFT 2.1e-2 (relative) from the full precision on WARP, against 2.7e-3 and 1.6e-4 on an RTX 4090
+under D3D12 with DXC and under Vulkan and on an Apple M3 Pro under Metal (the same digits on
+all three), and 16-bit fields bring no speed on a CPU. HEM for Windows ships DXC's
+`dxcompiler.dll` (cmake/Dxc.cmake: a pinned release checked against its SHA-256) beside `hem.exe`, `hem-cli.exe`, `hem-mcp.exe`, the tests and the SDK's
+`hem.dll`, and `hem_gpu_create_instance` points wgpu at the copy beside the module that holds
+the GPU code. Without that file wgpu picks a compiler itself: DXC from the search path if there
+is one, else FXC; everything works, only slower. The log names the compiler in use
+(`gpu: shaders compiled with DXC`), and `HEM_GPU_DX12_COMPILER=fxc` forces FXC to compare.
+Shaders still compile through both.
+
+Measured on an RTX 4090 under Windows (the GPU runner, docs/gpu-runner.md; Release build,
+`ctest -L gpu`, 42 tests, one run each; FXC before, DXC after): the suite took 1481 s on D3D12
+with FXC and 499 s with DXC, against 267 s and 284 s on Vulkan in the same runs.
+`gpu.lagrangian`, which builds the particle and numerics pipelines for each of its many scenes,
+went from 771 s to 83 s (Vulkan: 32 s and 28 s); `gpu.pic` from 105 s to 41 s, `gpu.reduce` from
+8.7 s to 2.5 s, and the small validation cases from 4 to 8 s to 1 to 5 s each. The field
+kernels' speed does not depend on the compiler (`bench_workloads` ran as fast on D3D12 as on
+Vulkan before). D3D12 still takes about 1.8 times as long as Vulkan over the suite, mostly
+in each test's fixed start-up (device and pipeline creation).
+
 **Readbacks on unified memory.** Where CPU and GPU share one memory (Apple Silicon, other
 integrated GPUs, software adapters) and wgpu-native offers mappable storage buffers
 (`WGPUNativeFeature_MappablePrimaryBuffers`), the device asks for that feature

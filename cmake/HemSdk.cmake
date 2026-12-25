@@ -58,6 +58,10 @@ install(FILES
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hem)
 install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
   DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/hem)
+# Windows: DXC beside hem.dll, where the library looks for it (cmake/Dxc.cmake)
+if(HEM_DXC_LIBRARY)
+  install(FILES ${HEM_DXC_LIBRARY} DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 install(EXPORT hemTargets NAMESPACE hem:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/hem)
 
 configure_package_config_file(${CMAKE_SOURCE_DIR}/cmake/hemConfig.cmake.in

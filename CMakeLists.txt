@@ -38,6 +38,7 @@ include(HemEmbed)
 include(WgpuNative)
 include(HemDeps)
 include(AccessKit)
+include(Dxc)
 
 # ---------------------------------------------------------------- shaders
 hem_embed_files(HEM_SHADER_HEADERS
@@ -508,4 +509,12 @@ if(HEM_BUILD_TESTS)
 elseif(HEM_FUZZ)
   # the ClusterFuzzLite build (.clusterfuzzlite/build.sh): the fuzz targets alone
   add_subdirectory(tests/fuzz)
+endif()
+
+# ---------------------------------------------------------------- DXC (Windows)
+# dxcompiler.dll beside every program that may open a Direct3D 12 device (cmake/Dxc.cmake): one
+# folder holds the CLI, the MCP server and the app, one the tests and benchmarks, one the SDK
+# library
+if(COMMAND hem_dxc_beside)
+  hem_dxc_beside(hem-cli hem_shared test_core)
 endif()

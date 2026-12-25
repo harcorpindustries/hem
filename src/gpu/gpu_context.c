@@ -6,6 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 /* Upper bound on event-pump iterations while waiting for a callback. */
 #define HEM_GPU_MAX_PUMP 1000000
 
@@ -42,6 +47,10 @@ void hem_gpu_options_from_env(HemGpuOptions *opt) {
     {
         const char *sg = getenv("HEM_GPU_SUBGROUPS");
         opt->no_subgroups = sg && strcmp(sg, "0") == 0;
+    }
+    {
+        const char *c = getenv("HEM_GPU_DX12_COMPILER");
+        opt->dx12_fxc = c && (strcmp(c, "fxc") == 0 || strcmp(c, "FXC") == 0);
     }
     const char *b = getenv("HEM_GPU_BACKEND");
     if (b) {
@@ -106,6 +115,46 @@ static void on_wgpu_log(WGPULogLevel level, WGPUStringView message, void *userda
     hem_log(l, "wgpu: %s", buf);
 }
 
+/* Direct3D 12 compiles WGSL through HLSL with FXC or DXC. FXC (shader model 5.1) is several
+ * times slower per pipeline and has no wave operations; DXC ships as dxcompiler.dll beside
+ * the program or the SDK library (cmake/Dxc.cmake). Writes its UTF-8 path to `path` when it is
+ * there; 0 when it is not (or off Windows). */
+static int dxc_beside_module(char *path, size_t size) {
+#ifdef _WIN32
+    static const char anchor = 0; /* an address in the module that holds this code */
+    HMODULE mod = NULL;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)(const void *)&anchor, &mod)) {
+        mod = NULL; /* the program itself */
+    }
+    wchar_t w[1024];
+    const DWORD n = GetModuleFileNameW(mod, w, (DWORD)(sizeof w / sizeof w[0]));
+    if (n == 0 || n >= sizeof w / sizeof w[0]) {
+        return 0;
+    }
+    DWORD cut = n;
+    while (cut > 0 && w[cut - 1] != L'\\' && w[cut - 1] != L'/') {
+        --cut;
+    }
+    static const wchar_t name[] = L"dxcompiler.dll";
+    const size_t nn = sizeof name / sizeof name[0]; /* with the terminator */
+    if (cut + nn > sizeof w / sizeof w[0]) {
+        return 0;
+    }
+    memcpy(w + cut, name, nn * sizeof(wchar_t));
+    const DWORD attr = GetFileAttributesW(w);
+    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        return 0;
+    }
+    return WideCharToMultiByte(CP_UTF8, 0, w, -1, path, (int)size, NULL, NULL) > 0;
+#else
+    (void)path;
+    (void)size;
+    return 0;
+#endif
+}
+
 int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt) {
     memset(gpu, 0, sizeof *gpu);
 
@@ -134,6 +183,16 @@ int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt) {
     }
     extras.flags = opt->validation ? WGPUInstanceFlag_Validation : WGPUInstanceFlag_Default;
     extras.dxcPath = hem_sv(NULL);
+    char dxc[4096]; /* read by wgpuCreateInstance only */
+    gpu->dx12_compiler = "wgpu's choice";
+    if (opt->dx12_fxc) {
+        extras.dx12ShaderCompiler = WGPUDx12Compiler_Fxc;
+        gpu->dx12_compiler = "FXC";
+    } else if (dxc_beside_module(dxc, sizeof dxc)) {
+        extras.dx12ShaderCompiler = WGPUDx12Compiler_Dxc;
+        extras.dxcPath = hem_sv(dxc);
+        gpu->dx12_compiler = "DXC";
+    }
 
     WGPUInstanceDescriptor desc = WGPU_INSTANCE_DESCRIPTOR_INIT;
     desc.nextInChain = &extras.chain;
@@ -400,11 +459,13 @@ static int open_device(HemGpu *gpu) {
     gpu->direct_read = gpu->want_direct && uma && wgpuAdapterHasFeature(gpu->adapter, direct);
 
     /* Subgroup operations for the reductions, where the adapter has them (Metal SIMD groups,
-     * Vulkan subgroups, D3D12 wave operations with DXC). The kernels read the subgroup's id and
-     * the number of subgroups, so they work with any subgroup size. */
+     * Vulkan subgroups). The kernels read the subgroup's id and the number of subgroups, so
+     * they work with any subgroup size. Not on Direct3D 12: HLSL has no semantic for those two
+     * built-ins, and wgpu 29 passes them as entry-point parameters without one, which DXC
+     * rejects (FXC has no wave operations at all), so D3D12 keeps the workgroup-memory trees. */
     WGPUFeatureName feats[3]; /* subgroups, 16-bit floats, mappable storage buffers */
     size_t nfeat = 0;
-    const int want_sg = gpu->subgroups >= 0;
+    const int want_sg = gpu->subgroups >= 0 && gpu->backend_type != WGPUBackendType_D3D12;
     gpu->subgroups = 0;
     /* wgpu-native offers subgroups as its own feature (the standard one may follow) */
     const WGPUFeatureName sg_std = WGPUFeatureName_Subgroups;
@@ -414,9 +475,20 @@ static int open_device(HemGpu *gpu) {
     } else if (want_sg && wgpuAdapterHasFeature(gpu->adapter, sg_native)) {
         feats[nfeat++] = sg_native;
     }
-    /* 16-bit floats in shaders and storage: the FDTD solver's preview precision */
+    /* 16-bit floats in shaders and storage: the FDTD solver's preview precision. Not on
+     * Direct3D 12's software adapter (WARP): with DXC it offers them, but its 16-bit
+     * arithmetic is less accurate than GPUs' (gpu.f16_preview's sphere: probes 3.1e-2 and DFT
+     * 2.1e-2 from the full precision, against 2.7e-3 and 1.6e-4 alike on an RTX 4090 under
+     * D3D12 with DXC and Vulkan and on Apple M3 Pro), and 16-bit fields gain nothing on a CPU. */
+    const int warp =
+        gpu->backend_type == WGPUBackendType_D3D12 && gpu->adapter_type == WGPUAdapterType_CPU;
     if (wgpuAdapterHasFeature(gpu->adapter, WGPUFeatureName_ShaderF16)) {
-        feats[nfeat++] = WGPUFeatureName_ShaderF16;
+        if (warp) {
+            HEM_INFO("gpu: 16-bit floats not used on the Direct3D 12 software adapter (they "
+                     "lose accuracy there)");
+        } else {
+            feats[nfeat++] = WGPUFeatureName_ShaderF16;
+        }
     }
 
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
@@ -465,6 +537,9 @@ static int open_device(HemGpu *gpu) {
     HEM_INFO("gpu: %s [%s, %s] vendor='%s'", gpu->adapter_name,
              hem_gpu_backend_name(gpu->backend_type), hem_gpu_adapter_type_name(gpu->adapter_type),
              gpu->adapter_vendor);
+    if (gpu->backend_type == WGPUBackendType_D3D12 && gpu->dx12_compiler) {
+        HEM_INFO("gpu: shaders compiled with %s", gpu->dx12_compiler);
+    }
     if (gpu->subgroups) {
         HEM_INFO("gpu: subgroup operations (reductions use them)");
     }

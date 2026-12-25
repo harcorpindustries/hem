@@ -26,6 +26,8 @@ typedef struct HemGpuOptions {
     int tiling;            /* FDTD field updates through workgroup memory (HEM_GPU_TILING=1) */
     int no_direct_read;    /* HEM_GPU_DIRECT_READ=0: always read back through a staging copy */
     int no_subgroups;      /* never ask for subgroup operations (HEM_GPU_SUBGROUPS=0) */
+    int dx12_fxc;          /* Direct3D 12: compile shaders with FXC even where DXC ships
+                            * (HEM_GPU_DX12_COMPILER=fxc; a comparison, not a setting) */
 } HemGpuOptions;
 
 /* Errors the device reported through its callbacks (shared by every user of the device). */
@@ -63,11 +65,15 @@ typedef struct HemGpu {
                     * 2 the WebGPU feature */
     uint32_t subgroup_min, subgroup_max; /* the adapter's subgroup sizes (0: unknown) */
     int shader_f16; /* the device has 16-bit floats in shaders (the FDTD preview precision) */
+    /* Direct3D 12's shader compiler as the instance asked for it: "DXC", "FXC", or "wgpu's
+     * choice" (no dxcompiler.dll beside the program: DXC on the search path, else FXC) */
+    const char *dx12_compiler;
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,
  *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1, HEM_GPU_TILING=1,
- *  HEM_GPU_SUBGROUPS=0 (reductions through workgroup memory only) */
+ *  HEM_GPU_SUBGROUPS=0 (reductions through workgroup memory only),
+ *  HEM_GPU_DX12_COMPILER=fxc (Direct3D 12 without the DXC that ships beside the program) */
 void hem_gpu_options_from_env(HemGpuOptions *opt);
 
 int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt);

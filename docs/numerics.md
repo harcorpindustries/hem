@@ -159,7 +159,8 @@ A workgroup's sum (or maximum) is found in one of two ways, chosen when the shad
 - **Workgroup memory** (every GPU): each thread writes its value, then a tree of eight steps
   with a barrier after each halves the values until one is left.
 - **Subgroup operations** (GPUs that offer the WebGPU `subgroups` feature: Apple GPUs through
-  Metal SIMD groups, most Vulkan GPUs, D3D12 with DXC): each subgroup (32 threads on Apple
+  Metal SIMD groups, most Vulkan GPUs; not D3D12, where wgpu 29's HLSL for the
+  `subgroup_id` and `num_subgroups` built-ins does not compile): each subgroup (32 threads on Apple
   GPUs) adds its values in registers (`subgroupAdd`, `subgroupMax`), one value per subgroup
   goes to workgroup memory, and one thread adds those in a fixed order. One barrier instead of
   nine.

@@ -15,6 +15,7 @@ license; the HEM proprietary license does not apply to them.
 | cJSON | JSON scene files | MIT | <https://github.com/DaveGamble/cJSON> |
 | Zstandard (zstd) 1.6.0 | Compression of `.hem` project files (the library's compression and decompression sources, built in) | BSD-3-Clause (zstd is offered under BSD-3-Clause or GPL-2.0-only; HEM uses it under BSD-3-Clause) | <https://github.com/facebook/zstd> |
 | AccessKit (accesskit-c) 0.24.0 | Screen readers: the accessibility tree handed to NSAccessibility, UI Automation and AT-SPI (shipped as a shared library beside the app) | MIT OR Apache-2.0; parts derived from Chromium under BSD-3-Clause | <https://github.com/AccessKit/accesskit-c> |
+| DirectX Shader Compiler (DXC) 1.10.2611 | Windows: compiles the shaders for Direct3D 12 (`dxcompiler.dll`, shipped beside the app and in the SDK's `bin/`) | University of Illinois/NCSA Open Source License; Microsoft's additions under MIT | <https://github.com/microsoft/DirectXShaderCompiler> |
 | Matplotlib colour map data | 33 samples of the cividis colour map (Nuñez, Anderton and Renslow 2018) | Matplotlib License (BSD-style) | <https://github.com/matplotlib/matplotlib> |
 
 Full license texts are distributed with each component's source.
@@ -294,6 +295,96 @@ END OF TERMS AND CONDITIONS
 // THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## DirectX Shader Compiler
+
+HEM for Windows ships `dxcompiler.dll` from the DirectX Shader Compiler release v1.10.2611
+(archive `dxc_2026_11_26.zip`), beside `hem.exe`, `hem-cli.exe` and `hem-mcp.exe` and in the
+SDK's `bin/` beside `hem.dll`. wgpu's Direct3D 12 backend loads it to compile shaders; without
+it wgpu falls back to the older FXC compiler that comes with Windows. The build checks the files
+against their SHA-256 before use:
+
+| File | SHA-256 |
+| --- | --- |
+| `dxc_2026_11_26.zip` (release archive) | `c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113` |
+| `bin/x64/dxcompiler.dll` | `518cca724267f5d89e1ab5610b70cdcb29311ed65bb9f20ce956f451e7245238` |
+| `bin/arm64/dxcompiler.dll` | `679d7e3c1e47d52f7c15937e764f33bfeb10b871e4d42a188dc460ef57346d0b` |
+
+`dxcompiler.dll` is built from the open-source DirectX Shader Compiler, which is based on LLVM
+and Clang and licensed under the University of Illinois/NCSA Open Source License, with
+Microsoft's additions under the MIT license. Both texts follow and also ship beside the program
+(`LICENSE-DXC-LLVM.txt`, `LICENSE-DXC-MIT.txt`). The release's `dxil.dll`, which is under
+Microsoft's own licence terms, is not shipped: wgpu does not need it.
+
+```text
+==============================================================================
+LLVM Release License
+==============================================================================
+University of Illinois/NCSA
+Open Source License
+
+Copyright (c) 2003-2015 University of Illinois at Urbana-Champaign.
+All rights reserved.
+
+Developed by:
+
+    LLVM Team
+
+    University of Illinois at Urbana-Champaign
+
+    http://llvm.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal with
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimers.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimers in the
+      documentation and/or other materials provided with the distribution.
+
+    * Neither the names of the LLVM Team, University of Illinois at
+      Urbana-Champaign, nor the names of its contributors may be used to
+      endorse or promote products derived from this Software without specific
+      prior written permission.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
+SOFTWARE.
+```
+
+```text
+Copyright (c) Microsoft Corporation.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Zstandard
