@@ -39,7 +39,7 @@ sudo apt-get install -y -qq build-essential cmake ninja-build pkg-config git pyt
     clang clang-format-18 clang-tidy-18 cppcheck ccache xvfb file \
     at-spi2-core dbus-x11 python3-pyatspi python3-pip python3-venv \
     ffmpeg weston x11-xserver-utils \
-    shared-mime-info desktop-file-utils libxml2-utils
+    shared-mime-info desktop-file-utils libxml2-utils nodejs npm
 
 echo "3/5 The runner user (no sudo)"
 id hem-runner >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash hem-runner
