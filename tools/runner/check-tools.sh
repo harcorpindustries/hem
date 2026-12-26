@@ -97,11 +97,12 @@ case "$os" in
     fi
     vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
     if [ -x "$vswhere" ]; then
-      vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property catalog_productLineVersion 2> /dev/null | tr -d '\r')
-      if [ "${vs:-0}" -ge 2026 ] 2> /dev/null; then
-        ok "Visual Studio $vs C++ tools"
+      vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion 2> /dev/null | tr -d '\r')
+      # installationVersion 18.x is Visual Studio 2026 (17.x is 2022)
+      if [ "${vs%%.*}" -ge 18 ] 2> /dev/null; then
+        ok "Visual Studio C++ tools $vs (2026)"
       else
-        miss "Visual Studio 2026 C++ Build Tools (found: ${vs:-none}; GitHub's windows-latest uses 2026, and 2022 warns where it does not)"
+        miss "Visual Studio 2026 C++ Build Tools (found: ${vs:-none}, 17.x is 2022; GitHub's windows-latest uses 2026, and 2022 warns where it does not)"
       fi
     else
       miss "Visual Studio Build Tools (vswhere not found)"
