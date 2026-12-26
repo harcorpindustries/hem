@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI on the self-hosted machines: the prebuilt-dependency caches get their own keys there
+  (`self-deps-…`), since a `build/_deps` restored from a GitHub-hosted runner names that
+  runner's paths and stops CMake; `setup-windows.ps1` installs 7-Zip and gives jobs a PATH with
+  Git's `bash` first (`System32\bash.exe` is the WSL launcher), and `setup-wsl.sh` installs
+  `clang-format-18` and `unzip` (docs/self-hosted-ci.md).
 - GPU on Windows: Direct3D 12 compiles shaders with DXC instead of FXC. HEM now ships DXC's
   `dxcompiler.dll` (DirectX Shader Compiler 1.10.2611, checked against its SHA-256) beside
   `hem.exe`, `hem-cli.exe`, `hem-mcp.exe`, the tests and the SDK's `hem.dll`, and points wgpu

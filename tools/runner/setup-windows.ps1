@@ -22,9 +22,10 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     throw "Run this in an elevated (Administrator) PowerShell."
 }
 
-Write-Host "1/6 Build tools (Git, CMake, Ninja, Python, Inno Setup, Visual Studio 2022 Build Tools with C++)"
-# Inno Setup: release.yml builds the installer with it (CI_RUNNERS=self, docs/self-hosted-ci.md)
-$pkgs = @("Git.Git", "Kitware.CMake", "Ninja-build.Ninja", "Python.Python.3.12", "JRSoftware.InnoSetup")
+Write-Host "1/6 Build tools (Git, CMake, Ninja, Python, Inno Setup, 7-Zip, Visual Studio 2022 Build Tools with C++)"
+# Inno Setup: release.yml builds the installer with it; 7-Zip: the ccache action unpacks with it
+# (CI_RUNNERS=self, docs/self-hosted-ci.md)
+$pkgs = @("Git.Git", "Kitware.CMake", "Ninja-build.Ninja", "Python.Python.3.12", "JRSoftware.InnoSetup", "7zip.7zip")
 foreach ($p in $pkgs) {
     winget install --id $p -e --silent --accept-package-agreements --accept-source-agreements --scope machine
 }
@@ -85,6 +86,13 @@ if (Test-Path ".runner") { .\config.cmd remove --token $Token }
     --runasservice --windowslogonaccount ".\hem-runner" --windowslogonpassword $pwPlain
 Pop-Location
 $pwPlain = $null
+
+# Job PATH: Git's bash first. Without it "shell: bash" finds System32\bash.exe, the WSL
+# launcher, which fails under the runner account ("no installed distributions").
+$machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+$jobPath = "C:\Program Files\Git\bin;C:\Program Files\7-Zip;$machinePath"
+Set-Content -Path (Join-Path $Root ".env") -Value "PATH=$jobPath" -Encoding ascii
+Get-Service "actions.runner.*" | Restart-Service
 
 Write-Host ""
 Write-Host "Done. In GitHub > Settings > Actions > Runners, $Name should show as Idle."
