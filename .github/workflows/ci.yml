@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       runners:
-        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main only)'
+        description: 'Where the jobs run: hosted (GitHub) or self (the project machines; main or ci/self-test)'
         type: choice
         options: [hosted, self]
         default: hosted

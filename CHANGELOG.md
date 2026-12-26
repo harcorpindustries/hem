@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI on the self-hosted machines: `tools/runner/check-tools.sh` lists every tool the workflows
+  need on a machine and marks the missing ones in one go; the runner groups also admit the
+  branch `ci/self-test`, so a fix can run on the machines before it merges
+  (docs/self-hosted-ci.md, "Checking a machine"). `setup-wsl.sh` installs Node.js for the
+  docs lint, and `setup-windows.ps1` installs PowerShell 7.
 - CI on the self-hosted machines: the prebuilt-dependency caches get their own keys there
   (`self-deps-…`), since a `build/_deps` restored from a GitHub-hosted runner names that
   runner's paths and stops CMake; `setup-windows.ps1` installs 7-Zip and gives jobs a PATH with

@@ -63,8 +63,36 @@ gh workflow run ci.yml --ref main -f runners=self
 
 Every workflow that checks `CI_RUNNERS` has this input, and `self` there acts like
 `CI_RUNNERS=self` for that one run. Only people with write access can start a workflow, and the
-runner groups admit these workflows only from main, so a start on any other branch waits for a
-runner that never comes. Pull request and push runs have no inputs and are unaffected.
+runner groups admit these workflows only from main and from the branch `ci/self-test`, so a
+start on any other branch waits for a runner that never comes. Pull request and push runs have
+no inputs and are unaffected.
+
+To try a fix on the machines before it merges, push the fix's commit to `ci/self-test` as well
+and start the run there:
+
+```sh
+git push origin HEAD:refs/heads/ci/self-test
+gh workflow run ci.yml --ref ci/self-test -f runners=self
+```
+
+Only people with write access can push that branch; pull requests from forks run from their
+own refs, which the groups never admit. A manual start cancels an earlier run of the same
+workflow on the same branch (the workflows' `concurrency` groups), so wait for one to finish
+before starting the next on that branch.
+
+## Checking a machine
+
+`tools/runner/check-tools.sh` lists every tool the workflows need on the machine it runs on
+and marks the missing ones, all at once, instead of one failed job at a time. It installs
+nothing. Run it as the runner account, so it sees the PATH jobs get:
+
+```sh
+sudo -u hem-runner -H bash tools/runner/check-tools.sh   # WSL and the Mac
+bash tools/runner/check-tools.sh                         # Windows, from Git Bash
+```
+
+On Windows it reads the PATH from `C:\hem-runner\.env` and also checks that `bash` is Git's
+and that the C++ tools are Visual Studio 2026, the version on GitHub's `windows-latest`.
 
 ## Keep it unset while the repository is public
 
