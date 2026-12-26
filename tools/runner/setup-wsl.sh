@@ -36,7 +36,7 @@ sudo apt-get install -y -qq build-essential cmake ninja-build pkg-config git pyt
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
     libwayland-dev libxkbcommon-dev wayland-protocols \
     mesa-vulkan-drivers libvulkan1 vulkan-tools \
-    clang clang-tidy-18 cppcheck ccache xvfb file \
+    clang clang-format-18 clang-tidy-18 cppcheck ccache xvfb file \
     at-spi2-core dbus-x11 python3-pyatspi python3-pip python3-venv \
     ffmpeg weston x11-xserver-utils \
     shared-mime-info desktop-file-utils libxml2-utils

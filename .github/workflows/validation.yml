@@ -42,7 +42,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: deps-validation-${{ hashFiles('cmake/*.cmake') }}
+          key: ${{ runner.environment == 'self-hosted' && 'self-' || '' }}deps-validation-${{ hashFiles('cmake/*.cmake') }}
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF -DHEM_WERROR=ON
       - name: Build
@@ -99,7 +99,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: deps-validation-${{ matrix.os }}-${{ hashFiles('cmake/*.cmake') }}
+          key: ${{ runner.environment == 'self-hosted' && 'self-' || '' }}deps-validation-${{ matrix.os }}-${{ hashFiles('cmake/*.cmake') }}
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF -DHEM_BUILD_TESTS=OFF -DHEM_WERROR=ON
       - name: Build

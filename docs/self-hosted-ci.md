@@ -101,7 +101,7 @@ What each machine has, and the script that sets it up:
 | Machine | Script | Preinstalled |
 | --- | --- | --- |
 | WSL on the RTX 4090 PC | `tools/runner/setup-wsl.sh` | build-essential, cmake, ninja-build, pkg-config, git, python3, python3-pip, python3-venv, curl, jq, file; the X11 and Wayland `-dev` libraries and wayland-protocols; mesa-vulkan-drivers, libvulkan1, vulkan-tools; clang, clang-tidy-18, cppcheck, ccache; xvfb, weston, x11-xserver-utils; at-spi2-core, dbus-x11, python3-pyatspi; ffmpeg; shared-mime-info, desktop-file-utils, libxml2-utils |
-| Windows on the RTX 4090 PC | `tools/runner/setup-windows.ps1` | Git, CMake, Ninja, Python 3.12, Inno Setup, Visual Studio 2022 Build Tools with C++ |
+| Windows on the RTX 4090 PC | `tools/runner/setup-windows.ps1` | Git, CMake, Ninja, Python 3.12, Inno Setup, 7-Zip, Visual Studio 2022 Build Tools with C++; the runner's `.env` puts Git's `bash` ahead of `System32\bash.exe` (the WSL launcher) |
 | The Mac (`hem-mac`) | `tools/runner/setup-mac.sh` | Xcode, Rosetta, and from Homebrew: cmake, ccache, Python 3.12 |
 
 A workflow that starts installing a new package needs it added to the machine's script, and

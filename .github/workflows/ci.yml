@@ -146,7 +146,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: deps-${{ matrix.name }}-${{ hashFiles('cmake/*.cmake') }}
+          key: ${{ runner.environment == 'self-hosted' && 'self-' || '' }}deps-${{ matrix.name }}-${{ hashFiles('cmake/*.cmake') }}
 
       - name: Set up ccache
         id: ccache
@@ -508,7 +508,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: deps-sanitize-app-${{ hashFiles('cmake/*.cmake') }}
+          key: ${{ runner.environment == 'self-hosted' && 'self-' || '' }}deps-sanitize-app-${{ hashFiles('cmake/*.cmake') }}
       - name: Set up ccache
         id: ccache
         uses: ./.github/actions/ccache-setup
@@ -552,7 +552,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: deps-tsan-${{ hashFiles('cmake/*.cmake') }}
+          key: ${{ runner.environment == 'self-hosted' && 'self-' || '' }}deps-tsan-${{ hashFiles('cmake/*.cmake') }}
       - name: Set up ccache
         id: ccache
         uses: ./.github/actions/ccache-setup
@@ -591,7 +591,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: deps-analyze-${{ hashFiles('cmake/*.cmake') }}
+          key: ${{ runner.environment == 'self-hosted' && 'self-' || '' }}deps-analyze-${{ hashFiles('cmake/*.cmake') }}
       - name: Configure (compile database)
         env:
           CC: clang
@@ -661,7 +661,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
-          key: deps-analyze-msvc-${{ hashFiles('cmake/*.cmake') }}
+          key: ${{ runner.environment == 'self-hosted' && 'self-' || '' }}deps-analyze-msvc-${{ hashFiles('cmake/*.cmake') }}
       - name: Configure
         run: cmake -S . -B build -DHEM_ANALYZE=ON -DHEM_BUILD_TESTS=OFF
       - name: Build with /analyze (findings reported as warnings)
