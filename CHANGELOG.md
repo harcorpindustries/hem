@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Packaging, macOS: `make_app.sh` tries `hdiutil create` up to five times and the release check
+  retries `hdiutil detach`, since both fail now and then with "Resource busy" on CI runners.
 - Build: the pinned single-file dependencies (`hem_download` in `cmake/HemDeps.cmake`) are tried
   up to four times, 5, 15 and 45 s apart, and their SHA-256 is checked after the transfer. A
   single HTTP error from the file host failed the configure, which broke CI jobs four times on
