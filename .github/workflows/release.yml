@@ -217,7 +217,9 @@ jobs:
             otool -l "$mnt/HEM.app/Contents/MacOS/hem" | grep -A2 LC_RPATH | grep -q '@executable_path/../Frameworks'
             codesign --verify --strict "$lib"
             "$mnt/HEM.app/Contents/MacOS/hem" --a11y-adapter-test
-            hdiutil detach "$mnt" > /dev/null
+            # "Resource busy" on detach clears after a moment; force it on the last try
+            hdiutil detach "$mnt" > /dev/null || { sleep 10; hdiutil detach "$mnt" > /dev/null; } ||
+              { sleep 10; hdiutil detach -force "$mnt" > /dev/null; }
           elif [ "${{ runner.os }}" = "Linux" ]; then
             x=$(mktemp -d)
             cp dist/*.AppImage "$x/hem.AppImage"

@@ -52,7 +52,18 @@ cp -R "$root/examples" "$dmgroot/Examples"
 cp "$root/README.md" "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$dmgroot/"
 mkdir -p "$out"
 dmg="$out/hem-v$version-macos-$arch.dmg"
-hdiutil create -volname "HEM $version" -srcfolder "$dmgroot" -ov -format UDZO "$dmg" >/dev/null
+# hdiutil create fails now and then with "Resource busy" (a disk-image service still holding
+# the previous volume, seen on CI runners); a later try succeeds, so try up to 5 times
+try=1
+until hdiutil create -volname "HEM $version" -srcfolder "$dmgroot" -ov -format UDZO "$dmg" >/dev/null; do
+  if [ "$try" -ge 5 ]; then
+    echo "hdiutil create failed $try times" >&2
+    exit 1
+  fi
+  echo "hdiutil create failed (try $try), trying again in $((try * 10)) s" >&2
+  sleep $((try * 10))
+  try=$((try + 1))
+done
 
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg"
