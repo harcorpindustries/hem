@@ -76,7 +76,8 @@ case "$os" in
     envfile=/c/hem-runner/.env
     if [ -f "$envfile" ]; then
       p=$(sed -n 's/^PATH=//p' "$envfile")
-      [ -n "$p" ] && PATH=$(cygpath -u -p "$p") && note "PATH taken from C:\\hem-runner\\.env"
+      # Git's bin\bash.exe puts its own /usr/bin and /mingw64/bin first, so do the same
+      [ -n "$p" ] && PATH=/mingw64/bin:/usr/bin:$(cygpath -u -p "$p") && note "PATH taken from C:\\hem-runner\\.env"
     else
       miss "C:\\hem-runner\\.env with Git's bin first in PATH"
     fi
@@ -85,7 +86,7 @@ case "$os" in
       *\\git\\*) ok "bash is Git's ($b)" ;;
       *) miss "bash resolves to '${b:-nothing}', not Git's (System32\\bash.exe is the WSL launcher)" ;;
     esac
-    for c in git cmake curl tar unzip cygpath sha256sum; do need "$c"; done
+    for c in git cmake curl tar cygpath sha256sum; do need "$c"; done
     need 7z "ccache action (7-Zip)"
     need pwsh "PowerShell 7 steps"
     need python "Python 3.12"
